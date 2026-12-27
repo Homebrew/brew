@@ -41,7 +41,7 @@ module Homebrew
               raise ApiError, "OSV API returned more than #{MAX_PAGES} pages for a querybatch; aborting"
             end
 
-            response = post("#{API_BASE}/querybatch", { queries: pending.map { |p| p.fetch(:query) } })
+            response = post("#{API_BASE}/querybatch", { queries: pending.map { it.fetch(:query) } })
             batch_results = response["results"]
             if !batch_results.is_a?(Array) || batch_results.length != pending.length
               got = batch_results.is_a?(Array) ? batch_results.length : batch_results.class

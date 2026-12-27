@@ -36,7 +36,7 @@ module Homebrew
             !@versioned_formula &&
             (versioned_formulae = formula.versioned_formulae - [formula]) &&
             versioned_formulae.present?
-        versioned_aliases, unversioned_aliases = formula.aliases.partition { |a| /.@\d/.match?(a) }
+        versioned_aliases, unversioned_aliases = formula.aliases.partition { /.@\d/.match?(it) }
         last_alias_version = versioned_formulae.map(&:name).fetch(-1).split("@").fetch(-1)
 
         alias_name_major = "#{formula.name}@#{formula.version.major}"
@@ -58,7 +58,7 @@ module Homebrew
 
         unless @core_tap
           [versioned_aliases, valid_main_alias_names, valid_other_alias_names].each do |array|
-            array.map! { |a| "#{formula.tap}/#{a}" }
+            array.map! { "#{formula.tap}/#{it}" }
           end
         end
 

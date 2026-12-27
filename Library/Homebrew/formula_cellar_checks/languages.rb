@@ -4,7 +4,7 @@
 module FormulaCellarChecks
   sig { params(lib: Pathname).returns(T.nilable(String)) }
   def check_easy_install_pth(lib)
-    pth_found = Dir["#{lib}/python3*/site-packages/easy-install.pth"].map { |f| File.dirname(f) }
+    pth_found = Dir["#{lib}/python3*/site-packages/easy-install.pth"].map { File.dirname(it) }
     return if pth_found.empty?
 
     <<~EOS
@@ -77,13 +77,13 @@ module FormulaCellarChecks
     python_deps = deps.to_a
                       .map(&:name)
                       .grep(/^python(@.*)?$/)
-                      .filter_map { |d| Formula[d].version.to_s[/^\d+\.\d+/] }
+                      .filter_map { Formula[it].version.to_s[/^\d+\.\d+/] }
 
     return if python_deps.blank?
     return if pythons.intersect?(python_deps)
 
-    pythons = pythons.map { |v| "Python #{v}" }
-    python_deps = python_deps.map { |v| "Python #{v}" }
+    pythons = pythons.map { "Python #{it}" }
+    python_deps = python_deps.map { "Python #{it}" }
 
     <<~EOS
       Packages have been installed for:

@@ -135,7 +135,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Gnu do
   describe "::find_versions" do
     let(:match_data) do
       cached = {
-        matches: ["1.2.2", "1.2.3"].to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.2", "1.2.3"].to_h { [it, Version.new(it)] },
         regex:   generated[:no_version_dir][:regex],
         url:     generated[:no_version_dir][:url],
         cached:  true,

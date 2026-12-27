@@ -44,7 +44,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Gnome do
   describe "::find_versions" do
     let(:match_data) do
       cached = {
-        matches: matches[:default].to_h { |v| [v, Version.new(v)] },
+        matches: matches[:default].to_h { [it, Version.new(it)] },
         regex:   generated[:regex],
         url:     generated[:url],
         cached:  true,
@@ -72,7 +72,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Gnome do
 
       expect(gnome.find_versions(url: gnome_url, regex: generated[:regex], content:) do |page, regex|
         page.scan(regex).map(&:first)
-      end).to eq(match_data[:cached].merge({ matches: matches[:all].to_h { |v| [v, Version.new(v)] } }))
+      end).to eq(match_data[:cached].merge({ matches: matches[:all].to_h { [it, Version.new(it)] } }))
     end
 
     it "returns default match_data when content is blank" do

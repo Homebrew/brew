@@ -77,7 +77,7 @@ module Homebrew
         end
         return no_dependents
       end
-      formulae_to_install = formulae.reject { |f| f.core_formula? && f.versioned_formula? }
+      formulae_to_install = formulae.reject { it.core_formula? && it.versioned_formula? }
       return no_dependents if formulae_to_install.empty?
 
       # TODO: this should be refactored to use FormulaInstaller new logic

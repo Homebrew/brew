@@ -26,7 +26,7 @@ module Stdenv
 
     self["HOMEBREW_ENV"] = "std"
 
-    ORIGINAL_PATHS.reverse_each { |p| prepend_path "PATH", p }
+    ORIGINAL_PATHS.reverse_each { prepend_path "PATH", it }
     prepend_path "PATH", HOMEBREW_SHIMS_PATH/"shared"
 
     # Set the default pkg-config search path, overriding the built-in paths

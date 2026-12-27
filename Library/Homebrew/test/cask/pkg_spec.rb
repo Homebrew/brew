@@ -17,11 +17,11 @@ RSpec.describe Cask::Pkg, :cask do
     context "with a package receipt" do
       subject(:root_dir) { mktmpdir }
 
-      let!(:some_files) { Array.new(3) { |i| root_dir/"plain_file#{i}" } }
+      let!(:some_files) { Array.new(3) { root_dir/"plain_file#{it}" } }
 
-      let!(:some_specials) { Array.new(3) { |i| root_dir/"special_file#{i}" } }
+      let!(:some_specials) { Array.new(3) { root_dir/"special_file#{it}" } }
 
-      let!(:some_dirs) { Array.new(3) { |i| (root_dir/"dir#{i}").tap(&:mkpath) } }
+      let!(:some_dirs) { Array.new(3) { (root_dir/"dir#{it}").tap(&:mkpath) } }
 
       before do
         FileUtils.touch(some_files + some_specials)
@@ -150,7 +150,7 @@ RSpec.describe Cask::Pkg, :cask do
     end
 
     let(:pkg_info_plist) do
-      entries = (pkg_files + pkg_directories).map { |f| "<key>#{f}</key><dict></dict>" }.join
+      entries = (pkg_files + pkg_directories).map { "<key>#{it}</key><dict></dict>" }.join
       <<~XML
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -37,7 +37,7 @@ module Homebrew
         }.transform_values do |hash|
           hash.each { |login, name| hash[login] = "[#{name}](https://github.com/#{login})" }
           Utils::Text.to_sentence(
-            hash.values.sort_by { |s| s.unicode_normalize(:nfd).gsub(/\P{L}+/, "") },
+            hash.values.sort_by { it.unicode_normalize(:nfd).gsub(/\P{L}+/, "") },
           )
         end
 

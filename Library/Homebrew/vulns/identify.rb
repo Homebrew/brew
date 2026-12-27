@@ -292,7 +292,7 @@ module Homebrew
         return component unless component.include?("%")
 
         component.b
-                 .gsub(/%[0-9A-Fa-f]{2}/) { |m| Integer(m[1, 2], 16).chr }
+                 .gsub(/%[0-9A-Fa-f]{2}/) { Integer(it[1, 2], 16).chr }
                  .force_encoding(component.encoding)
       end
 

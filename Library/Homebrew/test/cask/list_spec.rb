@@ -5,9 +5,9 @@ require "cask/list"
 
 RSpec.describe Cask::List, :cask do
   it "lists the installed Casks in a pretty fashion" do
-    casks = %w[local-caffeine local-transmission].map { |c| Cask::CaskLoader.load(c) }
+    casks = %w[local-caffeine local-transmission].map { Cask::CaskLoader.load(it) }
 
-    casks.each { |c| InstallHelper.install_with_caskfile(c) }
+    casks.each { InstallHelper.install_with_caskfile(it) }
 
     expect do
       described_class.list_casks
@@ -25,9 +25,9 @@ RSpec.describe Cask::List, :cask do
         local-caffeine
         third-party/tap/third-party-cask
         local-transmission
-      ].map { |c| Cask::CaskLoader.load(c) }
+      ].map { Cask::CaskLoader.load(it) }
 
-      casks.each { |c| InstallHelper.install_with_caskfile(c) }
+      casks.each { InstallHelper.install_with_caskfile(it) }
     end
 
     it "lists oneline" do

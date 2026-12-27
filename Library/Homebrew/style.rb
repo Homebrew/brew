@@ -100,7 +100,7 @@ module Homebrew
           next if f["offenses"].empty?
 
           path = Pathname(f["path"]).realpath
-          @offenses[path] = f["offenses"].map { |x| Offense.new(x) }
+          @offenses[path] = f["offenses"].map { Offense.new(it) }
         end
       end
 

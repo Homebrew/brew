@@ -61,7 +61,7 @@ module OS
               "machdep.cpu.features",
               "machdep.cpu.extfeatures",
               "machdep.cpu.leaf7_features",
-            ).split.map { |s| s.downcase.to_sym }
+            ).split.map { it.downcase.to_sym }
             @features = T.let(features, T.nilable(T::Array[Symbol]))
             features
           end

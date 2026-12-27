@@ -23,7 +23,7 @@ module OS
 
         files  = relative_glob(formula.include, "**/*.h")
         files &= relative_glob("#{MacOS.sdk_path}/usr/include", "**/*.h")
-        files.map! { |p| File.join(formula.include, p) }
+        files.map! { File.join(formula.include, it) }
 
         return if files.empty?
 
@@ -115,7 +115,7 @@ module OS
 
           macho = MachO.open(file)
           if MachO::Utils.fat_magic?(macho.magic)
-            macho.machos.map(&:header).all? { |h| h.flag? :MH_TWOLEVEL }
+            macho.machos.map(&:header).all? { it.flag? :MH_TWOLEVEL }
           else
             macho.header.flag? :MH_TWOLEVEL
           end

@@ -124,7 +124,7 @@ class Migrator
     @old_cellar = T.let(resolved_old_cellar, Pathname)
     raise MigratorNoOldpathError, oldname unless old_cellar.exist?
 
-    resolved_old_tabs = old_cellar.subdirs.map { |d| Keg.new(d).tab }
+    resolved_old_tabs = old_cellar.subdirs.map { Keg.new(it).tab }
     @old_tabs = T.let(resolved_old_tabs, T::Array[Tab])
     first_tab = old_tabs.first
     @old_tap = T.let(first_tab&.tap, T.nilable(Tap))

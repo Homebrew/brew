@@ -124,7 +124,7 @@ module Homebrew
            !bottled_on_current_version &&
            !dependent_was_previously_installed &&
            all_tests_passed &&
-           dependent.deps.all? { |d| bottled?(d.to_formula, no_older_versions: true) }
+           dependent.deps.all? { bottled?(it.to_formula, no_older_versions: true) }
           puts GitHub::Actions::Annotation.new(
             :notice,
             "All tests passed.",

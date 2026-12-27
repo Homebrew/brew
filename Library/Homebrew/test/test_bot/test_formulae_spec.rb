@@ -41,7 +41,7 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
     end
 
     before do
-      [dependent, dependency, unbottled].each { |f| stub_formula_loader f }
+      [dependent, dependency, unbottled].each { stub_formula_loader it }
     end
 
     it "rejects a bottled formula with an unbottled recursive runtime dependency" do

@@ -73,7 +73,7 @@ module Homebrew
 
         api = tags.find { |tag| tag.tag_name == "api" }&.text
         is_private = tags.any? { |tag| tag.tag_name == "private" }
-        visibility = directives.find { |d| d.tag.tag_name == "visibility" }&.tag&.text
+        visibility = directives.find { it.tag.tag_name == "visibility" }&.tag&.text
 
         # Hide `#hash`, `#inspect` and `#to_s`.
         if visibility.nil? && OVERRIDABLE_METHODS.include?(object&.name)

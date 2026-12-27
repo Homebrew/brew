@@ -18,7 +18,7 @@ class Reporter
 
       next unless paths.last&.end_with?(".rb")
 
-      cask = paths.any? { |p| tap.cask_file?(p) }
+      cask = paths.any? { tap.cask_file?(it) }
       formula = paths.any? do |p|
         tap.formula_file?(p) ||
           # Need to check for case where Formula directory was deleted

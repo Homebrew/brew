@@ -2017,7 +2017,7 @@ class Formula # rubocop:disable Metrics/ClassLength
 
   sig { params(is_data: T::Boolean).void }
   def selective_patch(is_data: false)
-    patches = patchlist.select { |p| p.is_a?(DATAPatch) == is_data }
+    patches = patchlist.select { it.is_a?(DATAPatch) == is_data }
     return if patches.empty?
 
     patchtype = if is_data
@@ -2145,7 +2145,7 @@ class Formula # rubocop:disable Metrics/ClassLength
          ((head_version = latest_head_version(from_tap:)) && !head_version_outdated?(head_version, fetch_head:))
         []
       else
-        all_kegs += old_installed_formulae.flat_map { |f| f.installed_kegs(from_tap:) }
+        all_kegs += old_installed_formulae.flat_map { it.installed_kegs(from_tap:) }
         all_kegs.sort_by(&:scheme_and_version)
       end
     end
@@ -2198,7 +2198,7 @@ class Formula # rubocop:disable Metrics/ClassLength
     # because we don't know which came first.
     return [] if alias_path.nil? || installed_alias_target_changed?
 
-    self.class.installed_with_alias_path(alias_path).reject { |f| f.name == name }
+    self.class.installed_with_alias_path(alias_path).reject { it.name == name }
   end
 
   # Check whether the installed formula is outdated.
@@ -2897,7 +2897,7 @@ class Formula # rubocop:disable Metrics/ClassLength
   def self.installed_with_alias_path(alias_path)
     return [] if alias_path.nil?
 
-    installed.select { |f| f.installed_alias_path == alias_path }
+    installed.select { it.installed_alias_path == alias_path }
   end
 
   # An array of all core aliases.
@@ -3752,7 +3752,7 @@ class Formula # rubocop:disable Metrics/ClassLength
     CacheStoreDatabase.use(:linkage) do |db|
       typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]])
       linkage_checker = LinkageChecker.new(keg, self, cache_db: typed_db, stop_at_untrusted:)
-      linkage_checker.undeclared_deps.map { |n| Dependency.new(n) }
+      linkage_checker.undeclared_deps.map { Dependency.new(it) }
     end
   end
 
@@ -4079,7 +4079,7 @@ class Formula # rubocop:disable Metrics/ClassLength
 
   sig { void }
   def prepare_patches
-    patchlist.grep(DATAPatch) { |p| p.path = path }
+    patchlist.grep(DATAPatch) { it.path = path }
   end
 
   sig {
@@ -4100,7 +4100,7 @@ class Formula # rubocop:disable Metrics/ClassLength
     # special cases to this method.
     if cmd.to_s == "python"
       setup_py_in_args = %w[setup.py build.py].include?(args.first)
-      setuptools_shim_in_args = args.any? { |a| a.to_s.start_with? "import setuptools" }
+      setuptools_shim_in_args = args.any? { it.to_s.start_with? "import setuptools" }
       ENV.refurbish_args if setup_py_in_args || setuptools_shim_in_args
     end
 

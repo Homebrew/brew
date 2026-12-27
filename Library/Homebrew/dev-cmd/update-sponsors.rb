@@ -47,7 +47,7 @@ module Homebrew
           "[many others](https://www.patreon.com/homebrew) via " \
           "[Patreon](https://www.patreon.com/homebrew)"             => Sponsors.patreon,
         }
-        unless sponsorships_by_platform.values.flatten.any? { |s| s[:monthly_amount].positive? }
+        unless sponsorships_by_platform.values.flatten.any? { it[:monthly_amount].positive? }
           odie "No sponsorship amounts found! Ensure you have sufficient permissions!"
         end
         named_sponsors = []
@@ -56,7 +56,7 @@ module Homebrew
         sponsorships_by_platform.each do |other_sponsors, sponsors|
           names = {}
           linked_names = {}
-          sponsors.sort_by { |s| [-s[:monthly_amount], s[:name].downcase, s[:name], s[:url]] }.each do |s|
+          sponsors.sort_by { [-it[:monthly_amount], it[:name].downcase, it[:name], it[:url]] }.each do |s|
             applicable_tiers = [
               *tiers,
               *s[:tier_descriptions].map { |description| { description:, monthly_amount: s[:monthly_amount] } },

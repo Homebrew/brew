@@ -190,6 +190,8 @@ module Homebrew
           RuboCop::Cop::ProjectIndexHelp
           RuboCop::Cop::RangeHelp
           RuboCop::Cop::Registry
+          RuboCop::Cop::Style::ItBlockParameter
+          RuboCop::Cop::TargetRubyVersion
           RuboCop::Cop::Util
           RuboCop::DirectiveComment
           RuboCop::Error
@@ -271,7 +273,7 @@ module Homebrew
         first_node = parsed.value.statements.body.first
         if first_node
           first_line = first_node.location.start_line - 1
-          (0...first_line).each { |i| output_lines << lines[i] if lines[i] }
+          (0...first_line).each { output_lines << lines[it] if lines[it] }
         end
 
         parsed.value.statements.body.each do |node|
@@ -280,7 +282,7 @@ module Homebrew
           start_line = node.location.start_line - 1
           end_line = node.location.end_line - 1
 
-          (start_line..end_line).each { |i| output_lines << lines[i] if lines[i] }
+          (start_line..end_line).each { output_lines << lines[it] if lines[it] }
           output_lines << "\n"
         end
 

@@ -29,7 +29,7 @@ module Patch
 
   sig { params(strings: String).returns(T::Array[String]) }
   def self.extract_cves(*strings)
-    strings.flat_map { |s| s.scan(CVE_PATTERN) }
+    strings.flat_map { it.scan(CVE_PATTERN) }
            .map { |year, id| "CVE-#{year}-#{id}" }
            .uniq
   end

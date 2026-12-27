@@ -74,7 +74,7 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaApi do
       path.cd { described_class.new([]).run }
 
       vulns = JSON.parse((path/"_data/formula/foo.json").read)["vulnerabilities"]
-      expect(vulns["open"].map { |e| e["id"] }).to eq ["BREW-foo-CVE-2024-1234"]
+      expect(vulns["open"].map { it["id"] }).to eq ["BREW-foo-CVE-2024-1234"]
       expect(vulns["patched"]).to eq []
       expect(vulns["fixed_count"]).to eq 0
     end

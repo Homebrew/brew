@@ -97,7 +97,7 @@ module Commands
       end
       commands
         .map { |basename| basename_without_extension(basename) }
-        .map { |p| p.to_s.delete_prefix("brew-").strip }
+        .map { it.to_s.delete_prefix("brew-").strip }
     end.map(&:to_s)
        .sort
   end

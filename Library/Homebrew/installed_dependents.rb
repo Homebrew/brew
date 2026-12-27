@@ -165,7 +165,7 @@ module InstalledDependents
   def build_dependents_by_name(formulae, installed, removed_kegs: [])
     dependents = T.let({}, T::Hash[String, T::Array[String]])
     names_by_dependency = T.let({}, T::Hash[String, T::Array[String]])
-    built_from_source_names = installed.reject { |f| f.any_installed_keg&.tab&.poured_from_bottle }
+    built_from_source_names = installed.reject { it.any_installed_keg&.tab&.poured_from_bottle }
                                        .flat_map(&:possible_names)
                                        .to_set
     formulae.each do |formula|
@@ -202,7 +202,7 @@ module InstalledDependents
     # Each pass keeps at least one more formula or is the last one.
     removable.length.times do
       names_to_keep = names_of_dependencies_to_keep(installed - removable, installed)
-      still_removable = removable.reject { |f| names_to_keep.intersect?(f.possible_names) }
+      still_removable = removable.reject { names_to_keep.intersect?(it.possible_names) }
       break if still_removable.length == removable.length
 
       removable = still_removable
@@ -267,7 +267,7 @@ module InstalledDependents
   # Check explicit uninstall targets even when another formula still requires them.
   sig { params(formulae: T::Array[Formula], dry_run: T::Boolean, removed_names: T::Array[String]).void }
   def prune_stale_dependencies(formulae, dry_run: false, removed_names: [])
-    declared_names = formulae.to_h { |f| [f.name, f.deps.map { |dep| Utils.name_from_full_name(dep.name) }] }
+    declared_names = formulae.to_h { [it.name, it.deps.map { |dep| Utils.name_from_full_name(dep.name) }] }
     declared_somewhere = Set.new
     receipt_name = ->(dep) { Utils.name_from_full_name(dep["full_name"]) if dep.is_a?(Hash) && dep["full_name"] }
     candidates = formulae.filter_map do |dependent|

@@ -85,7 +85,7 @@ module Homebrew
         aliases = tap.alias_reverse_table
                      .fetch("#{alias_prefix}#{package_name}", [])
                      .map { Utils.name_from_full_name(it) }
-        rename = Array(alias_update_pair(aliases, Version.new(version))).map { |a| tap.alias_dir/a }
+        rename = Array(alias_update_pair(aliases, Version.new(version))).map { tap.alias_dir/it }
         destination = rename.last
         if destination && (destination.exist? || destination.symlink? || !destinations.add?(destination))
           odie "Alias #{destination.basename} already exists or is proposed twice."

@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::Artifact::AppImage, :cask do
-  subject(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+  subject(:artifact) { cask.artifacts.find { it.is_a?(described_class) } }
 
   let(:install_options) { { adopt: false, force: false, auto_updates: false } }
   let(:cask) { Cask::CaskLoader.from_path(cask_path("with-appimage")) }

@@ -57,7 +57,7 @@ RSpec.describe MacOSVersion do
   end
 
   it "finds equivalent hash keys after caching comparisons" do
-    [version, big_sur_major].each { |v| v.compare(">=", v) }
+    [version, big_sur_major].each { it.compare(">=", it) }
     expect({ version => :installed }[big_sur_major]).to eq(:installed)
   end
 

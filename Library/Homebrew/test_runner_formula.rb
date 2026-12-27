@@ -45,7 +45,7 @@ class TestRunnerFormula
 
   sig { returns(T::Boolean) }
   def x86_64_only?
-    formula.requirements.any? { |r| r.is_a?(ArchRequirement) && (r.arch == :x86_64) }
+    formula.requirements.any? { it.is_a?(ArchRequirement) && (it.arch == :x86_64) }
   end
 
   sig { returns(T::Boolean) }
@@ -55,7 +55,7 @@ class TestRunnerFormula
 
   sig { returns(T::Boolean) }
   def arm64_only?
-    formula.requirements.any? { |r| r.is_a?(ArchRequirement) && (r.arch == :arm64) }
+    formula.requirements.any? { it.is_a?(ArchRequirement) && (it.arch == :arm64) }
   end
 
   sig { returns(T::Boolean) }

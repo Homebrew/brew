@@ -25,7 +25,7 @@ RSpec.describe Formatter do
     end
 
     it "produces matching column widths for two calls sharing the same min_width" do
-      many = (1..20).map { |i| "item#{i}" }
+      many = (1..20).map { "item#{it}" }
       few = %w[a b c]
       shared_min_width = (many + few).map(&:length).max || 0
 

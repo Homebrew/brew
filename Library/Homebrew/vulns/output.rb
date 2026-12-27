@@ -27,15 +27,15 @@ module Homebrew
           msg = "(#{skipped_packages} skipped - no supported source URL)"
           if list_skipped && results.skipped_formulae.any?
             io.puts "#{msg}:"
-            results.skipped_formulae.sort.each { |f| io.puts "  #{sanitize(f)}" }
+            results.skipped_formulae.sort.each { io.puts "  #{sanitize(it)}" }
           else
             io.puts msg
           end
         end
         io.puts
 
-        open = results.findings.select { |f| f.open.any? }
-        patched = results.findings.select { |f| f.patched.any? }
+        open = results.findings.select { it.open.any? }
+        patched = results.findings.select { it.patched.any? }
 
         if open.empty?
           io.puts patched.empty? ? "No vulnerabilities found." : "No open vulnerabilities found."
@@ -44,9 +44,9 @@ module Homebrew
         end
 
         total = 0
-        open.sort_by { |f| -f.open.map(&:severity_level).max }.each do |f|
+        open.sort_by { -it.open.map(&:severity_level).max }.each do |f|
           io.puts "#{sanitize(f.name)} (#{sanitize(f.version)})"
-          f.open.sort_by { |v| -v.severity_level }.each do |v|
+          f.open.sort_by { -it.severity_level }.each do |v|
             total += 1
             line = "  #{sanitize(v.id)} (#{colorize_severity(v.severity, v.severity_display)})"
             summary = v.summary
@@ -56,7 +56,7 @@ module Homebrew
             end
             io.puts line
             if v.fixed_versions.any?
-              fixed_versions = v.fixed_versions.map { |s| sanitize(s) }.join(", ")
+              fixed_versions = v.fixed_versions.map { sanitize(it) }.join(", ")
               io.puts "    Fixed in: #{fixed_versions}"
             end
           end
@@ -79,8 +79,8 @@ include_count: true)
               version:         f.version,
               tag:             f.tag,
               repo_url:        f.repo_url,
-              vulnerabilities: f.open.map { |v| vuln_json(v) },
-              patched:         f.patched.map { |v| vuln_json(v) },
+              vulnerabilities: f.open.map { vuln_json(it) },
+              patched:         f.patched.map { vuln_json(it) },
             }
           end,
           skipped_formulae:      results.skipped_formulae,
@@ -108,11 +108,11 @@ include_count: true)
       private_class_method def self.patched_summary(patched, io:)
         return if patched.empty?
 
-        total = patched.sum { |f| f.patched.size }
+        total = patched.sum { it.patched.size }
         io.puts
         io.puts "#{total} resolved by formula patches (not counted; pass --no-ignore-patches to include):"
         patched.sort_by(&:name).each do |f|
-          patched_versions = f.patched.map { |v| sanitize(v.id) }.join(", ")
+          patched_versions = f.patched.map { sanitize(it.id) }.join(", ")
           io.puts "  #{sanitize(f.name)}: #{patched_versions}"
         end
       end

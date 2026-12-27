@@ -101,7 +101,7 @@ module Homebrew
       if args.empty?
         Formula.installed
                .sort_by(&:name)
-               .reject { |f| Cleanup.skip_clean_formula?(f) }
+               .reject { Cleanup.skip_clean_formula?(it) }
                .each do |formula|
           # Don't `cleanup_unreferenced` here for each formula.
           # Instead, let it be run once `cleanup_cache` below.

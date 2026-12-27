@@ -17,7 +17,7 @@ module Cask
       def initialize(**options)
         ::Utils::Data.assert_valid_keys(options, *VALID_KEYS)
 
-        conflicts = options.transform_values { |v| Set.new(Kernel.Array(v)) }
+        conflicts = options.transform_values { Set.new(Kernel.Array(it)) }
         conflicts.default = Set.new
 
         super(conflicts)

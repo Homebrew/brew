@@ -126,7 +126,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
 
     let(:changed) { formula("changed", url: "https://brew.sh/changed-2.0.tar.gz") }
 
-    let(:installers) { [changed, added].map { |f| FormulaInstaller.new(f) } }
+    let(:installers) { [changed, added].map { FormulaInstaller.new(it) } }
 
     before do
       (changed.rack/"1.0_1").mkpath
@@ -1107,7 +1107,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         bottle_formula_prefix/"bin/helloworld",
         appdir/"Caffeine.app",
       ]).to match([be_a_file, be_a_file, be_a_directory])
-      expect([bottle_formula_prefix/"foo/test", HOMEBREW_PREFIX/"bin/helloworld"]).to all(satisfy { |p| !p.file? })
+      expect([bottle_formula_prefix/"foo/test", HOMEBREW_PREFIX/"bin/helloworld"]).to all(satisfy { !it.file? })
       expect([
         Tab.for_keg(source_formula_prefix).installed_on_request,
         Tab.for_keg(bottle_formula_prefix).installed_on_request,

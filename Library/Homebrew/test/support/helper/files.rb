@@ -12,9 +12,9 @@ module Test
         return [] unless File.exist?(TEST_TMPDIR)
 
         Find.find(TEST_TMPDIR)
-            .reject { |f| File.basename(f) == ".DS_Store" }
-            .reject { |f| TEST_DIRECTORIES.include?(Pathname(f)) }
-            .map { |f| f.sub(TEST_TMPDIR, "") }
+            .reject { File.basename(it) == ".DS_Store" }
+            .reject { TEST_DIRECTORIES.include?(Pathname(it)) }
+            .map { it.sub(TEST_TMPDIR, "") }
       end
     end
   end

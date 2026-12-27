@@ -267,7 +267,7 @@ module Homebrew
         return [] unless Bundle.cask_installed?
 
         casks.reject(&:pinned?)
-             .select { |c| c.outdated?(greedy: false) }
+             .select { it.outdated?(greedy: false) }
              .map(&:to_s)
       end
 

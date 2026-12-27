@@ -43,7 +43,7 @@ module Homebrew
           "id"         => id,
           "summary"    => summary,
           "details"    => adv.description,
-          "references" => adv.references.map { |u| { "type" => "WEB", "url" => u } },
+          "references" => adv.references.map { { "type" => "WEB", "url" => it } },
         }.compact)
       end
 

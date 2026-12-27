@@ -61,7 +61,7 @@ RSpec.describe Ignorable do
     it "runs the block's ensure blocks when the handler raises", :aggregate_failures do
       ensured = T.let(false, T::Boolean)
       expect do
-        described_class.hook_raise(on_ignorable: ->(e) { raise e }) do
+        described_class.hook_raise(on_ignorable: -> { raise it }) do
           raise_runtime_error
         ensure
           ensured = true

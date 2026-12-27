@@ -53,7 +53,7 @@ module Homebrew
         entry = @dists[distribution]
         return [] unless entry.is_a?(Hash)
 
-        Array(entry["advisories"]).filter_map { |a| build_advisory(a) if a.is_a?(Hash) }
+        Array(entry["advisories"]).filter_map { build_advisory(it) if it.is_a?(Hash) }
       end
 
       # CPANSA constraints: each `affected_versions` array entry is a
@@ -66,13 +66,13 @@ module Homebrew
       def self.range_status(advisory, version)
         target = Version.new(version.sub(/\Av/i, ""))
         affected = advisory.affected_versions.empty? ||
-                   advisory.affected_versions.any? { |c| satisfies?(target, c) }
-        bounds = advisory.fixed_versions.flat_map { |c| lower_bounds(c) }
+                   advisory.affected_versions.any? { satisfies?(target, it) }
+        bounds = advisory.fixed_versions.flat_map { lower_bounds(it) }
         if affected
-          fixed_in = bounds.select { |v| target < v }.min&.to_s
+          fixed_in = bounds.select { target < it }.min&.to_s
           Vulnerability::RangeStatus.new(state: :affected, fixed_in:).freeze
-        elsif advisory.fixed_versions.any? { |c| satisfies?(target, c) }
-          fixed_in = bounds.select { |v| target >= v }.max&.to_s
+        elsif advisory.fixed_versions.any? { satisfies?(target, it) }
+          fixed_in = bounds.select { target >= it }.max&.to_s
           Vulnerability::RangeStatus.new(state: :fixed, fixed_in:).freeze
         else
           Vulnerability::RangeStatus.new(state: :not_applicable, fixed_in: nil).freeze

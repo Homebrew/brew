@@ -61,7 +61,7 @@ module Homebrew
         HOMEBREW_PREFIX/"Caskroom",
       ]
       dirs.select(&:directory?)
-          .flat_map { |d| Pathname.glob("#{d}/**/.DS_Store") }
+          .flat_map { Pathname.glob("#{it}/**/.DS_Store") }
           .each do |dir|
             dir.unlink
           rescue Errno::EACCES

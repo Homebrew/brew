@@ -82,7 +82,7 @@ module Cask
           sample_keys = blocks.keys.shuffle.take(LANGUAGE_BLOCK_LIMIT)
           sample_names = ::Utils::Text.to_sentence(sample_keys.map { |lang| lang[0].to_s })
           ohai "Auditing a sample of available languages for #{cask}: #{sample_names}"
-          blocks.select { |k| sample_keys.include?(k) }
+          blocks.select { sample_keys.include?(it) }
         else
           blocks
         end

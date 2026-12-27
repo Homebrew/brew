@@ -22,7 +22,7 @@ RSpec.describe "Workflows" do
                .values
                .fetch(0)
                .fetch("steps")
-               .find { |s| s["id"] == step_id }
+               .find { it["id"] == step_id }
     raise "Missing workflow step #{step_id}" unless step
 
     step.fetch("run")

@@ -26,7 +26,7 @@ module UnpackStrategy
     def self.can_extract?(path)
       return true if path.magic_number.match?(/\A.{257}ustar/n)
 
-      return false unless [Bzip2, Gzip, Lzip, Xz, Zstd].any? { |s| s.can_extract?(path) }
+      return false unless [Bzip2, Gzip, Lzip, Xz, Zstd].any? { it.can_extract?(path) }
 
       # Check if `tar` can list the contents, then it can also extract it.
       stdout, _, status = system_command("tar", args: ["--list", "--file", path], print_stderr: false).to_a

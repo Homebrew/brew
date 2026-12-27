@@ -73,12 +73,12 @@ module OS
       def homebrew_extra_isystem_paths
         paths = []
         # Add paths for GCC headers when building against versioned glibc because we have to use -nostdinc.
-        if deps.any? { |d| d.name.match?(/^glibc@.+$/) }
+        if deps.any? { it.name.match?(/^glibc@.+$/) }
           gcc_include_dir = Utils.safe_popen_read(cc, "--print-file-name=include").chomp
           gcc_include_fixed_dir = Utils.safe_popen_read(cc, "--print-file-name=include-fixed").chomp
           paths << gcc_include_dir << gcc_include_fixed_dir
         end
-        paths.map { |p| ::Pathname.new(p) }
+        paths.map { ::Pathname.new(it) }
       end
 
       sig { params(formula: T.nilable(Formula)).returns(PATH) }

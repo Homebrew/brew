@@ -118,7 +118,7 @@ module Homebrew
           puts commands.join(", ")
         end
 
-        min_width = (formula_names + cask_tokens).map { |n| Tty.strip_ansi(pretty_uninstalled(n)).length }.max || 0
+        min_width = (formula_names + cask_tokens).map { Tty.strip_ansi(pretty_uninstalled(it)).length }.max || 0
         print_section(tap, "Formulae", formula_names, installed_formulae, min_width:) do |name|
           decorate_formula(tap, name, installed: installed_formula_names.include?(name))
         end

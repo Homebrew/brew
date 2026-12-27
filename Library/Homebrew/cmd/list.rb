@@ -297,7 +297,7 @@ module Homebrew
           names = if args.no_named?
             Formula.racks
           else
-            racks = args.named.map { |n| Formulary.to_rack(n) }
+            racks = args.named.map { Formulary.to_rack(it) }
             racks.select do |rack|
               Homebrew.failed = true unless rack.exist?
               rack.exist?
@@ -355,7 +355,7 @@ module Homebrew
       sig { params(path: T.any(String, Pathname, Keg)).void }
       def initialize(path)
         valid_lib_extensions = [".cps", ".dylib", ".pc"]
-        Pathname.new(path).children.sort_by { |p| p.to_s.downcase }.each do |pn|
+        Pathname.new(path).children.sort_by { it.to_s.downcase }.each do |pn|
           case pn.basename.to_s
           when "bin", "sbin"
             pn.find { |pnn| puts pnn unless pnn.directory? }

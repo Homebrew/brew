@@ -54,11 +54,11 @@ module Utils
         when Cask::Cask
           formula_deps = cask_or_formula.depends_on
                                         .formula
-                                        .map { |f| Formula[f] }
+                                        .map { Formula[it] }
           cask_names = cask_or_formula.depends_on.cask
         when Formula
           formula_deps = cask_or_formula.deps
-                                        .filter_map { |d| d.to_formula if !d.build? && !d.test? }
+                                        .filter_map { it.to_formula if !it.build? && !it.test? }
           cask_names = cask_or_formula.requirements.filter_map(&:cask)
         else
           T.absurd(cask_or_formula)

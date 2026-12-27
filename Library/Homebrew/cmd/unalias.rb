@@ -18,7 +18,7 @@ module Homebrew
       sig { override.void }
       def run
         Aliases.init
-        args.named.each { |a| Aliases.remove a }
+        args.named.each { Aliases.remove it }
       end
     end
   end

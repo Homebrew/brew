@@ -45,7 +45,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::ElectronBuilder do
   describe "::find_versions" do
     let(:match_data) do
       cached = {
-        matches: ["1.2.3"].to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.3"].to_h { [it, Version.new(it)] },
         regex:   nil,
         url:     http_url,
         cached:  true,

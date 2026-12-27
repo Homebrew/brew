@@ -23,7 +23,7 @@ module Utils
       def child_of?(parent, child)
         parent_pathname = Pathname(parent).expand_path
         child_pathname = Pathname(child).expand_path
-        child_pathname.ascend { |p| return true if p == parent_pathname }
+        child_pathname.ascend { return true if it == parent_pathname }
         false
       end
 

@@ -75,7 +75,7 @@ module Homebrew
                                           include_count: true)
         ohai "#{upgrade_verb} #{dependent_count} of upgraded #{formula_plural}:"
         puts_no_installed_dependents_check_disable_message_if_not_already!
-        puts Formatter.version_changes(upgradeable.map { |f| formula_version_change(f) }).join("\n")
+        puts Formatter.version_changes(upgradeable.map { formula_version_change(it) }).join("\n")
       end
 
       if !dry_run && dependent_installers.present?

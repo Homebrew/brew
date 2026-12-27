@@ -104,7 +104,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubLatest do
   describe "::find_versions" do
     let(:match_data) do
       base = {
-        matches: ["1.2.3"].to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.3"].to_h { [it, Version.new(it)] },
         regex:   Homebrew::Livecheck::Strategy::GithubReleases::DEFAULT_REGEX,
         url:     generated[:brew_rest][:url],
       }

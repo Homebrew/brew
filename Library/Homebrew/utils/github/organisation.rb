@@ -121,7 +121,7 @@ module GitHub
     end
 
     # Only raise errors if we didn't get any sponsorships.
-    raise API::Error, errors.map { |e| e["message"] }.join("\n") if sponsorships.blank? && errors.present?
+    raise API::Error, errors.map { it["message"] }.join("\n") if sponsorships.blank? && errors.present?
 
     sponsorships.filter_map do |sponsorship|
       next if sponsorship["isOneTimePayment"]

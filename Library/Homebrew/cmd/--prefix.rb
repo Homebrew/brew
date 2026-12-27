@@ -82,8 +82,8 @@ module Homebrew
           dirs.delete "var"
 
           arguments = dirs.sort + %w[-type f (]
-          arguments.concat UNBREWED_EXCLUDE_FILES.flat_map { |f| %W[! -name #{f}] }
-          arguments.concat UNBREWED_EXCLUDE_PATHS.flat_map { |d| %W[! -path #{d}] }
+          arguments.concat UNBREWED_EXCLUDE_FILES.flat_map { %W[! -name #{it}] }
+          arguments.concat UNBREWED_EXCLUDE_PATHS.flat_map { %W[! -path #{it}] }
           arguments.push ")"
 
           cd(HOMEBREW_PREFIX) { SystemCommand.safe_system("find", args: arguments) }

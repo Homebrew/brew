@@ -68,7 +68,7 @@ module RuboCop
                 # from a download `url`.
                 next if send_node.method?(:livecheck) || inside_livecheck_defined?(send_node)
                 # Skip string interpolations.
-                if send_node.ancestors.drop_while { |a| !a.begin_type? }.any? { |a| a.type?(:dstr, :regexp) }
+                if send_node.ancestors.drop_while { !it.begin_type? }.any? { it.type?(:dstr, :regexp) }
                   next
                 end
                 next if RuboCop::Cask::Constants::ON_SYSTEM_METHODS.include?(send_node.method_name)

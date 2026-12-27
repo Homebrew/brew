@@ -122,7 +122,7 @@ class Sandbox
 
   sig { params(controller: IO).void }
   def copy_pty_output(controller)
-    controller.each_char { |c| print(c) }
+    controller.each_char { print(it) }
   rescue Errno::EIO
     # Linux marks a PTY as an I/O error when its peer closes, so treat this as EOF:
     # https://github.com/torvalds/linux/blob/master/drivers/tty/pty.c

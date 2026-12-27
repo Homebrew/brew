@@ -345,7 +345,7 @@ RSpec.describe Homebrew::Style do
     let(:fake_shellcheck) { dir/"shellcheck" }
 
     let(:files) do
-      (1..3).map { |i| write_test_file(dir/"script#{i}.sh", "#!/bin/bash\n") }
+      (1..3).map { write_test_file(dir/"script#{it}.sh", "#!/bin/bash\n") }
     end
 
     let(:chunks) { log.read.lines }

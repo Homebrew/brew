@@ -75,7 +75,7 @@ RSpec.describe "Bash" do
             "cask"
           end
           (cache/"api/#{package_type}_names.txt")
-            .write((1..10_000).map { |i| format("item%05d\n", i) }.join)
+            .write((1..10_000).map { format("item%05d\n", it) }.join)
         end
 
         it "does not fall back to Ruby" do

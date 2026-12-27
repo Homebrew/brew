@@ -381,7 +381,7 @@ class TapFormulaAmbiguityError < RuntimeError
     @taps = T.let(loaders.filter_map(&:tap), T::Array[Tap])
 
     formulae = taps.map { |tap| "#{tap}/#{name}" }
-    formula_list = formulae.map { |f| "\n       * #{f}" }.join
+    formula_list = formulae.map { "\n       * #{it}" }.join
 
     super <<~EOS
       Formulae found in multiple taps:#{formula_list}
@@ -561,7 +561,7 @@ class FormulaConflictError < RuntimeError
   def message
     message = []
     message << "Cannot install #{formula.full_name} because conflicting formulae are installed."
-    message.concat conflicts.map { |c| conflict_message(c) } << ""
+    message.concat conflicts.map { conflict_message(it) } << ""
     conflict_names = conflicts.map(&:name) * " "
     message << <<~EOS
       To unlink the conflicting formulae, run:
@@ -710,7 +710,7 @@ class BuildError < RuntimeError
     return if issues.blank?
 
     puts "These open issues may also help:"
-    puts issues.map { |i| "#{i["title"]} #{i["html_url"]}" }.join("\n")
+    puts issues.map { "#{it["title"]} #{it["html_url"]}" }.join("\n")
   end
 end
 

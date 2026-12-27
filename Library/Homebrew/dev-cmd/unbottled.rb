@@ -137,7 +137,7 @@ module Homebrew
 
         if args.dependents?
           formula_dependents = {}
-          formulae = formulae.sort_by { |f| formula_dependents[f.name] = uses_hash[f.name]&.length || 0 }.reverse
+          formulae = formulae.sort_by { formula_dependents[it.name] = uses_hash[it.name]&.length || 0 }.reverse
         elsif use_all_formulae
           output_total(formulae)
           return
@@ -159,7 +159,7 @@ module Homebrew
       # Portable formulae are handled separately.
       sig { params(formulae: T::Array[Formula]).returns(T::Array[Formula]) }
       def bottle_candidates(formulae)
-        formulae.reject { |f| f.deprecated? || f.disabled? || PORTABLE_FORMULAE.include?(f.name) }
+        formulae.reject { it.deprecated? || it.disabled? || PORTABLE_FORMULAE.include?(it.name) }
       end
 
       sig { params(formulae: T::Array[Formula]).void }
@@ -225,7 +225,7 @@ module Homebrew
         requirements = formula.recursive_requirements
         if @bottle_tag.linux?
           return "requires macOS" if requirements.any?(MacOSRequirement)
-          if requirements.any? { |r| r.is_a?(ArchRequirement) && r.arch != @bottle_tag.arch }
+          if requirements.any? { it.is_a?(ArchRequirement) && it.arch != @bottle_tag.arch }
             return "doesn't support #{@bottle_tag.arch} Linux"
           end
         elsif requirements.any?(LinuxRequirement)

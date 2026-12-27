@@ -118,7 +118,7 @@ module Cask
 
       sig { override.returns(String) }
       def summarize
-        to_h.flat_map { |key, val| Array(val).map { |v| "#{key.inspect} => #{v.inspect}" } }.join(", ")
+        to_h.flat_map { |key, val| Array(val).map { "#{key.inspect} => #{it.inspect}" } }.join(", ")
       end
 
       sig { returns(T::Array[String]) }

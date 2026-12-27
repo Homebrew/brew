@@ -32,7 +32,7 @@ module Homebrew
       def update_matching_version_resources!(formula, version:, resource_versions: nil)
         resource_versions ||= {}
         formula.resources
-               .select { |r| r.livecheck.formula == :parent && resource_versions[r.name].blank? }
+               .select { it.livecheck.formula == :parent && resource_versions[it.name].blank? }
                .to_h { |resource| [resource.name, update_resource_block!(formula, resource, version)] }
       end
 

@@ -55,7 +55,7 @@ module Homebrew
         if (resource = status_evidence&.resource || hit.resource)
           eco[:resource] = resource
           eco[:resource_purl] = (status_evidence if status_evidence&.resource)&.key ||
-                                hit.evidence.find { |e| e.resource == resource }&.key
+                                hit.evidence.find { it.resource == resource }&.key
         end
 
         record = {
@@ -77,7 +77,7 @@ module Homebrew
             source:            "matched",
             strategy:          hit.strategy.to_s,
             confidence:        confidence_for(hit, status),
-            upstream_evidence: hit.evidence.map { |e| e.to_h.except(:advisory, :source_record).compact }.uniq,
+            upstream_evidence: hit.evidence.map { it.to_h.except(:advisory, :source_record).compact }.uniq,
           },
         }
 
@@ -89,7 +89,7 @@ module Homebrew
         record[:details] = vuln.details if vuln.details
         record[:severity] = vuln.severity_entries if vuln.severity_entries.any?
         if (refs = vuln.references).any?
-          record[:references] = refs.uniq { |r| [r["type"], URI::RFC2396_PARSER.unescape(r["url"].to_s)] }
+          record[:references] = refs.uniq { [it["type"], URI::RFC2396_PARSER.unescape(it["url"].to_s)] }
         end
 
         record

@@ -13,7 +13,7 @@ RSpec.describe OS::Mac::CLTSDKLocator do
     expect(locator.sdk_for(MacOSVersion.new("11"))).to eq(big_sur_sdk)
     expect(locator.sdk_for(MacOSVersion.new("12"))).to eq(monterey_sdk)
     expect { locator.sdk_for(MacOSVersion.new("13")) }
-      .to raise_error { |e| expect(e.class.name).to eq("OS::Mac::BaseSDKLocator::NoSDKError") }
+      .to raise_error { expect(it.class.name).to eq("OS::Mac::BaseSDKLocator::NoSDKError") }
   end
 
   describe "#sdk_if_applicable" do

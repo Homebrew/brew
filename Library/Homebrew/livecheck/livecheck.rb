@@ -113,7 +113,7 @@ module Homebrew
 
     sig { params(package: T.any(Formula, Cask::Cask, Resource), matches: T::Hash[String, Version]).returns(T.nilable(Version)) }
     def self.latest_match(package, matches)
-      latest = matches.values.max_by { |v| LivecheckVersion.create(package, v) }
+      latest = matches.values.max_by { LivecheckVersion.create(package, it) }
       Version.new(latest) if latest
     end
     private_class_method :latest_match

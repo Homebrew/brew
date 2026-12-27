@@ -70,7 +70,7 @@ RSpec.describe Keg do
 
     it "drops prefix strings outside every section" do
       patch_rpath "#{Keg::PREFIX_PLACEHOLDER}/lib"
-      file.open("ab") { |f| f.write("\x00#{dir}\x00") }
+      file.open("ab") { it.write("\x00#{dir}\x00") }
 
       expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil)).to be_empty
     end

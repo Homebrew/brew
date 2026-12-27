@@ -11,7 +11,7 @@ module Cask
         "_" => :underscores,
       }.freeze, T::Hash[String, Symbol])
 
-      divider_pattern = DIVIDERS.keys.map { |v| Regexp.quote(v) }.join("|")
+      divider_pattern = DIVIDERS.keys.map { Regexp.quote(it) }.join("|")
       DIVIDER_REGEX = /(?:#{divider_pattern})/
 
       MAJOR_MINOR_PATCH_REGEX = /^([^.,:]+)(?:.([^.,:]+)(?:.([^.,:]+))?)?/

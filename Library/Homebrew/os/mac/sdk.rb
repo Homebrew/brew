@@ -43,7 +43,7 @@ module OS
 
       sig { params(version: MacOSVersion).returns(SDK) }
       def sdk_for(version)
-        sdk = all_sdks.find { |s| s.version == version }
+        sdk = all_sdks.find { it.version == version }
         raise NoSDKError if sdk.nil?
 
         sdk

@@ -287,7 +287,7 @@ RSpec.describe SystemCommand do
 
     context "with default options" do
       it "echoes only STDERR" do
-        expected = [2, 4, 6].map { |i| "#{i}\n" }.join
+        expected = [2, 4, 6].map { "#{it}\n" }.join
         expect do
           described_class.run(command, **options)
         end.to output(expected).to_stderr
@@ -367,7 +367,7 @@ RSpec.describe SystemCommand do
       end
 
       it "echoes only STDOUT" do
-        expected = [1, 3, 5].map { |i| "#{i}\n" }.join
+        expected = [1, 3, 5].map { "#{it}\n" }.join
         expect do
           described_class.run(command, **options)
         end.to output(expected).to_stdout

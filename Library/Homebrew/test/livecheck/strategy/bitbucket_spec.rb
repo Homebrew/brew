@@ -109,7 +109,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Bitbucket do
   describe "::find_versions" do
     let(:match_data) do
       cached = {
-        matches: ["1.2.3", "1.2.2", "1.2.1"].to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.3", "1.2.2", "1.2.1"].to_h { [it, Version.new(it)] },
         regex:   generated[:downloads][:regex],
         url:     generated[:downloads][:url],
         cached:  true,

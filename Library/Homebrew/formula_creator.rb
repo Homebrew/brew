@@ -359,8 +359,8 @@ module Homebrew
       name_prefix = "#{name}@"
       CoreTap.instance
              .formula_names
-             .select { |f| f.start_with?(name_prefix) }
-             .max_by { |v| Gem::Version.new(v.sub(name_prefix, "")) } || "python"
+             .select { it.start_with?(name_prefix) }
+             .max_by { Gem::Version.new(it.sub(name_prefix, "")) } || "python"
     end
   end
 end

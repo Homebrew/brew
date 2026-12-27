@@ -271,7 +271,7 @@ module Homebrew
 
         reinstalled_casks = reinstall_casks(casks, fetched)
 
-        unavailable_errors.each { |e| ofail e }
+        unavailable_errors.each { ofail it }
 
         Install.finish_installation(
           formulae:      reinstalled_formulae,

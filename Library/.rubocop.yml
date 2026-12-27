@@ -142,6 +142,11 @@ Homebrew/NoUntypedKeywordRest:
   Exclude:
     - "Homebrew/test/**/*"
 
+Homebrew/OneLetterBlockParameter:
+  Description: "Use `it` instead of a one-letter parameter in single-line blocks."
+  Include:
+    - "Homebrew/**/*.rb"
+
 Homebrew/SimpleInterpolation:
   Enabled: true
 

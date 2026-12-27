@@ -50,7 +50,7 @@ RSpec.describe DependenciesHelpers do
 
       baz
 
-      [bar, foo].each { |f| stub_formula_loader(f) }
+      [bar, foo].each { stub_formula_loader(it) }
     end
 
     specify "keeps direct test dependencies after expanding a dependent" do

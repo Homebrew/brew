@@ -65,8 +65,8 @@ module OS
         old_rpath = file.rpath
         new_rpath = if old_rpath
           rpath = old_rpath.split(":")
-                           .map { |x| x.sub(old_prefix, new_prefix) }
-                           .select { |x| x.start_with?(new_prefix, "$ORIGIN") }
+                           .map { it.sub(old_prefix, new_prefix) }
+                           .select { it.start_with?(new_prefix, "$ORIGIN") }
 
           lib_path = "#{new_prefix}/lib"
           rpath << lib_path unless rpath.include? lib_path
@@ -106,8 +106,8 @@ module OS
           next if file.binary_executable? && skip_executables
 
           dylibs = file.dynamically_linked_libraries
-          results << :libcxx if dylibs.any? { |s| s.include? "libc++.so" }
-          results << :libstdcxx if dylibs.any? { |s| s.include? "libstdc++.so" }
+          results << :libcxx if dylibs.any? { it.include? "libc++.so" }
+          results << :libstdcxx if dylibs.any? { it.include? "libstdc++.so" }
         end
         results.to_a
       end

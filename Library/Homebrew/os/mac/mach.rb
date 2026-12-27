@@ -158,7 +158,7 @@ module MachOShim
 
   sig { returns(T::Array[Symbol]) }
   def archs
-    mach_data.map { |m| m.fetch :arch }
+    mach_data.map { it.fetch :arch }
   end
 
   sig { returns(Symbol) }
@@ -197,18 +197,18 @@ module MachOShim
 
   sig { returns(T::Boolean) }
   def dylib?
-    mach_data.any? { |m| m.fetch(:type) == :dylib }
+    mach_data.any? { it.fetch(:type) == :dylib }
   end
 
   sig { returns(T::Boolean) }
   def mach_o_executable?
-    mach_data.any? { |m| m.fetch(:type) == :executable }
+    mach_data.any? { it.fetch(:type) == :executable }
   end
 
   alias binary_executable? mach_o_executable?
 
   sig { returns(T::Boolean) }
   def mach_o_bundle?
-    mach_data.any? { |m| m.fetch(:type) == :bundle }
+    mach_data.any? { it.fetch(:type) == :bundle }
   end
 end

@@ -866,7 +866,7 @@ RSpec.describe Homebrew::Attestation do
         it "names the opt-out once" do
           aggregate_failures do
             expect { Utils::Attestation.check_attestation(fake_bottle, quiet: true) }
-              .to raise_error(CannotInstallFormulaError) { |e| expect(e.message.scan(opt_out)).to eq([opt_out]) }
+              .to raise_error(CannotInstallFormulaError) { expect(it.message.scan(opt_out)).to eq([opt_out]) }
           end
         end
       end

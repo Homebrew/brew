@@ -84,7 +84,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::PageMatch do
   describe "::find_versions" do
     let(:match_data) do
       base = {
-        matches: matches.to_h { |v| [v, Version.new(v)] },
+        matches: matches.to_h { [it, Version.new(it)] },
         regex:,
         url:     http_url,
       }

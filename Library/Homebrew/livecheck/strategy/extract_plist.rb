@@ -183,7 +183,7 @@ module Homebrew
               UnversionedCaskChecker.new(cask)
             end
 
-            unversioned_cask_checker.all_versions.transform_values { |v| Item.new(bundle_version: v) }
+            unversioned_cask_checker.all_versions.transform_values { Item.new(bundle_version: it) }
           end
           return match_data if items.blank?
 

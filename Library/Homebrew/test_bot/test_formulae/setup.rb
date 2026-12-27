@@ -23,7 +23,7 @@ module Homebrew
       sig { params(formula: Formula).returns(T::Boolean) }
       def downloads_using_homebrew_curl?(formula)
         [formula.stable, formula.head].compact.any? do |spec|
-          spec.using == :homebrew_curl || spec.resources.values.any? { |r| r.using == :homebrew_curl }
+          spec.using == :homebrew_curl || spec.resources.values.any? { it.using == :homebrew_curl }
         end
       end
 
@@ -37,7 +37,7 @@ module Homebrew
 
       sig { params(deps: T::Array[Dependency], reqs: T::Array[Requirement]).void }
       def install_mercurial_if_needed(deps, reqs)
-        return if (deps | reqs).none? { |d| d.name == "mercurial" && d.build? }
+        return if (deps | reqs).none? { it.name == "mercurial" && it.build? }
 
         test "brew", "install", "mercurial",
              env: { "HOMEBREW_DEVELOPER" => nil }
@@ -45,7 +45,7 @@ module Homebrew
 
       sig { params(deps: T::Array[Dependency], reqs: T::Array[Requirement]).void }
       def install_subversion_if_needed(deps, reqs)
-        return if (deps | reqs).none? { |d| d.name == "subversion" && d.build? }
+        return if (deps | reqs).none? { it.name == "subversion" && it.build? }
 
         test "brew", "install", "subversion",
              env: { "HOMEBREW_DEVELOPER" => nil }
@@ -91,7 +91,7 @@ module Homebrew
         end
 
         uninstallable_formulae.reject! do |name|
-          keep_formulae.any? { |f| @installed_formulae_deps[f].include?(name) }
+          keep_formulae.any? { @installed_formulae_deps[it].include?(name) }
         end
 
         return if uninstallable_formulae.blank?

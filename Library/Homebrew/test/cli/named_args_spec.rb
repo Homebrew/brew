@@ -315,7 +315,7 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
     test_each([[["foo"], ["1.0", "2.0"]], [[], []]]) do |args, versions|
       it "returns the installed keg versions for #{args.inspect}" do
-        expect(described_class.new(*args).to_kegs.map { |k| k.version.version.to_s }.sort).to eq(versions)
+        expect(described_class.new(*args).to_kegs.map { it.version.version.to_s }.sort).to eq(versions)
       end
     end
 
@@ -375,7 +375,7 @@ RSpec.describe Homebrew::CLI::NamedArgs do
     end
 
     it "resolves the default keg" do
-      expect(described_class.new("foo").to_default_kegs.map { |k| k.version.version.to_s }).to eq ["2.0"]
+      expect(described_class.new("foo").to_default_kegs.map { it.version.version.to_s }).to eq ["2.0"]
     end
 
     context "with kegs from different taps" do
@@ -425,7 +425,7 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
     it "resolves the latest kegs with #resolve_latest_keg" do
       latest_kegs = described_class.new("foo", "bar", "baz").to_latest_kegs
-      expect([latest_kegs.map(&:name), latest_kegs.map { |k| k.version.version.to_s }])
+      expect([latest_kegs.map(&:name), latest_kegs.map { it.version.version.to_s }])
         .to eq([["foo", "bar", "baz"], ["2.0", "1.0", "HEAD-2"]])
     end
 

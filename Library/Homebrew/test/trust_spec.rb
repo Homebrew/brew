@@ -280,7 +280,7 @@ RSpec.describe Homebrew::Trust, :trust_store do
   end
 
   it "does not lose entries when trusting concurrently" do
-    names = Array.new(10) { |i| "thirdparty/foo/formula#{i}" }
+    names = Array.new(10) { "thirdparty/foo/formula#{it}" }
 
     names.map do |name|
       Thread.new { described_class.trust!(:formula, name) }

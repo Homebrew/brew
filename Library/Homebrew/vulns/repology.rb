@@ -142,7 +142,7 @@ module Homebrew
         chosen = if contributions.one?
           contributions
         else
-          contributions.select { |c| c.fetch(:preferred) }
+          contributions.select { it.fetch(:preferred) }
         end
         chosen.fetch(0).fetch(:distros) if chosen.one?
       end

@@ -78,7 +78,7 @@ class Migrator
     keg_dirs = []
     keg_dirs += new_cellar.subdirs if new_cellar.exist?
     keg_dirs += old_cellar.subdirs
-    kegs = keg_dirs.map { |d| Keg.new(d) }
+    kegs = keg_dirs.map { Keg.new(it) }
     kegs.select { |keg| keg.linked? || keg.optlinked? }
   end
 
@@ -91,7 +91,7 @@ class Migrator
   # so we must update `INSTALL_RECEIPT`s.
   sig { void }
   def update_tabs
-    new_tabs = new_cellar.subdirs.map { |d| Keg.new(d).tab }
+    new_tabs = new_cellar.subdirs.map { Keg.new(it).tab }
     new_tabs.each do |tab|
       tab.source["path"] = formula.path.to_s if tab.source["path"]
       tab.write

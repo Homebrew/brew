@@ -135,12 +135,12 @@ module Homebrew
           require "bundle/brewfile"
           list += Homebrew::Bundle::Brewfile.read(file: brewfile_path(brewfile))
                                             .entries
-                                            .select { |e| e.type == :brew }
-                                            .map { |e| Formulary.resolve(e.name) }
+                                            .select { it.type == :brew }
+                                            .map { Formulary.resolve(it.name) }
         end
         list += args.named.to_resolved_formulae if args.named.any?
         list = installed_formulae if !args.brewfile && args.no_named?
-        list += list.flat_map { |f| f.recursive_dependencies.map(&:to_formula) } if args.deps?
+        list += list.flat_map { it.recursive_dependencies.map(&:to_formula) } if args.deps?
         list.uniq(&:full_name)
       end
 

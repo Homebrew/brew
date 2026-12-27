@@ -294,7 +294,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Git do
   describe "::find_versions" do
     let(:match_data) do
       base = {
-        matches: matches[:brew_regex].to_h { |v| [v, Version.new(v)] },
+        matches: matches[:brew_regex].to_h { [it, Version.new(it)] },
         regex:   regexes[:brew],
         url:     git_url,
       }
@@ -303,7 +303,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Git do
       {
         fetched:               base.merge({ content: content[:normal] }),
         fetched_default_regex: {
-          matches: matches[:default].to_h { |v| [v, Version.new(v)] },
+          matches: matches[:default].to_h { [it, Version.new(it)] },
           regex:   nil,
           url:     git_url,
           content: content[:normal],

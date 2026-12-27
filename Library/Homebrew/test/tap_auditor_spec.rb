@@ -137,7 +137,7 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       it "suggests final target", :aggregate_failures do
         expect(problems.count).to eq(2)
 
-        chained_problem = problems.find { |p| p[:message].include?("chained renames") }
+        chained_problem = problems.find { it[:message].include?("chained renames") }
         expect(chained_problem[:message]).to eq(
           <<~EOS,
             cask_renames.json contains chained renames that should be collapsed.
@@ -147,7 +147,7 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
           EOS
         )
 
-        conflict_problem = problems.find { |p| p[:message].include?("conflict") }
+        conflict_problem = problems.find { it[:message].include?("conflict") }
         expect(conflict_problem[:message]).to eq(
           <<~EOS,
             cask_renames.json contains old names that conflict with existing casks in the homebrew/foo tap.
@@ -202,7 +202,7 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       end
 
       it "passes validation" do
-        rename_problems = problems.select { |p| p[:message].include?("cask_renames") }
+        rename_problems = problems.select { it[:message].include?("cask_renames") }
         expect(rename_problems).to be_empty
       end
     end
@@ -261,7 +261,7 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       end
 
       it "passes validation" do
-        rename_problems = problems.select { |p| p[:message].include?("formula_renames") }
+        rename_problems = problems.select { it[:message].include?("formula_renames") }
         expect(rename_problems).to be_empty
       end
     end

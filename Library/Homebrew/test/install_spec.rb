@@ -154,7 +154,7 @@ RSpec.describe Homebrew::Install do
          :aggregate_failures do
         good_formula = formula("good-bottle", url: "foo-1.0")
         FormulaInstaller.fetched.merge([bad_formula, good_formula])
-        installers = [bad_formula, good_formula].map { |f| instance_double(FormulaInstaller, formula: f) }
+        installers = [bad_formula, good_formula].map { instance_double(FormulaInstaller, formula: it) }
         expect(described_class.reject_failed_downloads(installers, download_queue:)).to eq([installers.last])
         expect(FormulaInstaller.fetched).to contain_exactly(good_formula)
       end

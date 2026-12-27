@@ -205,13 +205,13 @@ module UnpackStrategy
 
   sig { params(extension: String).returns(T.nilable(UnpackStrategyType)) }
   def self.from_extension(extension)
-    strategies.sort_by { |s| -(s.extensions.map(&:length).max || 0) }
-              .find { |s| extension.end_with?(*s.extensions) }
+    strategies.sort_by { -(it.extensions.map(&:length).max || 0) }
+              .find { extension.end_with?(*it.extensions) }
   end
 
   sig { params(path: Path).returns(T.nilable(UnpackStrategyType)) }
   def self.from_magic(path)
-    strategies.find { |s| s.can_extract?(path) }
+    strategies.find { it.can_extract?(path) }
   end
 
   sig {
@@ -226,7 +226,7 @@ module UnpackStrategy
     if prioritize_extension && path.extname.present?
       strategy ||= from_extension(path.extname)
 
-      strategy ||= strategies.find { |s| (s < Directory || s == Fossil) && s.can_extract?(path) }
+      strategy ||= strategies.find { (it < Directory || it == Fossil) && it.can_extract?(path) }
     else
       strategy ||= from_magic(path)
       strategy ||= from_extension(path.extname)

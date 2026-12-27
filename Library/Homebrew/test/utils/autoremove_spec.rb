@@ -191,7 +191,7 @@ RSpec.describe Utils::Autoremove do
     end
 
     specify "without an install receipt" do
-      formulae.each { |f| allow(f).to receive(:any_installed_keg).and_return(instance_double(Keg, tab: Tab.empty)) }
+      formulae.each { allow(it).to receive(:any_installed_keg).and_return(instance_double(Keg, tab: Tab.empty)) }
       allow(Formulary).to receive(:factory).with("three", { warn: false }).and_return(formula_is_build_dep)
 
       expect(described_class.unused_formulae_with_no_formula_dependents(formulae))

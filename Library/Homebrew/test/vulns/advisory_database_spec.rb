@@ -76,9 +76,9 @@ RSpec.describe Homebrew::Vulns::AdvisoryDatabase do
        :aggregate_failures do
       status = corpus.status_for("unzip", "6.0_29")
 
-      expect(status["open"].map { |e| e["id"] }).to eq ["BREW-unzip-CVE-2021-4217"]
+      expect(status["open"].map { it["id"] }).to eq ["BREW-unzip-CVE-2021-4217"]
       expect(status["open"].first["upstream"]).to eq ["CVE-2021-4217"]
-      expect(status["patched"].map { |e| e["id"] }).to eq ["BREW-unzip-CVE-2014-8139"]
+      expect(status["patched"].map { it["id"] }).to eq ["BREW-unzip-CVE-2014-8139"]
       expect(status["patched"].first["severity"]).to eq "critical"
       expect(status["patched"].first["fixed_in"]).to eq "6.0_29"
       expect(status["fixed_count"]).to eq 1
@@ -86,7 +86,7 @@ RSpec.describe Homebrew::Vulns::AdvisoryDatabase do
 
     it "counts a patch record whose fixed boundary is above pkg_version as open" do
       status = corpus.status_for("unzip", "6.0_28")
-      expect([status["open"].map { |e| e["id"] }, status["patched"]])
+      expect([status["open"].map { it["id"] }, status["patched"]])
         .to match([contain_exactly("BREW-unzip-CVE-2014-8139", "BREW-unzip-CVE-2021-4217"), []])
     end
 

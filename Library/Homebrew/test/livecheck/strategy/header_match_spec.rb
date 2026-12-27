@@ -204,7 +204,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
     end
     let(:match_data) do
       base = {
-        matches: matches[:location].to_h { |v| [v, Version.new(v)] },
+        matches: matches[:location].to_h { [it, Version.new(it)] },
         regex:   nil,
         url:     http_url,
       }

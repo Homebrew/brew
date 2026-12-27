@@ -120,7 +120,7 @@ module Homebrew
       sig { params(relative_paths: T.any(String, T::Array[String])).void }
       def find_relative_paths(*relative_paths)
         @found = [HOMEBREW_PREFIX, "/usr/local"].uniq.reduce([]) do |found, prefix|
-          found + relative_paths.map { |f| File.join(prefix, f) }.select { |f| File.exist? f }
+          found + relative_paths.map { File.join(prefix, it) }.select { File.exist? it }
         end
       end
 
@@ -386,7 +386,7 @@ module Homebrew
 
         files = Dir.chdir(dir) do
           (Dir.glob(pattern) - Dir.glob(allow_list))
-            .select { |f| File.file?(f) && !File.symlink?(f) }
+            .select { File.file?(it) && !File.symlink?(it) }
             .map do |f|
               f.sub!(%r{/.*}, "/*") unless @verbose
               File.join(dir, f)
@@ -1245,7 +1245,7 @@ module Homebrew
           (f.deprecated? || f.disabled?) &&
             f.installed_kegs.none? { |keg| keg.name == f.name && keg.deleted_formula? }
         end
-        deprecated_or_disabled.reject! { |f| removed_automatically?(f.possible_names) }
+        deprecated_or_disabled.reject! { removed_automatically?(it.possible_names) }
         return if deprecated_or_disabled.empty?
 
         installed_dependency_names = installed_formula_dependency_names(installed_formulae)
@@ -1393,7 +1393,7 @@ module Homebrew
         return if formula_unavailable_exceptions.empty?
 
         Finding.new(
-          append_indented_list(formula_unavailable_exceptions.map { |s| "#{s}\n" }, <<~EOS),
+          append_indented_list(formula_unavailable_exceptions.map { "#{it}\n" }, <<~EOS),
             Some installed formulae are not readable:
           EOS
           affects: formula_unavailable_exceptions,
@@ -1460,7 +1460,7 @@ module Homebrew
 
       sig { returns(T.nilable(Finding)) }
       def check_for_external_cmd_name_conflict
-        cmds = Commands.tap_cmd_directories.flat_map { |p| Dir["#{p}/brew-*"] }.uniq
+        cmds = Commands.tap_cmd_directories.flat_map { Dir["#{it}/brew-*"] }.uniq
         cmds = cmds.select { |cmd| File.file?(cmd) && File.executable?(cmd) }
         cmd_map = {}
         cmds.each do |cmd|
@@ -1643,7 +1643,7 @@ module Homebrew
 
       sig { returns(T.nilable(Finding)) }
       def check_deprecated_cask_taps
-        tapped_caskroom_taps = ::Tap.select { |t| t.user == "caskroom" || t.name == "phinze/cask" }
+        tapped_caskroom_taps = ::Tap.select { it.user == "caskroom" || it.name == "phinze/cask" }
                                     .map(&:name)
         return if tapped_caskroom_taps.empty?
 
@@ -1845,13 +1845,13 @@ module Homebrew
 
         core_formula_names = CoreTap.instance.formula_names
         shadowed_formula_full_names = non_core_taps.flat_map do |tap|
-          tap_formula_names = tap.formula_names.map { |s| s.delete_prefix("#{tap.name}/") }
-          (core_formula_names & tap_formula_names).map { |f| "#{tap.name}/#{f}" }
+          tap_formula_names = tap.formula_names.map { it.delete_prefix("#{tap.name}/") }
+          (core_formula_names & tap_formula_names).map { "#{tap.name}/#{it}" }
         end.compact.sort
         return if shadowed_formula_full_names.empty?
 
         installed_formula_tap_names = Formula.installed.filter_map(&:tap).uniq.reject(&:official?).map(&:name)
-        shadowed_formula_tap_names = shadowed_formula_full_names.filter_map { |s| Utils.tap_from_full_name(s) }.uniq
+        shadowed_formula_tap_names = shadowed_formula_full_names.filter_map { Utils.tap_from_full_name(it) }.uniq
         unused_shadowed_formula_tap_names = (shadowed_formula_tap_names - installed_formula_tap_names).sort
 
         remediation = if unused_shadowed_formula_tap_names.empty?
@@ -1880,13 +1880,13 @@ module Homebrew
 
         core_cask_names = CoreCaskTap.instance.cask_tokens
         shadowed_cask_full_names = non_core_taps.flat_map do |tap|
-          tap_cask_names = tap.cask_tokens.map { |s| s.delete_prefix("#{tap.name}/") }
-          (core_cask_names & tap_cask_names).map { |f| "#{tap.name}/#{f}" }
+          tap_cask_names = tap.cask_tokens.map { it.delete_prefix("#{tap.name}/") }
+          (core_cask_names & tap_cask_names).map { "#{tap.name}/#{it}" }
         end.compact.sort
         return if shadowed_cask_full_names.empty?
 
         installed_cask_tap_names = Cask::Caskroom.casks.filter_map(&:tap).uniq.reject(&:official?).map(&:name)
-        shadowed_cask_tap_names = shadowed_cask_full_names.filter_map { |s| Utils.tap_from_full_name(s) }.uniq
+        shadowed_cask_tap_names = shadowed_cask_full_names.filter_map { Utils.tap_from_full_name(it) }.uniq
         unused_shadowed_cask_tap_names = (shadowed_cask_tap_names - installed_cask_tap_names).sort
 
         remediation = if unused_shadowed_cask_tap_names.empty?

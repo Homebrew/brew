@@ -437,7 +437,7 @@ RSpec.describe Cask::Caskroom do
       end
 
       it "treats the artifacts as equivalent" do
-        artifacts = Array.new(8) { |i| { "font" => ["Font#{i}.ttf"] } }
+        artifacts = Array.new(8) { { "font" => ["Font#{it}.ttf"] } }
         write_receipt(token, artifacts)
 
         described_class.migrate_caskfile_to_json(caskfile)

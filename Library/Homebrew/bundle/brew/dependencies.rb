@@ -42,8 +42,8 @@ module Homebrew
           sorted = topo.tsort_with_cycles do |cycles|
             cyclic = cycles.flatten
                            .filter_map { |name| @formulae_by_full_name[name] || @formulae_by_name[name] }
-                           .uniq { |f| f[:full_name] }
-                           .map { |f| f[:full_name] }
+                           .uniq { it[:full_name] }
+                           .map { it[:full_name] }
             warning = <<~EOS
               Formulae dependency graph sorting found a circular dependency:
                 #{cyclic.join(", ")}
@@ -65,7 +65,7 @@ module Homebrew
           end
 
           @formulae = sorted.filter_map { |name| @formulae_by_full_name[name] || @formulae_by_name[name] }
-                            .uniq { |f| f[:full_name] }
+                            .uniq { it[:full_name] }
         end
       end
 

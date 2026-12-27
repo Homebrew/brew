@@ -10,7 +10,7 @@ RSpec.describe Cask::Artifact::Symlinked, :cask do
       cask
     end
 
-    let(:binary_artifact) { cask.artifacts.find { |a| a.is_a?(Cask::Artifact::Binary) } }
+    let(:binary_artifact) { cask.artifacts.find { it.is_a?(Cask::Artifact::Binary) } }
     let(:binarydir) { cask.config.binarydir }
     let(:target_path) { binarydir.join("binary") }
 

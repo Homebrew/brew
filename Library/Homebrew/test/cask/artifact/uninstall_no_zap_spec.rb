@@ -5,7 +5,7 @@ RSpec.describe Cask::Artifact::Zap, :cask do
   let(:cask) { Cask::CaskLoader.from_path(cask_path("with-installable")) }
 
   let(:zap_artifact) do
-    cask.artifacts.find { |a| a.is_a?(described_class) }
+    cask.artifacts.find { it.is_a?(described_class) }
   end
 
   describe "#uninstall_phase" do

@@ -15,7 +15,7 @@ module Homebrew
           trusted_formulae = Homebrew::Trust.trusted_entries(:formula)
           requested_formula.map do |f|
             brewline = if describe && f[:desc].present?
-              f[:desc].split("\n").map { |s| "# #{s}\n" }.join
+              f[:desc].split("\n").map { "# #{it}\n" }.join
             else
               ""
             end
@@ -75,7 +75,7 @@ module Homebrew
             args << "HEAD" if version.start_with?("HEAD")
             installed_on_request = tab.installed_on_request if tab.installed_on_request_present?
             runtime_dependencies = if (runtime_deps = tab.runtime_dependencies)
-              T.cast(runtime_deps, T::Array[T::Hash[String, T.untyped]]).filter_map { |d| d["full_name"] }
+              T.cast(runtime_deps, T::Array[T::Hash[String, T.untyped]]).filter_map { it["full_name"] }
             end
           end
 

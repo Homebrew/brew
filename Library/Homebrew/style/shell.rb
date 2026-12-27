@@ -35,7 +35,7 @@ module Homebrew
         # NOTE: We use short flags for compatibility.
         patch_command = %w[patch -g 0 -f -d / -p0]
         patches = shellcheck_chunks(shellcheck_path, files, ["--format=diff", *args]).map(&:stdout).join
-        Utils.safe_popen_write(*patch_command) { |p| p.write(patches) } if patches.present?
+        Utils.safe_popen_write(*patch_command) { it.write(patches) } if patches.present?
       end
 
       case output_type
@@ -54,7 +54,7 @@ module Homebrew
 
         # Convert to same format as RuboCop offenses.
         severity_hash = { "style" => "refactor", "info" => "convention" }
-        json.group_by { |v| v["file"] }
+        json.group_by { it["file"] }
             .map do |k, v|
           {
             "path"     => k,

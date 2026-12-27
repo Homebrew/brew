@@ -33,7 +33,7 @@ module Homebrew
         return unless file.file?
 
         data = JSON.parse(file.read)
-        src = Array(data["packages"]).find { |p| p["SPDXID"].to_s.match?(SBOM_SRC_SPDXID) }
+        src = Array(data["packages"]).find { it["SPDXID"].to_s.match?(SBOM_SRC_SPDXID) }
         return if src.nil?
 
         url = src["downloadLocation"]
@@ -50,9 +50,9 @@ module Homebrew
       sig { params(serialized_patches: T::Array[T::Hash[String, T.untyped]]).returns(T::Array[String]) }
       def self.resolved_ids(serialized_patches)
         serialized_patches
-          .flat_map { |p| Array(p["resolves"]) }
-          .select { |r| r.is_a?(Hash) && r["type"] == "security" }
-          .map { |r| r["id"].to_s }
+          .flat_map { Array(it["resolves"]) }
+          .select { it.is_a?(Hash) && it["type"] == "security" }
+          .map { it["id"].to_s }
           .uniq
       end
 
@@ -87,7 +87,7 @@ module Homebrew
 
         sig { returns(T::Boolean) }
         def any_open?
-          findings.any? { |f| f.open.any? }
+          findings.any? { it.open.any? }
         end
       end
 
@@ -139,13 +139,13 @@ module Homebrew
 
       sig { returns(Results) }
       def scan
-        queryable, skipped_formulae = @formulae.partition { |f| target_for(f) }
+        queryable, skipped_formulae = @formulae.partition { target_for(it) }
         skipped_formulae = skipped_formulae.map(&:full_name)
-        outdated_without_sbom = queryable.select { |f| stale_target?(f) }.map(&:full_name)
+        outdated_without_sbom = queryable.select { stale_target?(it) }.map(&:full_name)
         return Results.new(findings: [], checked: 0, skipped_formulae:, outdated_without_sbom:) if queryable.empty?
 
-        targets = queryable.filter_map { |f| target_for(f) }
-        batch = OSV.query_batch(targets.map { |t| { ecosystem: "GIT", name: t.repo_url, version: t.tag } })
+        targets = queryable.filter_map { target_for(it) }
+        batch = OSV.query_batch(targets.map { { ecosystem: "GIT", name: it.repo_url, version: it.tag } })
 
         findings = queryable.each_with_index.filter_map do |formula, index|
           target = targets.fetch(index)
@@ -153,23 +153,23 @@ module Homebrew
           next if ids.empty?
 
           vulns = fetch_vulnerabilities(ids)
-                  .select { |v| v.affects_version?(target.tag) }
-                  .select { |v| v.severity_level >= @min_severity_level }
+                  .select { it.affects_version?(target.tag) }
+                  .select { it.severity_level >= @min_severity_level }
           case @fix_type
           when :released
-            vulns = vulns.select { |v| v.released_fix_available?(target.tag, target.repo_url) }
+            vulns = vulns.select { it.released_fix_available?(target.tag, target.repo_url) }
           when :patch
-            vulns = vulns.select { |v| v.patch_fix_available?(target.tag, target.repo_url) }
+            vulns = vulns.select { it.patch_fix_available?(target.tag, target.repo_url) }
           when :any
-            vulns = vulns.select { |v| v.fix_available?(target.tag, target.repo_url) }
+            vulns = vulns.select { it.fix_available?(target.tag, target.repo_url) }
           when :none
-            vulns = vulns.reject { |v| v.fix_available?(target.tag, target.repo_url) }
+            vulns = vulns.reject { it.fix_available?(target.tag, target.repo_url) }
           when :unreleased
-            vulns = vulns.reject { |v| v.released_fix_available?(target.tag, target.repo_url) }
+            vulns = vulns.reject { it.released_fix_available?(target.tag, target.repo_url) }
           end
           # The current recipe can pin a different commit even at the installed version.
           if target.from_installed_sbom || formula.any_installed_prefix.nil?
-            vulns.reject! { |v| fixed_in_release?(v, target) }
+            vulns.reject! { fixed_in_release?(it, target) }
           end
           next if vulns.empty?
 
@@ -270,7 +270,7 @@ module Homebrew
         records = ids.each_slice(MAX_VULN_FETCH_THREADS).flat_map do |slice|
           slice
             .map { |v| Thread.new { OSV.vulnerability(v.fetch("id")) } }
-            .map { |t| T.cast(t.value, T::Hash[String, T.untyped]) }
+            .map { T.cast(it.value, T::Hash[String, T.untyped]) }
         end
         Vulnerability.from_osv_list(records)
       end

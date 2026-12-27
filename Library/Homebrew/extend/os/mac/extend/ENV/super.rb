@@ -30,7 +30,7 @@ module OS
         %W[
           /usr/lib/pkgconfig
           #{HOMEBREW_LIBRARY}/Homebrew/os/mac/pkgconfig/#{MacOS.version}
-        ].map { |p| ::Pathname.new(p) }
+        ].map { ::Pathname.new(it) }
       end
 
       sig { returns(T::Array[::Pathname]) }
@@ -38,7 +38,7 @@ module OS
         paths = []
         paths << "#{self["HOMEBREW_SDKROOT"]}/usr/include/apache2" if MacOS::Xcode.without_clt?
         paths << "#{self["HOMEBREW_SDKROOT"]}/System/Library/Frameworks/OpenGL.framework/Versions/Current/Headers"
-        paths.map { |p| ::Pathname.new(p) }
+        paths.map { ::Pathname.new(it) }
       end
 
       sig { returns(T::Array[::Pathname]) }
@@ -49,7 +49,7 @@ module OS
           paths << Utils::Path.formula_opt_lib("llvm")
         end
         paths << "#{self["HOMEBREW_SDKROOT"]}/System/Library/Frameworks/OpenGL.framework/Versions/Current/Libraries"
-        paths.map { |p| ::Pathname.new(p) }
+        paths.map { ::Pathname.new(it) }
       end
 
       sig { returns(T::Array[::Pathname]) }
@@ -57,21 +57,21 @@ module OS
         paths = []
         paths << "#{self["HOMEBREW_SDKROOT"]}/usr/include/apache2" if MacOS::Xcode.without_clt?
         paths << "#{self["HOMEBREW_SDKROOT"]}/System/Library/Frameworks/OpenGL.framework/Versions/Current/Headers"
-        paths.map { |p| ::Pathname.new(p) }
+        paths.map { ::Pathname.new(it) }
       end
 
       sig { returns(T::Array[::Pathname]) }
       def homebrew_extra_cmake_library_paths
         %W[
           #{self["HOMEBREW_SDKROOT"]}/System/Library/Frameworks/OpenGL.framework/Versions/Current/Libraries
-        ].map { |p| ::Pathname.new(p) }
+        ].map { ::Pathname.new(it) }
       end
 
       sig { returns(T::Array[::Pathname]) }
       def homebrew_extra_cmake_frameworks_paths
         paths = []
         paths << "#{self["HOMEBREW_SDKROOT"]}/System/Library/Frameworks" if MacOS::Xcode.without_clt?
-        paths.map { |p| ::Pathname.new(p) }
+        paths.map { ::Pathname.new(it) }
       end
 
       sig { returns(String) }
@@ -116,7 +116,7 @@ module OS
         # This is a workaround for the missing `m4` in Xcode CLT 15.3, which was
         # reported in FB13679972. Apple has fixed this in Xcode CLT 16.0.
         # See https://github.com/Homebrew/homebrew-core/issues/165388
-        if deps.none? { |d| d.name == "m4" } &&
+        if deps.none? { it.name == "m4" } &&
            MacOS.active_developer_dir == MacOS::CLT::PKG_PATH &&
            !File.exist?("#{MacOS::CLT::PKG_PATH}/usr/bin/m4") &&
            (gm4 = ::DevelopmentTools.locate("gm4").to_s).present?

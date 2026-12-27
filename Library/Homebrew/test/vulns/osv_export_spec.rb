@@ -622,7 +622,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       end
 
       it "writes one file per pair", :aggregate_failures do
-        expect(written.map { |p| File.basename(p) }.sort).to eq [
+        expect(written.map { File.basename(it) }.sort).to eq [
           "BREW-libquicktime-CVE-2016-2399.json",
           "BREW-libquicktime-CVE-2017-9122.json",
           "BREW-nvi-CVE-2015-2305.json",
@@ -711,7 +711,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
 
         dir = mktmpdir.to_s
         written = described_class.run([[a, shared], [b, shared]], dir, now: report_time)
-        expect(written.map { |p| File.basename(p) }.sort)
+        expect(written.map { File.basename(it) }.sort)
           .to eq ["BREW-a-CVE-2024-9999.json", "BREW-b-CVE-2024-9999.json"]
       end
     end
@@ -835,7 +835,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         dir = mktmpdir.to_s
         seed(dir, nvi)
         path = "#{dir}/BREW-nvi-CVE-2015-2305.json"
-        legacy = JSON.parse(File.read(path)).tap { |h| h.delete("published") }
+        legacy = JSON.parse(File.read(path)).tap { it.delete("published") }
         File.write(path, "#{JSON.pretty_generate(legacy)}\n")
 
         described_class.run([[nvi, nvi.serialized_patches]], dir, now: report_time)

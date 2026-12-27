@@ -153,7 +153,7 @@ RSpec.describe Utils::Analytics::API do
         if url.include?("/search/issues?")
           { "total_count" => 200, "incomplete_results" => false }
         else
-          Array.new(100) { |i| { "number" => i, "created_at" => "2026-10-23T12:00:00Z" } }
+          Array.new(100) { { "number" => it, "created_at" => "2026-10-23T12:00:00Z" } }
         end
       end
     end
@@ -170,7 +170,7 @@ RSpec.describe Utils::Analytics::API do
       cache.dirname.mkpath
       cache.write(JSON.generate({ "pull_requests_opened" => 100, "issues_opened" => 20,
                                   "github_fetched_at" => "2026-10-23T02:00:00Z" }))
-      page = Array.new(100) { |i| { "number" => i, "created_at" => "2026-10-23T12:00:00Z" } }
+      page = Array.new(100) { { "number" => it, "created_at" => "2026-10-23T12:00:00Z" } }
       allow(GitHub::API).to receive(:open_rest).with(%r{/repos/Homebrew/brew/issues\?})
                                                .and_return(page, [page.last])
     end

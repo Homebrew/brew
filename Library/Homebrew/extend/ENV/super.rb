@@ -89,10 +89,10 @@ module Superenv
   sig { returns(T::Array[Pathname]) }
   def homebrew_extra_paths
     # Reverse sort by version so that we prefer the newest when there are multiple.
-    deps.select { |d| d.name.match? Version.formula_optionally_versioned_regex(:python) }
+    deps.select { it.name.match? Version.formula_optionally_versioned_regex(:python) }
         .sort_by(&:version)
         .reverse
-        .map { |d| d.opt_libexec/"bin" }
+        .map { it.opt_libexec/"bin" }
   end
 
   sig { returns(T::Array[Pathname]) }

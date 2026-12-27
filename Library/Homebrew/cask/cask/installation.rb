@@ -7,8 +7,8 @@ module Cask
     def timestamped_versions(caskroom_path: self.caskroom_path)
       pattern = metadata_timestamped_path(version: "*", timestamp: "*", caskroom_path:).to_s
       Pathname.glob(pattern)
-              .map { |p| p.relative_path_from(p.parent.parent) }
-              .map { |p| [p.dirname.to_s, p.basename.to_s] }
+              .map { it.relative_path_from(it.parent.parent) }
+              .map { [it.dirname.to_s, it.basename.to_s] }
               .sort_by(&:last) # sort by timestamp
     end
 

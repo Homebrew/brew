@@ -80,7 +80,7 @@ module Utils
       when String
         args << "--header" << header
       when Array
-        header.each { |h| args << "--header" << h.strip }
+        header.each { args << "--header" << it.strip }
       end
 
       if show_output != true

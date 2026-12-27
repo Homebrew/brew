@@ -3359,6 +3359,37 @@ RuboCop::Cop::Style::IpAddresses::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Style::ItAssignment::MSG = T.let(T.unsafe(nil), String)
 
+class RuboCop::Cop::Style::ItBlockParameter < ::RuboCop::Cop::Base
+  include ::RuboCop::Cop::ConfigurableEnforcedStyle
+  extend ::RuboCop::Cop::TargetRubyVersion
+  extend ::RuboCop::Cop::AutoCorrector
+
+  def on_block(node); end
+  def on_itblock(node); end
+  def on_new_investigation; end
+  def on_numblock(node); end
+
+  private
+
+  def block_variables(body, block_argument_name); end
+  def find_block_variables(node, block_argument_name); end
+  def inner_block_ranges(body); end
+  def it_argument_in_scope?(node, scope); end
+  def it_variable_definitions; end
+  def it_variable_in_scope?(node); end
+  def keep_parameter_name?(body, block_arg_name); end
+  def nearest_scope(node); end
+  def reassigned?(body, block_argument_name); end
+  def replace_with_it(corrector, variable); end
+  def used_within_inner_block?(body, block_argument_name); end
+  def variable_definitions(node); end
+  def visible_in_block?(definition, node); end
+
+  class << self
+    def autocorrect_incompatible_with; end
+  end
+end
+
 RuboCop::Cop::Style::ItBlockParameter::MSG_AVOID_IT_PARAMETER = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Style::ItBlockParameter::MSG_AVOID_IT_PARAMETER_MULTILINE = T.let(T.unsafe(nil), String)
@@ -4188,6 +4219,14 @@ RuboCop::Cop::SurroundingSpace::NO_SPACE_COMMAND = T.let(T.unsafe(nil), String)
 RuboCop::Cop::SurroundingSpace::SINGLE_SPACE_REGEXP = T.let(T.unsafe(nil), Regexp)
 
 RuboCop::Cop::SurroundingSpace::SPACE_COMMAND = T.let(T.unsafe(nil), String)
+
+module RuboCop::Cop::TargetRubyVersion
+  def maximum_target_ruby_version(version); end
+  def minimum_target_ruby_version(version); end
+  def required_maximum_ruby_version; end
+  def required_minimum_ruby_version; end
+  def support_target_ruby_version?(version); end
+end
 
 RuboCop::Cop::TrailingComma::MSG = T.let(T.unsafe(nil), String)
 

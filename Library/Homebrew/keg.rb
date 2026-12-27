@@ -192,7 +192,7 @@ class Keg
   sig { returns(T::Array[String]) }
   def aliases
     # Sandboxed builds can write the tab, so ignore aliases that would escape `opt`.
-    (tab.aliases || []).reject { |a| a.include?("/") || Utils::INVALID_PATH_COMPONENTS.include?(a) }
+    (tab.aliases || []).reject { it.include?("/") || Utils::INVALID_PATH_COMPONENTS.include?(it) }
   end
 
   sig { returns(T::Array[Pathname]) }

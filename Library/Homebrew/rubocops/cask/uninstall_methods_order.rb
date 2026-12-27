@@ -70,7 +70,7 @@ module RuboCop
           ).void
         }
         def check_metadata(hash_node, comments)
-          on_upgrade_pair = hash_node.pairs.find { |p| symbol_key(p) == :on_upgrade }
+          on_upgrade_pair = hash_node.pairs.find { symbol_key(it) == :on_upgrade }
           return unless on_upgrade_pair
 
           on_upgrade_value = on_upgrade_pair.value
@@ -89,16 +89,16 @@ module RuboCop
           end
 
           available = []
-          available << :signal if hash_node.pairs.any? { |p| symbol_key(p) == :signal }
+          available << :signal if hash_node.pairs.any? { symbol_key(it) == :signal }
 
           valid_syms   = requested & available
           invalid_syms = requested - available
 
           if valid_syms.empty?
-            remaining_pairs = hash_node.pairs.reject { |p| p == on_upgrade_pair }
+            remaining_pairs = hash_node.pairs.reject { it == on_upgrade_pair }
             report_and_correct_useless_metadata(hash_node, on_upgrade_pair, remaining_pairs, comments)
           elsif invalid_syms.any?
-            symbols_str = invalid_syms.map { |s| ":#{s}" }.join(", ")
+            symbols_str = invalid_syms.map { ":#{it}" }.join(", ")
             add_offense(on_upgrade_value, message: format(PARTIAL_METADATA_MSG, symbols: symbols_str))
           end
         end

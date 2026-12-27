@@ -31,9 +31,9 @@ module APIHashable
 
     value = case value
     when Hash
-      value.transform_values { |v| deep_remove_placeholders(v) }
+      value.transform_values { deep_remove_placeholders(it) }
     when Array
-      value.map { |v| deep_remove_placeholders(v) }
+      value.map { deep_remove_placeholders(it) }
     when String
       value.gsub(HOMEBREW_PREFIX_PLACEHOLDER, HOMEBREW_PREFIX.to_s)
            .gsub(HOMEBREW_CELLAR_PLACEHOLDER, HOMEBREW_CELLAR.to_s)

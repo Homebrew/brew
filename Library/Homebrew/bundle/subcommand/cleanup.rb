@@ -256,7 +256,7 @@ module Homebrew
           current_formulae.reject! do |f|
             Homebrew::Bundle::Brew.formula_in_array?(f[:full_name], kept_formulae)
           end
-          current_formulae.map { |f| f[:full_name] }
+          current_formulae.map { it[:full_name] }
         end
 
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
@@ -267,7 +267,7 @@ module Homebrew
           @kept_formulae ||= begin
             raise ArgumentError, "dsl is unset!" unless @dsl
 
-            kept_formulae = @dsl.entries.select { |e| e.type == :brew }.map(&:name)
+            kept_formulae = @dsl.entries.select { it.type == :brew }.map(&:name)
             kept_formulae += Homebrew::Bundle::Cask.formula_dependencies(kept_casks)
             kept_formulae.map! do |f|
               Homebrew::Bundle::Brew.formula_aliases.fetch(
@@ -306,7 +306,7 @@ module Homebrew
           return @kept_casks if @kept_casks
           raise ArgumentError, "dsl is unset!" unless @dsl
 
-          casks = @dsl.entries.select { |e| e.type == :cask }.map(&:name)
+          casks = @dsl.entries.select { it.type == :cask }.map(&:name)
           @kept_casks = Homebrew::Bundle::Cask.casks_with_dependencies(casks)
         end
 
@@ -319,7 +319,7 @@ module Homebrew
           require "bundle/tap"
 
           kept_formulae = self.kept_formulae(global:, file:).filter_map { lookup_formula(it) }
-          kept_taps = @dsl.entries.select { |e| e.type == :tap }.map(&:name)
+          kept_taps = @dsl.entries.select { it.type == :tap }.map(&:name)
           kept_taps += @dsl.entries.filter_map do |entry|
             case entry.type
             when :brew

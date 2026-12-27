@@ -38,7 +38,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     failure_message do |audit|
-      messages = audit.errors.map { |e| e.fetch(:message).inspect }.join(",")
+      messages = audit.errors.map { it.fetch(:message).inspect }.join(",")
       "expected to pass, but errored with #{messages}"
     end
   end
@@ -53,7 +53,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     failure_message do |audit|
-      messages = audit.errors.map { |e| e.fetch(:message).inspect }.join(",")
+      messages = audit.errors.map { it.fetch(:message).inspect }.join(",")
       outcome = audit.errors? ? "errored with #{messages}" : "passed"
       "expected to error with message #{message.inspect} but #{outcome}"
     end

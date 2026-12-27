@@ -22,7 +22,7 @@ module Cask
       # Call checksumable? before hashing
       @new_download_sha ||= Installer.new(self, verify_download_integrity: false)
                                      .download(quiet: true)
-                                     .instance_eval { |x| Digest::SHA256.file(x).hexdigest }
+                                     .instance_eval { Digest::SHA256.file(it).hexdigest }
     end
 
     sig { returns(T::Boolean) }

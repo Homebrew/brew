@@ -145,7 +145,7 @@ class SoftwareSpec
 
       r.version(version.head? ? Version.new("HEAD") : version.dup)
     end
-    patches.each { |p| p.owner = self }
+    patches.each { it.owner = self }
   end
 
   sig { override.params(val: T.nilable(String), specs: T::Hash[Symbol, T.anything]).returns(T.nilable(String)) }

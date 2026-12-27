@@ -34,7 +34,7 @@ module Homebrew
       bundle_id = bundle_version_bundle["id"] if bundle_version_bundle
       return if bundle_id.blank?
 
-      bundle = xml.get_elements("//pkg-info//bundle").find { |b| b["id"] == bundle_id }
+      bundle = xml.get_elements("//pkg-info//bundle").find { it["id"] == bundle_id }
       return unless bundle
 
       short_version = bundle["CFBundleShortVersionString"]
@@ -63,7 +63,7 @@ module Homebrew
     def <=>(other)
       return super unless instance_of?(other.class)
 
-      make_version = ->(v) { v ? Version.new(v) : Version::NULL }
+      make_version = -> { it ? Version.new(it) : Version::NULL }
 
       version = self.version.then(&make_version)
       other_version = other.version.then(&make_version)

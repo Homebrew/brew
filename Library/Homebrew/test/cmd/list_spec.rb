@@ -192,7 +192,7 @@ RSpec.describe Homebrew::Cmd::List do
   end
 
   it "prints all installed formulae" do
-    formulae.each { |f| install_formula_version f, "1.0" }
+    formulae.each { install_formula_version it, "1.0" }
 
     expect { described_class.new(["--formula"]).run }
       .to output("#{formulae.join("\n")}\n").to_stdout

@@ -60,7 +60,7 @@ module Homebrew
               annotated, dir,
               first_fixed: ->(formula, vuln_id) { first_fixed_version(formula, vuln_id) }
             )
-            written.each { |p| puts "  wrote #{p}" } if args.verbose?
+            written.each { puts "  wrote #{it}" } if args.verbose?
             ohai "#{written.size} records written to #{dir}"
           end
         end
@@ -76,7 +76,7 @@ module Homebrew
       def all_variation_patches(formula)
         hash = formula.to_hash_with_variations
         base = hash.fetch("patches")
-        variation_patches = hash.fetch("variations").values.filter_map { |v| v["patches"] }
+        variation_patches = hash.fetch("variations").values.filter_map { it["patches"] }
         (base + variation_patches.flatten(1)).uniq
       end
 

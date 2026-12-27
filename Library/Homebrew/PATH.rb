@@ -87,7 +87,7 @@ class PATH
   def parse(paths)
     paths.flatten
          .compact
-         .flat_map { |p| Pathname(p).to_path.split(File::PATH_SEPARATOR) }
+         .flat_map { Pathname(it).to_path.split(File::PATH_SEPARATOR) }
          .uniq
   end
 end

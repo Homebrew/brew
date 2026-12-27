@@ -142,7 +142,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xorg do
   describe "::find_versions" do
     let(:match_data) do
       base = {
-        matches: ["1.2.2", "1.2.3"].to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.2", "1.2.3"].to_h { [it, Version.new(it)] },
         regex:   generated[:app][:regex],
         url:     generated[:app][:url],
       }

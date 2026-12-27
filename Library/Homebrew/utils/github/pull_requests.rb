@@ -148,7 +148,7 @@ module GitHub
     pull_requests.select! do |pr|
       get_pull_request_changed_files(
         tap_remote_repo, pr["number"]
-      ).any? { |f| f["filename"] == file }
+      ).any? { it["filename"] == file }
     end
     return if pull_requests.blank?
 

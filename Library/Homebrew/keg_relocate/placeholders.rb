@@ -132,8 +132,8 @@ class Keg
     deps = runtime_dependencies
     return if deps.blank?
 
-    dep_names = deps.map { |d| d["full_name"] }
-    dep_names.find { |d| d.match? Version.formula_optionally_versioned_regex(:openjdk) }
+    dep_names = deps.map { it["full_name"] }
+    dep_names.find { it.match? Version.formula_optionally_versioned_regex(:openjdk) }
   end
 
   sig { params(file: Pathname).returns(T::Boolean) }

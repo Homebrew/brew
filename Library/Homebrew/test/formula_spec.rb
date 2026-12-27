@@ -3127,7 +3127,7 @@ RSpec.describe Formula do
       it "returns Kegs eligible", :aggregate_failures do
         expect(formulae.values).to all(be_latest_version_installed)
         eligible = formulae.fetch("0.3").eligible_kegs_for_cleanup.sort_by(&:version)
-        expect(eligible).to eq(formulae.fetch_values("0.2", "1.0").map { |f| Keg.new(f.prefix) })
+        expect(eligible).to eq(formulae.fetch_values("0.2", "1.0").map { Keg.new(it.prefix) })
       end
     end
 
@@ -4506,7 +4506,7 @@ RSpec.describe Formula do
       klass = Class.new(Formula) do
         conflicts_with "foo", "bar", "baz", because: "some reason"
       end
-      expect(klass.conflicts.map { |c| [c.name, c.reason] }).to eq(%w[foo bar baz].zip(["some reason"] * 3))
+      expect(klass.conflicts.map { [it.name, it.reason] }).to eq(%w[foo bar baz].zip(["some reason"] * 3))
     end
 
     it "can be given a cask and ignores it" do

@@ -226,7 +226,7 @@ module Utils
     when Hash
       obj.to_h { |k, v| [deep_stringify_symbols(k), deep_stringify_symbols(v)] }
     when Array
-      obj.map { |v| deep_stringify_symbols(v) }
+      obj.map { deep_stringify_symbols(it) }
     else
       obj
     end
@@ -246,7 +246,7 @@ module Utils
     when Hash
       obj.to_h { |k, v| [deep_unstringify_symbols(k), deep_unstringify_symbols(v)] }
     when Array
-      obj.map { |v| deep_unstringify_symbols(v) }
+      obj.map { deep_unstringify_symbols(it) }
     else
       obj
     end
@@ -260,7 +260,7 @@ module Utils
   def self.deep_compact_blank(obj, compact_zero: true, compact_false: true)
     obj = case obj
     when Hash
-      obj.transform_values { |v| deep_compact_blank(v, compact_zero:, compact_false:) }
+      obj.transform_values { deep_compact_blank(it, compact_zero:, compact_false:) }
          .compact
     when Array
       obj.each_with_object([]) do |v, compacted|

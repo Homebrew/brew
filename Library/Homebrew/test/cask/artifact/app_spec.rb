@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::Artifact::App, :cask do
-  subject(:app) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+  subject(:app) { cask.artifacts.find { it.is_a?(described_class) } }
 
   def install_options = { adopt: false, force: false, auto_updates: false }
   let(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }

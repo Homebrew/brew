@@ -7,7 +7,7 @@ class Keg
     files ||= text_files | libtool_files
 
     changed_files = T.let([], T::Array[Pathname])
-    keg_files(files).group_by { |f| f.stat.ino }.each_value do |hardlinks|
+    keg_files(files).group_by { it.stat.ino }.each_value do |hardlinks|
       first = hardlinks.fetch(0)
       rest = hardlinks.drop(1)
       s = first.open("rb", &:read)
@@ -26,7 +26,7 @@ class Keg
         first.atomic_write(s)
       rescue SystemCallError
         Utils::Path.ensure_writable(first) do
-          first.open("wb") { |f| f.write(s) }
+          first.open("wb") { it.write(s) }
         end
       else
         rest.each { |file| FileUtils.ln(first, file, force: true) }
@@ -93,7 +93,7 @@ class Keg
     path_regex = Relocation.path_to_regex(string)
     assignment = prefix_assignment_regex(string)
     each_candidate_string(file, string) do |(offset, match)|
-      next if ignores.any? { |i| match.match?(i) }
+      next if ignores.any? { match.match?(it) }
       next unless match.match? path_regex
 
       # Some binaries contain strings with lists of files

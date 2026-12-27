@@ -113,7 +113,7 @@ RSpec.describe InstalledDependents do
         FileUtils.rm_r tap_dep/"bin"
         tap_dep.link
 
-        alter_tab(keg) { |t| t.source["tap"] = nil }
+        alter_tab(keg) { it.source["tap"] = nil }
 
         tab_dependencies dependent, nil
       end
@@ -584,14 +584,14 @@ RSpec.describe InstalledDependents do
     end
 
     it "keeps a build dependency whose tap is untrusted" do
-      build_dependency = installed.flat_map { |f| f.deps.to_a }.find(&:build?)
+      build_dependency = installed.flat_map { it.deps.to_a }.find(&:build?)
       allow(build_dependency).to receive(:to_formula).and_raise(Homebrew::UntrustedTapError)
 
       expect(described_class.build_dependents_by_name(installed, installed)).to eq("foo" => ["bar"])
     end
 
     it "keeps a build dependency whose formula has no usable spec" do
-      build_dependency = installed.flat_map { |f| f.deps.to_a }.find(&:build?)
+      build_dependency = installed.flat_map { it.deps.to_a }.find(&:build?)
       allow(build_dependency).to receive(:to_formula).and_raise(FormulaSpecificationError)
 
       expect(described_class.build_dependents_by_name(installed, installed)).to eq("foo" => ["bar"])

@@ -268,7 +268,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
 
   describe "#uninstall_quit" do
     let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-quit")) }
-    let(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+    let(:artifact) { cask.artifacts.find { it.is_a?(described_class) } }
 
     let(:fake_system_command) { NeverSudoSystemCommand }
 
@@ -336,7 +336,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
   end
 
   describe "#uninstall_signal" do
-    subject(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+    subject(:artifact) { cask.artifacts.find { it.is_a?(described_class) } }
 
     let(:fake_system_command) { NeverSudoSystemCommand }
     let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-signal-wildcard")) }
@@ -457,7 +457,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
   end
 
   describe "#bundle_ids_to_reopen" do
-    subject(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+    subject(:artifact) { cask.artifacts.find { it.is_a?(described_class) } }
 
     let(:fake_system_command) { NeverSudoSystemCommand }
     let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-quit")) }
@@ -514,7 +514,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
 
   describe "#post_uninstall_phase" do
     context "when using :rmdir" do
-      let(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+      let(:artifact) { cask.artifacts.find { it.is_a?(described_class) } }
       let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-rmdir")) }
       let(:empty_directory) { Pathname.new("#{TEST_TMPDIR}/empty_directory_path") }
       let(:empty_directory_tree) { empty_directory.join("nested", "empty_directory_path") }

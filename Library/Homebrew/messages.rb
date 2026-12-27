@@ -53,11 +53,11 @@ class Messages
     return if @caveats.empty? && @completions_and_elisp.empty?
 
     oh1 "Caveats" unless @completions_and_elisp.empty?
-    @completions_and_elisp.each { |c| puts c }
+    @completions_and_elisp.each { puts it }
     return if @package_count == 1 && !force
 
     oh1 "Caveats" if @completions_and_elisp.empty?
-    @caveats.each { |c| ohai c.fetch(:package), c.fetch(:caveats) }
+    @caveats.each { ohai it.fetch(:package), it.fetch(:caveats) }
   end
 
   sig { void }

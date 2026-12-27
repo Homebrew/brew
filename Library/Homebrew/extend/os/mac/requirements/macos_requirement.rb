@@ -10,7 +10,7 @@ module OS
 
       sig { returns(T::Boolean) }
       def macos_version_satisfied?
-        !version_specified? || Array(version).any? { |v| OS::Mac.version.compare(comparator, v) }
+        !version_specified? || Array(version).any? { OS::Mac.version.compare(comparator, it) }
       end
 
       sig { params(type: Symbol).returns(String) }

@@ -24,7 +24,7 @@ module RuboCop
 
         sig { override.params(stanza_block: RuboCop::Cask::AST::StanzaBlock).void }
         def on_cask_stanza_block(stanza_block)
-          stanzas = stanza_block.stanzas.select { |s| STANZAS_TO_CHECK.include?(s.stanza_name) }
+          stanzas = stanza_block.stanzas.select { STANZAS_TO_CHECK.include?(it.stanza_name) }
           stanzas.each do |stanza|
             stanza_node = T.cast(stanza.stanza_node, RuboCop::AST::SendNode)
             hash_node = stanza_node.last_argument

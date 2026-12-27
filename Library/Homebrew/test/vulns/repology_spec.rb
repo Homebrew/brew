@@ -117,7 +117,7 @@ RSpec.describe Homebrew::Vulns::Repology do
 
   describe ".lookup" do
     def project(homebrew:, distros:, status: "newest")
-      homebrew.map { |n| { "repo" => "homebrew", "srcname" => n, "status" => status } } +
+      homebrew.map { { "repo" => "homebrew", "srcname" => it, "status" => status } } +
         distros.map { |repo, n| { "repo" => repo, "srcname" => n } }
     end
 

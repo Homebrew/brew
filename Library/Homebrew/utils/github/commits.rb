@@ -26,7 +26,7 @@ module GitHub
     end
 
     API.paginate_rest(commits_api, per_page:) do |result, page|
-      commits.concat(result.map { |c| c["sha"] })
+      commits.concat(result.map { it["sha"] })
       break if commits.length >= commit_count || page * per_page >= commit_count
     end
 

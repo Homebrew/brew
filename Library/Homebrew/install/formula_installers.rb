@@ -120,7 +120,7 @@ module Homebrew
     def self.outdated_kegs(formula)
       [formula, *formula.old_installed_formulae].map(&:linked_keg)
                                                 .select(&:directory?)
-                                                .map { |k| Keg.new(Utils::Path.resolved_path(k)) }
+                                                .map { Keg.new(Utils::Path.resolved_path(it)) }
     end
     private_class_method :outdated_kegs
   end

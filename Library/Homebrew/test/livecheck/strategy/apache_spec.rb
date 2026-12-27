@@ -151,7 +151,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Apache do
         files:       ["1.2.3", "1.2.4"],
       }
       cached_dirs = {
-        matches: matches[:directories].to_h { |v| [v, Version.new(v)] },
+        matches: matches[:directories].to_h { [it, Version.new(it)] },
         regex:   generated[:version_dir][:regex],
         url:     generated[:version_dir][:url],
         cached:  true,
@@ -160,7 +160,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Apache do
       {
         cached_dirs:,
         cached_files:        {
-          matches: matches[:files].to_h { |v| [v, Version.new(v)] },
+          matches: matches[:files].to_h { [it, Version.new(it)] },
           regex:   generated[:name_dir_bin][:regex],
           url:     generated[:name_dir_bin][:url],
           cached:  true,

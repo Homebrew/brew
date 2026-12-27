@@ -155,7 +155,7 @@ module Homebrew
             "#{latest_formula.name} (#{latest_formula.pkg_version})"
           elsif f.head?
             latest_head_version = f.latest_head_pkg_version(fetch_head: args.fetch_HEAD?)
-            if outdated_kegs.any? { |k| k.version.to_s == latest_head_version.to_s }
+            if outdated_kegs.any? { it.version.to_s == latest_head_version.to_s }
               # There is a newer HEAD but the version number has not changed.
               "latest HEAD"
             else
@@ -193,7 +193,7 @@ module Homebrew
             outdated_versions = formula_outdated_kegs(f).map(&:version)
             current_version = if minimum_version.present?
               minimum_version
-            elsif f.head? && outdated_versions.any? { |v| v.to_s == f.pkg_version.to_s }
+            elsif f.head? && outdated_versions.any? { it.to_s == f.pkg_version.to_s }
               "HEAD"
             else
               f.pkg_version.to_s

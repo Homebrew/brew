@@ -155,7 +155,7 @@ class Pathname
           opoo "Tried to install empty array to #{self}"
           break
         end
-        src.each { |s| install_p(s, File.basename(s)) }
+        src.each { install_p(it, File.basename(it)) }
       when Hash
         if src.empty?
           opoo "Tried to install empty hash to #{self}"
@@ -181,7 +181,7 @@ class Pathname
     sources.each do |src|
       case src
       when Array
-        src.each { |s| install_symlink_p(s, File.basename(s)) }
+        src.each { install_symlink_p(it, File.basename(it)) }
       when Hash
         src.each { |s, new_basename| install_symlink_p(s, new_basename) }
       else
@@ -325,7 +325,7 @@ class Pathname
   def append_lines(content, **open_args)
     raise "Cannot append file that doesn't exist: #{self}" unless exist?
 
-    File.open(self, "a", **open_args) { |f| f.puts(content) }
+    File.open(self, "a", **open_args) { it.puts(content) }
   end
 
   # Write to a file atomically.

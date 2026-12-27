@@ -36,7 +36,7 @@ module Homebrew
 
         # From the non-source list, get rid of any dependents we are only a build dependency to
         dependents.select! do |_, deps|
-          deps.reject { |d| d.build? && !d.test? }
+          deps.reject { it.build? && !it.test? }
               .map(&:to_formula)
               .include?(formula)
         end
@@ -140,7 +140,7 @@ module Homebrew
           unless args.only_formulae_dependents?
             dependents.reject! do |_, deps|
               still_to_test = @dependent_testing_formulae - @testing_formulae_with_tested_dependents
-              deps.map { |d| d.to_formula.full_name }.intersect?(still_to_test)
+              deps.map { it.to_formula.full_name }.intersect?(still_to_test)
             end
           end
 

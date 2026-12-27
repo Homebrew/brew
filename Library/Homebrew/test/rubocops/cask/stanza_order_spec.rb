@@ -515,7 +515,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
   shared_examples "caveats" do |caveats|
     it "reports an offense when a `caveats` stanza is out of order" do
       # Indent all except the first line.
-      interpolated_caveats = caveats.lines.map { |l| "  #{l}" }.join.strip
+      interpolated_caveats = caveats.lines.map { "  #{it}" }.join.strip
 
       expect_offense <<~RUBY
         cask 'foo' do

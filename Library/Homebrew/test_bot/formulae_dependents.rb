@@ -121,7 +121,7 @@ module Homebrew
         return if formula.keg_only?
         return if formula.linked_keg.exist?
 
-        conflicts = formula.conflicts.map { |c| Formulary.factory(c.name) }.select(&:any_version_installed?)
+        conflicts = formula.conflicts.map { Formulary.factory(it.name) }.select(&:any_version_installed?)
         formula_recursive_dependencies = formula.recursive_dependencies
         formula_recursive_dependencies.each do |dependency|
           conflicts += dependency.to_formula.conflicts.map do |c|

@@ -38,9 +38,9 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
         results = described_class.query_batch(packages)
 
         expect(results.size).to eq 3
-        expect(results.fetch(0).map { |v| v["id"] }).to eq ["CVE-2024-1111"]
+        expect(results.fetch(0).map { it["id"] }).to eq ["CVE-2024-1111"]
         expect(results.fetch(1)).to eq []
-        expect(results.fetch(2).map { |v| v["id"] }).to eq ["CVE-2024-2222", "CVE-2024-3333"]
+        expect(results.fetch(2).map { it["id"] }).to eq ["CVE-2024-2222", "CVE-2024-3333"]
       end
     end
 
@@ -96,7 +96,7 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
 
       results = described_class.query_batch(packages)
 
-      expect(results.map { |r| r.fetch(0)["id"] }).to eq %w[A B C]
+      expect(results.map { it.fetch(0)["id"] }).to eq %w[A B C]
     end
 
     it "raises ApiError when the results key is missing" do
@@ -152,7 +152,7 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
       it "follows per-result next_page_token, resubmitting only paged queries", :aggregate_failures do
         expect(Utils::Curl).to responses
         results = described_class.query_batch(packages)
-        expect(results.map { |hits| hits.map { |v| v["id"] } }).to eq([["A1"], %w[B1 B2 B3], ["C1"]])
+        expect(results.map { |hits| hits.map { it["id"] } }).to eq([["A1"], %w[B1 B2 B3], ["C1"]])
         expect(posted.fetch(1)["queries"]).to eq [
           { "package"    => { "name" => "https://github.com/b/b", "ecosystem" => "GIT" },
             "version"    => "v2",

@@ -42,8 +42,8 @@ module Superenv
     end
     self["PATH"] = path.existing&.to_s
     self["PKG_CONFIG_PATH"] = PATH.new(
-      deps.map { |d| d.opt_lib/"pkgconfig" },
-      deps.map { |d| d.opt_share/"pkgconfig" },
+      deps.map { it.opt_lib/"pkgconfig" },
+      deps.map { it.opt_share/"pkgconfig" },
     ).existing&.to_s
     self["PKG_CONFIG_LIBDIR"] = (determine_pkg_config_libdir || "").to_s
     self["HOMEBREW_CCCFG"] = determine_cccfg
@@ -73,10 +73,10 @@ module Superenv
     self["CMAKE_INCLUDE_PATH"] = PATH.new(homebrew_extra_cmake_include_paths).existing&.to_s
     self["CMAKE_LIBRARY_PATH"] = PATH.new(homebrew_extra_cmake_library_paths).existing&.to_s
     self["ACLOCAL_PATH"] = PATH.new(
-      keg_only_deps.map { |d| d.opt_share/"aclocal" },
+      keg_only_deps.map { it.opt_share/"aclocal" },
       HOMEBREW_PREFIX/"share/aclocal",
     ).existing&.to_s
-    self["M4"] = "#{HOMEBREW_PREFIX}/opt/m4/bin/m4" if deps.any? { |d| d.name == "libtool" }
+    self["M4"] = "#{HOMEBREW_PREFIX}/opt/m4/bin/m4" if deps.any? { it.name == "libtool" }
     self["HOMEBREW_ISYSTEM_PATHS"] = PATH.new(
       HOMEBREW_PREFIX/"include",
       homebrew_extra_isystem_paths,

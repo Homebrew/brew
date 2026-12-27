@@ -25,7 +25,7 @@ class Hash
     when Hash
       object.transform_values { |value| _deep_transform_values_in_object(value, &block) }
     when Array
-      object.map { |e| _deep_transform_values_in_object(e, &block) }
+      object.map { _deep_transform_values_in_object(it, &block) }
     else
       yield(object)
     end
@@ -37,7 +37,7 @@ class Hash
     when Hash
       object.transform_values! { |value| _deep_transform_values_in_object!(value, &block) }
     when Array
-      object.map! { |e| _deep_transform_values_in_object!(e, &block) }
+      object.map! { _deep_transform_values_in_object!(it, &block) }
     else
       yield(object)
     end

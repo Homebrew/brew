@@ -26,7 +26,7 @@ module Cask
       checks = {
         installed_apps:       lambda {
           ["/Applications", File.expand_path("~/Applications")]
-            .flat_map { |dir| (0..5).map { |i| "/*" * i }.flat_map { |glob| Dir["#{dir}#{glob}.app"] } }
+            .flat_map { |dir| (0..5).map { "/*" * it }.flat_map { |glob| Dir["#{dir}#{glob}.app"] } }
         },
         installed_kexts:      lambda {
           system_command!("/usr/sbin/kextstat", args: ["-kl"], print_stderr: false)

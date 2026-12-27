@@ -32,7 +32,7 @@ class GitHubReleases
         bottle_hash["bottle"]["tags"].each_value do |tag_hash|
           remote_file = tag_hash["filename"]
           local_file = tag_hash["local_filename"]
-          if draft_release && (asset = release.fetch("assets", []).find { |a| a["name"] == remote_file })
+          if draft_release && (asset = release.fetch("assets", []).find { it["name"] == remote_file })
             if !File.file?(local_file) || !File.readable?(local_file)
               raise GitHub::API::Error, "Cannot replace #{remote_file}: #{local_file} is not a readable file."
             end

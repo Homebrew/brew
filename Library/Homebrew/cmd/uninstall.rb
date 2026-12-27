@@ -146,7 +146,7 @@ module Homebrew
           end
 
           Homebrew.failed = true if skipped.any?
-          unavailable_errors.each { |e| ofail e } unless args.force?
+          unavailable_errors.each { ofail it } unless args.force?
           return
         end
 
@@ -167,7 +167,7 @@ module Homebrew
         end
 
         Homebrew.failed = true if skipped.any?
-        unavailable_errors.each { |e| ofail e } unless args.force?
+        unavailable_errors.each { ofail it } unless args.force?
       end
     end
   end

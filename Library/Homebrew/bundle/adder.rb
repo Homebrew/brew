@@ -50,7 +50,7 @@ module Homebrew
 
           entry = "#{type} \"#{arg}\""
           if describe && desc.present?
-            desc.split("\n").map { |s| "# #{s}\n" }.join + entry
+            desc.split("\n").map { "# #{it}\n" }.join + entry
           else
             entry
           end

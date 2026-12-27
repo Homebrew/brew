@@ -70,7 +70,7 @@ module Debrew
         if i.positive?
           choice = menu.entries[i - 1]
         else
-          possible = menu.entries.select { |e| e.name.start_with?(input) }
+          possible = menu.entries.select { it.name.start_with?(input) }
 
           case possible.size
           when 0 then puts "No such option"
@@ -104,7 +104,7 @@ module Debrew
   }
   def self.debrew(&block)
     @mutex = Mutex.new
-    Ignorable.hook_raise(on_ignorable: ->(e) { e.is_a?(SystemExit) ? :raise : debug(e) }, &block)
+    Ignorable.hook_raise(on_ignorable: -> { it.is_a?(SystemExit) ? :raise : debug(it) }, &block)
   ensure
     @mutex = nil
   end

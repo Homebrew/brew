@@ -52,7 +52,7 @@ RSpec.describe Homebrew::Uninstall do
 
   describe "::uninstall_kegs" do
     let(:kegs_by_rack) do
-      [dependency, dependent_formula].to_h { |f| [f.rack, [Keg.new(f.latest_installed_prefix)]] }
+      [dependency, dependent_formula].to_h { [it.rack, [Keg.new(it.latest_installed_prefix)]] }
     end
 
     before do
@@ -188,7 +188,7 @@ RSpec.describe Homebrew::Uninstall do
 
     specify "when the only formula that still declares the keg is uninstalled as well" do
       install_formula("stale_dependent", receipt_dependency: "dependency")
-      kegs_by_rack = [dependency, dependent_formula].to_h { |f| [f.rack, [Keg.new(f.latest_installed_prefix)]] }
+      kegs_by_rack = [dependency, dependent_formula].to_h { [it.rack, [Keg.new(it.latest_installed_prefix)]] }
 
       expect { described_class.handle_unsatisfied_dependents(kegs_by_rack) }.not_to output.to_stderr
     end

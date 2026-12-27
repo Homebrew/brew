@@ -7,7 +7,7 @@ require "services/system"
 RSpec.shared_examples "uninstall/zap directive dispatch" do
   extend Test::Helper::TestEach
 
-  subject(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+  subject(:artifact) { cask.artifacts.find { it.is_a?(described_class) } }
 
   def artifact_dsl_key = described_class.dsl_key
   let(:fake_system_command) { class_double(SystemCommand) }

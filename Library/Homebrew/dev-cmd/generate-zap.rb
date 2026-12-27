@@ -144,7 +144,7 @@ module Homebrew
 
       sig { params(cask: Cask::Cask).returns(T::Array[String]) }
       def resolve_patterns_from_cask(cask)
-        app_artifact = cask.artifacts.find { |a| a.is_a?(Cask::Artifact::App) }
+        app_artifact = cask.artifacts.find { it.is_a?(Cask::Artifact::App) }
         if app_artifact.is_a?(Cask::Artifact::App)
           return patterns_from_app_paths([app_artifact.target])
         end
@@ -254,7 +254,7 @@ module Homebrew
 
       sig { params(paths: T::Array[String]).returns(T::Array[String]) }
       def collapse_to_wildcards(paths)
-        grouped = paths.group_by { |p| File.dirname(p) }
+        grouped = paths.group_by { File.dirname(it) }
 
         result = []
         grouped.each_value do |entries|
@@ -263,7 +263,7 @@ module Homebrew
             next
           end
 
-          basenames = entries.map { |e| File.basename(e) }
+          basenames = entries.map { File.basename(it) }
           wildcarded = find_wildcard_groups(basenames)
 
           dir = File.dirname(entries.fetch(0))
@@ -277,12 +277,12 @@ module Homebrew
 
       sig { params(paths: T::Array[String]).returns(T::Array[String]) }
       def replace_uuids(paths)
-        paths.map { |p| p.gsub(UUID_PATTERN, "*") }.uniq.sort
+        paths.map { it.gsub(UUID_PATTERN, "*") }.uniq.sort
       end
 
       sig { params(paths: T::Array[String]).returns(T::Array[String]) }
       def glob_shared_filelists(paths)
-        paths.map { |p| p.sub(SHARED_FILELIST_PATTERN, ".sfl*") }.uniq.sort
+        paths.map { it.sub(SHARED_FILELIST_PATTERN, ".sfl*") }.uniq.sort
       end
 
       sig { params(paths: T::Array[String]).returns(T::Array[String]) }
@@ -374,7 +374,7 @@ module Homebrew
         if paths.size == 1
           "#{key}: \"#{paths.first}\""
         else
-          items = paths.map { |p| "       \"#{p}\"" }.join(",\n")
+          items = paths.map { "       \"#{it}\"" }.join(",\n")
           "#{key}: [\n#{items},\n     ]"
         end
       end

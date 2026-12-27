@@ -75,13 +75,13 @@ class LinkageChecker
       next true if dependency_formula.bin.directory?
 
       name = Utils.name_from_full_name(full_name)
-      @brewed_dylibs.keys.map { |l| Utils.name_from_full_name(l) }.include?(name)
+      @brewed_dylibs.keys.map { Utils.name_from_full_name(it) }.include?(name)
     end
 
     # Remove no_linkage dependencies from unnecessary_deps since they're expected not to have linkage
     unnecessary_deps -= no_linkage_deps_full_names
 
-    missing_deps = @broken_deps.values.flatten.map { |d| dylib_to_dep(d) }
+    missing_deps = @broken_deps.values.flatten.map { dylib_to_dep(it) }
     unnecessary_deps -= missing_deps
 
     version_hash = {}

@@ -66,7 +66,7 @@ module Homebrew
         end
 
         annotation_comments = %w[TODO FIXME]
-        if annotation_comments.any? { |s| new_contents.include?("#{s}:") }
+        if annotation_comments.any? { new_contents.include?("#{it}:") }
           formula_checkboxes << "- [ ] TODO and FIXME comments have been checked."
         end
 

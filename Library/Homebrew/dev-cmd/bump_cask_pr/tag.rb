@@ -15,7 +15,7 @@ module Homebrew
 
         # Skip archs excluded by the cask's `depends_on arch:`.
         arch = tag.arch
-        reloaded_archs = old_cask.depends_on.arch&.filter_map { |a| a[:type] }&.uniq
+        reloaded_archs = old_cask.depends_on.arch&.filter_map { it[:type] }&.uniq
         return contents if reloaded_archs.present? && reloaded_archs.exclude?(arch)
 
         old_version = old_cask.version

@@ -49,18 +49,18 @@ RSpec.describe Utils::Gzip do
   describe "compress" do
     it "creates non-reproducible gz files from input files" do
       path = mktmpdir
-      files = (0..2).map { |n| path/"somefile#{n}" }
+      files = (0..2).map { path/"somefile#{it}" }
       FileUtils.touch files
 
       results = described_class.compress(*files, reproducible: false)
-      3.times { |n| expect([results[n].to_s, Pathname.new("#{files[n]}.gz")]).to match(["#{files[n]}.gz", exist]) }
+      3.times { expect([results[it].to_s, Pathname.new("#{files[it]}.gz")]).to match(["#{files[it]}.gz", exist]) }
     end
 
     context "with reproducible compression" do
       sig { returns(T::Array[Pathname]) }
       let(:files) do
         path = mktmpdir
-        (0..2).map { |n| path/"somefile#{n}" }.each { |f| File.write(f, "Hello world") }
+        (0..2).map { path/"somefile#{it}" }.each { File.write(it, "Hello world") }
       end
 
       sig { params(results: T::Array[Pathname], expected_checksums: T::Array[String]).void }

@@ -201,7 +201,7 @@ module Homebrew
       # Instead, we have logic elsewhere to pass `--insecure` to curl when downloading the certs.
       # TODO: try remove the OS/env conditional
       if Homebrew::SimulateSystem.simulating_or_running_on_macos? && spec_name == :stable &&
-         owner!.name != "ca-certificates" && curl_dep && !urls.find { |u| u.start_with?("http://") }
+         owner!.name != "ca-certificates" && curl_dep && !urls.find { it.start_with?("http://") }
         problem "Should always include at least one HTTP mirror"
       end
 

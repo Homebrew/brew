@@ -142,7 +142,7 @@ module Cask
 
       taps = loaders.map(&:tap)
       casks = taps.map { |tap| "#{tap}/#{token}" }
-      cask_list = casks.sort.map { |f| "\n       * #{f}" }.join
+      cask_list = casks.sort.map { "\n       * #{it}" }.join
 
       super <<~EOS
         Cask #{token} exists in multiple taps:#{cask_list}

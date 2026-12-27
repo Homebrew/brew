@@ -1244,7 +1244,7 @@ RSpec.describe Cask::Cask, :cask do
       c = Cask::CaskLoader.load("sha256-linux-only")
       h = c.to_hash_with_variations
 
-      expect(h["variations"].slice(:x86_64_linux, :arm64_linux).transform_values { |v| v["sha256"].to_s }).to eq(
+      expect(h["variations"].slice(:x86_64_linux, :arm64_linux).transform_values { it["sha256"].to_s }).to eq(
         x86_64_linux: "244d413861cecb3707cfbcc5c4346d5367daa827da5ea08fb3f3bc2b6276d239",
         arm64_linux:  "9a1c0967baa46828930ccbbc88668d1b0db07e6edf778800ed4da073c00054f8",
       )

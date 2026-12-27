@@ -96,7 +96,7 @@ module FormulaCellarChecks
     s = ""
 
     if mismatches.present? && !mismatches_expected
-      mismatch_list = mismatches.map { |m| "#{m.first}\t(#{m.last})" } * "\n  "
+      mismatch_list = mismatches.map { "#{it.first}\t(#{it.last})" } * "\n  "
       s += <<~EOS
         Binaries built for a non-native architecture were installed into #{formula}'s prefix.
         The offending files are:

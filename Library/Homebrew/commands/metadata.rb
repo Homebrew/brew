@@ -116,7 +116,7 @@ module Commands
     end
 
     cmd_parser.conflicts.map do |set|
-      set = set.map { |s| s.tr "_", "-" } - hidden_options
+      set = set.map { it.tr "_", "-" } - hidden_options
       set - [option] if set.include? option
     end.flatten.compact
   end

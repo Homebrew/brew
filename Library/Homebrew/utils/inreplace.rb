@@ -11,7 +11,7 @@ module Utils
       sig { params(errors: T::Hash[T.any(String, Pathname), T::Array[String]]).void }
       def initialize(errors)
         formatted_errors = errors.reduce(+"inreplace failed\n") do |s, (path, errs)|
-          s << "#{path}:\n" << errs.map { |e| "  #{e}\n" }.join
+          s << "#{path}:\n" << errs.map { "  #{it}\n" }.join
         end
         super formatted_errors.freeze
       end

@@ -176,7 +176,7 @@ RSpec.describe Homebrew::Bundle::Brew do
         expect(Formula).to receive(:installed).and_return([cyclic_foo, cyclic_bar])
 
         expect { dumper.formulae_by_full_name }.to output(/found a circular dependency/).to_stderr
-        expect(dumper.formulae.map { |f| f[:full_name] }).to contain_exactly("foo", "bar")
+        expect(dumper.formulae.map { it[:full_name] }).to contain_exactly("foo", "bar")
       end
 
       test_each([
@@ -1163,7 +1163,7 @@ RSpec.describe Homebrew::Bundle::Brew do
       topo["b"] = ["a"]
 
       cycles = []
-      expect([topo.tsort_with_cycles { |c| cycles.concat(c) }, cycles])
+      expect([topo.tsort_with_cycles { cycles.concat(it) }, cycles])
         .to match([contain_exactly("a", "b"), eq([["a", "b"]])])
     end
   end

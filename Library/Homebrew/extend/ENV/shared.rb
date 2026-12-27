@@ -76,7 +76,7 @@ module SharedEnvExtension
 
   sig { void }
   def reset
-    SANITIZED_VARS.each { |k| delete(k) }
+    SANITIZED_VARS.each { delete(it) }
   end
   private :reset
 

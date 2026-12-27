@@ -442,7 +442,7 @@ module Homebrew
               puts "#{path}: #{l}"
             end
           else
-            puts name, problem_lines.map { |l| l.dup.prepend("  ") }
+            puts name, problem_lines.map { it.dup.prepend("  ") }
           end
         end
       end

@@ -413,7 +413,7 @@ class Version
     UrlParser.new(/[_-]([Rr]\d+[AaBb]\d*(?:-\d+)?)/),
 
     # e.g. `boost_1_39_0`
-    StemParser.new(/((?:\d+_)+\d+)$/) { |s| s.tr("_", ".") },
+    StemParser.new(/((?:\d+_)+\d+)$/) { it.tr("_", ".") },
 
     # e.g. `foobar-4.5.1-1`
     # e.g. `unrtf_0.20.4-1`

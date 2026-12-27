@@ -36,7 +36,7 @@ RSpec.describe Dependency do
       merged = described_class.merge_repeats([dep, dep2, dep3])
       expect(merged.count).to eq(2)
       expect(merged.first).to be_a described_class
-      expect(merged.to_h { |d| [d.name, d.tags] }).to eq("foo" => ["bar"], "xyz" => ["abc"])
+      expect(merged.to_h { [it.name, it.tags] }).to eq("foo" => ["bar"], "xyz" => ["abc"])
     end
 
     test_each([

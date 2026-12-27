@@ -119,7 +119,7 @@ module Utils
         if root_node&.begin_type?
           nodes = root_node.children.select(&:class_type?)
           class_node = if nodes.count > 1
-            nodes.find { |n| n.parent_class&.const_name == "Formula" }
+            nodes.find { it.parent_class&.const_name == "Formula" }
           else
             nodes.first
           end

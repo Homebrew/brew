@@ -326,7 +326,7 @@ module Cask
     def audit_stanza_requires_uninstall
       odebug "Auditing stanzas which require an uninstall"
 
-      return if cask.artifacts.none? { |k| k.is_a?(Artifact::Pkg) || k.is_a?(Artifact::Installer) }
+      return if cask.artifacts.none? { it.is_a?(Artifact::Pkg) || it.is_a?(Artifact::Installer) }
       return if cask.artifacts.any?(Artifact::Uninstall)
 
       add_error "installer and pkg stanzas require an uninstall stanza"
@@ -335,7 +335,7 @@ module Cask
     sig { void }
     def audit_single_zap
       odebug "Auditing single zap stanzas"
-      return if cask.artifacts.count { |k| k.is_a?(Artifact::Zap) } <= 1
+      return if cask.artifacts.count { it.is_a?(Artifact::Zap) } <= 1
 
       add_error "only a single zap stanza is allowed"
     end
@@ -836,7 +836,7 @@ module Cask
       odebug "Auditing Rosetta 2 requirement"
 
       extract_artifacts do |artifacts, tmpdir|
-        is_container = artifacts.any? { |a| a.is_a?(Artifact::App) || a.is_a?(Artifact::Pkg) }
+        is_container = artifacts.any? { it.is_a?(Artifact::App) || it.is_a?(Artifact::Pkg) }
 
         mentions_rosetta = cask.caveats_object.invoked?(:requires_rosetta) ||
                            cask.caveats.to_s.include?("requires Rosetta 2")
@@ -1466,7 +1466,7 @@ module Cask
         # Get the app bundle path from the plist path
         app_bundle_path = Pathname(plist_path).dirname.dirname
         next unless (main_binary = get_plist_main_binary(app_bundle_path))
-        next if !File.exist?(main_binary) || File.open(main_binary, "rb") { |f| f.read(2) == "#!" }
+        next if !File.exist?(main_binary) || File.open(main_binary, "rb") { it.read(2) == "#!" }
 
         require "macho"
         macho = MachO.open(main_binary)

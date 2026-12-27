@@ -187,8 +187,8 @@ module Homebrew
           raise ArgumentError, "Hit requires at least one Evidence" if evidence.empty?
 
           @vulnerability = vulnerability
-          resolved_evidence = evidence.map { |e| e.with_source(vulnerability) }
-                                      .sort_by { |e| -STRATEGY_PRECISION.fetch(e.strategy) }
+          resolved_evidence = evidence.map { it.with_source(vulnerability) }
+                                      .sort_by { -STRATEGY_PRECISION.fetch(it.strategy) }
                                       .freeze
           @evidence = T.let(resolved_evidence, T::Array[Evidence])
         end

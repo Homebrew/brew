@@ -704,7 +704,7 @@ RSpec.describe Formulary do
       end
 
       it "returns the installed version for a Keg and the newer version for its rack" do
-        versions = [described_class.from_keg(keg), described_class.from_rack(keg.rack)].map { |f| f.version.to_s }
+        versions = [described_class.from_keg(keg), described_class.from_rack(keg.rack)].map { it.version.to_s }
 
         expect(versions).to eq(["0.1", "0.2"])
       end

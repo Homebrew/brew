@@ -20,7 +20,7 @@ class CurlDownloadStrategy
       args += ["--max-redirs", "0"]
     end
 
-    args += expand_deferred_environment_args(meta.fetch(:headers, [])).flat_map { |h| ["--header", h.strip] }
+    args += expand_deferred_environment_args(meta.fetch(:headers, [])).flat_map { ["--header", it.strip] }
 
     args
   end

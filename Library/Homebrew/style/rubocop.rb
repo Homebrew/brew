@@ -40,9 +40,9 @@ module Homebrew
       if files.blank? || files == [HOMEBREW_REPOSITORY]
         files = [HOMEBREW_LIBRARY_PATH]
         base_dir = HOMEBREW_LIBRARY_PATH
-      elsif files.any? { |f| f.to_s.start_with?("#{HOMEBREW_REPOSITORY}/docs") || (f.basename.to_s == "docs") }
+      elsif files.any? { it.to_s.start_with?("#{HOMEBREW_REPOSITORY}/docs") || (it.basename.to_s == "docs") }
         args << "--config" << "#{HOMEBREW_REPOSITORY}/docs/docs_rubocop_style.yml"
-      elsif files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY_PATH.to_s }
+      elsif files.any? { it.to_s.start_with? HOMEBREW_LIBRARY_PATH.to_s }
         base_dir = HOMEBREW_LIBRARY_PATH
       elsif (tap_paths = single_tap_paths(files))
         # RuboCop roots its project index at the working directory for this
@@ -56,7 +56,7 @@ module Homebrew
         rubocop_command.push("--tap-root", base_dir) if base_dir.symlink?
       else
         args << "--config" << "#{HOMEBREW_LIBRARY}/.rubocop.yml"
-        base_dir = HOMEBREW_LIBRARY if files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY.to_s }
+        base_dir = HOMEBREW_LIBRARY if files.any? { it.to_s.start_with? HOMEBREW_LIBRARY.to_s }
       end
 
       registry = RuboCop::Cop::Registry.global
@@ -105,7 +105,7 @@ module Homebrew
 
         # Don't show the default formatter's progress dots
         # on CI or if only checking a single file.
-        args << "--format" << "clang" if ENV["CI"] || files.one? { |f| !f.directory? }
+        args << "--format" << "clang" if ENV["CI"] || files.one? { !it.directory? }
 
         args << "--color" if Tty.color?
 

@@ -41,7 +41,7 @@ module RuboCop
           # Check for http:// URLs in homebrew-cask (skip deprecated/disabled casks)
           # TODO: Remove the deprecated/disabled check after Homebrew/cask has no more
           # deprecated/disabled casks using http:// URLs
-          deprecated_or_disabled = toplevel_stanzas.any? { |s| [:deprecate!, :disable!].include?(s.stanza_name) }
+          deprecated_or_disabled = toplevel_stanzas.any? { [:deprecate!, :disable!].include?(it.stanza_name) }
           if cask_tap == "homebrew-cask" && !deprecated_or_disabled && url_stanza.source&.match?(%r{^"http://})
             add_offense(
               stanza_node,

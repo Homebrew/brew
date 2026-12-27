@@ -44,7 +44,7 @@ class CurlDownloadStrategy
 
   sig { params(url: String, responses: T::Array[T::Hash[Symbol, T.untyped]]).returns(URLMetadata) }
   def parse_url_metadata(url, responses)
-    parsed_headers = responses.map { |r| r.fetch(:headers) }
+    parsed_headers = responses.map { it.fetch(:headers) }
 
     final_url = curl_response_follow_redirections(responses, url)
 

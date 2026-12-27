@@ -66,7 +66,7 @@ class MacOSRequirement < Requirement
   def initialize(tags = [], comparator: ">=")
     version = begin
       if comparator == "==" && tags.first.respond_to?(:map)
-        tags.first.map { |s| MacOSVersion.from_symbol(s) }
+        tags.first.map { MacOSVersion.from_symbol(it) }
       else
         MacOSVersion.from_symbol(tags.first) unless tags.empty?
       end
@@ -83,7 +83,7 @@ class MacOSRequirement < Requirement
 
       # Array of versions: remove the bad ones and try again.
       if tags.first.respond_to?(:reject)
-        tags = [tags.first.reject { |s| s == e.version }, tags[1..]]
+        tags = [tags.first.reject { it == e.version }, tags[1..]]
         retry
       end
 

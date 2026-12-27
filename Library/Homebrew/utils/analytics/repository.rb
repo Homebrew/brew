@@ -163,7 +163,7 @@ module Utils
         cask_changes(range, changes) if cask_repository
 
         revisions = data.fetch("year_end_revisions", {})
-        missing_years = (2009...year).reject { |y| revisions.key?(y.to_s) }
+        missing_years = (2009...year).reject { revisions.key?(it.to_s) }
         if missing_years.any?
           timeline = git("log", "--first-parent", "--format=%ct%x09%H", "HEAD").lines.map do |line|
             timestamp, revision = line.chomp.split("\t", 2)

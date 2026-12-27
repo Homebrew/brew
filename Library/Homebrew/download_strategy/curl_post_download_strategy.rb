@@ -16,7 +16,7 @@ class CurlPostDownloadStrategy < CurlDownloadStrategy
     ensure_no_insecure_redirect!(url:, resolved_url:)
 
     args = if meta.key?(:data)
-      escape_data = ->(d) { ["-d", URI.encode_www_form([d])] }
+      escape_data = -> { ["-d", URI.encode_www_form([it])] }
       meta[:data].flat_map(&escape_data)
     else
       url, query = url.split("?", 2)

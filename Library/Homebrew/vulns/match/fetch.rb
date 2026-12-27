@@ -96,7 +96,7 @@ module Homebrew
           # Members of one alias family usually share a `canonical_id`, so the
           # record id is what actually settles the order for most groups. Rank
           # once so the merged evidence order is fixed too, not just the primary.
-          ranked = group.sort_by { |h| [-STRATEGY_PRECISION.fetch(h.strategy), h.canonical_id, h.vulnerability.id] }
+          ranked = group.sort_by { [-STRATEGY_PRECISION.fetch(it.strategy), it.canonical_id, it.vulnerability.id] }
           Hit.new(vulnerability: ranked.fetch(0).vulnerability,
                   evidence:      ranked.flat_map(&:evidence).uniq)
         end

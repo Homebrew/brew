@@ -85,7 +85,7 @@ RSpec.describe Utils::TopologicalHash do
       end
 
       before do
-        formulae.each { |f| stub_formula_loader f }
+        formulae.each { stub_formula_loader it }
         casks.each { |cask| stub_cask_loader cask }
       end
 

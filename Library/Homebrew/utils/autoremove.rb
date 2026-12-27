@@ -16,7 +16,7 @@ module Utils
     def self.removable_formulae(formulae, casks)
       unused_formulae = unused_formulae_with_no_formula_dependents(formulae)
       cask_dep_names = cask_dependent_formula_names(casks, formulae)
-      unused_formulae.reject { |f| cask_dep_names.intersect?(f.possible_names) }
+      unused_formulae.reject { cask_dep_names.intersect?(it.possible_names) }
     end
 
     # A set of names for all installed {Formula} objects that are {Cask} formula
@@ -24,7 +24,7 @@ module Utils
     # @private
     sig { params(casks: T::Array[Cask::Cask], formulae: T::Array[Formula]).returns(T::Set[String]) }
     def self.cask_dependent_formula_names(casks, formulae)
-      formulae_by_name = formulae.to_h { |f| [f.name, f] }
+      formulae_by_name = formulae.to_h { [it.name, it] }
       names = casks.flat_map { |cask| cask.depends_on.formula }.flat_map do |name|
         base = Utils.name_from_full_name(name)
         f = formulae_by_name[base]
@@ -40,7 +40,7 @@ module Utils
     sig { params(formulae: T::Array[Formula]).returns(T::Array[Formula]) }
     def self.formulae_with_no_formula_dependents(formulae)
       names_to_keep = InstalledDependents.names_of_dependencies_to_keep(formulae, formulae)
-      formulae.reject { |f| names_to_keep.intersect?(f.possible_names) }
+      formulae.reject { names_to_keep.intersect?(it.possible_names) }
     end
 
     # Recursive function that returns an array of {Formula} without

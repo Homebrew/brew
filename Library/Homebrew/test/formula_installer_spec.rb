@@ -1405,7 +1405,7 @@ RSpec.describe FormulaInstaller do
         ENV["HOMEBREW_COLOR"] = "1"
         dep_a
 
-        [dep_a, dep_b].each { |f| allow(f).to receive_messages(any_version_installed?: true, outdated?: true) }
+        [dep_a, dep_b].each { allow(it).to receive_messages(any_version_installed?: true, outdated?: true) }
         deps
       end
 

@@ -191,7 +191,7 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
         formula("dependency", url: "https://brew.sh/dependency/1.0.tar.gz"),
       )
       allow(Homebrew::API::Analytics).to receive(:fetch).with("install", 90).and_return({
-        "items" => 1.upto(20).map { |i| { "number" => i, "formula" => "dependent-#{i}" } },
+        "items" => 1.upto(20).map { { "number" => it, "formula" => "dependent-#{it}" } },
       })
       allow(formulae_dependents).to receive_messages(
         build_dependent_from_source?: true,

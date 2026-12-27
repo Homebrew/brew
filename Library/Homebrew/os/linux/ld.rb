@@ -46,7 +46,7 @@ module OS
       def self.system_ld_so
         @system_ld_so ||= T.let(nil, T.nilable(::Pathname))
         @system_ld_so ||= begin
-          linker = DYNAMIC_LINKERS.fetch(::Hardware::CPU.arch, []).find { |s| File.executable? s }
+          linker = DYNAMIC_LINKERS.fetch(::Hardware::CPU.arch, []).find { File.executable? it }
           Pathname(linker) if linker
         end
       end

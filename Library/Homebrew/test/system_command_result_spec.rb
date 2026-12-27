@@ -154,7 +154,7 @@ RSpec.describe SystemCommand::Result do
       it "successfully parses it", :aggregate_failures do
         expect(result_plist.keys).to eq(["system-entities"])
         expect(result_plist["system-entities"].length).to eq(3)
-        expect(result_plist["system-entities"].map { |e| e["dev-entry"] })
+        expect(result_plist["system-entities"].map { it["dev-entry"] })
           .to eq(["/dev/disk3s1", "/dev/disk3", "/dev/disk3s2"])
       end
     end

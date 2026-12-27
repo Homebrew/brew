@@ -130,7 +130,7 @@ module Cask
           UninstallPostflightSteps,
           PostflightBlock,
           Zap,
-        ].each_with_index.flat_map { |classes, i| Array(classes).map { |c| [c, i] } }.to_h
+        ].each_with_index.flat_map { |classes, i| Array(classes).map { [it, i] } }.to_h
         @sort_order = T.let(sort_order, T.nilable(T::Hash[T.class_of(AbstractArtifact), Integer]))
         sort_order
       end
@@ -175,7 +175,7 @@ module Cask
                "#{unknown_keys.inspect} (ignored). Running " \
                "`brew update; brew cleanup` will likely fix it."
         end
-        arguments.select! { |k| permitted_keys.include?(k) }
+        arguments.select! { permitted_keys.include?(it) }
 
         # key warnings
         override_keys = override_arguments.keys

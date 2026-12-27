@@ -158,15 +158,15 @@ module PyPI
     end
 
     python_deps = formula.deps
-                         .select { |d| d.name.match?(/^python(@.+)?$/) }
+                         .select { it.name.match?(/^python(@.+)?$/) }
                          .map(&:to_formula)
                          .sort_by(&:version)
                          .reverse
     python_name = (python_deps.find(&:any_version_installed?) || python_deps.first)&.name || "python"
     main_package.python_name = python_name if main_package
 
-    extra_packages = Array(extra_packages).map { |p| Package.new p }
-    exclude_packages = (Array(exclude_packages) + %w[argparse pip wsgiref]).map { |p| Package.new p }
+    extra_packages = Array(extra_packages).map { Package.new it }
+    exclude_packages = (Array(exclude_packages) + %w[argparse pip wsgiref]).map { Package.new it }
     if (newest_python = python_deps.first) && newest_python.version < Version.new("3.12")
       exclude_packages.append(Package.new("setuptools"))
     end

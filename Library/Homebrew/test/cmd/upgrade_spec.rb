@@ -1091,7 +1091,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     let(:other_formula) { formula("otherball", url: "https://brew.sh/otherball-0.2") }
 
-    let(:installers) { [test_formula, other_formula].map { |f| FormulaInstaller.new(f) } }
+    let(:installers) { [test_formula, other_formula].map { FormulaInstaller.new(it) } }
 
     before do
       allow(Homebrew::Install).to receive(:print_dry_run_dependencies)

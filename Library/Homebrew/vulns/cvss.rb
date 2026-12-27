@@ -78,7 +78,7 @@ module Homebrew
           pair = part.split(":", 2)
           [pair[0] || "", pair[1] || ""]
         end
-        return unless BASE_METRICS.all? { |m| metrics.key?(m) }
+        return unless BASE_METRICS.all? { metrics.key?(it) }
         return unless valid_values?(metrics)
 
         metrics

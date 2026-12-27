@@ -424,7 +424,7 @@ RSpec.describe Homebrew::Cmd::TapInfo do
     end
 
     context "with a large tap and some installed entries" do
-      let(:formula_names) { (1..40).map { |i| "homebrew/foo/formula#{i}" } }
+      let(:formula_names) { (1..40).map { "homebrew/foo/formula#{it}" } }
       let(:tap) do
         instance_double(
           Tap,
@@ -482,7 +482,7 @@ RSpec.describe Homebrew::Cmd::TapInfo do
     end
 
     context "with a large tap and nothing installed" do
-      let(:formula_names) { (1..40).map { |i| "homebrew/foo/formula#{i}" } }
+      let(:formula_names) { (1..40).map { "homebrew/foo/formula#{it}" } }
       let(:tap) do
         instance_double(
           Tap,

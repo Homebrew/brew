@@ -16,12 +16,12 @@ module Homebrew
 
       sig { returns(T::Array[String]) }
       def self.outdated_formulae
-        @outdated_formulae ||= formulae.filter_map { |f| f[:name] if f[:outdated?] }
+        @outdated_formulae ||= formulae.filter_map { it[:name] if it[:outdated?] }
       end
 
       sig { returns(T::Array[String]) }
       def self.pinned_formulae
-        @pinned_formulae ||= formulae.filter_map { |f| f[:name] if f[:pinned?] }
+        @pinned_formulae ||= formulae.filter_map { it[:name] if it[:pinned?] }
       end
 
       sig { params(formula: String).returns(T::Boolean) }

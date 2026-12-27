@@ -56,7 +56,7 @@ module UnpackStrategy
 
           return if result.blank?
 
-          volumes = result.stderr.lines(chomp: true).filter_map { |l| l[/\A   skipping: (.+)  volume label\Z/, 1] }
+          volumes = result.stderr.lines(chomp: true).filter_map { it[/\A   skipping: (.+)  volume label\Z/, 1] }
 
           return if volumes.empty?
 

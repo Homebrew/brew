@@ -76,7 +76,7 @@ module Homebrew
             size = kegs.sum(&:disk_usage)
             NameSize.new(name: formula.full_name, size:)
           end
-          formula_sizes.sort_by! { |f| -f.size }
+          formula_sizes.sort_by! { -it.size }
           print_sizes_table("Formulae sizes:", formula_sizes)
         end
 
@@ -92,7 +92,7 @@ module Homebrew
           size = versioned_staged_path.children.sum(&:disk_usage)
           NameSize.new(name: cask.full_name, size:)
         end
-        cask_sizes.sort_by! { |c| -c.size }
+        cask_sizes.sort_by! { -it.size }
         print_sizes_table("Casks sizes:", cask_sizes)
       end
     end

@@ -97,7 +97,7 @@ module Homebrew
           end
         else
           formulae = args.named.to_formulae
-          formulae = formulae.flat_map { |f| [f, *f.recursive_dependencies.map(&:to_formula)] } if args.deps?
+          formulae = formulae.flat_map { [it, *it.recursive_dependencies.map(&:to_formula)] } if args.deps?
           formulae.uniq.flat_map do |formula|
             args.os_arch_combinations.filter_map do |os, arch|
               SimulateSystem.with(os:, arch:) do

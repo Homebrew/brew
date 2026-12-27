@@ -38,7 +38,7 @@ module Homebrew
       def to_s
         purl = "pkg:#{@type}/"
         if @namespace
-          purl << @namespace.split("/").reject(&:empty?).map { |s| self.class.encode(s) }.join("/")
+          purl << @namespace.split("/").reject(&:empty?).map { self.class.encode(it) }.join("/")
           purl << "/"
         end
         purl << self.class.encode(@name)
@@ -67,7 +67,7 @@ module Homebrew
       # `URI.encode_www_form_component` is unsuitable.
       sig { params(component: String).returns(String) }
       def self.encode(component)
-        component.b.gsub(/[^A-Za-z0-9\-._~:]/n) { |c| format("%%%02X", c.ord) }
+        component.b.gsub(/[^A-Za-z0-9\-._~:]/n) { format("%%%02X", it.ord) }
       end
 
       # Per-type normalisation from purl-spec PURL-TYPES.rst for the types we emit.

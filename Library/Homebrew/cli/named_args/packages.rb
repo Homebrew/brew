@@ -68,7 +68,7 @@ module Homebrew
           {}, T.nilable(T::Hash[[T.nilable(Symbol), T.nilable(Symbol)],
                                 [T::Array[T.any(Formula, Keg)], T::Array[Cask::Cask]]])
         )
-        partitioned = to_formulae_and_casks(only:, method:).partition { |o| o.is_a?(Formula) || o.is_a?(Keg) }
+        partitioned = to_formulae_and_casks(only:, method:).partition { it.is_a?(Formula) || it.is_a?(Keg) }
                                                            .map(&:freeze)
                                                            .freeze
         @to_formulae_to_casks[[method, only]] =

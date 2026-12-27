@@ -83,9 +83,9 @@ module Cask
                            .flat_map(&:chomp)
 
             # Using `-F` above outputs directories ending with `/`.
-            next false unless lines.all? { |l| l.end_with?("/") || l == ".DS_Store" }
+            next false unless lines.all? { it.end_with?("/") || it == ".DS_Store" }
 
-            children = lines.map { |l| resolved_path/l.delete_suffix("/") }
+            children = lines.map { resolved_path/it.delete_suffix("/") }
           end
 
           # Directory counts as empty if it only contains a `.DS_Store`.

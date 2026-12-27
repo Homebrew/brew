@@ -86,13 +86,13 @@ module RuboCop
             [:url, :version, :sha256],
             [:url, :mirror, :version, :sha256],
           ]
-          minimum_methods = ::Utils::Text.to_sentence(allowed_methods.first.map { |m| "`#{m}`" })
-          maximum_methods = ::Utils::Text.to_sentence(allowed_methods.last.map { |m| "`#{m}`" })
+          minimum_methods = ::Utils::Text.to_sentence(allowed_methods.first.map { "`#{it}`" })
+          maximum_methods = ::Utils::Text.to_sentence(allowed_methods.last.map { "`#{it}`" })
 
           on_system_bodies.each do |on_system_block, on_system_body|
             method_name = on_system_block.method_name
             child_nodes = body_children(on_system_body)
-            if child_nodes.all? { |n| n.type?(:send, :block, :lvasgn) }
+            if child_nodes.all? { it.type?(:send, :block, :lvasgn) }
               method_names = child_nodes.filter_map { |node| format_component(node) } - [:patch, *on_system_methods]
               next if method_names.empty? || allowed_methods.include?(method_names)
             end
@@ -170,7 +170,7 @@ module RuboCop
             @offensive_node = child
             next if valid_node
 
-            allowed_methods = ::Utils::Text.to_sentence(on_system_allowed_methods.map { |m| "`#{m}`" })
+            allowed_methods = ::Utils::Text.to_sentence(on_system_allowed_methods.map { "`#{it}`" })
             problem "`#{on_system_block.method_name}` cannot include `#{child_method_name}`. " \
                     "Only #{allowed_methods} are allowed."
           end

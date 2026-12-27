@@ -1240,7 +1240,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     if @env.present?
       args << "--env=#{@env}"
-    elsif formula.env&.std? || formula.deps.select(&:build?).any? { |d| d.name == "scons" }
+    elsif formula.env&.std? || formula.deps.select(&:build?).any? { it.name == "scons" }
       args << "--env=std"
     end
 

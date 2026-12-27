@@ -89,7 +89,7 @@ class Resource
   sig { params(owner: T.nilable(Owner)).void }
   def owner=(owner)
     @owner = T.let(owner, T.nilable(Owner))
-    patches.each { |p| p.owner = owner }
+    patches.each { it.owner = owner }
   end
 
   sig { override.returns(String) }
@@ -558,7 +558,7 @@ class Resource
       manifests = json.key?("layers") ? [json] : json["manifests"]
       raise Error, "Missing 'manifests' section." if manifests.blank?
 
-      manifests_annotations = manifests.filter_map { |m| m["annotations"] }
+      manifests_annotations = manifests.filter_map { it["annotations"] }
       raise Error, "Missing 'annotations' section." if manifests_annotations.blank?
 
       checksum = bottle.resource.checksum

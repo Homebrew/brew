@@ -184,7 +184,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
   describe "::find_versions" do
     subject(:match_data) do
       base = {
-        matches: matches.to_h { |v| [v, Version.new(v)] },
+        matches: matches.to_h { [it, Version.new(it)] },
         regex:,
         url:     generated[:brew_rest][:url],
       }
@@ -314,7 +314,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
 
       it "finds versions in provided content" do
         expect(matched_versions).to eq(match_data[:cached].merge({
-          matches: ["1.2.3", "1.2.2"].to_h { |v| [v, Version.new(v)] },
+          matches: ["1.2.3", "1.2.2"].to_h { [it, Version.new(it)] },
           regex:   brew_regex,
         }))
       end

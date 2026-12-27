@@ -199,7 +199,7 @@ module Cask
           cask.refresh_for_tag(tag) do
             arches = cask.depends_on.arch
             if arches.blank?
-              architectures = RUNNERS.keys.map { |r| r.fetch(:arch).to_sym }.uniq.sort
+              architectures = RUNNERS.keys.map { it.fetch(:arch).to_sym }.uniq.sort
               next
             end
 

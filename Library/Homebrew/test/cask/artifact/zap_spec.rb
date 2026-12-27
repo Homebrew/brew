@@ -22,7 +22,7 @@ RSpec.describe Cask::Artifact::Zap, :cask do
   end
 
   describe "directive dispatch when using :rmdir" do
-    subject(:artifact) { Cask::CaskLoader.from_path(cask_path("with-zap-rmdir")).artifacts.find { |a| a.is_a?(described_class) } }
+    subject(:artifact) { Cask::CaskLoader.from_path(cask_path("with-zap-rmdir")).artifacts.find { it.is_a?(described_class) } }
 
     let(:fake_system_command) { NeverSudoSystemCommand }
     let(:empty_directory) { Pathname.new("#{TEST_TMPDIR}/empty_directory_path") }

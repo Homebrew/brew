@@ -91,7 +91,7 @@ module GitHub
 
     params += qualifiers.except(:args, :from, :to).flat_map do |key, value|
       qualifier = key.to_s.tr("_", "-")
-      Array(value).map { |v| "#{qualifier}:#{v}" }
+      Array(value).map { "#{qualifier}:#{it}" }
     end
 
     search_terms = URI.encode_www_form_component(params.compact.join(" "))

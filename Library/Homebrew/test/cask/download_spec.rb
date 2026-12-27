@@ -31,7 +31,7 @@ RSpec.describe Cask::Download, :cask do
         "1.2.3,kch23dmbz6whmoogcbss45yi4c2kkq15gmemwys0hgwd3l7cahmx2ciagrlrgppatxaxarzazmdoerzmiisuf7mul4lgcays2dl3nl"
       end
       let(:url_to_s) do
-        query = Array.new(50) { |i| "param#{i}=value#{i}" }.join("&")
+        query = Array.new(50) { "param#{it}=value#{it}" }.join("&")
         "https://example.com/app.dmg?#{query}"
       end
     end

@@ -63,7 +63,7 @@ class CompilerSelector
 
   sig { returns(T.any(String, Symbol)) }
   def compiler
-    find_compiler { |c| return c.name unless fails_with?(c) }
+    find_compiler { return it.name unless fails_with?(it) }
     raise CompilerSelectionError, formula
   end
 

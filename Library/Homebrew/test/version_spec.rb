@@ -226,7 +226,7 @@ RSpec.describe Version do
       %w[1.3.9rc1 1.3.9rc2 1.3.9rc3 1.3.9 1.3.9a 1.3.9b 1.3.9c 1.3.9d 1.3.9e], # ProFTPD
       %w[R16 R16a R16A01 R16b R16B-2 R16B01 R16b02 R16B03.0], # Erlang/OTP
     ].each do |versions|
-      versions.map { |v| described_class.new(v) }.combination(2) do |older, newer|
+      versions.map { described_class.new(it) }.combination(2) do |older, newer|
         expect([older <=> newer, newer <=> older]).to eq([-1, 1]), "expected #{older} < #{newer}"
       end
     end
@@ -278,7 +278,7 @@ RSpec.describe Version do
   specify "erlang versions" do
     versions = %w[R16B R15B03-1 R15B03 R15B02 R15B01 R14B04 R14B03
                   R14B02 R14B01 R14B R13B04 R13B03 R13B02-1].reverse
-    expect(versions.sort_by { |v| described_class.new(v) }).to eq(versions)
+    expect(versions.sort_by { described_class.new(it) }).to eq(versions)
   end
 
   test_each([["0.1.0", true], ["0.1.1", false]]) do |other, equal|

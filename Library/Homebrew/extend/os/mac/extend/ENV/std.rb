@@ -13,7 +13,7 @@ module OS
       def homebrew_extra_pkg_config_paths
         %W[
           #{HOMEBREW_LIBRARY}/Homebrew/os/mac/pkgconfig/#{MacOS.version}
-        ].map { |p| ::Pathname.new(p) }
+        ].map { ::Pathname.new(it) }
       end
       private :homebrew_extra_pkg_config_paths
 

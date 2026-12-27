@@ -67,6 +67,6 @@ class CaskDescriptionCacheStore < DescriptionCacheStore
   sig { override.params(core_names: T::Array[String]).void }
   def update_from_all!(core_names)
     Cask::Cask.all(core_tokens: core_names)
-              .each { |c| update!(c.full_name, [c.name.join(", "), c.desc.presence]) }
+              .each { update!(it.full_name, [it.name.join(", "), it.desc.presence]) }
   end
 end

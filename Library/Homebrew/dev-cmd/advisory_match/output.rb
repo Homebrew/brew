@@ -19,7 +19,7 @@ module Homebrew
           puts "  No advisories matched."
           return
         end
-        hits.sort_by { |h| [-h.vulnerability.severity_level, h.canonical_id] }.each do |hit|
+        hits.sort_by { [-it.vulnerability.severity_level, it.canonical_id] }.each do |hit|
           v = hit.vulnerability
           status, = matcher.range_status(hit, formula_name: formula.name)
           state = case status&.state

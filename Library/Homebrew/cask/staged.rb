@@ -54,7 +54,7 @@ module Cask
 
     sig { params(paths: Paths).returns(T::Array[Pathname]) }
     def remove_nonexistent(paths)
-      Array(paths).map { |p| Pathname(p).expand_path }.select(&:exist?)
+      Array(paths).map { Pathname(it).expand_path }.select(&:exist?)
     end
   end
 end

@@ -12,7 +12,7 @@ module Homebrew
 
         # Skip the subject and separate lines that look like trailers (e.g. "Co-authored-by")
         # from lines that look like regular body text.
-        trailers, body = message.lines.drop(1).partition { |s| s.match?(/^[a-z-]+-by:/i) }
+        trailers, body = message.lines.drop(1).partition { it.match?(/^[a-z-]+-by:/i) }
 
         trailers = trailers.uniq.join.strip
         body = body.join.strip.gsub(/\n{3,}/, "\n\n")

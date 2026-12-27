@@ -50,7 +50,7 @@ module FormulaCellarChecks
   def check_jars
     return unless formula.lib.directory?
 
-    jars = formula.lib.children.select { |g| g.extname == ".jar" }
+    jars = formula.lib.children.select { it.extname == ".jar" }
     return if jars.empty?
 
     <<~EOS
@@ -99,7 +99,7 @@ module FormulaCellarChecks
   def check_non_executables(bin)
     return unless bin.directory?
 
-    non_exes = bin.children.select { |g| g.directory? || !g.executable? }
+    non_exes = bin.children.select { it.directory? || !it.executable? }
     return if non_exes.empty?
 
     <<~EOS
@@ -114,7 +114,7 @@ module FormulaCellarChecks
     return unless bin.directory?
 
     generic_names = %w[service start stop]
-    generics = bin.children.select { |g| generic_names.include? g.basename.to_s }
+    generics = bin.children.select { generic_names.include? it.basename.to_s }
     return if generics.empty?
 
     <<~EOS

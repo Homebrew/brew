@@ -101,7 +101,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Yaml do
   describe "::find_versions" do
     let(:match_data) do
       base = {
-        matches: matches[:content].to_h { |v| [v, Version.new(v)] },
+        matches: matches[:content].to_h { [it, Version.new(it)] },
         regex:,
         url:     http_url,
       }

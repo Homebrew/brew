@@ -46,13 +46,13 @@ class Keg
   def self.from_rack(rack)
     return unless rack.directory?
 
-    kegs = rack.subdirs.map { |d| new(d) }
+    kegs = rack.subdirs.map { new(it) }
     kegs.find(&:linked?) || kegs.find(&:optlinked?) || kegs.max_by(&:scheme_and_version)
   end
 
   sig { returns(T::Array[Keg]) }
   def self.all
-    Formula.racks.flat_map(&:subdirs).map { |d| new(d) }
+    Formula.racks.flat_map(&:subdirs).map { new(it) }
   end
 
   sig { returns(T::Array[String]) }

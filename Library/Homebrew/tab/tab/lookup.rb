@@ -35,7 +35,7 @@ class Tab
   sig { params(deprecated_options: T::Array[DeprecatedOption], options: Options).returns(Options) }
   def self.remap_deprecated_options(deprecated_options, options)
     deprecated_options.each do |deprecated_option|
-      option = options.find { |o| o.name == deprecated_option.old }
+      option = options.find { it.name == deprecated_option.old }
       next unless option
 
       options -= [option]

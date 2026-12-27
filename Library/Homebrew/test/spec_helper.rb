@@ -133,8 +133,8 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
 
   if ENV["CI"]
     # Include the file's implicit OS requirement so CI detects conflicting example tags.
-    config.define_derived_metadata(file_path: Test::Helper::Files::MACOS_SPEC) { |m| m[:needs_macos] = true }
-    config.define_derived_metadata(file_path: Test::Helper::Files::LINUX_SPEC) { |m| m[:needs_linux] = true }
+    config.define_derived_metadata(file_path: Test::Helper::Files::MACOS_SPEC) { it[:needs_macos] = true }
+    config.define_derived_metadata(file_path: Test::Helper::Files::LINUX_SPEC) { it[:needs_linux] = true }
 
     # Resolve line selectors after all declarations have loaded and before RSpec
     # clears its example groups if every example on this worker is filtered out.
@@ -395,7 +395,7 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
       files_after_test = Test::Helper::Files.find_files
 
       diff = Set.new(files_before_test) ^ Set.new(files_after_test)
-      changed_files = diff.map { |f| "  #{f}" }.join("\n")
+      changed_files = diff.map { "  #{it}" }.join("\n")
       expect(diff).to be_empty, <<~EOS
         file leak detected:
         #{changed_files}

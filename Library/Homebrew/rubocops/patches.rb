@@ -62,7 +62,7 @@ module RuboCop
 
           legacy_patches = find_strings(patches_node)
           problem "Use the `patch` DSL instead of defining a `patches` method"
-          legacy_patches.each { |p| patch_problems(p, nil) }
+          legacy_patches.each { patch_problems(it, nil) }
         end
 
         private

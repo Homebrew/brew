@@ -627,7 +627,7 @@ RSpec.describe Homebrew::Vulns::Match do
         hits = matcher.resolve_upstream({ "RHSA-2026:1" => [ev(:distro, ecosystem: "Red Hat", name: "jq")] },
                                         identity)
 
-        expect([hits.map { |h| h.vulnerability.id }.sort, hits.first.evidence.map(&:ecosystem)])
+        expect([hits.map { it.vulnerability.id }.sort, hits.first.evidence.map(&:ecosystem)])
           .to match([eq(["CVE-2026-0001", "CVE-2026-0002"]), include("Red Hat", "GIT")])
       end
     end
@@ -648,7 +648,7 @@ RSpec.describe Homebrew::Vulns::Match do
           .and_return(vuln("id" => "CVE-2024-0001"))
 
         hits = matcher.resolve_upstream({ "USN-8202-1" => [ev(:distro)] }, identity)
-        expect(hits.map { |h| h.vulnerability.id }).to eq ["CVE-2024-0001"]
+        expect(hits.map { it.vulnerability.id }).to eq ["CVE-2024-0001"]
       end
     end
 
@@ -665,7 +665,7 @@ RSpec.describe Homebrew::Vulns::Match do
           .and_return(vuln("id" => "CVE-2024-0001"))
 
         hits = matcher.resolve_upstream({ "ALSA-1" => [ev(:distro)] }, identity)
-        expect(hits.map { |h| h.vulnerability.id }).to eq ["CVE-2024-0001"]
+        expect(hits.map { it.vulnerability.id }).to eq ["CVE-2024-0001"]
       end
     end
 
@@ -674,7 +674,7 @@ RSpec.describe Homebrew::Vulns::Match do
         vuln("id" => "MGASA-1", "related" => ["CVE-2024-9999"]),
       )
       hits = matcher.resolve_upstream({ "MGASA-1" => [ev(:distro)] }, identity)
-      expect(hits.map { |h| h.vulnerability.id }).to eq ["MGASA-1"]
+      expect(hits.map { it.vulnerability.id }).to eq ["MGASA-1"]
     end
 
     it "ignores related when upstream is present" do
@@ -685,7 +685,7 @@ RSpec.describe Homebrew::Vulns::Match do
                                                      .and_return(vuln("id" => "CVE-2024-0001"))
 
       hits = matcher.resolve_upstream({ "DSA-1" => [ev(:distro)] }, identity)
-      expect(hits.map { |h| h.vulnerability.id }).to eq ["CVE-2024-0001"]
+      expect(hits.map { it.vulnerability.id }).to eq ["CVE-2024-0001"]
     end
 
     it "keeps a record whose id/aliases already include a CVE as-is" do
@@ -693,7 +693,7 @@ RSpec.describe Homebrew::Vulns::Match do
         vuln("id" => "CVE-2024-0001", "upstream" => ["CVE-2024-0099"]),
       )
       hits = matcher.resolve_upstream({ "CVE-2024-0001" => [ev(:git)] }, identity)
-      expect(hits.map { |h| h.vulnerability.id }).to eq ["CVE-2024-0001"]
+      expect(hits.map { it.vulnerability.id }).to eq ["CVE-2024-0001"]
     end
 
     it "keeps a record with no CVE anywhere as a low-confidence hit rather than dropping it" do
@@ -701,7 +701,7 @@ RSpec.describe Homebrew::Vulns::Match do
         vuln("id" => "ALBA-2022:1788", "upstream" => [], "related" => ["RHBA-2022:1788"]),
       )
       hits = matcher.resolve_upstream({ "ALBA-2022:1788" => [ev(:distro)] }, identity)
-      expect(hits.map { |h| h.vulnerability.id }).to eq ["ALBA-2022:1788"]
+      expect(hits.map { it.vulnerability.id }).to eq ["ALBA-2022:1788"]
     end
 
     context "with a missing upstream CVE in strict mode" do
@@ -761,7 +761,7 @@ RSpec.describe Homebrew::Vulns::Match do
       it "keeps a record as-is" do
         allow(matcher).to receive(:fetch_vulnerability).with("CVE-2024-0404").and_return(nil)
         hits = matcher.resolve_upstream({ "DSA-1" => [ev(:distro)] }, identity)
-        expect(hits.map { |h| h.vulnerability.id }).to eq ["DSA-1"]
+        expect(hits.map { it.vulnerability.id }).to eq ["DSA-1"]
       end
     end
   end
@@ -942,7 +942,7 @@ RSpec.describe Homebrew::Vulns::Match do
         )
       end
 
-      let(:merged) { hits.to_h { |h| [h.canonical_id, h] }.fetch("CVE-2021-22204") }
+      let(:merged) { hits.to_h { [it.canonical_id, it] }.fetch("CVE-2021-22204") }
 
       before do
         [
@@ -960,7 +960,7 @@ RSpec.describe Homebrew::Vulns::Match do
         expect(hits.map(&:canonical_id).sort).to eq ["CVE-2021-22204", "CVE-2021-99999"]
         expect(merged).to have_attributes(strategy: :git, identifiers: include("CVE-2021-22204", "GHSA-xxxx"))
         expect(merged.evidence.map(&:strategy).uniq.sort).to eq [:cpansa, :distro, :git]
-        expect(merged.evidence.find { |e| e.strategy == :cpansa }&.advisory).not_to be_nil
+        expect(merged.evidence.find { it.strategy == :cpansa }&.advisory).not_to be_nil
       end
     end
 

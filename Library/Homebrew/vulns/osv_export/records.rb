@@ -78,7 +78,7 @@ module Homebrew
           ],
           ecosystem_specific: {
             fix:     "patch",
-            patches: patches_resolving(patches, vuln_id).filter_map { |p| patch_ref(p) },
+            patches: patches_resolving(patches, vuln_id).filter_map { patch_ref(it) },
           },
         }
       end
@@ -102,7 +102,7 @@ module Homebrew
       def self.patches_resolving(serialized_patches, vuln_id)
         target = vuln_id.upcase
         serialized_patches.select do |p|
-          Array(p["resolves"]).any? { |r| r.is_a?(Hash) && r["type"] == "security" && r["id"].to_s.upcase == target }
+          Array(p["resolves"]).any? { it.is_a?(Hash) && it["type"] == "security" && it["id"].to_s.upcase == target }
         end
       end
 

@@ -49,7 +49,7 @@ module Homebrew
 
         ohai "Unversioned Casks: #{unversioned_casks.count} (#{state.size} cached)"
 
-        checked, unchecked = unversioned_casks.partition { |c| state.key?(c.full_name) }
+        checked, unchecked = unversioned_casks.partition { state.key?(it.full_name) }
 
         queue = Queue.new
 
@@ -59,7 +59,7 @@ module Homebrew
         end
 
         # Continue with previously checked casks, ordered by when they were last checked.
-        checked.sort_by { |c| state.dig(c.full_name, "check_time") }.each do |c|
+        checked.sort_by { state.dig(it.full_name, "check_time") }.each do |c|
           queue.enq c
         end
 
@@ -99,7 +99,7 @@ module Homebrew
           return
         end
 
-        last_check_time = state["check_time"]&.then { |t| Time.parse(t) }
+        last_check_time = state["check_time"]&.then { Time.parse(it) }
 
         check_time = Time.now
         if last_check_time && (check_time - last_check_time) / 3600 < 24
@@ -108,7 +108,7 @@ module Homebrew
         end
 
         last_sha256 = state["sha256"]
-        last_time = state["time"]&.then { |t| Time.parse(t) }
+        last_time = state["time"]&.then { Time.parse(it) }
         last_file_size = state["file_size"]
 
         download = Cask::Download.new(cask)

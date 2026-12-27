@@ -133,7 +133,7 @@ module Homebrew
           end
         end
 
-        unavailable_errors.each { |e| ofail e }
+        unavailable_errors.each { ofail it }
 
         Homebrew::Reinstall.reinstall_pkgconf_if_needed!(dry_run:)
 

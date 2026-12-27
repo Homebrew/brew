@@ -180,7 +180,7 @@ module Utils
 
         package_renames = self.package_renames(dimension_key)
 
-        sql_groups = dimensions.groups.map { |e| "\"#{e}\"" }.join(",")
+        sql_groups = dimensions.groups.map { "\"#{it}\"" }.join(",")
         query = <<~EOS
           SELECT #{sql_groups}, COUNT(*) AS "count" FROM "#{dimensions.bucket}" WHERE time >= now() - INTERVAL '#{days_ago} day'#{additional_where} GROUP BY #{sql_groups}
         EOS

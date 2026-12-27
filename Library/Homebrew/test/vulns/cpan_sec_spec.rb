@@ -169,7 +169,7 @@ RSpec.describe Homebrew::Vulns::CPANSec do
         expect(described_class.load(cache:).distributions).to include "DBI"
         expect(download_paths).to contain_exactly(satisfy { |path| path != stale })
         expect(stale.read).to eq fixture.read
-        expect(cache.children.map { |c| c.basename.to_s }).to eq ["cpansa.json"]
+        expect(cache.children.map { it.basename.to_s }).to eq ["cpansa.json"]
       end
     end
 

@@ -339,7 +339,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
           f
         end
         allow(Homebrew::Bundle::Brew).to receive(:formulae)
-          .and_return(formulae.map { |f| { name: f.name, full_name: f.full_name } })
+          .and_return(formulae.map { { name: it.name, full_name: it.full_name } })
         keg = instance_double(Keg, keepme_refs: ["/some/file"])
         formulae.fetch(0).rack.mkpath
         allow(formulae.fetch(0)).to receive_messages(installed_kegs:                     [keg],

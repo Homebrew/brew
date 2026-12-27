@@ -989,7 +989,7 @@ module RuboCop
 
           fileutils_methods = Regexp.new(
             FileUtils.singleton_methods(false)
-                     .map { |m| "(?-mix:^#{Regexp.escape(m)}$)" }
+                     .map { "(?-mix:^#{Regexp.escape(it)}$)" }
                      .join("|"),
           )
           system_calls.each do |method|

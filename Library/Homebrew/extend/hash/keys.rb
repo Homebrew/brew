@@ -78,7 +78,7 @@ class Hash
         result[yield(key)] = _deep_transform_keys_in_object(value, &block)
       end
     when Array
-      object.map { |e| _deep_transform_keys_in_object(e, &block) }
+      object.map { _deep_transform_keys_in_object(it, &block) }
     else
       object
     end
@@ -95,7 +95,7 @@ class Hash
       end
       object
     when Array
-      object.map! { |e| _deep_transform_keys_in_object!(e, &block) }
+      object.map! { _deep_transform_keys_in_object!(it, &block) }
     else
       object
     end

@@ -234,7 +234,7 @@ class Build
     formula.prefix.install_metafiles buildpath
     if formula.libexec.exist?
       require "metafiles"
-      no_metafiles = formula.prefix.children.none? { |p| p.file? && Metafiles.copy?(p.basename.to_s) }
+      no_metafiles = formula.prefix.children.none? { it.file? && Metafiles.copy?(it.basename.to_s) }
       formula.prefix.install_metafiles formula.libexec if no_metafiles
     end
 

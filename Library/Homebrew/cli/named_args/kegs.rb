@@ -37,7 +37,7 @@ module Homebrew
         )
         @to_kegs_to_casks[key] ||= begin
           partitioned = to_formulae_and_casks(only:, ignore_unavailable:, method:)
-                        .partition { |o| o.is_a?(Keg) }
+                        .partition { it.is_a?(Keg) }
                         .map(&:freeze)
                         .freeze
           T.cast(partitioned, [T::Array[Keg], T::Array[Cask::Cask]])
@@ -55,7 +55,7 @@ module Homebrew
         rack = Formulary.to_rack(name.downcase)
 
         kegs = if rack.directory?
-          rack.subdirs.map { |d| Keg.new(d) }
+          rack.subdirs.map { Keg.new(it) }
         else
           []
         end

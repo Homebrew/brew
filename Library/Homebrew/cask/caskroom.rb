@@ -23,7 +23,7 @@ module Cask
     def self.paths
       return [] unless path.exist?
 
-      path.children.select { |p| p.directory? && !p.symlink? }
+      path.children.select { it.directory? && !it.symlink? }
     end
     private_class_method :paths
 
@@ -50,7 +50,7 @@ module Cask
         caskroom_path = path/cask_token
         next if !caskroom_path.directory? || caskroom_path.symlink?
 
-        timestamped_path = Pathname.glob((caskroom_path/".metadata/*/*").to_s).max_by { |p| p.basename.to_s }
+        timestamped_path = Pathname.glob((caskroom_path/".metadata/*/*").to_s).max_by { it.basename.to_s }
         next unless timestamped_path
 
         caskfile = CASKFILE_EXTENSIONS.map { |ext| timestamped_path/"Casks/#{cask_token}.#{ext}" }
@@ -71,7 +71,7 @@ module Cask
     # Return tokens for Caskroom directories missing expected installed metadata.
     sig { returns(T::Array[String]) }
     def self.corrupt_cask_dirs
-      paths.filter_map { |p| p.basename.to_s unless cask_with_metadata?(p) }
+      paths.filter_map { it.basename.to_s unless cask_with_metadata?(it) }
     end
 
     sig { params(cask_path: Pathname).returns(T::Boolean) }

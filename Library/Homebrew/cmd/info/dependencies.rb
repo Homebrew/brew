@@ -104,7 +104,7 @@ module Homebrew
       def dep_display_s(dep)
         return dep.name if dep.option_tags.empty?
 
-        options = dep.option_tags.map { |o| "--#{o}" }.join(" ")
+        options = dep.option_tags.map { "--#{it}" }.join(" ")
         "#{dep.name} #{options}"
       end
     end

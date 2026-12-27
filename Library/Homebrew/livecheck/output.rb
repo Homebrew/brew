@@ -99,7 +99,7 @@ module Homebrew
                                     final_url: (final_url if final_url.is_a?(String)))
         end
         meta[:strategy] = strategy_name if strategy_name
-        meta[:strategies] = strategies.map { |s| Livecheck.livecheck_strategy_names(s) } if strategies.present?
+        meta[:strategies] = strategies.map { Livecheck.livecheck_strategy_names(it) } if strategies.present?
         meta[:regex] = data[:regex].inspect if data[:regex].present?
         meta[:cached] = true if data[:cached] == true
         meta
@@ -134,7 +134,7 @@ module Homebrew
         puts "URL (processed):  #{url}" if url != original_url
         puts "URL Options:      #{url_options}" if url_options.present?
         if strategies.present? && verbose
-          strategy_names = strategies.map { |s| livecheck_strategy_names(s) }.join(", ")
+          strategy_names = strategies.map { livecheck_strategy_names(it) }.join(", ")
           puts "Strategies:       #{strategy_names}"
         end
         puts "Strategy:         #{livecheck_strategy_names(strategy)}" if strategy

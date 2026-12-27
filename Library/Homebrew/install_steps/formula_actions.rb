@@ -137,7 +137,7 @@ module Homebrew
         end
         link_libgcc = glibc_installed ? "-nostdlib -L#{libgcc} -L#{glibc_lib}" : "+"
         homebrew_rpath = version_major.to_i >= 11
-        include_flags = system_header_dirs.map { |p| "-idirafter #{p}" }.join(" ")
+        include_flags = system_header_dirs.map { "-idirafter #{it}" }.join(" ")
         rpath_flag = homebrew_rpath ? "" : " -rpath #{HOMEBREW_PREFIX}/lib"
         # GCC rejects a specs file with two blank lines in a row as malformed.
         rpath_spec = homebrew_rpath ? "\n*homebrew_rpath:\n-rpath #{HOMEBREW_PREFIX}/lib\n" : ""

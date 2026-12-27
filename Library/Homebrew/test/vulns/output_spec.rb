@@ -10,7 +10,7 @@ RSpec.describe Homebrew::Vulns::Output do
     data = { "id" => id, "aliases" => aliases }
     data["summary"] = summary if summary
     data["database_specific"] = { "severity" => severity } if severity
-    data["affected"] = [{ "ranges" => [{ "events" => fixed.map { |v| { "fixed" => v } } }] }] if fixed.any?
+    data["affected"] = [{ "ranges" => [{ "events" => fixed.map { { "fixed" => it } } }] }] if fixed.any?
     Homebrew::Vulns::Vulnerability.new(data)
   end
 

@@ -26,7 +26,7 @@ class Keg
     when :fish then path/"share/fish/vendor_completions.d"
     when :zsh
       dir = path/"share/zsh/site-functions"
-      dir if dir.directory? && dir.children.any? { |f| f.basename.to_s.start_with?("_") }
+      dir if dir.directory? && dir.children.any? { it.basename.to_s.start_with?("_") }
     when :pwsh then path/"share/pwsh/completions"
     end
     !dir.nil? && dir.directory? && !dir.children.empty?
@@ -42,7 +42,7 @@ class Keg
       # Check for non completion functions (i.e. files not started with an underscore),
       # since those can be checked separately
       dir = path/"share/zsh/site-functions"
-      dir.directory? && dir.children.any? { |f| !f.basename.to_s.start_with?("_") }
+      dir.directory? && dir.children.any? { !it.basename.to_s.start_with?("_") }
     else
       false
     end
@@ -63,7 +63,7 @@ class Keg
   def elisp_installed?
     return false unless (path/"share/emacs/site-lisp"/name).exist?
 
-    (path/"share/emacs/site-lisp"/name).children.any? { |f| ELISP_EXTENSIONS.include? f.extname }
+    (path/"share/emacs/site-lisp"/name).children.any? { ELISP_EXTENSIONS.include? it.extname }
   end
 
   sig { returns(PkgVersion) }

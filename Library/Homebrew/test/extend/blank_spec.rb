@@ -26,8 +26,8 @@ RSpec.describe Object do
 
   describe ".blank?" do
     it "checks if an object is blank", :aggregate_failures do
-      blank.each { |v| expect(v.blank?).to be true }
-      present.each { |v| expect(v.blank?).to be false }
+      blank.each { expect(it.blank?).to be true }
+      present.each { expect(it.blank?).to be false }
     end
 
     it "checks if an object is blank with bundled string encodings" do
@@ -39,15 +39,15 @@ RSpec.describe Object do
 
   describe ".present?" do
     it "checks if an object is present", :aggregate_failures do
-      blank.each { |v| expect(v.present?).to be false }
-      present.each { |v| expect(v.present?).to be true }
+      blank.each { expect(it.present?).to be false }
+      present.each { expect(it.present?).to be true }
     end
   end
 
   describe ".presence" do
     it "returns the object if present, or nil", :aggregate_failures do
-      blank.each { |v| expect(v.presence).to be_nil }
-      present.each { |v| expect(v.presence).to be v }
+      blank.each { expect(it.presence).to be_nil }
+      present.each { expect(it.presence).to be it }
     end
   end
 end

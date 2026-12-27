@@ -32,7 +32,7 @@ module RuboCop
         def check_uses_from_macos_nodes_order(parent_node)
           return if parent_node.nil?
 
-          dependency_nodes = parent_node.each_child_node.select { |x| uses_from_macos_node?(x) }
+          dependency_nodes = parent_node.each_child_node.select { uses_from_macos_node?(it) }
           ensure_dependency_order(dependency_nodes)
         end
 
@@ -40,7 +40,7 @@ module RuboCop
         def check_dependency_nodes_order(parent_node)
           return if parent_node.nil?
 
-          dependency_nodes = parent_node.each_child_node.select { |x| depends_on_node?(x) }
+          dependency_nodes = parent_node.each_child_node.select { depends_on_node?(it) }
           ensure_dependency_order(dependency_nodes)
         end
 
@@ -174,7 +174,7 @@ module RuboCop
         def build_with_dependency_name(node)
           match_nodes = build_with_dependency_node(node)
           match_nodes = match_nodes.to_a.compact
-          match_nodes.map { |n| string_content(n) } unless match_nodes.empty?
+          match_nodes.map { string_content(it) } unless match_nodes.empty?
         end
 
         sig { params(dependency_node: RuboCop::AST::Node).returns(T.nilable(String)) }

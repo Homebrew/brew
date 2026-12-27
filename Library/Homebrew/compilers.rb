@@ -14,7 +14,7 @@ module CompilerConstants
     "llvm_clang" => :llvm_clang,
   }.freeze, T::Hash[String, Symbol])
 
-  compilers = COMPILER_SYMBOL_MAP.values + GNU_GCC_VERSIONS.map { |n| "gcc-#{n}" }
+  compilers = COMPILER_SYMBOL_MAP.values + GNU_GCC_VERSIONS.map { "gcc-#{it}" }
   COMPILERS = T.let(compilers.freeze, T::Array[T.any(String, Symbol)])
 end
 require "compilers/compiler_failure"
