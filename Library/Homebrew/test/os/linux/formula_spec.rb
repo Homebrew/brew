@@ -10,36 +10,26 @@ RSpec.describe Formula do
       allow(OS).to receive(:mac?).and_return(false)
     end
 
-    describe "dependency declarations" do
-      sig { returns(Formula) }
-      let(:f) do
-        formula "foo" do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
+    it "acts like #depends_on" do
+      f = formula "foo" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
 
-          uses_from_macos("foo")
-        end
+        uses_from_macos("foo")
       end
 
-      it "acts like #depends_on" do
-        expect([f.class.stable.deps.first.name, f.class.head.deps.first.name]).to all(eq("foo"))
-      end
+      expect([f.class.stable.deps.first.name, f.class.head.deps.first.name]).to all(eq("foo"))
     end
 
-    context "with OS version specifications" do
-      sig { returns(Formula) }
-      let(:f) do
-        formula "foo" do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
+    it "ignores OS version specifications" do
+      f = formula "foo" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
 
-          uses_from_macos "foo", since: :sequoia
-        end
+        uses_from_macos "foo", since: :sequoia
       end
 
-      it "ignores version restrictions" do
-        expect([f.class.stable.deps.first.name, f.class.head.deps.first.name]).to all(eq("foo"))
-      end
+      expect([f.class.stable.deps.first.name, f.class.head.deps.first.name]).to all(eq("foo"))
     end
   end
 
@@ -131,19 +121,16 @@ RSpec.describe Formula do
   end
 
   describe "#shared_library" do
-    test_each([
-      [["foobar"], "foobar.so"],
-      [["foobar", 2], "foobar.so.2"],
-      [["foobar", nil], "foobar.so"],
-      [["foobar", "*"], "foobar.so{,.*}"],
-      [["*"], "*.so{,.*}"],
-      [["*", 2], "*.so.2"],
-      [["*", nil], "*.so{,.*}"],
-      [["*", "*"], "*.so{,.*}"],
-    ]) do |(args, expected)|
-      it "generates a shared library name for #{args.inspect}" do
-        expect(Testball.new.shared_library(*args)).to eq(expected)
-      end
+    it "generates a shared library string", :aggregate_failures do
+      f = Testball.new
+      expect(f.shared_library("foobar")).to eq("foobar.so")
+      expect(f.shared_library("foobar", 2)).to eq("foobar.so.2")
+      expect(f.shared_library("foobar", nil)).to eq("foobar.so")
+      expect(f.shared_library("foobar", "*")).to eq("foobar.so{,.*}")
+      expect(f.shared_library("*")).to eq("*.so{,.*}")
+      expect(f.shared_library("*", 2)).to eq("*.so.2")
+      expect(f.shared_library("*", nil)).to eq("*.so{,.*}")
+      expect(f.shared_library("*", "*")).to eq("*.so{,.*}")
     end
   end
 end

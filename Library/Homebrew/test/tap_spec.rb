@@ -542,7 +542,11 @@ RSpec.describe Tap do
       expect(homebrew_foo_tap.remote_repository).to eq("Homebrew/homebrew-foo")
 
       services_tap = described_class.fetch("Homebrew", "test-bot")
-      init_remote(services_tap.path, "https://github.com/Homebrew/homebrew-bar")
+      services_tap.path.mkpath
+      services_tap.path.cd do
+        system "git", "init"
+        system "git", "remote", "add", "origin", "https://github.com/Homebrew/homebrew-bar"
+      end
       expect(services_tap.remote_repository).to eq("Homebrew/homebrew-bar")
     end
 
@@ -552,7 +556,11 @@ RSpec.describe Tap do
       expect(homebrew_foo_tap.remote_repository).to eq("Homebrew/homebrew-foo")
 
       services_tap = described_class.fetch("Homebrew", "test-bot")
-      init_remote(services_tap.path, "git@github.com:Homebrew/homebrew-bar")
+      services_tap.path.mkpath
+      services_tap.path.cd do
+        system "git", "init"
+        system "git", "remote", "add", "origin", "git@github.com:Homebrew/homebrew-bar"
+      end
       expect(services_tap.remote_repository).to eq("Homebrew/homebrew-bar")
     end
 
@@ -1346,13 +1354,10 @@ RSpec.describe Tap do
   end
 
   describe "#clear_cache" do
-    before do
+    it "forgets the Git HEAD" do
       touch path/"README"
       setup_git_repo
       homebrew_foo_tap.git_head
-    end
-
-    it "forgets the Git HEAD" do
       FileUtils.rm_r path/".git"
       homebrew_foo_tap.clear_cache
 
@@ -2100,74 +2105,75 @@ RSpec.describe Tap do
   end
 
   describe "#formula_file?" do
-    context "with a Formula directory" do
-      let(:test_tap) { described_class.fetch("hard/core") }
+    it "matches files from Formula/", :aggregate_failures do
+      tap = described_class.fetch("hard/core")
+      FileUtils.mkdir_p(tap.path/"Formula")
 
-      it "matches files from Formula/", :aggregate_failures do
-        FileUtils.mkdir_p(test_tap.path/"Formula")
-
-        %w[
-          kvazaar.rb
-          Casks/kvazaar.rb
-          Casks/k/kvazaar.rb
-          Formula/kvazaar.sh
-          HomebrewFormula/kvazaar.rb
-          HomebrewFormula/k/kvazaar.rb
-        ].each { |relative_path| expect(test_tap).not_to have_formula_file(relative_path) }
-
-        %w[
-          Formula/kvazaar.rb
-          Formula/k/kvazaar.rb
-        ].each { |relative_path| expect(test_tap).to have_formula_file(relative_path) }
-      ensure
-        FileUtils.rm_rf(test_tap.path.parent) if test_tap
+      %w[
+        kvazaar.rb
+        Casks/kvazaar.rb
+        Casks/k/kvazaar.rb
+        Formula/kvazaar.sh
+        HomebrewFormula/kvazaar.rb
+        HomebrewFormula/k/kvazaar.rb
+      ].each do |relative_path|
+        expect(tap).not_to have_formula_file(relative_path)
       end
+
+      %w[
+        Formula/kvazaar.rb
+        Formula/k/kvazaar.rb
+      ].each do |relative_path|
+        expect(tap).to have_formula_file(relative_path)
+      end
+    ensure
+      FileUtils.rm_rf(tap.path.parent) if tap
     end
 
-    context "with a HomebrewFormula directory" do
-      let(:test_tap) { described_class.fetch("hard/core") }
+    it "matches files from HomebrewFormula/", :aggregate_failures do
+      tap = described_class.fetch("hard/core")
+      FileUtils.mkdir_p(tap.path/"HomebrewFormula")
 
-      it "matches files from HomebrewFormula/", :aggregate_failures do
-        FileUtils.mkdir_p(test_tap.path/"HomebrewFormula")
-
-        %w[
-          kvazaar.rb
-          Casks/kvazaar.rb
-          Casks/k/kvazaar.rb
-          Formula/kvazaar.rb
-          Formula/k/kvazaar.rb
-          HomebrewFormula/kvazaar.sh
-        ].each { |relative_path| expect(test_tap).not_to have_formula_file(relative_path) }
-
-        %w[
-          HomebrewFormula/kvazaar.rb
-          HomebrewFormula/k/kvazaar.rb
-        ].each { |relative_path| expect(test_tap).to have_formula_file(relative_path) }
-      ensure
-        FileUtils.rm_rf(test_tap.path.parent) if test_tap
+      %w[
+        kvazaar.rb
+        Casks/kvazaar.rb
+        Casks/k/kvazaar.rb
+        Formula/kvazaar.rb
+        Formula/k/kvazaar.rb
+        HomebrewFormula/kvazaar.sh
+      ].each do |relative_path|
+        expect(tap).not_to have_formula_file(relative_path)
       end
+
+      %w[
+        HomebrewFormula/kvazaar.rb
+        HomebrewFormula/k/kvazaar.rb
+      ].each do |relative_path|
+        expect(tap).to have_formula_file(relative_path)
+      end
+    ensure
+      FileUtils.rm_rf(tap.path.parent) if tap
     end
 
-    context "with top-level formula files" do
-      let(:test_tap) { described_class.fetch("hard/core") }
+    it "matches files from the top-level directory", :aggregate_failures do
+      tap = described_class.fetch("hard/core")
+      FileUtils.mkdir_p(tap.path)
 
-      it "matches files from the top-level directory", :aggregate_failures do
-        FileUtils.mkdir_p(test_tap.path)
-
-        %w[
-          kvazaar.sh
-          Casks/kvazaar.rb
-          Casks/k/kvazaar.rb
-          Formula/kvazaar.rb
-          Formula/k/kvazaar.rb
-          HomebrewFormula/kvazaar.rb
-          HomebrewFormula/k/kvazaar.rb
-        ].each { |relative_path| expect(test_tap).not_to have_formula_file(relative_path) }
-
-        expect(test_tap).to have_formula_file("kvazaar.rb")
-      ensure
-        FileUtils.rm_rf(test_tap.path.parent) if test_tap
+      %w[
+        kvazaar.sh
+        Casks/kvazaar.rb
+        Casks/k/kvazaar.rb
+        Formula/kvazaar.rb
+        Formula/k/kvazaar.rb
+        HomebrewFormula/kvazaar.rb
+        HomebrewFormula/k/kvazaar.rb
+      ].each do |relative_path|
+        expect(tap).not_to have_formula_file(relative_path)
       end
+
+      expect(tap).to have_formula_file("kvazaar.rb")
+    ensure
+      FileUtils.rm_rf(tap.path.parent) if tap
     end
   end
 
@@ -2182,12 +2188,16 @@ RSpec.describe Tap do
         Formula/k/kvazaar.rb
         HomebrewFormula/kvazaar.rb
         HomebrewFormula/k/kvazaar.rb
-      ].each { |relative_path| expect(tap).not_to have_cask_file(relative_path) }
+      ].each do |relative_path|
+        expect(tap).not_to have_cask_file(relative_path)
+      end
 
       %w[
         Casks/kvazaar.rb
         Casks/k/kvazaar.rb
-      ].each { |relative_path| expect(tap).to have_cask_file(relative_path) }
+      ].each do |relative_path|
+        expect(tap).to have_cask_file(relative_path)
+      end
     end
   end
 
@@ -2195,12 +2205,10 @@ RSpec.describe Tap do
     subject(:core_tap) { described_class.instance }
 
     specify "attributes", :aggregate_failures do
-      expect(core_tap).to have_attributes({
-        user:          "Homebrew",
-        repository:    "core",
-        name:          "homebrew/core",
-        command_files: [],
-      })
+      expect(core_tap.user).to eq("Homebrew")
+      expect(core_tap.repository).to eq("core")
+      expect(core_tap.name).to eq("homebrew/core")
+      expect(core_tap.command_files).to eq([])
       expect(core_tap).to be_installed
       expect(core_tap).to be_official
       expect(core_tap).to be_a_core_tap

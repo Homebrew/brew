@@ -15,7 +15,6 @@ on:
       - Library/Homebrew/completions.rb
       - Library/Homebrew/completions/**
       - Library/Homebrew/env_config.rb
-      - Library/Homebrew/env_config/**
       - Library/Homebrew/manpages.rb
       - Library/Homebrew/manpages/**
 

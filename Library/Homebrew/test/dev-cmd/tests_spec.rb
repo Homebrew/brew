@@ -95,7 +95,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
     context "when loading a line-qualified test" do
       let(:args) { ["--load-only", "--only=warnings:7"] }
 
-      let(:invoked_arguments) do
+      it "loads the entire file" do
         invoked_arguments = T.let([], T::Array[String])
         allow(tests).to receive(:system) do |*arguments|
           invoked_arguments = arguments
@@ -103,10 +103,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
         end
 
         tests.run
-        invoked_arguments
-      end
 
-      it "loads the entire file" do
         expect(invoked_arguments).to end_with("--", "test/warnings_spec.rb")
       end
     end
@@ -303,17 +300,15 @@ RSpec.describe Homebrew::DevCmd::Tests do
       ensure_test_dependency!(false, "Dependency is not installed.")
     end
 
-    context "with a missing dependency" do
-      let(:command_result) do
-        dir = mktmpdir
+    it "skips when a dependency is missing under `brew test-bot`" do
+      mktmpdir do |dir|
         spec = dir/"dependency_spec.rb"
         spec.write <<~RUBY
           RSpec.describe "missing dependency" do
             it("skips") { ensure_test_dependency!(false, "Dependency is not installed.") }
           end
         RUBY
-
-        Open3.capture2e(
+        output, status = Open3.capture2e(
           {
             "CI" => "1", "HOMEBREW_TEST_BOT" => "1", "HOMEBREW_TESTS_COVERAGE" => nil,
             # Use a separate test prefix and cache from the running suite.
@@ -322,10 +317,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
           "bundle", "exec", "rspec",
           "--require", (HOMEBREW_LIBRARY_PATH/"test/spec_helper").to_s, spec.to_s
         )
-      end
 
-      it "skips under `brew test-bot`" do
-        output, status = command_result
         expect(status.exitstatus).to eq(0), output
       end
     end
@@ -504,7 +496,6 @@ RSpec.describe Homebrew::DevCmd::Tests do
       "cmd/update_report/reporter/changes" => "cmd/update-report",
       "tab/tab/lookup"                     => "tab",
       "utils/github/commits"               => "utils/github",
-      "os/mac/clt/versions"                => "os/mac/clt",
       "extend/os/mac/diagnostic/xcode"     => "os/mac/diagnostic",
     }) do |file, parent|
       it "falls back to the parent spec for #{file}" do
@@ -520,13 +511,11 @@ RSpec.describe Homebrew::DevCmd::Tests do
       expect(changed_test_files).to match_array(Dir.glob("test/utils/ast/*_spec.rb"))
     end
 
-    test_each(%w[shared_context/integration_test integration_formulae]) do |helper|
-      it "selects integration tests when #{helper} changes" do
-        allow(Utils::Git).to receive(:changed_files)
-          .and_return(["Library/Homebrew/test/support/helper/spec/#{helper}.rb"])
+    it "selects integration tests when the integration test shared context changes" do
+      allow(Utils::Git).to receive(:changed_files)
+        .and_return(["Library/Homebrew/test/support/helper/spec/shared_context/integration_test.rb"])
 
-        expect(changed_test_files).to include("test/cmd/help_spec.rb").and exclude("test/dev-cmd/tests_spec.rb")
-      end
+      expect(changed_test_files).to include("test/cmd/help_spec.rb").and exclude("test/dev-cmd/tests_spec.rb")
     end
 
     context "when cask shared context changed" do

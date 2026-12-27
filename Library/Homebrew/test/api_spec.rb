@@ -15,12 +15,10 @@ RSpec.describe Homebrew::API do
   end
 
   describe "::with_no_api_env" do
-    before do
+    it "sets the API environment for the duration of the block" do
       ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
       ENV.delete("HOMEBREW_AUTOMATICALLY_SET_NO_INSTALL_FROM_API")
-    end
 
-    it "sets the API environment for the duration of the block" do
       values = described_class.with_no_api_env do
         [ENV.fetch("HOMEBREW_NO_INSTALL_FROM_API", nil),
          ENV.fetch("HOMEBREW_AUTOMATICALLY_SET_NO_INSTALL_FROM_API", nil)]
@@ -578,33 +576,24 @@ RSpec.describe Homebrew::API do
   end
 
   describe "::fetch_api_files!" do
-    context "when the API cache is current" do
-      before do
-        target = mktmpdir/"packages.json"
-        target.write json
-        allow(Homebrew::API::Internal).to receive(:cached_packages_json_file_path).and_return(target)
-        allow(Homebrew::EnvConfig).to receive(:no_auto_update?).and_return(true)
-      end
+    it "does not initialise downloads when the API cache is current" do
+      target = mktmpdir/"packages.json"
+      target.write json
+      allow(Homebrew::API::Internal).to receive(:cached_packages_json_file_path).and_return(target)
+      allow(Homebrew::EnvConfig).to receive(:no_auto_update?).and_return(true)
 
-      it "does not initialise downloads" do
-        expect(Homebrew::API::Internal).not_to receive(:fetch_packages_api!)
-        described_class.fetch_api_files!
-      end
+      expect(Homebrew::API::Internal).not_to receive(:fetch_packages_api!)
+      described_class.fetch_api_files!
     end
 
-    context "with a missing API cache" do
-      before do
-        queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil)
-        allow(Homebrew::DownloadQueue).to receive(:new).and_return(queue)
-        allow(Homebrew::API::Internal).to receive(:cached_packages_json_file_path)
-          .and_return(mktmpdir/"packages.json")
-        allow(Homebrew).to receive(:running_as_root_but_not_owned_by_root?).and_return(true)
-      end
+    it "handles a missing API cache before refusing root downloads" do
+      queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil)
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(queue)
+      allow(Homebrew::API::Internal).to receive(:cached_packages_json_file_path).and_return(mktmpdir/"packages.json")
+      allow(Homebrew).to receive(:running_as_root_but_not_owned_by_root?).and_return(true)
 
-      it "handles the cache before refusing root downloads" do
-        expect(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([{}, false])
-        described_class.fetch_api_files!
-      end
+      expect(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([{}, false])
+      described_class.fetch_api_files!
     end
   end
 

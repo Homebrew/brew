@@ -115,21 +115,17 @@ RSpec.describe Cask::Artifact::App, :cask do
       end
     end
 
-    context "with an extra app in the staging directory" do
-      before do
-        staged_app_copy = source_path.sub("Caffeine.app", "Caffeine Deluxe.app")
-        FileUtils.cp_r source_path, staged_app_copy
+    it "only uses apps when they are specified", :aggregate_failures do
+      staged_app_copy = source_path.sub("Caffeine.app", "Caffeine Deluxe.app")
+      FileUtils.cp_r source_path, staged_app_copy
 
-        install_phase
-      end
+      install_phase
 
-      it "only installs the specified apps", :aggregate_failures do
-        expect(target_path).to be_a_directory
-        expect(source_path).to be_a_symlink
+      expect(target_path).to be_a_directory
+      expect(source_path).to be_a_symlink
 
-        expect(Pathname(cask.config.appdir).join("Caffeine Deluxe.app")).not_to exist
-        expect(cask.staged_path.join("Caffeine Deluxe.app")).to exist
-      end
+      expect(Pathname(cask.config.appdir).join("Caffeine Deluxe.app")).not_to exist
+      expect(cask.staged_path.join("Caffeine Deluxe.app")).to exist
     end
 
     describe "when the target is a broken symlink" do
@@ -148,21 +144,19 @@ RSpec.describe Cask::Artifact::App, :cask do
 
       let(:install_options) { super().merge(force: true) }
 
-      let!(:stdout) do
-        <<~EOS
+      it "overwrites the existing app", :aggregate_failures do
+        stdout = <<~EOS
           ==> Removing App '#{target_path}'
           ==> Moving App 'Caffeine.app' to '#{target_path}'
         EOS
-      end
 
-      let(:stderr) do
-        <<~EOS
+        stderr = <<~EOS
           Warning: It seems there is already an App at '#{target_path}'; overwriting.
         EOS
-      end
 
-      it "overwrites the existing app", :aggregate_failures do
-        expect { install_phase }.to output(stdout).to_stdout.and output(stderr).to_stderr
+        expect { install_phase }
+          .to output(stdout).to_stdout
+          .and output(stderr).to_stderr
 
         expect(source_path).to be_a_symlink
         expect(target_path).to be_a_directory
@@ -410,9 +404,17 @@ RSpec.describe Cask::Artifact::App, :cask do
     before { target_path.mkpath }
 
     it "avoids clobbering an existing app", :aggregate_failures do
-      expect { install_phase }
-        .to raise_error(Cask::CaskError, "It seems there is already an App at '#{target_path}'.")
-      expect_separate_apps
+      expect { install_phase }.to raise_error(
+        Cask::CaskError,
+        "It seems there is already an App at '#{target_path}'.",
+      )
+
+      expect(source_path).to be_a_directory
+      expect(target_path).to be_a_directory
+      expect(File.identical?(source_path, target_path)).to be false
+
+      contents_path = target_path.join("Contents/Info.plist")
+      expect(contents_path).not_to exist
     end
   end
 
@@ -449,9 +451,16 @@ RSpec.describe Cask::Artifact::App, :cask do
 
         stderr = ""
 
-        expect { install_phase }.to output(stdout).to_stdout.and output(stderr).to_stderr
-        expect_installed_app
-        expect((target_path/"Contents/Info.plist").read).to eq("different")
+        expect { install_phase }
+          .to output(stdout).to_stdout
+          .and output(stderr).to_stderr
+
+        expect(source_path).to be_a_symlink
+        expect(target_path).to be_a_directory
+
+        contents_path = target_path.join("Contents/Info.plist")
+        expect(contents_path).to exist
+        expect(File.read(contents_path)).to eq("different")
       end
     end
 
@@ -489,29 +498,25 @@ RSpec.describe Cask::Artifact::App, :cask do
 
     let(:install_options) { super().merge(force: true) }
 
-    context "with a writable target owned by the user" do
-      let!(:stdout) do
-        <<~EOS
-          ==> Removing App '#{target_path}'
-          ==> Moving App 'Caffeine.app' to '#{target_path}'
-        EOS
-      end
+    it "target is both writable and user-owned overwrites the existing app", :aggregate_failures do
+      stdout = <<~EOS
+        ==> Removing App '#{target_path}'
+        ==> Moving App 'Caffeine.app' to '#{target_path}'
+      EOS
 
-      let(:stderr) do
-        <<~EOS
-          Warning: It seems there is already an App at '#{target_path}'; overwriting.
-        EOS
-      end
+      stderr = <<~EOS
+        Warning: It seems there is already an App at '#{target_path}'; overwriting.
+      EOS
 
-      it "overwrites the existing app", :aggregate_failures do
-        expect { install_phase }.to output(stdout).to_stdout.and output(stderr).to_stderr
+      expect { install_phase }
+        .to output(stdout).to_stdout
+        .and output(stderr).to_stderr
 
-        expect(source_path).to be_a_symlink
-        expect(target_path).to be_a_directory
+      expect(source_path).to be_a_symlink
+      expect(target_path).to be_a_directory
 
-        contents_path = target_path.join("Contents/Info.plist")
-        expect(contents_path).to exist
-      end
+      contents_path = target_path.join("Contents/Info.plist")
+      expect(contents_path).to exist
     end
 
     describe "target is user-owned but contains read-only files" do
@@ -536,8 +541,15 @@ RSpec.describe Cask::Artifact::App, :cask do
           Warning: It seems there is already an App at '#{target_path}'; overwriting.
         EOS
 
-        expect { install_phase }.to output(stdout).to_stdout.and output(stderr).to_stderr
-        expect_installed_app
+        expect { install_phase }
+          .to output(stdout).to_stdout
+          .and output(stderr).to_stderr
+
+        expect(source_path).to be_a_symlink
+        expect(target_path).to be_a_directory
+
+        contents_path = target_path.join("Contents/Info.plist")
+        expect(contents_path).to exist
       end
     end
   end
@@ -586,27 +598,18 @@ RSpec.describe Cask::Artifact::App, :cask do
       expect(app.backup_copy_args(target_path, source_path)).to eq(["-pR", "#{target_path}/.", source_path])
     end
 
-    context "when copying across filesystems" do
-      subject(:test_source_path) { app.source }
+    it "uses portable copy arguments across filesystems", :needs_macos do
+      install_phase
 
-      let(:test_target_path) { app.target }
+      source_path = app.source
+      target_path = app.target
+      source_dir = source_path.dirname
+      allow(MacOS).to receive(:version).and_return(MacOSVersion.from_symbol(:sonoma))
+      allow(target_path).to receive(:stat).and_return(instance_double(File::Stat, dev: 1))
+      allow(source_path).to receive(:dirname).and_return(source_dir)
+      allow(source_dir).to receive(:stat).and_return(instance_double(File::Stat, dev: 2))
 
-      before do
-        install_phase
-
-        test_source_path
-        test_target_path
-        source_dir = test_source_path.dirname
-        allow(MacOS).to receive(:version).and_return(MacOSVersion.from_symbol(:sonoma))
-        allow(test_target_path).to receive(:stat).and_return(instance_double(File::Stat, dev: 1))
-        allow(test_source_path).to receive(:dirname).and_return(source_dir)
-        allow(source_dir).to receive(:stat).and_return(instance_double(File::Stat, dev: 2))
-      end
-
-      it "uses portable arguments", :needs_macos do
-        expect(app.backup_copy_args(test_target_path,
-                                    test_source_path)).to eq(["-pR", "#{test_target_path}/.", test_source_path])
-      end
+      expect(app.backup_copy_args(target_path, source_path)).to eq(["-pR", "#{target_path}/.", source_path])
     end
   end
 

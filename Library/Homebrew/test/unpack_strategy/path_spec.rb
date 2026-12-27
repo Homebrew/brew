@@ -69,12 +69,6 @@ RSpec.describe UnpackStrategy::Path do
     sig { returns(UnpackStrategy::Path) }
     subject(:path) { described_class.new(TEST_FIXTURE_DIR/"cask/MyFancyApp.zip") }
 
-    sig { returns(ErrorDuringExecution) }
-    let(:error) do
-      ErrorDuringExecution.new(["unzip", "-broken"], status: 9,
-                                                     output: [[:stderr, "archive unreadable\n"]])
-    end
-
     it "uses a fixed name in an otherwise empty temporary directory" do
       expect(path.with_literal_name do |archive|
         [archive.basename.to_s, archive.realpath, archive.dirname.children.size]
@@ -89,44 +83,39 @@ RSpec.describe UnpackStrategy::Path do
       expect([parent, temporary_directory.children]).to eq([temporary_directory, []])
     end
 
-    context "when the block raises" do
-      sig { returns([String, T::Array[Pathname]]) }
-      let(:result) do
-        temporary_directory = mktmpdir
+    it "cleans up when the block raises" do
+      temporary_directory = mktmpdir
 
-        begin
-          path.with_literal_name(temporary_directory:) { raise "test failure" }
-        rescue RuntimeError => e
-          [e.message, temporary_directory.children]
-        end
+      result = begin
+        path.with_literal_name(temporary_directory:) { raise "test failure" }
+      rescue RuntimeError => e
+        [e.message, temporary_directory.children]
       end
 
-      it "cleans up" do
-        expect(result).to eq(["test failure", []])
-      end
+      expect(result).to eq(["test failure", []])
     end
 
-    context "when the command fails" do
-      sig { returns(ErrorDuringExecution) }
-      let(:result) do
+    it "keeps the source path and command details without chaining the error" do
+      error = ErrorDuringExecution.new(["unzip", "-broken"], status: 9,
+                                                             output: [[:stderr, "archive unreadable\n"]])
+
+      result = begin
         path.with_literal_name { raise error }
       rescue ErrorDuringExecution => e
         e
       end
 
-      it "keeps the source path and command details without chaining the error" do
-        expect(result).to have_attributes({
-          class:      error.class,
-          message:    a_string_including(path.to_s, error.message),
-          cmd:        error.cmd,
-          status:     error.status,
-          exitstatus: 9,
-          stderr:     error.stderr,
-          output:     error.output,
-          backtrace:  error.backtrace,
-          cause:      nil,
-        })
-      end
+      expect(result).to have_attributes(
+        class:      error.class,
+        message:    a_string_including(path.to_s, error.message),
+        cmd:        error.cmd,
+        status:     error.status,
+        exitstatus: 9,
+        stderr:     error.stderr,
+        output:     error.output,
+        backtrace:  error.backtrace,
+        cause:      nil,
+      )
     end
   end
 end

@@ -254,19 +254,15 @@ RSpec.describe Homebrew::FormulaAuditor do
   describe "#audit_self_submission" do
     let(:self_submission_problem) { "Self-submitted (a commit author's email address matches brew.sh)" }
 
-    context "without a git forge repository" do
-      before do
-        allow(SharedAudits).to receive(:self_submission_problem)
-          .with({ homepage: "https://brew.sh", url: "https://brew.sh/foo-1.0.tar.gz", head: nil })
-          .and_return(self_submission_problem)
-      end
+    it "reports self-submissions without a git forge repository" do
+      allow(SharedAudits).to receive(:self_submission_problem)
+        .with({ homepage: "https://brew.sh", url: "https://brew.sh/foo-1.0.tar.gz", head: nil })
+        .and_return(self_submission_problem)
 
-      it "reports self-submissions" do
-        fa = homepage_auditor online: true
-        fa.audit_self_submission
+      fa = homepage_auditor online: true
+      fa.audit_self_submission
 
-        expect(fa.new_formula_problems.first[:message]).to eq(self_submission_problem)
-      end
+      expect(fa.new_formula_problems.first[:message]).to eq(self_submission_problem)
     end
 
     it "does not check existing formulae" do
@@ -1017,36 +1013,31 @@ RSpec.describe Homebrew::FormulaAuditor do
         .to include("Stable: Use a checksummed archive or a Git commit.")
     end
 
-    context "with official taps" do
-      let(:fa) do
-        formula_auditor "foo", <<~RUBY, core_tap: true, only: ["checksum"]
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            sha256 "#{TEST_SHA256}"
-            resource "bar" do
-              url "svn://brew.sh/bar", revision: "1234"
+    it "checks nested resources in official taps" do
+      fa = formula_auditor "foo", <<~RUBY, core_tap: true, only: ["checksum"]
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          sha256 "#{TEST_SHA256}"
+          resource "bar" do
+            url "svn://brew.sh/bar", revision: "1234"
+            version "1.0"
+          end
+          head do
+            url "svn://brew.sh/foo"
+            resource "baz" do
+              url "hg://brew.sh/baz", revision: "1234"
               version "1.0"
             end
-            head do
-              url "svn://brew.sh/foo"
-              resource "baz" do
-                url "hg://brew.sh/baz", revision: "1234"
-                version "1.0"
-              end
-            end
           end
-        RUBY
-      end
+        end
+      RUBY
 
-      before { fa.audit_specs }
-
-      it "checks nested resources" do
-        expect(fa.problems.map { |problem| problem[:message] }).to contain_exactly(
-          'Stable resource "bar": Use a checksummed archive or a Git commit.',
-          'HEAD resource "bar": Use a checksummed archive or a Git commit.',
-          'HEAD resource "baz": Use a checksummed archive or a Git commit.',
-        )
-      end
+      fa.audit_specs
+      expect(fa.problems.map { |problem| problem[:message] }).to contain_exactly(
+        'Stable resource "bar": Use a checksummed archive or a Git commit.',
+        'HEAD resource "bar": Use a checksummed archive or a Git commit.',
+        'HEAD resource "baz": Use a checksummed archive or a Git commit.',
+      )
     end
 
     it "continues to allow SVN in unofficial taps" do
@@ -1163,214 +1154,170 @@ RSpec.describe Homebrew::FormulaAuditor do
         .to include("Stable: Git should specify a full commit hash in `revision:`.")
     end
 
-    context "with a working HTTP mirror" do
-      let(:sha256) { "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e" }
+    it "accepts a curl dependency with a working HTTP mirror" do
+      sha256 = "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
+      mirror_url = "http://brew.sh/mirror/foo-1.0.tgz"
+      allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return(["foo"])
+      fa = formula_auditor "foo", <<~RUBY, online: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          mirror "#{mirror_url}"
+          sha256 "#{sha256}"
+        end
+      RUBY
+      allow_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_http_content_headers_and_checksum)
+        .and_return(status_code: "200", final_url: nil, file_hash: sha256)
 
-      let(:mirror_url) { "http://brew.sh/mirror/foo-1.0.tgz" }
-
-      before { allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return(["foo"]) }
-
-      it "accepts a curl dependency" do
-        fa = formula_auditor "foo", <<~RUBY, online: true
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            mirror "#{mirror_url}"
-            sha256 "#{sha256}"
-          end
-        RUBY
-        allow_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_http_content_headers_and_checksum)
-          .and_return(status_code: "200", final_url: nil, file_hash: sha256)
-
-        fa.audit_specs
-        expect(fa.problems).to be_empty
-      end
+      fa.audit_specs
+      expect(fa.problems).to be_empty
     end
 
-    context "with a curl dependency whose HTTP mirror redirects to a relative path" do
-      let(:sha256) { "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e" }
+    it "accepts a curl dependency whose HTTP mirror redirects to a relative path" do
+      sha256 = "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
+      allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return(["foo"])
+      fa = formula_auditor "foo", <<~RUBY, online: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          mirror "http://brew.sh/mirror/foo-1.0.tgz"
+          sha256 "#{sha256}"
+        end
+      RUBY
+      allow_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_http_content_headers_and_checksum)
+        .and_return(status_code: "200", final_url: "/mirror/foo-1.0.tgz", file_hash: sha256)
 
-      before { allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return(["foo"]) }
-
-      it "accepts the dependency" do
-        fa = formula_auditor "foo", <<~RUBY, online: true
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            mirror "http://brew.sh/mirror/foo-1.0.tgz"
-            sha256 "#{sha256}"
-          end
-        RUBY
-        allow_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_http_content_headers_and_checksum)
-          .and_return(status_code: "200", final_url: "/mirror/foo-1.0.tgz", file_hash: sha256)
-
-        fa.audit_specs
-        expect(fa.problems).to be_empty
-      end
+      fa.audit_specs
+      expect(fa.problems).to be_empty
     end
 
-    context "with an HTTP mirror serving the wrong checksum" do
-      let(:mirror_url) { "http://brew.sh/mirror/foo-1.0.tgz" }
+    it "reports a curl dependency whose HTTP mirror serves the wrong checksum" do
+      mirror_url = "http://brew.sh/mirror/foo-1.0.tgz"
+      allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return(["foo"])
+      fa = formula_auditor "foo", <<~RUBY, online: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          mirror "#{mirror_url}"
+          sha256 "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
+        end
+      RUBY
+      allow_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_http_content_headers_and_checksum)
+        .and_return(status_code: "200", final_url: mirror_url, file_hash: "deadbeef")
 
-      before { allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return(["foo"]) }
-
-      it "reports the curl dependency" do
-        fa = formula_auditor "foo", <<~RUBY, online: true
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            mirror "#{mirror_url}"
-            sha256 "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
-          end
-        RUBY
-        allow_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_http_content_headers_and_checksum)
-          .and_return(status_code: "200", final_url: mirror_url, file_hash: "deadbeef")
-
-        fa.audit_specs
-        expect(fa.problems).to include(a_hash_including(message: include("must have a working HTTP mirror")))
-      end
+      fa.audit_specs
+      expect(fa.problems).to include(
+        a_hash_including(message: a_string_including("must have a working HTTP mirror")),
+      )
     end
 
-    context "with an unreachable HTTP mirror" do
-      let(:mirror_url) { "http://brew.sh/mirror/foo-1.0.tgz" }
+    it "reports a curl dependency whose HTTP mirror is unreachable" do
+      mirror_url = "http://brew.sh/mirror/foo-1.0.tgz"
+      allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return(["foo"])
+      fa = formula_auditor "foo", <<~RUBY, online: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          mirror "#{mirror_url}"
+          sha256 "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
+        end
+      RUBY
+      allow_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_http_content_headers_and_checksum)
+        .and_return(status_code: nil, final_url: nil, file_hash: nil)
 
-      before { allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return(["foo"]) }
-
-      it "reports the curl dependency" do
-        fa = formula_auditor "foo", <<~RUBY, online: true
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            mirror "#{mirror_url}"
-            sha256 "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
-          end
-        RUBY
-        allow_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_http_content_headers_and_checksum)
-          .and_return(status_code: nil, final_url: nil, file_hash: nil)
-
-        fa.audit_specs
-        expect(fa.problems).to include(a_hash_including(message: include("must have a working HTTP mirror")))
-      end
+      fa.audit_specs
+      expect(fa.problems).to include(
+        a_hash_including(message: a_string_including("must have a working HTTP mirror")),
+      )
     end
 
-    context "with an HTTP mirror redirecting to HTTPS" do
-      let(:sha256) { "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e" }
+    it "reports a curl dependency whose HTTP mirror redirects to HTTPS" do
+      sha256 = "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
+      allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return(["foo"])
+      fa = formula_auditor "foo", <<~RUBY, online: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          mirror "http://brew.sh/mirror/foo-1.0.tgz"
+          sha256 "#{sha256}"
+        end
+      RUBY
+      allow_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_http_content_headers_and_checksum)
+        .and_return(status_code: "200", final_url: "https://brew.sh/mirror/foo-1.0.tgz", file_hash: sha256)
 
-      before { allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return(["foo"]) }
-
-      it "reports the curl dependency" do
-        fa = formula_auditor "foo", <<~RUBY, online: true
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            mirror "http://brew.sh/mirror/foo-1.0.tgz"
-            sha256 "#{sha256}"
-          end
-        RUBY
-        allow_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_http_content_headers_and_checksum)
-          .and_return(status_code: "200", final_url: "https://brew.sh/mirror/foo-1.0.tgz", file_hash: sha256)
-
-        fa.audit_specs
-        expect(fa.problems).to include(a_hash_including(message: include("must have a working HTTP mirror")))
-      end
+      fa.audit_specs
+      expect(fa.problems).to include(
+        a_hash_including(message: a_string_including("must have a working HTTP mirror")),
+      )
     end
 
-    context "when checking a HEAD URL with a branch" do
-      let(:head_url) { "https://github.com/Homebrew/brew" }
+    it "passes only HTTP request options when checking a HEAD URL with a branch" do
+      head_url = "https://github.com/Homebrew/brew"
+      fa = formula_auditor "foo", <<~RUBY, online: true, only: ["urls"]
+        class Foo < Formula
+          head "#{head_url}", branch: "main", header: "Accept: text/html"
+        end
+      RUBY
+      allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return([])
+      expect_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_check_http_content)
+        .with(head_url, "source URL", hash_including(specs: { header: "Accept: text/html" }))
 
-      it "passes only HTTP request options" do
-        fa = formula_auditor "foo", <<~RUBY, online: true, only: ["urls"]
-          class Foo < Formula
-            head "#{head_url}", branch: "main", header: "Accept: text/html"
-          end
-        RUBY
-        allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return([])
-        expect_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_check_http_content)
-          .with(head_url, "source URL", hash_including(specs: { header: "Accept: text/html" }))
-
-        fa.audit_specs
-      end
+      fa.audit_specs
     end
 
-    context "for Git head URLs" do
-      let(:head_url) { "https://github.com/Homebrew/homebrew-test-bot.git" }
+    it "requires `branch:` to be specified for Git head URLs", :aggregate_failures do
+      head_url = "https://github.com/Homebrew/homebrew-test-bot.git"
+      fa = formula_auditor "foo", <<~RUBY, online: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          sha256 "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
+          head "#{head_url}"
+        end
+      RUBY
+      allow(Utils::Git).to receive(:remote_exists?).and_return(true)
+      allow(Utils).to receive(:popen_read).and_call_original
+      expect(Utils).to receive(:popen_read)
+        .with("git", "ls-remote", "--symref", "--end-of-options", head_url, "HEAD")
+        .and_return("ref: refs/heads/main\tHEAD\n")
 
-      let!(:fa) do
-        formula_auditor "foo", <<~RUBY, online: true
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            sha256 "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
-            head "#{head_url}"
-          end
-        RUBY
-      end
-
-      before do
-        allow(Utils::Git).to receive(:remote_exists?).and_return(true)
-        allow(Utils).to receive(:popen_read).and_call_original
-      end
-
-      it "requires `branch:` to be specified", :aggregate_failures do
-        expect(Utils).to receive(:popen_read).with("git", "ls-remote", "--symref", "--end-of-options", head_url,
-                                                   "HEAD")
-                                             .and_return("ref: refs/heads/main\tHEAD\n")
-
-        fa.audit_specs
-        # This is `.last` because the first problem is the unreachable stable URL.
-        expect(fa.problems.last[:message]).to match("Git `head` URL must specify a branch name")
-      end
+      fa.audit_specs
+      # This is `.last` because the first problem is the unreachable stable URL.
+      expect(fa.problems.last[:message]).to match("Git `head` URL must specify a branch name")
     end
 
-    context "with Git head URLs" do
-      let(:head_url) { "https://github.com/Homebrew/homebrew-test-bot.git" }
+    it "suggests a detected default branch for Git head URLs" do
+      head_url = "https://github.com/Homebrew/homebrew-test-bot.git"
+      fa = formula_auditor "foo", <<~RUBY, online: true, core_tap: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          sha256 "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
+          head "#{head_url}", branch: "master"
+        end
+      RUBY
+      allow(Utils::Git).to receive(:remote_exists?).and_return(true)
+      allow(Utils).to receive(:popen_read).and_call_original
+      allow(Utils).to receive(:popen_read)
+        .with("git", "ls-remote", "--symref", "--end-of-options", head_url, "HEAD")
+        .and_return("ref: refs/heads/main\tHEAD\n")
 
-      let!(:fa) do
-        formula_auditor "foo", <<~RUBY, online: true, core_tap: true
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            sha256 "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
-            head "#{head_url}", branch: "master"
-          end
-        RUBY
-      end
-
-      before do
-        allow(Utils::Git).to receive(:remote_exists?).and_return(true)
-        allow(Utils).to receive(:popen_read).and_call_original
-        allow(Utils).to receive(:popen_read).with("git", "ls-remote", "--symref", "--end-of-options", head_url,
-                                                  "HEAD")
-                                            .and_return("ref: refs/heads/main\tHEAD\n")
-      end
-
-      it "suggests a detected default branch" do
-        message = "To use a non-default HEAD branch, add the formula to `head_non_default_branch_allowlist.json`."
-        fa.audit_specs
-        # This is `.last` because the first problem is the unreachable stable URL.
-        expect(fa.problems.last[:message]).to match(message)
-      end
+      message = "To use a non-default HEAD branch, add the formula to `head_non_default_branch_allowlist.json`."
+      fa.audit_specs
+      # This is `.last` because the first problem is the unreachable stable URL.
+      expect(fa.problems.last[:message]).to match(message)
     end
 
-    context "if not in a core tap" do
-      let(:head_url) { "https://github.com/Homebrew/homebrew-test-bot.git" }
+    it "can specify a non-default branch without an allowlist if not in a core tap" do
+      head_url = "https://github.com/Homebrew/homebrew-test-bot.git"
+      fa = formula_auditor "foo", <<~RUBY, online: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          sha256 "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
+          head "#{head_url}", branch: "master"
+        end
+      RUBY
+      allow(Utils::Git).to receive(:remote_exists?).and_return(true)
+      allow(Utils).to receive(:popen_read).and_call_original
+      allow(Utils).to receive(:popen_read)
+        .with("git", "ls-remote", "--symref", "--end-of-options", head_url, "HEAD")
+        .and_return("ref: refs/heads/main\tHEAD\n")
 
-      let!(:fa) do
-        formula_auditor "foo", <<~RUBY, online: true
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            sha256 "31cccfc6630528db1c8e3a06f6decf2a370060b982841cfab2b8677400a5092e"
-            head "#{head_url}", branch: "master"
-          end
-        RUBY
-      end
-
-      before do
-        allow(Utils::Git).to receive(:remote_exists?).and_return(true)
-        allow(Utils).to receive(:popen_read).and_call_original
-        allow(Utils).to receive(:popen_read).with("git", "ls-remote", "--symref", "--end-of-options", head_url,
-                                                  "HEAD")
-                                            .and_return("ref: refs/heads/main\tHEAD\n")
-
-        fa.audit_specs
-      end
-
-      it "can specify a non-default branch without an allowlist" do
-        expect(fa.problems).not_to include(a_hash_including(message: a_string_including("non-default HEAD branch")))
-      end
+      fa.audit_specs
+      expect(fa.problems).not_to include(a_hash_including(message: a_string_including("non-default HEAD branch")))
     end
 
     it "ignores `branch:` for non-Git head URLs" do
@@ -2102,43 +2049,33 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
     let(:auditor) { described_class.new(target_formula, git: true) }
 
-    context "when filtering by names" do
-      before do
-        (tap_path/"Formula/f/foo.rb").dirname.mkpath
-        (tap_path/"Formula/f/foo.rb").write(test_formula_source(name: "foo"))
-        allow(tap).to receive(:formula_files_by_name)
-          .and_return({ "foo" => tap_path/"Formula/f/foo.rb", "bar" => tap_path/"Formula/bar.rb" })
-        allow(Utils).to receive(:popen_read).and_call_original
-        allow(Utils).to receive(:popen_read).with(Utils::Git.git, "-C", tap.path, "merge-base", "origin/HEAD", "HEAD")
-                                            .and_return("merge-base-sha\n")
-      end
+    it "resolves sharded formula paths when filtering by names" do
+      (tap_path/"Formula/f/foo.rb").dirname.mkpath
+      (tap_path/"Formula/f/foo.rb").write(test_formula_source(name: "foo"))
+      allow(tap).to receive(:formula_files_by_name)
+        .and_return({ "foo" => tap_path/"Formula/f/foo.rb", "bar" => tap_path/"Formula/bar.rb" })
+      allow(Utils).to receive(:popen_read).and_call_original
+      allow(Utils).to receive(:popen_read).with(Utils::Git.git, "-C", tap.path, "merge-base", "origin/HEAD", "HEAD")
+                                          .and_return("merge-base-sha\n")
+      allow(Utils).to receive(:safe_popen_read).and_return("Formula/f/foo.rb\n")
 
-      it "resolves sharded formula paths" do
-        allow(Utils).to receive(:safe_popen_read).and_return("Formula/f/foo.rb\n")
+      paths = auditor.changed_formulae_paths(tap, only_names: ["foo"])
 
-        paths = auditor.changed_formulae_paths(tap, only_names: ["foo"])
-
-        expect(paths).to eq([tap_path/"Formula/f/foo.rb"])
-      end
+      expect(paths).to eq([tap_path/"Formula/f/foo.rb"])
     end
 
-    context "with origin/HEAD" do
-      before do
-        (tap_path/"Formula/f/foo.rb").dirname.mkpath
-        (tap_path/"Formula/f/foo.rb").write(test_formula_source(name: "foo"))
-        allow(tap).to receive(:formula_files_by_name).and_return({ "foo" => tap_path/"Formula/f/foo.rb" })
-        allow(Utils).to receive(:popen_read).and_call_original
-        allow(Utils).to receive(:popen_read).with(Utils::Git.git, "-C", tap.path, "merge-base", "origin/HEAD", "HEAD")
-                                            .and_return("merge-base-sha\n")
-      end
+    it "diffs against the merge-base with origin/HEAD", :aggregate_failures do
+      (tap_path/"Formula/f/foo.rb").dirname.mkpath
+      (tap_path/"Formula/f/foo.rb").write(test_formula_source(name: "foo"))
+      allow(tap).to receive(:formula_files_by_name).and_return({ "foo" => tap_path/"Formula/f/foo.rb" })
+      allow(Utils).to receive(:popen_read).and_call_original
+      allow(Utils).to receive(:popen_read).with(Utils::Git.git, "-C", tap.path, "merge-base", "origin/HEAD", "HEAD")
+                                          .and_return("merge-base-sha\n")
+      expect(Utils).to receive(:safe_popen_read).with(Utils::Git.git, "-C", tap.path, "diff", "--name-only",
+                                                      "merge-base-sha")
+                                                .and_return("Formula/f/foo.rb\n")
 
-      it "diffs against the merge-base", :aggregate_failures do
-        expect(Utils).to receive(:safe_popen_read).with(Utils::Git.git, "-C", tap.path, "diff", "--name-only",
-                                                        "merge-base-sha")
-                                                  .and_return("Formula/f/foo.rb\n")
-
-        expect(auditor.changed_formulae_paths(tap, only_names: ["foo"])).to eq([tap_path/"Formula/f/foo.rb"])
-      end
+      expect(auditor.changed_formulae_paths(tap, only_names: ["foo"])).to eq([tap_path/"Formula/f/foo.rb"])
     end
   end
 
@@ -2163,14 +2100,11 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
     let(:formula_versions) { instance_double(FormulaVersions) }
 
-    before do
+    it "walks history from the merge-base with origin/HEAD" do
       allow(Utils).to receive(:popen_read).and_call_original
       allow(Utils).to receive(:popen_read).with(Utils::Git.git, "-C", tap.path, "merge-base", "origin/HEAD", "HEAD")
                                           .and_return("merge-base-sha\n")
       allow(FormulaVersions).to receive(:new).with(target_formula).and_return(formula_versions)
-    end
-
-    it "walks history from the merge-base with origin/HEAD" do
       expect(formula_versions).to receive(:rev_list).with("merge-base-sha")
 
       described_class.new(target_formula, git: true).committed_version_info
@@ -2179,7 +2113,6 @@ RSpec.describe Homebrew::FormulaAuditor do
 
   describe "#audit_compatibility_version" do
     let(:tap_path) { Pathname("#{mktmpdir}/compat-tap") }
-
     let(:tap) do
       instance_double(
         Tap,
@@ -2192,7 +2125,6 @@ RSpec.describe Homebrew::FormulaAuditor do
         name:             "test/tap",
       )
     end
-
     let(:target_formula) do
       build_formula_for_audit(
         tap:,
@@ -2201,18 +2133,7 @@ RSpec.describe Homebrew::FormulaAuditor do
         compatibility_version: 2,
       )
     end
-
     let(:auditor) { described_class.new(target_formula, git: true) }
-
-    let(:dependent_formula) do
-      build_formula_for_audit(
-        tap:,
-        tap_path:,
-        name:       "bar",
-        revision:   2,
-        depends_on: ["foo"],
-      )
-    end
 
     before do
       allow(tap).to receive_messages(formula_dir: tap_path/"Formula")
@@ -2240,19 +2161,19 @@ RSpec.describe Homebrew::FormulaAuditor do
       expect(auditor.problems).to be_empty
     end
 
-    context "for a first compatibility_version 1 with a version change" do
-      before do
-        stub_committed_info(auditor, default: [{ version: Version.new("0.9"), compatibility_version: nil }] * 2)
-        stub_changed_paths(auditor, all_paths: [])
-        allow(target_formula).to receive(:compatibility_version).and_return(1)
+    it "requires dependent revision bumps for a first compatibility_version 1 with a version change" do
+      stub_committed_info(
+        auditor,
+        default: [{ version: Version.new("0.9"), compatibility_version: nil }] * 2,
+      )
+      stub_changed_paths(auditor, all_paths: [])
+      allow(target_formula).to receive(:compatibility_version).and_return(1)
 
-        auditor.audit_compatibility_version
-      end
+      auditor.audit_compatibility_version
 
-      it "requires dependent revision bumps" do
-        expect(auditor.problems)
-          .to include(a_hash_including(message: include("no recursive runtime dependent formulae increased")))
-      end
+      expect(auditor.problems).to include(
+        a_hash_including(message: a_string_matching(/no recursive runtime dependent formulae increased/)),
+      )
     end
 
     context "with existing committed compatibility_version" do
@@ -2261,27 +2182,39 @@ RSpec.describe Homebrew::FormulaAuditor do
       end
 
       it "flags decreases" do
-        stub_committed_info(auditor, default: [{ compatibility_version: 2 }, { compatibility_version: 2 }])
+        stub_committed_info(
+          auditor,
+          default: [{ compatibility_version: 2 }, { compatibility_version: 2 }],
+        )
         allow(target_formula).to receive(:compatibility_version).and_return(1)
 
         auditor.audit_compatibility_version
 
-        expect(auditor.problems).to include(a_hash_including(message: a_string_matching(/should not decrease/)))
+        expect(auditor.problems).to include(
+          a_hash_including(message: a_string_matching(/should not decrease/)),
+        )
       end
 
       it "flags increments larger than one" do
         allow(target_formula).to receive(:compatibility_version).and_return(3)
-        stub_committed_info(auditor, default: [{ compatibility_version: 1 }, { compatibility_version: 1 }])
+        stub_committed_info(
+          auditor,
+          default: [{ compatibility_version: 1 }, { compatibility_version: 1 }],
+        )
 
         auditor.audit_compatibility_version
 
-        expect(auditor.problems)
-          .to include(a_hash_including(message: a_string_matching(/should only increment by 1/)))
+        expect(auditor.problems).to include(
+          a_hash_including(message: a_string_matching(/should only increment by 1/)),
+        )
       end
 
       it "allows unchanged compatibility_version" do
         allow(target_formula).to receive(:compatibility_version).and_return(1)
-        stub_committed_info(auditor, default: [{ compatibility_version: 1 }, { compatibility_version: 1 }])
+        stub_committed_info(
+          auditor,
+          default: [{ compatibility_version: 1 }, { compatibility_version: 1 }],
+        )
 
         auditor.audit_compatibility_version
 
@@ -2289,17 +2222,25 @@ RSpec.describe Homebrew::FormulaAuditor do
       end
     end
 
-    def stub_compatibility_increment
-      allow(dependent_formula).to receive_messages(full_name:            "test/tap/bar",
-                                                   runtime_dependencies: [dependency_stub("foo")])
-      allow(Formulary).to receive(:from_tap_path).with(tap_path/"Formula/bar.rb").and_return(dependent_formula)
-      stub_changed_paths(auditor, all_paths: [tap_path/"Formula/foo.rb", tap_path/"Formula/bar.rb"])
-    end
+    context "when compatibility_version increments by one" do
+      let(:dependent_formula) do
+        build_formula_for_audit(
+          tap:,
+          tap_path:,
+          name:       "bar",
+          revision:   2,
+          depends_on: ["foo"],
+        )
+      end
 
-    context "when compatibility_version increments by one with a dependent missing a revision bump" do
       before do
-        stub_compatibility_increment
+        allow(dependent_formula).to receive_messages(full_name:            "test/tap/bar",
+                                                     runtime_dependencies: [dependency_stub("foo")])
+        allow(Formulary).to receive(:from_tap_path).with(tap_path/"Formula/bar.rb").and_return(dependent_formula)
+        stub_changed_paths(auditor, all_paths: [tap_path/"Formula/foo.rb", tap_path/"Formula/bar.rb"])
+      end
 
+      it "flags missing dependent revision bumps" do
         stub_committed_info(
           auditor,
           default:   [{ compatibility_version: 1 }, { compatibility_version: 1 }],
@@ -2307,9 +2248,7 @@ RSpec.describe Homebrew::FormulaAuditor do
         )
 
         auditor.audit_compatibility_version
-      end
 
-      it "flags the missing bump" do
         expect(auditor.problems).to include(
           a_hash_including(
             message: a_string_matching(
@@ -2318,12 +2257,8 @@ RSpec.describe Homebrew::FormulaAuditor do
           ),
         )
       end
-    end
 
-    context "when compatibility_version increments by one with a build and test dependency" do
-      before do
-        stub_compatibility_increment
-
+      it "flags a revision bump of a dependent that only needs it for building and testing" do
         allow(dependent_formula).to receive(:runtime_dependencies).and_call_original
         allow(dependent_formula).to receive(:deps).and_return([Dependency.new("foo", [:build, :test])])
         stub_committed_info(
@@ -2333,46 +2268,32 @@ RSpec.describe Homebrew::FormulaAuditor do
         )
 
         auditor.audit_compatibility_version
-      end
 
-      it "flags a revision bump of the dependent" do
         expect(auditor.problems).to include(
           a_hash_including(message: a_string_matching(/no recursive runtime dependent formulae increased/)),
         )
       end
-    end
 
-    context "when compatibility_version increments by one with a dependent revision bump" do
-      before do
-        stub_compatibility_increment
-
+      it "accepts a dependent revision bump" do
         stub_committed_info(
           auditor,
           default:   [{ compatibility_version: 1 }, { compatibility_version: 1 }],
           overrides: { dependent_formula => [{ revision: 1 }, { revision: 1 }] },
         )
-      end
 
-      it "accepts the bump" do
         auditor.audit_compatibility_version
 
         expect(auditor.problems).to be_empty
       end
-    end
 
-    context "when compatibility_version increments by one with an unsupported platform" do
-      before do
-        stub_compatibility_increment
-
+      it "ignores missing dependent revision bumps for unsupported platform" do
         allow(target_formula).to receive(:valid_platform?).and_return(false)
         stub_committed_info(
           auditor,
           default:   [{ compatibility_version: 1 }, { compatibility_version: 1 }],
           overrides: { dependent_formula => [{ revision: 2 }, { revision: 2 }] },
         )
-      end
 
-      it "ignores missing dependent revision bumps" do
         auditor.audit_compatibility_version
 
         expect(auditor.problems).to be_empty
@@ -2487,7 +2408,10 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
 
     it "ignores revision changes when not incremented by one" do
-      stub_committed_info(auditor, default: [{ revision: current_revision }, { revision: current_revision }])
+      stub_committed_info(
+        auditor,
+        default: [{ revision: current_revision }, { revision: current_revision }],
+      )
       stub_changed_paths(auditor, all_paths: [], filtered_paths: [])
 
       auditor.audit_revision
@@ -2523,36 +2447,27 @@ RSpec.describe Homebrew::FormulaAuditor do
       end
     end
 
-    def stub_changed_dependencies
-      stub_revision_increment
-      stub_changed_paths(auditor, all_paths:      [tap_path/"Formula/foo.rb"],
-                                  filtered_paths: [tap_path/"Formula/foo.rb"])
-    end
-
-    context "with a revision increment when dependencies change without a version bump" do
+    context "with a revision increment when dependencies change" do
       before do
-        stub_changed_dependencies
+        stub_revision_increment
+        stub_changed_paths(auditor, all_paths:      [tap_path/"Formula/foo.rb"],
+                                    filtered_paths: [tap_path/"Formula/foo.rb"])
+      end
 
+      it "ignores dependency changes without a version bump" do
         stub_committed_info(
           auditor,
           default:   [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
           overrides: { dependency_formula => [{ version: "1.0" }, { version: "1.0" }] },
         )
-      end
-
-      it "ignores dependency changes" do
         allow(dependency_formula).to receive(:compatibility_version).and_return(0)
 
         auditor.audit_revision
 
         expect(auditor.problems).to be_empty
       end
-    end
 
-    context "with a revision increment when dependencies change and a missing compatibility_version bump" do
-      before do
-        stub_changed_dependencies
-
+      it "flags missing compatibility_version bumps" do
         stub_committed_info(
           auditor,
           default:   [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
@@ -2562,9 +2477,7 @@ RSpec.describe Homebrew::FormulaAuditor do
         allow(dependency_formula).to receive(:compatibility_version).and_return(1)
 
         auditor.audit_revision
-      end
 
-      it "flags the missing bump" do
         expect(auditor.problems).to include(
           a_hash_including(
             message: a_string_matching(
@@ -2573,12 +2486,8 @@ RSpec.describe Homebrew::FormulaAuditor do
           ),
         )
       end
-    end
 
-    context "with a revision increment when dependencies change and a changed build and test dependency" do
-      before do
-        stub_changed_dependencies
-
+      it "ignores a changed dependency only needed for building and testing" do
         allow(target_formula).to receive(:runtime_dependencies).and_call_original
         allow(target_formula).to receive(:deps).and_return([Dependency.new("foo", [:build, :test])])
         stub_committed_info(
@@ -2587,29 +2496,19 @@ RSpec.describe Homebrew::FormulaAuditor do
           overrides: { dependency_formula => [{ version: "0.9", compatibility_version: 1 },
                                               { version: "0.9", compatibility_version: 1 }] },
         )
-      end
-
-      it "ignores the dependency" do
         allow(dependency_formula).to receive(:compatibility_version).and_return(1)
 
         auditor.audit_revision
 
         expect(auditor.problems).to be_empty
       end
-    end
 
-    context "with a revision increment when dependencies change and a compatibility_version bump of one" do
-      before do
-        stub_changed_dependencies
-
+      it "accepts compatibility_version bumps of one" do
         stub_committed_info(
           auditor,
           default:   [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
           overrides: { dependency_formula => [{ compatibility_version: 1 }, { compatibility_version: 1 }] },
         )
-      end
-
-      it "accepts the bump" do
         allow(dependency_formula).to receive(:compatibility_version).and_return(2)
 
         auditor.audit_revision

@@ -134,8 +134,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     let(:patch_inclusion) { instance_double(GitHub::PatchInclusion) }
-
-    def options = ["--write-only"]
+    let(:options) { ["--write-only"] }
 
     def source_url = "https://github.com/example/project/archive/v2.0.tar.gz"
 
@@ -188,23 +187,19 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     context "when writing a pull request proposal" do
-      subject(:proposal) { JSON.parse((directory/"patchball.json").read) }
-
       let(:directory) { mktmpdir }
-
       let(:options) { ["--write-pr-to=#{directory}"] }
 
-      let!(:original) { formula_path.read }
-
-      def prepared = proposal.fetch("formulae").fetch("patchball")
-
-      before { allow(CoreTap.instance).to receive(:git_head).and_return("a" * 40) }
-
       it "exports the audited change and restores the checkout without publishing", :aggregate_failures do
+        original = formula_path.read
         expect(Homebrew::Bump).not_to receive(:create_pr)
+        allow(CoreTap.instance).to receive(:git_head).and_return("a" * 40)
         command.run
+        proposal = JSON.parse((directory/"patchball.json").read)
+        prepared = proposal.fetch("formulae").fetch("patchball")
         expect(prepared).to include(source_url)
-        expect(Utils::AST::FormulaAST.valid_bump?(original, prepared, version: proposal.fetch("version"))).to be(true)
+        expect(Utils::AST::FormulaAST.valid_bump?(original, prepared,
+                                                  version: proposal.fetch("version"))).to be(true)
         expect(formula_path.read).to eq(original)
       end
     end
@@ -212,17 +207,13 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     context "with a dry run" do
       let(:options) { ["--dry-run"] }
 
-      let(:create_pr_call) do
-        receive(:create_pr).with(
-          have_attributes(pr_message: include("Patch inclusion evidence.", "`patch` blocks have been checked.")),
-          dry_run: true, no_fork: false, fork_org: nil, commit: false,
-        )
-      end
-
       it "reports the removal without changing the formula", :aggregate_failures do
         original = formula_path.read
 
-        expect(Homebrew::Bump).to create_pr_call
+        expect(Homebrew::Bump).to receive(:create_pr).with(
+          have_attributes(pr_message: include("Patch inclusion evidence.", "`patch` blocks have been checked.")),
+          dry_run: true, no_fork: false, fork_org: nil, commit: false,
+        )
 
         expect { command.run }.to output(/Would remove patch/).to_stdout
         expect(formula_path.read).to eq(original)
@@ -413,9 +404,9 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       let(:options) { ["--write-only"] }
       let(:formulae) { super().first(1) }
 
-      before { allow(command).to receive(:system) { system "/usr/bin/false" } }
-
       it "keeps the bumped formula and renamed alias when audit fails", :aggregate_failures do
+        allow(command).to receive(:system) { system "/usr/bin/false" }
+
         expect { command.run }.to raise_error(SystemExit)
           .and output("Error: `brew audit` failed for first!\n").to_stderr
         expect(formulae.fetch(0).path.read).to include('url "https://brew.sh/updated-2.0.tar.gz"')
@@ -655,18 +646,15 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(valid_patch_bump?(base, base.sub("#{other_patch}\n", ""))).to be(false)
     end
 
-    context "with a proposed Git tag and revision" do
-      let(:git) { "https://github.com/example/project.git" }
-
-      let(:sha) { "f" * 40 }
-
-      it "uses both to check patch inclusion", :aggregate_failures do
-        base = formula_contents.sub("Formula\n", "Formula\nurl '#{git}', tag: 'v1', revision: '#{"0" * 40}'\n")
-        proposed = base.sub("'v1'", "'v2'").sub("0" * 40, sha).sub("#{patch}\n", "")
-        expect(inclusion).to receive(:removal_reason).with(patch_url, source_url: git, tag: "v2", revision: sha)
-                                                     .and_return("Included")
-        expect(Utils::AST::FormulaAST.valid_bump?(base, proposed, version: "2")).to be(true)
-      end
+    it "uses the proposed Git tag and revision to check patch inclusion", :aggregate_failures do
+      git = "https://github.com/example/project.git"
+      sha = "f" * 40
+      base = formula_contents.sub("Formula\n", "Formula\nurl '#{git}', tag: 'v1', revision: '#{"0" * 40}'\n")
+      proposed = base.sub("'v1'", "'v2'").sub("0" * 40, sha).sub("#{patch}\n", "")
+      expect(inclusion).to receive(:removal_reason)
+        .with(patch_url, source_url: git, tag: "v2", revision: sha)
+        .and_return("Included")
+      expect(Utils::AST::FormulaAST.valid_bump?(base, proposed, version: "2")).to be(true)
     end
 
     it "preserves a platform wrapper containing another release declaration" do
@@ -711,13 +699,13 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       end
     end
 
-    test_each(["stable do", "head do", 'resource "foo" do', "if OS.linux?"]) do |opening|
-      it "retains patches inside #{opening}" do
+    it "retains patches in stable, HEAD, resources and Ruby conditionals" do
+      expect(["stable do", "head do", 'resource "foo" do', "if OS.linux?"].map do |opening|
         source = "class Foo < Formula\n#{opening}\n#{patch}\nend\nend\n"
         ast = Utils::AST::FormulaAST.new(source)
         node = ast.children.fetch(0).each_node(:block).find { |block| block.method_name == :patch }
-        expect(ast.patches_for_removal(node) { true }).to be_empty
-      end
+        ast.patches_for_removal(node) { true }
+      end).to all(be_empty)
     end
   end
 
@@ -880,9 +868,9 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     context "when patch version is not a multiple of throttle rate" do
-      before { allow(f_throttle).to receive(:tap).and_return(tap) }
-
       it "throttles version" do
+        allow(f_throttle).to receive(:tap).and_return(tap)
+
         expect do
           bump_formula_pr.check_throttle(f_throttle, "1.2.4")
         rescue SystemExit
@@ -894,6 +882,16 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     context "when only throttle days is set" do
       before do
         allow(f_throttle_days).to receive(:tap).and_return(tap)
+      end
+
+      it "throttles version when throttle interval has not elapsed" do
+        allow(Homebrew::Livecheck).to receive(:throttle_interval_elapsed?).and_return(false)
+
+        expect do
+          bump_formula_pr.check_throttle(f_throttle_days, "1.2.4")
+        rescue SystemExit
+          next
+        end.to output(throttle_days_error).to_stderr
       end
 
       it "does not throttle when throttle interval has elapsed" do
@@ -1142,39 +1140,29 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(bump_formula_pr.update_resources!(formula, resource_versions:)).to eq({ "foo" => :tag_unchanged })
     end
 
-    context "when the new version does not identify a revision" do
-      let!(:formula_path) do
-        write_test_file(CoreTap.instance.new_formula_path("sametagball"), <<~RUBY)
-          class Sametagball < Formula
-            url "https://brew.sh/sametagball-1.0.tar.gz"
+    it "reports git resources where new revision cannot be detected from new version" do
+      formula_path = write_test_file(CoreTap.instance.new_formula_path("sametagball"), <<~RUBY)
+        class Sametagball < Formula
+          url "https://brew.sh/sametagball-1.0.tar.gz"
 
-            resource "foo" do
-              url "https://brew.sh/foo.git",
-                  revision: "#{"a" * 40}"
-              version "1.2.3"
-            end
+          resource "foo" do
+            url "https://brew.sh/foo.git",
+                revision: "#{"a" * 40}"
+            version "1.2.3"
           end
-        RUBY
-      end
+        end
+      RUBY
+      clear_formula_caches
+      formula = Formulary.from_contents("sametagball", formula_path, formula_path.read)
 
-      let(:test_formula) { Formulary.from_contents("sametagball", formula_path, formula_path.read) }
+      resource = Resource.new("foo")
+      allow(Resource).to receive(:new).with("foo").and_return(resource)
+      allow(Resource).to receive(:new).with("sametagball").and_return(instance_double(Resource))
+      allow(resource).to receive(:fetch).and_return(mktmpdir)
 
-      before do
-        clear_formula_caches
-        test_formula
+      resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "2.0.0" } }
 
-        resource = Resource.new("foo")
-        allow(Resource).to receive(:new).with("foo").and_return(resource)
-        allow(Resource).to receive(:new).with("sametagball").and_return(instance_double(Resource))
-        allow(resource).to receive(:fetch).and_return(mktmpdir)
-      end
-
-      it "reports the affected git resources" do
-        resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "2.0.0" } }
-
-        expect(bump_formula_pr.update_resources!(test_formula,
-                                                 resource_versions:)).to eq({ "foo" => :revision_unresolved })
-      end
+      expect(bump_formula_pr.update_resources!(formula, resource_versions:)).to eq({ "foo" => :revision_unresolved })
     end
 
     it "downgrades to requested version", :aggregate_failures do

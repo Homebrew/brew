@@ -7,11 +7,6 @@ require "dev-cmd/generate-zap"
 RSpec.describe Homebrew::DevCmd::GenerateZap do
   subject(:generate_zap) { described_class.new(["test"]) }
 
-  let(:shared_file_list) do
-    "~/Library/Application Support/com.apple.sharedfilelist/" \
-      "com.apple.LSSharedFileList.ApplicationRecentDocuments"
-  end
-
   it_behaves_like "parseable arguments"
 
   context "for a Cask" do
@@ -172,18 +167,16 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
   end
 
   describe "#scan_directories" do
-    context "with differences in case" do
-      before do
-        tmpdir = mktmpdir.to_s
+    it "finds matching entries case-insensitively" do
+      Dir.mktmpdir do |tmpdir|
         FileUtils.mkdir_p("#{tmpdir}/Library/Preferences")
         FileUtils.touch("#{tmpdir}/Library/Preferences/com.example.Foo.plist")
         FileUtils.touch("#{tmpdir}/Library/Preferences/com.example.app.plist")
 
         allow(Dir).to receive(:home).and_return(tmpdir)
-      end
 
-      it "finds matching entries" do
-        results = generate_zap.scan_directories(["Library/Preferences"], home_relative: true, patterns: ["foo"])
+        results = generate_zap.scan_directories(["Library/Preferences"],
+                                                home_relative: true, patterns: ["foo"])
 
         expect(results).to have_attributes(size: 1, first: include("com.example.Foo.plist"))
       end
@@ -195,17 +188,14 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
       expect(results).to be_empty
     end
 
-    context "with one directory scan" do
-      before do
-        tmpdir = mktmpdir.to_s
+    it "finds entries matching any pattern with one directory scan" do
+      Dir.mktmpdir do |tmpdir|
         FileUtils.mkdir_p("#{tmpdir}/Library/Preferences")
         FileUtils.touch("#{tmpdir}/Library/Preferences/com.example.foo.plist")
         FileUtils.touch("#{tmpdir}/Library/Preferences/com.example.bar.plist")
 
         allow(Dir).to receive(:home).and_return(tmpdir)
-      end
 
-      it "finds entries matching any pattern" do
         results = generate_zap.scan_directories(["Library/Preferences"],
                                                 home_relative: true, patterns: ["foo", "bar"])
 
@@ -215,27 +205,24 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
   end
 
   describe "#scan_home_root" do
-    before do
-      tmpdir = mktmpdir.to_s
-      FileUtils.touch("#{tmpdir}/.foo")
-      FileUtils.touch("#{tmpdir}/.bar")
-      FileUtils.touch("#{tmpdir}/foo")
-
-      allow(Dir).to receive(:home).and_return(tmpdir)
-    end
-
     it "finds dotfiles matching the pattern" do
-      results = generate_zap.scan_home_root(["foo"])
+      Dir.mktmpdir do |tmpdir|
+        FileUtils.touch("#{tmpdir}/.foo")
+        FileUtils.touch("#{tmpdir}/.bar")
+        FileUtils.touch("#{tmpdir}/foo")
 
-      expect(results).to have_attributes(size: 1, first: include(".foo"))
+        allow(Dir).to receive(:home).and_return(tmpdir)
+
+        results = generate_zap.scan_home_root(["foo"])
+
+        expect(results).to have_attributes(size: 1, first: include(".foo"))
+      end
     end
   end
 
   describe "#each_readable_child" do
-    context "with a readable directory" do
-      let(:tmpdir) { mktmpdir.to_s }
-
-      it "yields each child entry" do
+    it "yields each child entry of a readable directory" do
+      Dir.mktmpdir do |tmpdir|
         FileUtils.touch("#{tmpdir}/a")
         FileUtils.touch("#{tmpdir}/b")
 
@@ -267,13 +254,9 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
       expect(generate_zap.patterns_from_app_paths([app_path])).to eq(["TestCask"])
     end
 
-    context "when CFBundleIdentifier is not a string" do
-      let(:app_path) do
-        tmpdir = mktmpdir.to_s
-        Pathname.new("#{tmpdir}/TestCask.app")
-      end
-
-      before do
+    it "returns only the app name when CFBundleIdentifier is not a string" do
+      Dir.mktmpdir do |tmpdir|
+        app_path = Pathname.new("#{tmpdir}/TestCask.app")
         info_plist = write_test_file(app_path/"Contents/Info.plist", "")
 
         result = instance_double(SystemCommand::Result, plist: { "CFBundleIdentifier" => [] })
@@ -281,9 +264,7 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
         allow(generate_zap).to receive(:system_command!)
           .with("plutil", args: ["-convert", "xml1", "-o", "-", info_plist])
           .and_return(result)
-      end
 
-      it "returns only the app name" do
         expect(generate_zap.patterns_from_app_paths([app_path])).to eq(["TestCask"])
       end
     end
@@ -413,6 +394,9 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
 
   describe "#glob_shared_filelists" do
     it "replaces the Shared File List version with a glob" do
+      shared_file_list =
+        "~/Library/Application Support/com.apple.sharedfilelist/" \
+        "com.apple.LSSharedFileList.ApplicationRecentDocuments"
       paths = [
         "#{shared_file_list}/org.example.foo.sfl2",
         "#{shared_file_list}/org.example.foo.sfl3",
@@ -450,11 +434,14 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
     end
 
     it "does not suggest rmdir for application recent documents directory" do
+      application_recent_documents =
+        "~/Library/Application Support/com.apple.sharedfilelist/" \
+        "com.apple.LSSharedFileList.ApplicationRecentDocuments"
       paths = [
-        "#{shared_file_list}/org.example.foo.sfl2",
+        "#{application_recent_documents}/org.example.foo.sfl2",
       ]
       result = generate_zap.derive_rmdir_candidates(paths)
-      expect(result).not_to include(shared_file_list)
+      expect(result).not_to include(application_recent_documents)
     end
 
     it "does not suggest rmdir for system-level shared directories" do

@@ -28,11 +28,19 @@ RSpec.describe Utils::Analytics do
   describe "::default_package_tags" do
     let(:ci) { ", CI" if ENV["CI"] }
 
-    it "reports the physical processor, CPU family and custom prefix", :aggregate_failures do
+    it "returns a custom prefix tag when HOMEBREW_PREFIX is a custom prefix", :aggregate_failures do
+      expect(Homebrew).to receive(:default_prefix?).and_return(false).at_least(:once)
+      expect(described_class.default_package_tags).to have_key(:prefix)
+      expect(described_class.default_package_tags[:prefix]).to eq "custom-prefix"
+    end
+
+    it "returns the physical processor when HOMEBREW_PREFIX is a custom prefix", :aggregate_failures do
       expect(Homebrew).to receive(:default_prefix?).and_return(false).at_least(:once)
       expect(described_class.default_package_tags).to have_key(:cpu_family)
-      expect(described_class.default_package_tags).to include(arch:   HOMEBREW_PHYSICAL_PROCESSOR,
-                                                              prefix: "custom-prefix")
+      expect(described_class.default_package_tags).to have_key(:arch)
+      expect(described_class.default_package_tags[:arch]).to eq HOMEBREW_PHYSICAL_PROCESSOR
+      expect(described_class.default_package_tags).to have_key(:prefix)
+      expect(described_class.default_package_tags[:prefix]).to eq "custom-prefix"
     end
 
     it "serialises the CPU family in the package tags" do
@@ -110,19 +118,15 @@ RSpec.describe Utils::Analytics do
       end
     end
 
-    describe "InfluxDB arguments" do
-      before do
-        ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
-        ENV.delete("HOMEBREW_NO_ANALYTICS")
-        ENV["HOMEBREW_ANALYTICS_DEBUG"] = "true"
-      end
-
-      it "passes the arguments to the influxdb method" do
-        expect(described_class).to receive(:write_influx).with(
-          a_string_including("install,", "on_request=#{on_request}", "package=\"#{package_name}\""),
-        ).once
-        described_class.report_package_event(:install, package_name:, tap_name:, on_request:, options:)
-      end
+    it "passes to the influxdb method" do
+      ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
+      ENV.delete("HOMEBREW_NO_ANALYTICS")
+      ENV["HOMEBREW_ANALYTICS_DEBUG"] = "true"
+      expect(described_class).to receive(:write_influx).with(
+        a_string_including("install,", "on_request=#{on_request}", "package=\"#{package_name}\""),
+      ).once
+      described_class.report_package_event(:install, package_name:, tap_name:,
+          on_request:, options:)
     end
   end
 
@@ -156,20 +160,15 @@ RSpec.describe Utils::Analytics do
       described_class.report_installs(formulae: [formula_installer("foo")], casks: [cask_installer("bar")])
     end
 
-    context "when the next line and its newline would exceed the byte limit" do
-      before do
-        line = 'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123'
-        stub_const("Utils::Analytics::INFLUX_MAX_BATCH_BYTES", (2 * line.bytesize) + 1)
-      end
+    it "starts a new request when the next line and its newline would exceed the byte limit" do
+      line = 'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123'
+      stub_const("Utils::Analytics::INFLUX_MAX_BATCH_BYTES", (2 * line.bytesize) + 1)
+      bodies = []
+      allow(described_class).to receive(:write_influx) { |body| bodies << body }
 
-      it "starts a new request" do
-        bodies = []
-        allow(described_class).to receive(:write_influx) { |body| bodies << body }
+      described_class.report_installs(casks: %w[foo bar baz].map { |token| cask_installer(token) })
 
-        described_class.report_installs(casks: %w[foo bar baz].map { |token| cask_installer(token) })
-
-        expect(bodies.map { |body| body.lines.size }).to eq([2, 1])
-      end
+      expect(bodies.map { |body| body.lines.size }).to eq([2, 1])
     end
 
     it "gives separate reports within the same second different timestamps" do
@@ -266,27 +265,18 @@ RSpec.describe Utils::Analytics do
   end
 
   describe "::deferred_curl" do
-    context "with debug mode disabled" do
-      let(:spawn_call) do
-        receive(:spawn)
-          .with("/usr/bin/curl", "--max-time", "3", "--silent", "--output", File::NULL, "https://example.com",
-                out: File::NULL, err: File::NULL)
-          .and_return(123)
-      end
+    it "forwards args and silences subprocess output outside debug mode", :aggregate_failures do
+      ENV.delete("HOMEBREW_ANALYTICS_DEBUG")
 
-      before do
-        ENV.delete("HOMEBREW_ANALYTICS_DEBUG")
+      allow(Utils::Curl).to receive(:curl_executable).and_return("/usr/bin/curl")
+      allow(Utils::Curl).to receive(:curl_args) { |*args, **| args }
+      expect(described_class).to receive(:spawn)
+        .with("/usr/bin/curl", "--max-time", "3", "--silent", "--output", File::NULL, "https://example.com",
+              out: File::NULL, err: File::NULL)
+        .and_return(123)
+      expect(Process).to receive(:detach).with(123)
 
-        allow(Utils::Curl).to receive(:curl_executable).and_return("/usr/bin/curl")
-        allow(Utils::Curl).to receive(:curl_args) { |*args, **| args }
-      end
-
-      it "forwards arguments and silences subprocess output", :aggregate_failures do
-        expect(described_class).to spawn_call
-        expect(Process).to receive(:detach).with(123)
-
-        described_class.deferred_curl("https://example.com", ["--max-time", "3"])
-      end
+      described_class.deferred_curl("https://example.com", ["--max-time", "3"])
     end
 
     it "does not raise when curl can't be launched" do
@@ -420,16 +410,16 @@ RSpec.describe Utils::Analytics do
     let(:command) { "install wget" }
     let(:passed) { true }
 
-    before do
+    it "passes to the influxdb method" do
       ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
       ENV.delete("HOMEBREW_NO_ANALYTICS")
       ENV["HOMEBREW_ANALYTICS_DEBUG"] = "true"
       ENV["HOMEBREW_TEST_BOT_ANALYTICS"] = "true"
-    end
-
-    it "passes to the influxdb method" do
-      expect(described_class)
-        .to receive(:report_influx).with(:test_bot_test, hash_including(passed:), hash_including(command:)).once
+      expect(described_class).to receive(:report_influx).with(
+        :test_bot_test,
+        hash_including(passed:),
+        hash_including(command:),
+      ).once
       described_class.report_test_bot_test(command, passed)
     end
   end
@@ -446,22 +436,19 @@ RSpec.describe Utils::Analytics do
     let(:args) { Homebrew::Cmd::Info.new(["--github-packages-downloads", "wget"]).args }
     let(:wget) { instance_double(Formula, name: "wget", core_formula?: true) }
 
-    context "with analytics install events" do
-      before do
-        allow(GitHubPackages).to receive(:downloads).with("wget").and_return(
-          GitHubPackages::Downloads.new(source: "https://github.com/example", all_time: 22_776_486,
-                                        last_30_days: 1_501_000, start_date: "2026-09-23", end_date: "2026-10-23",
-                                        fetched_at: "2026-10-23T12:00:00Z"),
-        )
-      end
+    it "outputs package totals and their ratio to analytics install events" do
+      allow(GitHubPackages).to receive(:downloads).with("wget").and_return(
+        GitHubPackages::Downloads.new(source: "https://github.com/example", all_time: 22_776_486,
+                                      last_30_days: 1_501_000, start_date: "2026-09-23", end_date: "2026-10-23",
+                                      fetched_at: "2026-10-23T12:00:00Z"),
+      )
 
-      it "outputs package totals and their ratio to install events" do
-        lines = ["GitHub Packages downloads (since Bintray migration): 22,776,486",
-                 "GitHub Packages downloads (30 days): 1,501,000",
-                 "Downloads / analytics install events (30 days): 2.00x (750,500 events)"]
-        expect { described_class.output_github_packages_downloads(wget, analytics, args:) }
-          .to output(include(*lines)).to_stdout
-      end
+      expect { described_class.output_github_packages_downloads(wget, analytics, args:) }
+        .to output(
+          include("GitHub Packages downloads (since Bintray migration): 22,776,486",
+                  "GitHub Packages downloads (30 days): 1,501,000",
+                  "Downloads / analytics install events (30 days): 2.00x (750,500 events)"),
+        ).to_stdout
     end
 
     it "warns instead of reporting missing download counts as zero" do

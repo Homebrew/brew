@@ -133,21 +133,17 @@ RSpec.describe Homebrew::Bundle::Winget do
     end
 
     test_each_hash({ "missing" => Errno::ENOENT, "malformed" => RuntimeError }) do |export, error|
-      context "with a #{export} export from a successful command" do
-        before do
-          if export == "missing"
-            powershell.write "#!/bin/sh\nrm -f \"$EXAMPLE_WINGET_EXPORT\"\n"
-          else
-            write_inventory(output: "not json")
-          end
+      it "retries after a successful command produces a #{export} export" do
+        if export == "missing"
+          powershell.write "#!/bin/sh\nrm -f \"$EXAMPLE_WINGET_EXPORT\"\n"
+        else
+          write_inventory(output: "not json")
         end
 
-        it "retries the export" do
-          aggregate_failures do
-            expect { described_class.apps }.to raise_error(error)
-            write_inventory(output: inventory_output)
-            expect(described_class.apps.map(&:id)).to eq(inventory_records)
-          end
+        aggregate_failures do
+          expect { described_class.apps }.to raise_error(error)
+          write_inventory(output: inventory_output)
+          expect(described_class.apps.map(&:id)).to eq(inventory_records)
         end
       end
     end
@@ -171,19 +167,14 @@ RSpec.describe Homebrew::Bundle::Winget do
       expect(described_class.apps).to eq([])
     end
 
-    describe ".apps" do
-      before do
-        allow(described_class).to receive(:listed_app_names).and_return({})
-        allow(described_class).to receive(:exported_apps).and_call_original
-        allow(described_class).to receive(:exported_apps).with(anything, source: "msstore")
-                                                         .and_raise("second source unavailable")
-      end
-
-      it "does not cache a partially completed pair of sources", :aggregate_failures do
-        expect { described_class.apps }.to raise_error(/second source unavailable/)
-        allow(described_class).to receive(:exported_apps).with(anything, source: "msstore").and_return([])
-        expect(described_class.apps.map(&:id)).to eq(["Example.App"])
-      end
+    it "does not cache a partially completed pair of sources", :aggregate_failures do
+      allow(described_class).to receive(:listed_app_names).and_return({})
+      allow(described_class).to receive(:exported_apps).and_call_original
+      allow(described_class).to receive(:exported_apps).with(anything, source: "msstore")
+                                                       .and_raise("second source unavailable")
+      expect { described_class.apps }.to raise_error(/second source unavailable/)
+      allow(described_class).to receive(:exported_apps).with(anything, source: "msstore").and_return([])
+      expect(described_class.apps.map(&:id)).to eq(["Example.App"])
     end
 
     it "uses checked PowerShell execution and preserves quoted literal arguments" do
@@ -200,18 +191,15 @@ RSpec.describe Homebrew::Bundle::Winget do
   describe "strict inventory path conversion" do
     test_each_hash({ "exit 2"               => /exited with 2/,
                      "printf relative/path" => /Invalid Windows path/ }) do |command, error|
-      context "with a path conversion using #{command}" do
-        before do
-          converter = mktmpdir/"wslpath"
-          converter.write "#!/bin/sh\n#{command}\n"
-          converter.chmod 0755
-          allow(described_class).to receive(:which).with("wslpath", ORIGINAL_PATHS).and_return(converter)
-        end
+      it "rejects unsuccessful or nonabsolute conversion: #{command}" do
+        converter = mktmpdir/"wslpath"
+        converter.write "#!/bin/sh\n#{command}\n"
+        converter.chmod 0755
+        allow(described_class).to receive(:which).with("wslpath", ORIGINAL_PATHS).and_return(converter)
 
-        it "rejects failed or nonabsolute conversions" do
-          expect { described_class.exported_apps(Pathname("C:/WinGet/winget.exe"), source: "winget") }
-            .to raise_error(error)
-        end
+        expect do
+          described_class.exported_apps(Pathname("C:/WinGet/winget.exe"), source: "winget")
+        end.to raise_error(error)
       end
     end
 
@@ -226,8 +214,10 @@ RSpec.describe Homebrew::Bundle::Winget do
     it "rejects an empty converted path" do
       allow(described_class).to receive(:which).with("wslpath", ORIGINAL_PATHS).and_return(Pathname("wslpath"))
       allow(described_class).to receive(:command_output).and_return("")
-      expect { described_class.exported_apps(Pathname("C:/WinGet/winget.exe"), source: "winget") }
-        .to raise_error(/Invalid Windows path/)
+      expect do
+        described_class.exported_apps(Pathname("C:/WinGet/winget.exe"),
+                                      source: "winget")
+      end.to raise_error(/Invalid Windows path/)
     end
   end
 

@@ -34,26 +34,17 @@ RSpec.describe Homebrew::Cmd::Vulns do
       expect(described_class.new(["act"]).formulae).to eq [named]
     end
 
-    context "with --brewfile and named arguments" do
-      let(:from_brewfile) { instance_double(Formula, full_name: "wget", recursive_dependencies: []) }
+    it "scans the union of --brewfile entries and named arguments" do
+      require "bundle/brewfile"
+      entry = instance_double(Homebrew::Bundle::Dsl::Entry, type: :brew, name: "wget")
+      dsl = instance_double(Homebrew::Bundle::Dsl, entries: [entry])
+      from_brewfile = instance_double(Formula, full_name: "wget", recursive_dependencies: [])
+      named = instance_double(Formula, full_name: "act", recursive_dependencies: [])
+      allow(Homebrew::Bundle::Brewfile).to receive(:read).with(file: nil).and_return(dsl)
+      allow(Formulary).to receive(:resolve).with("wget").and_return(from_brewfile)
+      allow_any_instance_of(Homebrew::CLI::NamedArgs).to receive(:to_resolved_formulae).and_return([named])
 
-      let(:named) { instance_double(Formula, full_name: "act", recursive_dependencies: []) }
-
-      before do
-        require "bundle/brewfile"
-        entry = instance_double(Homebrew::Bundle::Dsl::Entry, type: :brew, name: "wget")
-        dsl = instance_double(Homebrew::Bundle::Dsl, entries: [entry])
-        from_brewfile
-        named
-        allow(Homebrew::Bundle::Brewfile).to receive(:read).with(file: nil).and_return(dsl)
-      end
-
-      it "scans the union of both inputs" do
-        allow(Formulary).to receive(:resolve).with("wget").and_return(from_brewfile)
-        allow_any_instance_of(Homebrew::CLI::NamedArgs).to receive(:to_resolved_formulae).and_return([named])
-
-        expect(described_class.new(["act", "--brewfile"]).formulae).to contain_exactly(from_brewfile, named)
-      end
+      expect(described_class.new(["act", "--brewfile"]).formulae).to contain_exactly(from_brewfile, named)
     end
   end
 

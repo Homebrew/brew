@@ -297,7 +297,8 @@ RSpec.describe Cask::Info, :cask do
           Installed using the internal formulae.brew.sh API on #{installed_at}
       EOS
       expect { described_class.info(cask, args: verbose_args) }
-        .to output(expected_output).to_stdout.and not_to_output.to_stderr
+        .to output(expected_output).to_stdout
+        .and not_to_output.to_stderr
     end
 
     it "shows the available version for an outdated sibling" do

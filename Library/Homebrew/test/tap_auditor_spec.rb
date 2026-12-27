@@ -135,15 +135,25 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       end
 
       it "suggests final target", :aggregate_failures do
-        expect(problems.map { |problem| problem[:message] }).to contain_exactly(<<~FIRST, <<~SECOND)
-          cask_renames.json contains chained renames that should be collapsed.
-          Chained renames don't work automatically; each old name should point directly to the final target:
-            "oldcask": "finalcask" (instead of chained rename)
-            "newcask": "finalcask" (instead of chained rename)
-        FIRST
-          cask_renames.json contains old names that conflict with existing casks in the homebrew/foo tap.
-          Renames only work after the old casks are deleted. Conflicting names: intermediatecask
-        SECOND
+        expect(problems.count).to eq(2)
+
+        chained_problem = problems.find { |p| p[:message].include?("chained renames") }
+        expect(chained_problem[:message]).to eq(
+          <<~EOS,
+            cask_renames.json contains chained renames that should be collapsed.
+            Chained renames don't work automatically; each old name should point directly to the final target:
+              "oldcask": "finalcask" (instead of chained rename)
+              "newcask": "finalcask" (instead of chained rename)
+          EOS
+        )
+
+        conflict_problem = problems.find { |p| p[:message].include?("conflict") }
+        expect(conflict_problem[:message]).to eq(
+          <<~EOS,
+            cask_renames.json contains old names that conflict with existing casks in the homebrew/foo tap.
+            Renames only work after the old casks are deleted. Conflicting names: intermediatecask
+          EOS
+        )
       end
     end
 

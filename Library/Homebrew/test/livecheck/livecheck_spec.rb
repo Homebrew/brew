@@ -102,16 +102,13 @@ RSpec.describe Homebrew::Livecheck do
 
   describe "::livecheck_find_versions_parameters" do
     context "when provided with a strategy class" do
-      let(:strategy_class) do
-        Class.new do
+      it "returns parameter names", :aggregate_failures do
+        strategy_class = Class.new do
           extend Homebrew::Livecheck::Strategic
 
           def self.match?(_url) = true
           def self.find_versions(url:, regex: nil) = {}
         end
-      end
-
-      it "returns parameter names", :aggregate_failures do
         parameters = strategy_class.method(:find_versions).parameters.map(&:second)
 
         # We run this twice with the same argument to exercise the caching logic
@@ -347,7 +344,24 @@ RSpec.describe Homebrew::Livecheck do
       RUBY
     end
 
-    let(:invalid_urls) do
+    it "returns a URL string when given a livecheck_url string for a formula" do
+      expect(livecheck.livecheck_url_to_string(livecheck_url, f_livecheck_url)).to eq(livecheck_url)
+    end
+
+    it "returns a URL string when given a livecheck_url string for a resource" do
+      expect(livecheck.livecheck_url_to_string(livecheck_url, f_livecheck_url.resources.first)).to eq(livecheck_url)
+    end
+
+    it "returns a URL symbol when given a valid livecheck_url symbol", :aggregate_failures do
+      expect(livecheck.livecheck_url_to_string(:head, f_livecheck_url)).to eq(head_url)
+      expect(livecheck.livecheck_url_to_string(:homepage, f_livecheck_url)).to eq(homepage_url)
+      expect(livecheck.livecheck_url_to_string(:homepage, c_livecheck_url)).to eq(homepage_url)
+      expect(livecheck.livecheck_url_to_string(:stable, f_livecheck_url)).to eq(stable_url)
+      expect(livecheck.livecheck_url_to_string(:url, c_livecheck_url)).to eq(cask_url)
+      expect(livecheck.livecheck_url_to_string(:url, f_livecheck_url.resources.first)).to eq(resource_url)
+    end
+
+    it "rejects URL symbols that do not reference a checkable URL" do
       resource = f_livecheck_url.resources.first
       [
         # Invalid symbol in any context
@@ -361,36 +375,11 @@ RSpec.describe Homebrew::Livecheck do
         [c_livecheck_url, :head, :stable],
         [resource, :homepage],
         [f_livecheck_url, :url],
-      ].flat_map { |package, *symbols| symbols.map { |symbol| [package, symbol] } }
-    end
-
-    it "returns a URL string when given a livecheck_url string for a formula" do
-      expect(livecheck.livecheck_url_to_string(livecheck_url, f_livecheck_url)).to eq(livecheck_url)
-    end
-
-    it "returns a URL string when given a livecheck_url string for a resource" do
-      expect(livecheck.livecheck_url_to_string(livecheck_url, f_livecheck_url.resources.first)).to eq(livecheck_url)
-    end
-
-    it "resolves formula URLs", :aggregate_failures do
-      expect(livecheck.livecheck_url_to_string(:head, f_livecheck_url)).to eq(head_url)
-      expect(livecheck.livecheck_url_to_string(:homepage, f_livecheck_url)).to eq(homepage_url)
-      expect(livecheck.livecheck_url_to_string(:stable, f_livecheck_url)).to eq(stable_url)
-    end
-
-    it "resolves cask URLs", :aggregate_failures do
-      expect(livecheck.livecheck_url_to_string(:homepage, c_livecheck_url)).to eq(homepage_url)
-      expect(livecheck.livecheck_url_to_string(:url, c_livecheck_url)).to eq(cask_url)
-    end
-
-    it "resolves the resource URL" do
-      expect(livecheck.livecheck_url_to_string(:url, f_livecheck_url.resources.first)).to eq(resource_url)
-    end
-
-    it "rejects URL symbols that do not reference a checkable URL" do
-      invalid_urls.each do |package, symbol|
-        message = "`url :#{symbol}` does not reference a checkable URL"
-        expect { livecheck.livecheck_url_to_string(symbol, package) }.to raise_error(ArgumentError, message)
+      ].each do |package, *symbols|
+        symbols.each do |symbol|
+          expect { livecheck.livecheck_url_to_string(symbol, package) }
+            .to raise_error(ArgumentError, "`url :#{symbol}` does not reference a checkable URL")
+        end
       end
     end
   end
@@ -458,13 +447,10 @@ RSpec.describe Homebrew::Livecheck do
       RUBY
     end
 
-    it "uses Homebrew curl for formula URLs", :aggregate_failures do
+    it "returns `true` when the host matches a `using: :homebrew_curl` URL", :aggregate_failures do
       expect(livecheck.use_homebrew_curl?(f_homebrew_curl, livecheck_url)).to be(true)
       expect(livecheck.use_homebrew_curl?(f_homebrew_curl, homepage_url)).to be(true)
       expect(livecheck.use_homebrew_curl?(f_homebrew_curl, stable_url)).to be(true)
-    end
-
-    it "uses Homebrew curl for cask URLs", :aggregate_failures do
       expect(livecheck.use_homebrew_curl?(c_homebrew_curl, livecheck_url)).to be(true)
       expect(livecheck.use_homebrew_curl?(c_homebrew_curl, homepage_url)).to be(true)
       expect(livecheck.use_homebrew_curl?(c_homebrew_curl, cask_url)).to be(true)
@@ -486,14 +472,11 @@ RSpec.describe Homebrew::Livecheck do
       ]).to all(be(false))
     end
 
-    it "uses the default curl for formula URLs", :aggregate_failures do
+    it "returns `false` if a `using: homebrew_curl` URL is not present", :aggregate_failures do
       expect(livecheck.use_homebrew_curl?(f, livecheck_url)).to be(false)
       expect(livecheck.use_homebrew_curl?(f, homepage_url)).to be(false)
       expect(livecheck.use_homebrew_curl?(f, stable_url)).to be(false)
       expect(livecheck.use_homebrew_curl?(f, example_url)).to be(false)
-    end
-
-    it "uses the default curl for cask URLs", :aggregate_failures do
       expect(livecheck.use_homebrew_curl?(c, livecheck_url)).to be(false)
       expect(livecheck.use_homebrew_curl?(c, homepage_url)).to be(false)
       expect(livecheck.use_homebrew_curl?(c, cask_url)).to be(false)
@@ -837,7 +820,7 @@ RSpec.describe Homebrew::Livecheck do
         RUBY
       end
 
-      before do
+      it "sets `latest_throttled` to the highest throttled version", :aggregate_failures do
         allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
           content: <<~HTML,
             <a href="test-0.0.3.tgz">0.0.3</a>
@@ -845,22 +828,16 @@ RSpec.describe Homebrew::Livecheck do
             <a href="test-0.0.5.tgz">0.0.5</a>
           HTML
         })
-      end
 
-      it "selects the highest throttled version of the formula", :aggregate_failures do
-        result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
-        throttle = a_string_matching(/Throttle: +4 versions/)
-        expect { result = livecheck.latest_version(f_throttle_rate, debug: true, verbose: true) }
-          .to output(throttle.and(matching(/Matched Throttled Versions:\n0.0.4 => #<Version 0.0.4>/))).to_stdout
-        expect(result).to include(latest: Version.new("0.0.5"), latest_throttled: Version.new("0.0.4"))
-      end
-
-      it "selects the highest throttled version of the cask", :aggregate_failures do
-        result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
-        throttle = a_string_matching(/Throttle: +4 versions/)
-        expect { result = livecheck.latest_version(c_throttle_rate, debug: true) }
-          .to output(throttle.and(matching(/Matched Throttled Versions:\n0.0.4/))).to_stdout
-        expect(result).to include(latest: Version.new("0.0.5"), latest_throttled: Version.new("0.0.4"))
+        [
+          [f_throttle_rate, { debug: true, verbose: true }, /Matched Throttled Versions:\n0.0.4 => #<Version 0.0.4>/],
+          [c_throttle_rate, { debug: true }, /Matched Throttled Versions:\n0.0.4/],
+        ].each do |package, options, matched|
+          result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
+          expect { result = livecheck.latest_version(package, **options) }
+            .to output(a_string_matching(/Throttle: +4 versions/).and(matching(matched))).to_stdout
+          expect(result).to include(latest: Version.new("0.0.5"), latest_throttled: Version.new("0.0.4"))
+        end
       end
     end
 

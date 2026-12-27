@@ -190,39 +190,29 @@ RSpec.describe Homebrew::DevCmd::Release do
       expect(command.wait_for_release_workflow("release.yml", "release-sha", dispatch_time + 0.5)).to eq("success")
     end
 
-    context "for the first poll and stops after completion" do
-      let(:sleeps) { [] }
+    it "waits longer for the first poll and stops after completion" do
+      sleeps = []
+      allow(command).to receive(:sleep) { |seconds| sleeps << seconds }
+      allow(GitHub::API).to receive(:open_rest).and_return(
+        { "workflow_runs" => [workflow_run.merge("status" => "in_progress")] },
+        { "workflow_runs" => [workflow_run] },
+      )
 
-      before do
-        allow(command).to receive(:sleep) { |seconds| sleeps << seconds }
-        allow(GitHub::API).to receive(:open_rest).and_return(
-          { "workflow_runs" => [workflow_run.merge("status" => "in_progress")] },
-          { "workflow_runs" => [workflow_run] },
-        )
+      command.wait_for_release_workflow("release.yml", "release-sha", dispatch_time)
 
-        command.wait_for_release_workflow("release.yml", "release-sha", dispatch_time)
-      end
-
-      it "waits longer" do
-        expect(sleeps).to eq([15, 5])
-      end
+      expect(sleeps).to eq([15, 5])
     end
 
-    context "when the workflow never completes" do
-      let(:workflow_result) do
-        polls = 0
-        allow(GitHub::API).to receive(:open_rest) do
-          polls += 1
-          { "workflow_runs" => [workflow_run.merge("status" => "in_progress")] }
-        end
-
-        conclusion = command.wait_for_release_workflow("release.yml", "release-sha", dispatch_time)
-        [conclusion, polls]
+    it "returns no conclusion when the workflow never completes" do
+      polls = 0
+      allow(GitHub::API).to receive(:open_rest) do
+        polls += 1
+        { "workflow_runs" => [workflow_run.merge("status" => "in_progress")] }
       end
 
-      it "returns no conclusion" do
-        expect(workflow_result).to eq([nil, 180])
-      end
+      conclusion = command.wait_for_release_workflow("release.yml", "release-sha", dispatch_time)
+
+      expect([conclusion, polls]).to eq([nil, 180])
     end
 
     it "fails when no matching workflow run exists" do

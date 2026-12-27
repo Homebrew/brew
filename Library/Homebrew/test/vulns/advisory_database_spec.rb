@@ -72,23 +72,16 @@ RSpec.describe Homebrew::Vulns::AdvisoryDatabase do
       })
     end
 
-    context "with a patched unzip release" do
-      let(:status) { corpus.status_for("unzip", "6.0_29") }
+    it "partitions into open (still in range), patched (fix: patch, past range), and fixed_count",
+       :aggregate_failures do
+      status = corpus.status_for("unzip", "6.0_29")
 
-      it "reports advisories still in range as open", :aggregate_failures do
-        expect(status["open"].map { |e| e["id"] }).to eq ["BREW-unzip-CVE-2021-4217"]
-        expect(status["open"].first["upstream"]).to eq ["CVE-2021-4217"]
-      end
-
-      it "identifies patched advisories past the fixed boundary", :aggregate_failures do
-        expect(status["patched"].map { |e| e["id"] }).to eq ["BREW-unzip-CVE-2014-8139"]
-        expect(status["patched"].first["severity"]).to eq "critical"
-        expect(status["patched"].first["fixed_in"]).to eq "6.0_29"
-      end
-
-      it "counts fixed advisories" do
-        expect(status["fixed_count"]).to eq 1
-      end
+      expect(status["open"].map { |e| e["id"] }).to eq ["BREW-unzip-CVE-2021-4217"]
+      expect(status["open"].first["upstream"]).to eq ["CVE-2021-4217"]
+      expect(status["patched"].map { |e| e["id"] }).to eq ["BREW-unzip-CVE-2014-8139"]
+      expect(status["patched"].first["severity"]).to eq "critical"
+      expect(status["patched"].first["fixed_in"]).to eq "6.0_29"
+      expect(status["fixed_count"]).to eq 1
     end
 
     it "counts a patch record whose fixed boundary is above pkg_version as open" do

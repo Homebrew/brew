@@ -106,27 +106,19 @@ RSpec.describe Homebrew::FormulaCreator do
       end
     end
 
-    context "with upstream metadata" do
-      before do
-        allow(GitHub).to receive(:repository).with("example", "foo").and_return(
-          "description" => 'A "quoted" description <%# metadata %>',
-          "homepage"    => 'https://example.com/a"b',
-          "license"     => { "spdx_id" => 'License "example"' },
-        )
-      end
+    it "writes upstream metadata as literal Ruby strings" do
+      allow(GitHub).to receive(:repository).with("example", "foo").and_return(
+        "description" => 'A "quoted" description <%# metadata %>',
+        "homepage"    => 'https://example.com/a"b',
+        "license"     => { "spdx_id" => 'License "example"' },
+      )
+      formula = described_class.new(url: "https://github.com/example/foo.git", version: "1", fetch: true)
 
-      sig { returns(Homebrew::FormulaCreator) }
-      let(:test_formula) do
-        described_class.new(url: "https://github.com/example/foo.git", version: "1", fetch: true)
-      end
-
-      it "writes literal Ruby strings" do
-        expect(test_formula.write_formula!.read).to include(
-          %Q(desc #{'A "quoted" description <%# metadata %>'.inspect}),
-          %Q(homepage #{'https://example.com/a"b'.inspect}),
-          %Q(license #{'License "example"'.inspect}),
-        )
-      end
+      expect(formula.write_formula!.read).to include(
+        %Q(desc #{'A "quoted" description <%# metadata %>'.inspect}),
+        %Q(homepage #{'https://example.com/a"b'.inspect}),
+        %Q(license #{'License "example"'.inspect}),
+      )
     end
 
     shared_examples "expected" do |mode, includes:, excludes:|

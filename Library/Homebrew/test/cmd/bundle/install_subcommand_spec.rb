@@ -33,6 +33,7 @@ RSpec.describe Homebrew::Cmd::Bundle::InstallSubcommand do
       allow(Homebrew::Bundle::Brew).to receive(:formula_installed_and_up_to_date?).and_return(false)
       allow(Homebrew::Bundle::Cask).to receive(:installable_or_upgradable?).and_return(true)
       allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return([])
+      allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install_batch!: true)
     end
 
     let(:brewfile_contents) do
@@ -46,37 +47,25 @@ RSpec.describe Homebrew::Cmd::Bundle::InstallSubcommand do
       EOS
     end
 
-    describe "subcommand execution" do
-      before do
-        allow(Homebrew::Bundle::Tap).to receive(:preinstall!).and_return(false)
-        allow(Homebrew::Bundle::VscodeExtension).to receive(:preinstall!).and_return(false)
-        allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
-        allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
-        allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
-      end
-
-      it "does not raise an error" do
-        allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
-        allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
-        expect { install_subcommand.run }.not_to raise_error
-      end
+    it "does not raise an error" do
+      allow(Homebrew::Bundle::Tap).to receive(:preinstall!).and_return(false)
+      allow(Homebrew::Bundle::VscodeExtension).to receive(:preinstall!).and_return(false)
+      allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
+      allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
+      allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
+      allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
+      expect { install_subcommand.run }.not_to raise_error
     end
 
-    describe "#dsl" do
-      before do
-        allow(Homebrew::Bundle::Tap).to receive(:preinstall!).and_return(false)
-        allow(Homebrew::Bundle::VscodeExtension).to receive(:preinstall!).and_return(false)
-        allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
-        allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
-        allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
-        allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
-      end
-
-      it "returns a valid DSL" do
-        allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
-        install_subcommand.run
-        expect(install_subcommand.dsl.entries.first.name).to eql("phinze/cask")
-      end
+    it "#dsl returns a valid DSL" do
+      allow(Homebrew::Bundle::Tap).to receive(:preinstall!).and_return(false)
+      allow(Homebrew::Bundle::VscodeExtension).to receive(:preinstall!).and_return(false)
+      allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
+      allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
+      allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
+      allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
+      install_subcommand.run
+      expect(install_subcommand.dsl.entries.first.name).to eql("phinze/cask")
     end
 
     it "does not raise an error when skippable", :aggregate_failures do
@@ -92,7 +81,7 @@ RSpec.describe Homebrew::Cmd::Bundle::InstallSubcommand do
       before do
         allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: false)
         allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: false)
-        allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: false)
+        allow(Homebrew::Bundle::MacAppStore).to receive_messages(install_batch!: false, install!: false)
         allow(Homebrew::Bundle::Tap).to receive_messages(preinstall!: true, install!: false)
         allow(Homebrew::Bundle::VscodeExtension).to receive_messages(preinstall!: true, install!: false)
       end
@@ -110,7 +99,6 @@ RSpec.describe Homebrew::Cmd::Bundle::InstallSubcommand do
         allow(Homebrew::Bundle::Cask).to receive(:preinstall!).and_return(false)
         allow(Homebrew::Bundle::Tap).to receive_messages(preinstall!: true, install!: false)
         allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
-        allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
         allow(Homebrew::Bundle::VscodeExtension).to receive_messages(preinstall!: true, install!: true)
       end
 
@@ -129,7 +117,6 @@ RSpec.describe Homebrew::Cmd::Bundle::InstallSubcommand do
         allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
         allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
         allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
-        allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
         allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'test_formula'")
       end
 

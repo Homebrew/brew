@@ -832,23 +832,19 @@ RSpec.describe Homebrew::DownloadQueue do
       expect(download_interrupted.pop(timeout: 1)).to be(true)
     end
 
-    context "with an interrupted enqueue" do
-      before do
-        # e.g. `Interrupt` arrived right after the download was scheduled, before `enqueue` recorded it.
-        allow(Concurrent::Promises).to receive(:future_on).and_wrap_original do |original, *args, &block|
-          original.call(*args, &block)
-          download_started.pop(timeout: 1)
-          raise Interrupt
-        end
+    it "cancels a download whose enqueue was interrupted" do
+      # e.g. `Interrupt` arrived right after the download was scheduled, before `enqueue` recorded it.
+      allow(Concurrent::Promises).to receive(:future_on).and_wrap_original do |original, *args, &block|
+        original.call(*args, &block)
+        download_started.pop(timeout: 1)
+        raise Interrupt
       end
 
-      it "cancels the download" do
-        expect { download_queue.enqueue(downloadable) }.to raise_error(Interrupt)
-        expect(download_queue.downloads).to be_empty
-        download_queue.shutdown
+      expect { download_queue.enqueue(downloadable) }.to raise_error(Interrupt)
+      expect(download_queue.downloads).to be_empty
+      download_queue.shutdown
 
-        expect(download_interrupted.pop(timeout: 1)).to be(true)
-      end
+      expect(download_interrupted.pop(timeout: 1)).to be(true)
     end
   end
 

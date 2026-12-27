@@ -6,29 +6,19 @@ require "test/support/fixtures/testball"
 
 RSpec.describe Homebrew::Reinstall do
   describe ".build_install_context" do
-    context "with a linked keg" do
-      sig { returns(Formula) }
-      subject(:test_formula) do
-        setup_test_formula "testball", tab_attributes: { installed_on_request: true }
-        Formula["testball"]
-      end
+    it "leaves the current keg in place until reinstalling", :aggregate_failures, :integration_test do
+      setup_test_formula "testball", tab_attributes: { installed_on_request: true }
+      formula = Formula["testball"]
+      keg = Keg.new(formula.prefix)
+      keg.link
 
-      sig { returns(Keg) }
-      def keg = Keg.new(test_formula.prefix)
+      context = described_class.build_install_context(formula, flags: [])
 
-      sig { returns(Homebrew::Reinstall::InstallationContext) }
-      let(:install_context) do
-        keg.link
-        described_class.build_install_context(test_formula, flags: [])
-      end
-
-      it "leaves the current keg in place until reinstalling", :aggregate_failures, :integration_test do
-        expect(install_context.keg&.to_s).to eq(keg.to_s)
-        expect(install_context.link_keg).to be(true)
-        expect(test_formula.prefix).to exist
-        expect(test_formula.opt_prefix).to be_a_directory
-        expect(Pathname.new("#{keg}.reinstall")).not_to exist
-      end
+      expect(context.keg&.to_s).to eq(keg.to_s)
+      expect(context.link_keg).to be(true)
+      expect(formula.prefix).to exist
+      expect(formula.opt_prefix).to be_a_directory
+      expect(Pathname.new("#{keg}.reinstall")).not_to exist
     end
 
     it "keeps an unlinked keg unlinked" do

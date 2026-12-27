@@ -233,24 +233,19 @@ RSpec.describe Homebrew::EnvConfig do
       expect(env_config.non_default_variable?(:HOMEBREW_SBOM)).to be(false)
     end
 
-    context "with values matching computed defaults" do
-      before do
-        ENV["HOMEBREW_PIP_INDEX_URL"] = "https://pypi.org/simple"
-        ENV["HOMEBREW_SSH_CONFIG_PATH"] = "#{Dir.home}/.ssh/config"
-        ENV["HOMEBREW_AUTO_UPDATE_SECS"] = "300"
-        ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
-      end
+    it "treats values matching computed defaults as default" do
+      ENV["HOMEBREW_PIP_INDEX_URL"] = "https://pypi.org/simple"
+      ENV["HOMEBREW_SSH_CONFIG_PATH"] = "#{Dir.home}/.ssh/config"
+      ENV["HOMEBREW_AUTO_UPDATE_SECS"] = "300"
+      ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+      ENV.delete("HOMEBREW_AUTO_UPDATE_TAP")
+      ENV.delete("HOMEBREW_DEV_CMD_RUN")
 
-      it "treats the values as defaults" do
-        ENV.delete("HOMEBREW_AUTO_UPDATE_TAP")
-        ENV.delete("HOMEBREW_DEV_CMD_RUN")
-
-        expect([
-          env_config.non_default_variable?(:HOMEBREW_PIP_INDEX_URL),
-          env_config.non_default_variable?(:HOMEBREW_SSH_CONFIG_PATH),
-          env_config.non_default_variable?(:HOMEBREW_AUTO_UPDATE_SECS),
-        ]).to eq([false, false, false])
-      end
+      expect([
+        env_config.non_default_variable?(:HOMEBREW_PIP_INDEX_URL),
+        env_config.non_default_variable?(:HOMEBREW_SSH_CONFIG_PATH),
+        env_config.non_default_variable?(:HOMEBREW_AUTO_UPDATE_SECS),
+      ]).to eq([false, false, false])
     end
 
     it "compares boolean defaults computed at runtime" do
@@ -263,13 +258,10 @@ RSpec.describe Homebrew::EnvConfig do
   end
 
   describe ".user_set_variable?" do
-    before do
+    it "only counts HOMEBREW_* variables recorded by bin/brew as user-set" do
       ENV["HOMEBREW_USER_SET_VARS"] = "HOMEBREW_CURL_RETRIES HOMEBREW_BAT"
       ENV["HOMEBREW_CURL_RETRIES"] = "4"
       ENV["HOMEBREW_EDITOR"] = "vim"
-    end
-
-    it "only counts HOMEBREW_* variables recorded by bin/brew as user-set" do
       ENV["SUDO_ASKPASS"] = "/usr/bin/ssh-askpass"
       ENV.delete("HOMEBREW_BAT")
 

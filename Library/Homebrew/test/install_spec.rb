@@ -179,22 +179,14 @@ RSpec.describe Homebrew::Install do
   end
 
   describe "::install_formula" do
-    sig { returns(Testball) }
-    subject(:test_formula) { Testball.new }
-
-    sig { returns(Keg) }
-    let(:keg) { Keg.new(test_formula.prefix) }
-
-    before do
-      test_formula.bin.mkpath
-      (test_formula.bin/"testball").write "installed"
-      Tab.create(test_formula).write
-
-      keg.link
-    end
-
     it "preserves the linked keg when another formula class already attempted the upgrade" do
-      installer = FormulaInstaller.new(test_formula)
+      formula = Testball.new
+      formula.bin.mkpath
+      (formula.bin/"testball").write "installed"
+      Tab.create(formula).write
+      keg = Keg.new(formula.prefix)
+      keg.link
+      installer = FormulaInstaller.new(formula)
       FormulaInstaller.attempted << Class.new(Testball).new
       allow(installer).to receive(:install).and_raise("unexpected duplicate installation")
 
@@ -460,77 +452,60 @@ RSpec.describe Homebrew::Install do
       expect(described_class.install_formulae([formula_installer], cleanup: false)).to eq([formula])
     end
 
-    context "when a formula fails to install" do
-      sig { returns(FormulaInstaller) }
-      subject(:bad_fi) { instance_double(FormulaInstaller, formula: formula("bad-bottle", url: "foo-1.0")) }
+    it "skips a formula whose install raises and continues with the rest", :aggregate_failures do
+      bad_fi = instance_double(FormulaInstaller, formula: formula("bad-bottle", url: "foo-1.0"))
+      good_fi = instance_double(FormulaInstaller, formula: formula("good-bottle", url: "foo-1.0"))
+      allow(Homebrew::Cleanup).to receive(:install_formula_clean!)
+      allow(described_class).to receive(:install_formula).with(bad_fi, upgrade: false)
+                                                         .and_raise("gzip decompression failed")
+      expect(described_class).to receive(:install_formula).with(good_fi, upgrade: false)
 
-      sig { returns(FormulaInstaller) }
-      let(:good_fi) { instance_double(FormulaInstaller, formula: formula("good-bottle", url: "foo-1.0")) }
-
-      before do
-        allow(Homebrew::Cleanup).to receive(:install_formula_clean!)
-        allow(described_class).to receive(:install_formula).with(bad_fi, upgrade: false)
-                                                           .and_raise("gzip decompression failed")
-      end
-
-      it "reports the failure and installs the remaining formulae", :aggregate_failures do
-        expect(described_class).to receive(:install_formula).with(good_fi, upgrade: false)
-
-        expect { described_class.install_formulae([bad_fi, good_fi]) }
-          .to output(/Error: bad-bottle: gzip decompression failed/).to_stderr
-      end
+      expect { described_class.install_formulae([bad_fi, good_fi]) }
+        .to output(/Error: bad-bottle: gzip decompression failed/).to_stderr
     end
 
-    context "with a failed build" do
-      sig { returns(FormulaInstaller) }
-      subject(:bad_fi) { instance_double(FormulaInstaller, formula: bad_formula) }
+    it "skips a formula whose build fails and continues with the rest", :aggregate_failures do
+      bad_formula = formula("bad-build", url: "foo-1.0")
+      bad_fi = instance_double(FormulaInstaller, formula: bad_formula)
+      good_fi = instance_double(FormulaInstaller, formula: formula("good-build", url: "foo-1.0"))
+      error = BuildError.new(bad_formula, "make", ["install"], {})
 
-      sig { returns(BuildError) }
-      let(:error) { BuildError.new(bad_formula, "make", ["install"], {}) }
+      allow(Homebrew::Cleanup).to receive(:install_formula_clean!)
+      allow(described_class).to receive(:install_formula).with(bad_fi, upgrade: false).and_raise(error)
+      expect(described_class).to receive(:install_formula).with(good_fi, upgrade: false)
+      expect(Utils::Analytics).to receive(:report_build_error).with(error)
+      expect(error).to receive(:dump).with(verbose: false)
 
-      before do
-        allow(Homebrew::Cleanup).to receive(:install_formula_clean!)
-        allow(described_class).to receive(:install_formula).with(bad_fi, upgrade: false).and_raise(error)
-      end
-
-      it "skips the formula and continues with the rest", :aggregate_failures do
-        good_fi = instance_double(FormulaInstaller, formula: formula("good-build", url: "foo-1.0"))
-        expect(described_class).to receive(:install_formula).with(good_fi, upgrade: false)
-        expect(Utils::Analytics).to receive(:report_build_error).with(error)
-        expect(error).to receive(:dump).with(verbose: false)
-
-        expect(described_class.install_formulae([bad_fi, good_fi])).to eq([good_fi.formula])
-      end
+      expect(described_class.install_formulae([bad_fi, good_fi])).to eq([good_fi.formula])
     end
 
-    context "with output following a failed build" do
-      sig { returns(FormulaInstaller) }
-      let!(:bad_fi) { instance_double(FormulaInstaller, formula: bad_formula) }
+    it "separates a failed build from the output that follows" do
+      bad_formula = formula("bad-build", url: "foo-1.0")
+      bad_fi = instance_double(FormulaInstaller, formula: bad_formula)
+      error = BuildError.new(bad_formula, "make", ["install"], {})
 
-      it "separates the failure from subsequent output" do
-        error = BuildError.new(bad_formula, "make", ["install"], {})
+      allow(described_class).to receive(:install_formula).with(bad_fi, upgrade: false).and_raise(error)
+      allow(Utils::Analytics).to receive(:report_build_error).with(error)
+      allow(error).to receive(:dump).with(verbose: false)
 
-        allow(described_class).to receive(:install_formula).with(bad_fi, upgrade: false).and_raise(error)
-        allow(Utils::Analytics).to receive(:report_build_error).with(error)
-        allow(error).to receive(:dump).with(verbose: false)
-
-        expect { described_class.install_formulae([bad_fi]) }.to output("\n").to_stdout
-      end
+      expect { described_class.install_formulae([bad_fi]) }.to output("\n").to_stdout
     end
   end
 
   describe "::finish_installation" do
-    sig { returns(Formula) }
-    let!(:test_formula) { instance_double(Formula) }
-
     it "cleans packages before reporting caveats", :aggregate_failures do
+      formula = instance_double(Formula)
       cask = instance_double(Cask::Cask)
 
-      expect(Homebrew::Cleanup).to receive(:install_clean!).with(formulae: [test_formula], casks: [cask]).ordered
+      expect(Homebrew::Cleanup).to receive(:install_clean!)
+        .with(formulae: [formula], casks: [cask])
+        .ordered
       expect(Homebrew::Cleanup).to receive(:periodic_clean!).with(dry_run: false).ordered
-      expect(Homebrew.messages).to receive(:display_messages).with(force_caveats: true, display_times: true).ordered
+      expect(Homebrew.messages).to receive(:display_messages)
+        .with(force_caveats: true, display_times: true)
+        .ordered
 
-      described_class.finish_installation(formulae: [test_formula], casks: [cask], display_times: true)
+      described_class.finish_installation(formulae: [formula], casks: [cask], display_times: true)
     end
   end
 
@@ -543,24 +518,16 @@ RSpec.describe Homebrew::Install do
       expect(described_class.enqueue_cask_installers([installer])).to eq([installer])
     end
 
-    context "when a cask cannot be enqueued" do
-      sig { returns(Cask::Installer) }
-      let(:bad_installer) { instance_double(Cask::Installer, cask: instance_double(Cask::Cask, to_s: "bad-cask")) }
+    it "skips casks whose enqueue raises and continues with the rest", :aggregate_failures do
+      bad_installer = instance_double(Cask::Installer, cask: instance_double(Cask::Cask, to_s: "bad-cask"))
+      allow(bad_installer).to receive(:download_failed!)
+      allow(bad_installer).to receive(:enqueue_downloads)
+        .and_raise(URI::InvalidURIError, 'bad URI (is not URI?): "https://example.com/bad -cask.dmg"')
+      good_installer = instance_double(Cask::Installer, enqueue_downloads: nil)
 
-      before do
-        allow(bad_installer).to receive(:download_failed!)
-        allow(bad_installer).to receive(:enqueue_downloads)
-          .and_raise(URI::InvalidURIError, 'bad URI (is not URI?): "https://example.com/bad -cask.dmg"')
-      end
-
-      it "reports the failure and enqueues the remaining casks", :aggregate_failures do
-        good_installer = instance_double(Cask::Installer, enqueue_downloads: nil)
-
-        expect do
-          expect(described_class.enqueue_cask_installers([bad_installer, good_installer]))
-            .to eq([good_installer])
-        end.to output(/Error: bad-cask: bad URI/).to_stderr
-      end
+      expect do
+        expect(described_class.enqueue_cask_installers([bad_installer, good_installer])).to eq([good_installer])
+      end.to output(/Error: bad-cask: bad URI/).to_stderr
     end
 
     it "marks casks whose enqueue raises as failed so a dependant cask stops before installing them",
@@ -585,41 +552,28 @@ RSpec.describe Homebrew::Install do
       described_class.fetch_cask_dependencies([installer], download_queue:)
     end
 
-    context "with failed cask downloads" do
-      sig { returns(Cask::Download) }
-      subject(:downloader) { instance_double(Cask::Download) }
+    it "marks casks whose downloads failed before resolving dependencies", :aggregate_failures do
+      downloader = instance_double(Cask::Download)
+      installer = instance_double(Cask::Installer, downloader:, enqueue_dependency_downloads: nil)
+      download_queue = instance_double(Homebrew::DownloadQueue, failed_downloads: [downloader], fetch: nil)
 
-      sig { returns(Cask::Installer) }
-      let!(:installer) { instance_double(Cask::Installer, downloader:, enqueue_dependency_downloads: nil) }
+      allow(installer).to receive(:download_failed?).and_return(false, true)
+      expect(installer).to receive(:download_failed!).ordered
+      expect(installer).to receive(:enqueue_dependency_downloads).ordered
 
-      it "marks failed casks before resolving dependencies", :aggregate_failures do
-        download_queue = instance_double(Homebrew::DownloadQueue, failed_downloads: [downloader], fetch: nil)
-
-        allow(installer).to receive(:download_failed?).and_return(false, true)
-        expect(installer).to receive(:download_failed!).ordered
-        expect(installer).to receive(:enqueue_dependency_downloads).ordered
-
-        described_class.fetch_cask_dependencies([installer], download_queue:)
-      end
+      described_class.fetch_cask_dependencies([installer], download_queue:)
     end
 
-    context "when cask dependency resolution fails" do
-      sig { returns(Cask::Installer) }
-      let(:bad_installer) { instance_double(Cask::Installer, cask: instance_double(Cask::Cask, to_s: "bad-cask")) }
+    it "skips casks whose dependency resolution raises and continues with the rest", :aggregate_failures do
+      bad_installer = instance_double(Cask::Installer, cask: instance_double(Cask::Cask, to_s: "bad-cask"))
+      allow(bad_installer).to receive(:enqueue_dependency_downloads).and_raise("unexpected nil primary_container")
+      good_installer = instance_double(Cask::Installer)
+      download_queue = instance_double(Homebrew::DownloadQueue, failed_downloads: [], fetch: nil)
 
-      before do
-        allow(bad_installer).to receive(:enqueue_dependency_downloads).and_raise("unexpected nil primary_container")
-      end
+      expect(good_installer).to receive(:enqueue_dependency_downloads)
 
-      it "reports the failure and fetches dependencies for the remaining casks", :aggregate_failures do
-        good_installer = instance_double(Cask::Installer)
-        download_queue = instance_double(Homebrew::DownloadQueue, failed_downloads: [], fetch: nil)
-
-        expect(good_installer).to receive(:enqueue_dependency_downloads)
-
-        expect { described_class.fetch_cask_dependencies([bad_installer, good_installer], download_queue:) }
-          .to output(/Error: bad-cask: unexpected nil primary_container/).to_stderr
-      end
+      expect { described_class.fetch_cask_dependencies([bad_installer, good_installer], download_queue:) }
+        .to output(/Error: bad-cask: unexpected nil primary_container/).to_stderr
     end
   end
 
@@ -634,46 +588,32 @@ RSpec.describe Homebrew::Install do
       described_class.mark_failed_cask_downloads([installer], download_queue:)
     end
 
-    context "with failed dependency downloads" do
-      sig { returns(Cask::Installer) }
-      subject(:dependency_installer) do
-        instance_double(Cask::Installer, downloader:       dependency_downloader,
-                                         download_failed?: false)
-      end
+    it "marks dependency cask installers whose downloads failed", :aggregate_failures do
+      dependency_downloader = instance_double(Cask::Download)
+      dependency_installer = instance_double(Cask::Installer, downloader:       dependency_downloader,
+                                                              download_failed?: false)
+      installer = instance_double(Cask::Installer, downloader:                 instance_double(Cask::Download),
+                                                   download_failed?:           false,
+                                                   dependency_cask_installers: [dependency_installer])
+      download_queue = instance_double(Homebrew::DownloadQueue, failed_downloads: [dependency_downloader])
 
-      sig { returns(Cask::Download) }
-      let(:dependency_downloader) { instance_double(Cask::Download) }
+      expect(installer).not_to receive(:download_failed!)
+      expect(dependency_installer).to receive(:download_failed!)
 
-      it "marks the dependency cask installers", :aggregate_failures do
-        installer = instance_double(Cask::Installer, downloader:                 instance_double(Cask::Download),
-                                                     download_failed?:           false,
-                                                     dependency_cask_installers: [dependency_installer])
-        download_queue = instance_double(Homebrew::DownloadQueue, failed_downloads: [dependency_downloader])
-
-        expect(installer).not_to receive(:download_failed!)
-        expect(dependency_installer).to receive(:download_failed!)
-
-        described_class.mark_failed_cask_downloads([installer], download_queue:)
-      end
+      described_class.mark_failed_cask_downloads([installer], download_queue:)
     end
   end
 
   describe "::bottle_download_size" do
-    context "when the bottle manifest cannot be downloaded" do
-      sig { returns(Formula) }
-      let!(:test_formula) { formula("testball", url: "https://brew.sh/testball-0.1.tar.gz") }
+    it "skips the size when the bottle manifest cannot be downloaded" do
+      formula = formula("testball", url: "https://brew.sh/testball-0.1.tar.gz")
+      bottle = instance_double(Bottle)
+      download_error = DownloadError.new(instance_double(Resource::BottleManifest, download_queue_name: "testball"),
+                                         RuntimeError.new("offline"))
+      allow(bottle).to receive(:fetch_tab).and_raise(download_error)
+      allow(formula).to receive(:bottle).and_return(bottle)
 
-      before do
-        bottle = instance_double(Bottle)
-        download_error = DownloadError.new(instance_double(Resource::BottleManifest, download_queue_name: "testball"),
-                                           RuntimeError.new("offline"))
-        allow(bottle).to receive(:fetch_tab).and_raise(download_error)
-        allow(test_formula).to receive(:bottle).and_return(bottle)
-      end
-
-      it "skips the size" do
-        expect(described_class.bottle_download_size(test_formula)).to be_nil
-      end
+      expect(described_class.bottle_download_size(formula)).to be_nil
     end
 
     it "skips the size of a local bottle" do

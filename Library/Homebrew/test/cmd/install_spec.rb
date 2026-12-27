@@ -555,18 +555,14 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       expect(Homebrew::Trust.trust_file).not_to exist
     end
 
-    context "for a trusted tap without adding an item to the trust store" do
-      before do
-        Homebrew::Trust.trust!(:tap, tap)
-        allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
-        allow(Homebrew::Cleanup).to receive(:periodic_clean!)
-      end
+    it "prints the full plan for a trusted tap without adding an item to the trust store", :aggregate_failures do
+      Homebrew::Trust.trust!(:tap, tap)
+      allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
+      allow(Homebrew::Cleanup).to receive(:periodic_clean!)
 
-      it "prints the full plan", :aggregate_failures do
-        expect { described_class.new(["--formula", "-n", name, "--with-extra"]).run }
-          .to output(/#{name} 1\.0/).to_stdout
-        expect(Homebrew::Trust.trusted_entries(:formula)).to be_empty
-      end
+      expect { described_class.new(["--formula", "-n", name, "--with-extra"]).run }
+        .to output(/#{name} 1\.0/).to_stdout
+      expect(Homebrew::Trust.trusted_entries(:formula)).to be_empty
     end
   end
 
@@ -1123,16 +1119,6 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
   context "when installing HEAD" do
     let(:formula_name) { "testball1" }
 
-    let(:testball1_prefix) { HOMEBREW_CELLAR/"testball1/HEAD-d5eb689" }
-
-    let(:env) do
-      {
-        "HOMEBREW_DOWNLOAD_CONCURRENCY" => "1",
-        "HOMEBREW_NO_INSTALL_FROM_API"  => "1",
-        "HOMEBREW_TEST_GENERIC_OS"      => "1",
-      }
-    end
-
     before do
       repo_path = HOMEBREW_CACHE/"repo"
       (repo_path/"bin").mkpath
@@ -1159,9 +1145,16 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
 
     it "installs a HEAD Formula", :aggregate_failures, :integration_test do
+      testball1_prefix = HOMEBREW_CELLAR/"testball1/HEAD-d5eb689"
+      env = {
+        "HOMEBREW_DOWNLOAD_CONCURRENCY" => "1",
+        "HOMEBREW_NO_INSTALL_FROM_API"  => "1",
+        "HOMEBREW_TEST_GENERIC_OS"      => "1",
+      }
       expect { brew "install", "-y", formula_name, "--HEAD", env }
-        .to output(/#{Regexp.escape(testball1_prefix)}/o).to_stdout
-        .and output(/Cloning into/).to_stderr.and be_a_success
+        .to output(/#{Regexp.escape(testball1_prefix.to_s)}/o).to_stdout
+        .and output(/Cloning into/).to_stderr
+        .and be_a_success
       expect(testball1_prefix/"foo/test").not_to be_a_file
       expect(testball1_prefix/"bin/something.bin").to be_a_file
     end
@@ -1240,8 +1233,9 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         InstallHelper.stub_cask_installation(cask)
         stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: app_version)
 
-        expect { described_class.new(["--yes", "--cask", cask.token]).run }
-          .to change(cask, :installed_version).from("2.57").to("2.61")
+        expect { described_class.new(["--yes", "--cask", cask.token]).run }.to change(cask, :installed_version)
+          .from("2.57")
+          .to("2.61")
       end
     end
 
@@ -1271,22 +1265,18 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
 
     test_each([false, true].product([false, true])) do |on_request, outdated|
-      context "with on_request=#{on_request} and outdated=#{outdated}" do
-        before do
-          directory = outdated ? "outdated/" : ""
-          cask = Cask::CaskLoader.from_path(cask_path("#{directory}local-caffeine"))
-          InstallHelper.stub_cask_installation(cask)
-          tab = cask.tab
-          tab.installed_on_request = on_request
-          tab.write
-        end
+      it "preserves a cask's on_request: #{on_request} when outdated: #{outdated}" do
+        directory = outdated ? "outdated/" : ""
+        cask = Cask::CaskLoader.from_path(cask_path("#{directory}local-caffeine"))
+        InstallHelper.stub_cask_installation(cask)
+        tab = cask.tab
+        tab.installed_on_request = on_request
+        tab.write
 
-        it "preserves the cask's on_request value" do
-          described_class.new(["--yes", "--cask", "--as-dependency", "local-caffeine"]).run
+        described_class.new(["--yes", "--cask", "--as-dependency", "local-caffeine"]).run
 
-          Cask::Tab.clear_cache
-          expect(Cask::CaskLoader.load("local-caffeine").tab.installed_on_request).to eq(on_request)
-        end
+        Cask::Tab.clear_cache
+        expect(Cask::CaskLoader.load("local-caffeine").tab.installed_on_request).to eq(on_request)
       end
     end
   end

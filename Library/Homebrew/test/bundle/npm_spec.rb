@@ -110,24 +110,6 @@ RSpec.describe Homebrew::Bundle::Npm do
       end
     end
 
-    context "with npm in a custom directory" do
-      let(:list_options) { { args: ["list", "-g", "--depth=0", "--json"], print_stderr: false } }
-      let(:npm) { write_test_file(mktmpdir/"bin/npm", "") }
-
-      before do
-        described_class.reset!
-        allow(described_class).to receive(:package_manager_executable).and_return(npm)
-      end
-
-      it "adds npm's directory to PATH when listing packages", :aggregate_failures do
-        expect(SystemCommand).to receive(:run).with(npm, **list_options) do
-          expect(ENV.fetch("PATH", "")).to start_with("#{npm.dirname}:")
-          stub_npm_output('{"dependencies":{"third-tool":{"version":"10.4.0"}}}')
-        end
-        expect(dumper.packages).to eql(["third-tool"])
-      end
-    end
-
     context "when npm is installed" do
       before do
         described_class.reset!
@@ -146,6 +128,19 @@ RSpec.describe Homebrew::Bundle::Npm do
         JSON
 
         expect(dumper.packages).to eql(%w[third-tool other-tool])
+      end
+
+      it "adds npm's directory to PATH when listing packages", :aggregate_failures do
+        npm = write_test_file(mktmpdir/"bin/npm", "")
+
+        allow(described_class).to receive(:package_manager_executable).and_return(npm)
+        expect(SystemCommand).to receive(:run)
+          .with(npm, args: ["list", "-g", "--depth=0", "--json"], print_stderr: false) do
+          expect(ENV.fetch("PATH", "")).to start_with("#{npm.dirname}:")
+          stub_npm_output('{"dependencies":{"third-tool":{"version":"10.4.0"}}}')
+        end
+
+        expect(dumper.packages).to eql(["third-tool"])
       end
 
       it "excludes npm itself from the package list" do
@@ -335,16 +330,14 @@ RSpec.describe Homebrew::Bundle::Npm do
         .and_return(Pathname("/usr/bin/false"))
     end
 
-    context "when removals are queued" do
-      before { allow(described_class).to receive(:package_manager_executable).and_return(nil) }
+    it "reports a missing executable when removals are queued" do
+      allow(described_class).to receive(:package_manager_executable).and_return(nil)
 
-      it "reports a missing executable" do
-        expect { described_class.cleanup!(["example"]) }.to(
-          change(Homebrew, :failed?).from(false)
-            .to(true)
-            .and(output(/Failed to uninstall npm packages: executable not found/).to_stderr),
-        )
-      end
+      expect { described_class.cleanup!(["example"]) }.to(
+        change(Homebrew, :failed?).from(false)
+          .to(true)
+          .and(output(/Failed to uninstall npm packages: executable not found/).to_stderr),
+      )
     end
 
     it "does not report a missing executable when no removals are queued" do
@@ -451,13 +444,6 @@ RSpec.describe Homebrew::Bundle::Npm do
         allow(described_class).to receive(:outdated_packages).and_return(["third-tool"])
       end
 
-      let!(:entries) do
-        [
-          Homebrew::Bundle::Dsl::Entry.new(:npm, "third-tool"),
-          Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool"),
-        ]
-      end
-
       it "needs upgrading" do
         expect(described_class.preinstall!("third-tool")).to be(true)
       end
@@ -482,6 +468,10 @@ RSpec.describe Homebrew::Bundle::Npm do
       end
 
       it "batches upgrades and new installs with the appropriate messages", :aggregate_failures do
+        entries = [
+          Homebrew::Bundle::Dsl::Entry.new(:npm, "third-tool"),
+          Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool"),
+        ]
         expect(Homebrew::Bundle).to receive(:system)
           .with("npm", "install", *Language::Node.npm_install_security_args,
                 "-g", "third-tool", "other-tool", verbose: false).and_return(true)

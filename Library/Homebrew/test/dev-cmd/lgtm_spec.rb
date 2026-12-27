@@ -154,7 +154,11 @@ default_remote: nil)
       end
 
       it "audits casks without online checks by default", :aggregate_failures do
-        expect_offline_checks("homebrew/cask")
+        expect_brew "typecheck", "homebrew/cask"
+        expect_brew "style", "--changed", "--fix"
+        expect(lgtm).to receive(:opoo)
+          .with("New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks.")
+          .ordered
         expect_brew "audit", "--strict", "--skip-style", "--cask", "homebrew/cask/test-cask"
         expect_brew "audit", "--strict", "--skip-style", "--cask", "homebrew/cask/new-cask"
 
@@ -196,12 +200,6 @@ default_remote: nil)
         instance_double(Tap, name: "homebrew/core", core_tap?: true, git_repository: nil)
       end
 
-      let(:warning) do
-        receive(:opoo)
-          .with("Untracked formula or cask files are not checked by `brew lgtm`; stage or commit them first.")
-          .ordered
-      end
-
       before do
         allow(Tap).to receive(:from_path).and_return(tap)
         allow(tap).to receive(:formula_file?) { |file| file.start_with?("Formula/") }
@@ -217,8 +215,12 @@ default_remote: nil)
       end
 
       it "warns that untracked formulae and casks are skipped", :aggregate_failures do
-        expect_core_checks
-        expect(lgtm).to warning
+        expect_brew "typecheck", "homebrew/core"
+        expect_brew "style", "--changed", "--fix"
+        expect(lgtm).to receive(:opoo)
+          .with("Untracked formula or cask files are not checked by `brew lgtm`; stage or commit them first.")
+          .ordered
+
         lgtm.run
       end
     end

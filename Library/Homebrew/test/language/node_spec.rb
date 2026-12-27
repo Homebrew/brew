@@ -37,21 +37,15 @@ RSpec.describe Language::Node do
   end
 
   describe "#std_pack_for_installation" do
-    around do |example|
-      Dir.mktmpdir { |dir| Dir.chdir(dir) { example.run } }
-    end
-
-    let(:path) { Pathname("package.json") }
-
-    before do
-      path.atomic_write("{\"scripts\":{\"prepare\": \"ls\", \"prepack\": \"ls\", \"test\": \"ls\"}}")
-      system "true"
-      allow(Utils).to receive(:popen_read).with(*npm_pack_cmd).and_return("pack.tgz\n")
-    end
-
     it "removes prepare and prepack scripts" do
-      described_class.pack_for_installation
-      expect(path.read).to exclude("prepare").and exclude("prepack").and include("test")
+      mktmpdir.cd do
+        path = Pathname("package.json")
+        path.atomic_write("{\"scripts\":{\"prepare\": \"ls\", \"prepack\": \"ls\", \"test\": \"ls\"}}")
+        system "true"
+        allow(Utils).to receive(:popen_read).with(*npm_pack_cmd).and_return("pack.tgz\n")
+        described_class.pack_for_installation
+        expect(path.read).to exclude("prepare").and exclude("prepack").and include("test")
+      end
     end
   end
 

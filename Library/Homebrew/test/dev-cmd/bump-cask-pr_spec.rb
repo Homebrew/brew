@@ -182,15 +182,15 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     end
 
     context "when cask does not have on_system blocks/calls or `depends_on arch`" do
-      it "returns the ARM architecture on Linux" do
+      it "returns an array only including macOS/ARM", :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :linux) do
-          expect(os_arch_options(c, new_version)).to eq([[newest_macos, :arm]])
+          expect(os_arch_options(c, new_version))
+            .to eq([[newest_macos, :arm]])
         end
-      end
 
-      it "returns the ARM architecture on an older macOS version" do
         Homebrew::SimulateSystem.with(os: older_macos) do
-          expect(os_arch_options(c, new_version)).to eq([[older_macos, :arm]])
+          expect(os_arch_options(c, new_version))
+            .to eq([[older_macos, :arm]])
         end
       end
     end
@@ -209,21 +209,22 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
         end
       end
 
-      it "returns the required Intel architecture on Linux" do
+      it "returns an array only including macOS/`depends_on arch` value", :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
-          expect(os_arch_options(c_depends_on_intel, new_version)).to eq([[newest_macos, :intel]])
+          expect(os_arch_options(c_depends_on_intel, new_version))
+            .to eq([[newest_macos, :intel]])
         end
-      end
 
-      it "returns the required Intel architecture on an older macOS version" do
         Homebrew::SimulateSystem.with(os: older_macos, arch: :arm) do
-          expect(os_arch_options(c_depends_on_intel, new_version)).to eq([[older_macos, :intel]])
+          expect(os_arch_options(c_depends_on_intel, new_version))
+            .to eq([[older_macos, :intel]])
         end
       end
     end
 
     context "when cask has on_system blocks/calls but does not have `depends_on arch`" do
-      it "returns all OS and architecture combinations on Linux" do
+      it "returns an array with combinations of `OnSystem::BASE_OS_OPTIONS` and `OnSystem::ARCH_OPTIONS`",
+         :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :linux) do
           expect(os_arch_options(c_on_system, new_version))
             .to eq([
@@ -233,9 +234,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
               [:linux, :arm],
             ])
         end
-      end
 
-      it "returns all OS and architecture combinations on an older macOS version" do
         Homebrew::SimulateSystem.with(os: older_macos) do
           expect(os_arch_options(c_on_system, new_version))
             .to eq([
@@ -264,7 +263,8 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
         end
       end
 
-      it "returns both architectures for each OS on Linux" do
+      it "returns an array with combinations of `OnSystem::BASE_OS_OPTIONS` and `OnSystem::ARCH_OPTIONS`",
+         :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
           expect(os_arch_options(c_on_system_depends_on_intel, new_version))
             .to eq([
@@ -274,9 +274,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
               [:linux, :arm],
             ])
         end
-      end
 
-      it "returns both architectures for each OS on an older macOS version" do
         Homebrew::SimulateSystem.with(os: older_macos, arch: :arm) do
           expect(os_arch_options(c_on_system_depends_on_intel, new_version))
             .to eq([
@@ -448,43 +446,36 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
       end
     end
 
-    context "when calculating the checksum" do
-      let(:contents) do
-        <<~RUBY
+    it "loads cask contents with a leading comment when calculating the checksum" do
+      contents = <<~RUBY
+        # leading comment
+        cask "foo" do
+          version "1.0"
+          sha256 "#{old_hash}"
+
+          url "https://brew.sh/foo-\#{version}.dmg"
+          name "Foo"
+        end
+      RUBY
+      cask = cask_from_contents(contents)
+      new_version = Homebrew::BumpVersionParser.new(general: "2.0")
+      download = mktmpdir/"foo.dmg"
+      download.write("download")
+      allow(Cask::Download).to receive(:new)
+        .and_return(instance_double(Cask::Download, fetch: download))
+      allow(Utils::Tar).to receive(:validate_file).with(download)
+
+      expect(bump_cask_pr.replace_version_and_checksum(cask, nil, new_version, contents))
+        .to eq <<~RUBY
           # leading comment
           cask "foo" do
-            version "1.0"
-            sha256 "#{old_hash}"
+            version "2.0"
+            sha256 "#{download.sha256}"
 
             url "https://brew.sh/foo-\#{version}.dmg"
             name "Foo"
           end
         RUBY
-      end
-
-      let!(:cask) { cask_from_contents(contents) }
-
-      let!(:new_version) { Homebrew::BumpVersionParser.new(general: "2.0") }
-
-      let(:download) { mktmpdir/"foo.dmg" }
-
-      it "loads cask contents with a leading comment" do
-        download.write("download")
-        allow(Cask::Download).to receive(:new).and_return(instance_double(Cask::Download, fetch: download))
-        allow(Utils::Tar).to receive(:validate_file).with(download)
-
-        expect(bump_cask_pr.replace_version_and_checksum(cask, nil, new_version, contents))
-          .to eq <<~RUBY
-            # leading comment
-            cask "foo" do
-              version "2.0"
-              sha256 "#{download.sha256}"
-
-              url "https://brew.sh/foo-\#{version}.dmg"
-              name "Foo"
-            end
-          RUBY
-      end
     end
 
     it "splits a root version and single checksum before replacing the ARM values" do
@@ -590,231 +581,207 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
         RUBY
     end
 
-    context "when new versions differ by architecture" do
-      let(:contents) do
-        <<~RUBY
-          cask "foo" do
+    it "splits root version and checksum stanzas when new versions differ by architecture" do
+      contents = <<~RUBY
+        cask "foo" do
+          version "1.0"
+          sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+          url "https://brew.sh/foo-\#{version}.dmg"
+          name "Foo"
+        end
+      RUBY
+      cask = cask_from_contents(contents)
+      new_version = Homebrew::BumpVersionParser.new(arm: "2.0", intel: "1.5")
+
+      expect(
+        bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents),
+      ).to eq <<~RUBY
+        cask "foo" do
+          on_arm do
+            version "2.0"
+          end
+          on_intel do
+            version "1.5"
+          end
+          on_arm do
+            sha256 :no_check
+          end
+          on_intel do
+            sha256 :no_check
+          end
+
+          url "https://brew.sh/foo-\#{version}.dmg"
+          name "Foo"
+        end
+      RUBY
+    end
+
+    it "only updates matching version and checksum stanzas inside the target architecture block" do
+      contents = <<~RUBY
+        cask "foo" do
+          on_arm do
             version "1.0"
             sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-
-            url "https://brew.sh/foo-\#{version}.dmg"
-            name "Foo"
           end
-        RUBY
-      end
 
-      it "splits root version and checksum stanzas" do
-        cask = cask_from_contents(contents)
-        new_version = Homebrew::BumpVersionParser.new(arm: "2.0", intel: "1.5")
-
-        expect(
-          bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents),
-        ).to eq <<~RUBY
-          cask "foo" do
-            on_arm do
-              version "2.0"
-            end
-            on_intel do
-              version "1.5"
-            end
-            on_arm do
-              sha256 :no_check
-            end
-            on_intel do
-              sha256 :no_check
-            end
-
-            url "https://brew.sh/foo-\#{version}.dmg"
-            name "Foo"
-          end
-        RUBY
-      end
-    end
-
-    context "with architecture-specific stanzas" do
-      let(:contents) do
-        <<~RUBY
-          cask "foo" do
-            on_arm do
-              version "1.0"
-              sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-            end
-
-            on_intel do
-              version "1.0"
-              sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-            end
-
-            url "https://brew.sh/foo-\#{version}.dmg"
-            name "Foo"
-          end
-        RUBY
-      end
-
-      it "updates only matching versions and checksums in the target block" do
-        cask = cask_from_contents(contents)
-        new_version = Homebrew::BumpVersionParser.new(arm: "2.0")
-
-        expect(
-          bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents),
-        ).to eq <<~RUBY
-          cask "foo" do
-            on_arm do
-              version "2.0"
-              sha256 :no_check
-            end
-
-            on_intel do
-              version "1.0"
-              sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-            end
-
-            url "https://brew.sh/foo-\#{version}.dmg"
-            name "Foo"
-          end
-        RUBY
-      end
-    end
-
-    context "when new version is general" do
-      let(:contents) do
-        <<~RUBY
-          cask "foo" do
-            on_arm do
-              version "1.0"
-              sha256 :no_check
-            end
-
-            on_intel do
-              version "1.5"
-              sha256 :no_check
-            end
-
-            url "https://brew.sh/foo-\#{version}.dmg"
-            name "Foo"
-          end
-        RUBY
-      end
-
-      it "updates arch-specific version and no_check checksum stanzas" do
-        cask = cask_from_contents(contents)
-        new_version = Homebrew::BumpVersionParser.new(general: "2.0")
-
-        expect(
-          bump_cask_pr.replace_version_and_checksum(cask, new_hash, new_version, contents),
-        ).to eq <<~RUBY
-          cask "foo" do
-            on_arm do
-              version "2.0"
-              sha256 "#{new_hash}"
-            end
-
-            on_intel do
-              version "2.0"
-              sha256 "#{new_hash}"
-            end
-
-            url "https://brew.sh/foo-\#{version}.dmg"
-            name "Foo"
-          end
-        RUBY
-      end
-    end
-
-    context "with OS-specific versions" do
-      let(:contents) do
-        <<~RUBY
-          cask "foo" do
-            arch arm: "arm64", intel: "x64"
-            os macos: "macos", linux: "linux"
-
-            on_macos do
-              version "1.0"
-              sha256 "#{old_hash}"
-
-              app "Foo.app"
-            end
-            on_linux do
-              version "1.5"
-              sha256 "#{intel_hash}"
-
-              depends_on arch: :x86_64
-
-              binary "foo"
-            end
-
-            url "https://brew.sh/foo-\#{os}-\#{arch}-\#{version}.zip"
-            name "Foo"
-          end
-        RUBY
-      end
-
-      it "updates only the selected operating system version" do
-        cask = cask_from_contents(contents)
-        new_version = Homebrew::BumpVersionParser.new(arm: "2.0", intel: "2.0")
-
-        expect(
-          bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents),
-        ).to eq <<~RUBY
-          cask "foo" do
-            arch arm: "arm64", intel: "x64"
-            os macos: "macos", linux: "linux"
-
-            on_macos do
-              version "2.0"
-              sha256 :no_check
-
-              app "Foo.app"
-            end
-            on_linux do
-              version "1.5"
-              sha256 "#{intel_hash}"
-
-              depends_on arch: :x86_64
-
-              binary "foo"
-            end
-
-            url "https://brew.sh/foo-\#{os}-\#{arch}-\#{version}.zip"
-            name "Foo"
-          end
-        RUBY
-      end
-    end
-
-    context "when a checksum is missing" do
-      let(:contents) do
-        <<~RUBY
-          cask "foo" do
-            arch arm: "arm64", intel: "x64"
-            os macos: "macos", linux: "linux"
-
+          on_intel do
             version "1.0"
-            sha256 arm:          "#{old_hash}",
-                   arm64_linux:  "#{new_hash}",
-                   x86_64_linux: "#{intel_hash}"
-
-            url "https://brew.sh/foo-\#{os}-\#{arch}-\#{version}.zip"
-            name "Foo"
-
-            on_macos do
-              app "Foo.app"
-            end
-            on_linux do
-              binary "foo"
-            end
+            sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           end
-        RUBY
-      end
 
-      it "requires depends_on arch" do
-        cask = cask_from_contents(contents)
-        new_version = Homebrew::BumpVersionParser.new(general: "2.0")
-        allow(Cask::Download).to receive(:new) { raise "download attempted" }
+          url "https://brew.sh/foo-\#{version}.dmg"
+          name "Foo"
+        end
+      RUBY
+      cask = cask_from_contents(contents)
+      new_version = Homebrew::BumpVersionParser.new(arm: "2.0")
 
-        expect { bump_cask_pr.replace_version_and_checksum(cask, nil, new_version, contents) }
-          .to raise_error(Cask::CaskError, /No checksum.*`depends_on arch:`/)
-      end
+      expect(
+        bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents),
+      ).to eq <<~RUBY
+        cask "foo" do
+          on_arm do
+            version "2.0"
+            sha256 :no_check
+          end
+
+          on_intel do
+            version "1.0"
+            sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          end
+
+          url "https://brew.sh/foo-\#{version}.dmg"
+          name "Foo"
+        end
+      RUBY
+    end
+
+    it "updates arch-specific version and no_check checksum stanzas when new version is general" do
+      contents = <<~RUBY
+        cask "foo" do
+          on_arm do
+            version "1.0"
+            sha256 :no_check
+          end
+
+          on_intel do
+            version "1.5"
+            sha256 :no_check
+          end
+
+          url "https://brew.sh/foo-\#{version}.dmg"
+          name "Foo"
+        end
+      RUBY
+      cask = cask_from_contents(contents)
+      new_version = Homebrew::BumpVersionParser.new(general: "2.0")
+
+      expect(
+        bump_cask_pr.replace_version_and_checksum(cask, new_hash, new_version, contents),
+      ).to eq <<~RUBY
+        cask "foo" do
+          on_arm do
+            version "2.0"
+            sha256 "#{new_hash}"
+          end
+
+          on_intel do
+            version "2.0"
+            sha256 "#{new_hash}"
+          end
+
+          url "https://brew.sh/foo-\#{version}.dmg"
+          name "Foo"
+        end
+      RUBY
+    end
+
+    it "updates only the selected operating system version" do
+      contents = <<~RUBY
+        cask "foo" do
+          arch arm: "arm64", intel: "x64"
+          os macos: "macos", linux: "linux"
+
+          on_macos do
+            version "1.0"
+            sha256 "#{old_hash}"
+
+            app "Foo.app"
+          end
+          on_linux do
+            version "1.5"
+            sha256 "#{intel_hash}"
+
+            depends_on arch: :x86_64
+
+            binary "foo"
+          end
+
+          url "https://brew.sh/foo-\#{os}-\#{arch}-\#{version}.zip"
+          name "Foo"
+        end
+      RUBY
+      cask = cask_from_contents(contents)
+      new_version = Homebrew::BumpVersionParser.new(arm: "2.0", intel: "2.0")
+
+      expect(
+        bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents),
+      ).to eq <<~RUBY
+        cask "foo" do
+          arch arm: "arm64", intel: "x64"
+          os macos: "macos", linux: "linux"
+
+          on_macos do
+            version "2.0"
+            sha256 :no_check
+
+            app "Foo.app"
+          end
+          on_linux do
+            version "1.5"
+            sha256 "#{intel_hash}"
+
+            depends_on arch: :x86_64
+
+            binary "foo"
+          end
+
+          url "https://brew.sh/foo-\#{os}-\#{arch}-\#{version}.zip"
+          name "Foo"
+        end
+      RUBY
+    end
+
+    it "requires depends_on arch when a checksum is missing" do
+      contents = <<~RUBY
+        cask "foo" do
+          arch arm: "arm64", intel: "x64"
+          os macos: "macos", linux: "linux"
+
+          version "1.0"
+          sha256 arm:          "#{old_hash}",
+                 arm64_linux:  "#{new_hash}",
+                 x86_64_linux: "#{intel_hash}"
+
+          url "https://brew.sh/foo-\#{os}-\#{arch}-\#{version}.zip"
+          name "Foo"
+
+          on_macos do
+            app "Foo.app"
+          end
+          on_linux do
+            binary "foo"
+          end
+        end
+      RUBY
+      cask = cask_from_contents(contents)
+      new_version = Homebrew::BumpVersionParser.new(general: "2.0")
+      allow(Cask::Download).to receive(:new) { raise "download attempted" }
+
+      expect do
+        bump_cask_pr.replace_version_and_checksum(cask, nil, new_version, contents)
+      end.to raise_error(Cask::CaskError, /No checksum.*`depends_on arch:`/)
     end
 
     it "refuses a cell bump when the version stanza spans operating systems" do
@@ -842,8 +809,9 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
       cask = cask_from_contents(contents)
       new_version = Homebrew::BumpVersionParser.new(arm: "2.0")
 
-      expect { bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents) }
-        .to raise_error(Cask::CaskError, /shared across operating systems/)
+      expect do
+        bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents)
+      end.to raise_error(Cask::CaskError, /shared across operating systems/)
     end
 
     it "leaves nested architecture stanzas unchanged when matching values could be replaced globally" do
@@ -868,7 +836,9 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
       cask = cask_from_contents(contents)
       new_version = Homebrew::BumpVersionParser.new(arm: "2.0")
 
-      expect(bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents)).to eq(contents)
+      expect(
+        bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents),
+      ).to eq(contents)
     end
   end
 
@@ -928,9 +898,8 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     end
 
     context "when patch version is not a multiple of throttle_rate" do
-      before { allow(c_throttle).to receive(:tap).and_return(tap) }
-
       it "throttles version" do
+        allow(c_throttle).to receive(:tap).and_return(tap)
         expect do
           bump_cask_pr.check_throttle(c_throttle, new_version: Homebrew::BumpVersionParser.new(general: "1.2.4"))
         rescue SystemExit

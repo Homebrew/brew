@@ -25,14 +25,16 @@ RSpec.describe "Bash" do
 
     it { is_expected.to have_valid_bash_syntax }
 
-    test_each([[1000, 1001], [0, 1000], [1000, 0]]) do |uid, euid|
-      it "rejects UID #{uid} and EUID #{euid} before dispatching a command" do
+    it "rejects mismatched real and effective UIDs before dispatching a command" do
+      results = [[1000, 1001], [0, 1000], [1000, 0]].map do |uid, euid|
         # Bash's UID and EUID are read-only, so substitute them in the script.
         script = brew.read.gsub("${UID}", uid.to_s).gsub("${EUID}", euid.to_s)
         stdout, stderr, status = Open3.capture3("/bin/bash", "-puc", script, brew.to_s, "--prefix")
-        expect([stdout, stderr, status.exitstatus])
-          .to eq(["", "Error: Running Homebrew with different real and effective UIDs is not supported.\n", 1])
+        [stdout, stderr, status.exitstatus]
       end
+
+      expect(results)
+        .to all(eq(["", "Error: Running Homebrew with different real and effective UIDs is not supported.\n", 1]))
     end
   end
 
@@ -185,54 +187,44 @@ RSpec.describe "Bash" do
   end
 
   describe "brew.sh" do
-    context "for commands without a Bash implementation" do
-      before do
-        ENV["HOMEBREW_LIBRARY"] = HOMEBREW_LIBRARY_PATH.parent.to_s
-        ENV["HOMEBREW_BASH_COMMAND"] = "/inherited/command.sh"
-      end
+    it "ignores an inherited `HOMEBREW_BASH_COMMAND` for commands without a Bash implementation" do
+      ENV["HOMEBREW_LIBRARY"] = HOMEBREW_LIBRARY_PATH.parent.to_s
+      ENV["HOMEBREW_BASH_COMMAND"] = "/inherited/command.sh"
+      stdout, stderr, status = Open3.capture3(
+        "/bin/bash", "-c", <<~BASH, "bash", "services"
+          source() {
+            case "$1" in
+              /inherited/command.sh) echo 'Inherited command'; exit 1 ;;
+              */utils/analytics.sh) setup-analytics() { :; } ;;
+              */utils/ruby.sh) echo 'Ruby fallback'; exit 0 ;;
+              *) builtin source "$@" ;;
+            esac
+          }
+          source "${HOMEBREW_LIBRARY}/Homebrew/brew.sh" "$1"
+        BASH
+      )
 
-      it "ignores an inherited `HOMEBREW_BASH_COMMAND`" do
-        stdout, stderr, status = Open3.capture3(
-          "/bin/bash", "-c", <<~BASH, "bash", "services"
-            source() {
-              case "$1" in
-                /inherited/command.sh) echo 'Inherited command'; exit 1 ;;
-                */utils/analytics.sh) setup-analytics() { :; } ;;
-                */utils/ruby.sh) echo 'Ruby fallback'; exit 0 ;;
-                *) builtin source "$@" ;;
-              esac
-            }
-            source "${HOMEBREW_LIBRARY}/Homebrew/brew.sh" "$1"
-          BASH
-        )
-
-        expect([stdout, stderr, status.success?]).to eq(["Ruby fallback\n", "", true])
-      end
+      expect([stdout, stderr, status.success?]).to eq(["Ruby fallback\n", "", true])
     end
 
-    context "for the current command but not for the `brew` commands it runs" do
-      before do
-        ENV["HOMEBREW_LIBRARY"] = HOMEBREW_LIBRARY_PATH.parent.to_s
-        ENV["HOMEBREW_FORCE_RUBY_COMMAND"] = "1"
-      end
+    it "forces Ruby for the current command but not for the `brew` commands it runs" do
+      ENV["HOMEBREW_LIBRARY"] = HOMEBREW_LIBRARY_PATH.parent.to_s
+      ENV["HOMEBREW_FORCE_RUBY_COMMAND"] = "1"
+      stdout, stderr, status = Open3.capture3(
+        "/bin/bash", "-c", <<~BASH, "bash", "which-formula"
+          source() {
+            case "$1" in
+              */cmd/which-formula.sh) echo 'Bash command'; exit 1 ;;
+              */utils/analytics.sh) setup-analytics() { :; } ;;
+              */utils/ruby.sh) /usr/bin/printenv HOMEBREW_FORCE_RUBY_COMMAND || echo 'Ruby fallback'; exit 0 ;;
+              *) builtin source "$@" ;;
+            esac
+          }
+          source "${HOMEBREW_LIBRARY}/Homebrew/brew.sh" "$1"
+        BASH
+      )
 
-      it "forces Ruby" do
-        stdout, stderr, status = Open3.capture3(
-          "/bin/bash", "-c", <<~BASH, "bash", "which-formula"
-            source() {
-              case "$1" in
-                */cmd/which-formula.sh) echo 'Bash command'; exit 1 ;;
-                */utils/analytics.sh) setup-analytics() { :; } ;;
-                */utils/ruby.sh) /usr/bin/printenv HOMEBREW_FORCE_RUBY_COMMAND || echo 'Ruby fallback'; exit 0 ;;
-                *) builtin source "$@" ;;
-              esac
-            }
-            source "${HOMEBREW_LIBRARY}/Homebrew/brew.sh" "$1"
-          BASH
-        )
-
-        expect([stdout, stderr, status.success?]).to eq(["Ruby fallback\n", "", true])
-      end
+      expect([stdout, stderr, status.success?]).to eq(["Ruby fallback\n", "", true])
     end
   end
 
@@ -263,20 +255,15 @@ RSpec.describe "Bash" do
       HOMEBREW_COMMAND_DEPTH
       HOMEBREW_CURL_RETRIES
     ]) do |name|
-      context "with an inherited `#{name}`" do
-        let(:expected) do
-          if name == "HOMEBREW_COMMAND_DEPTH"
-            "1\n"
-          else
-            "unset\n"
-          end
-        end
+      it "does not evaluate an inherited `#{name}`" do
+        ENV[name] = payload
 
-        before { ENV[name] = payload }
-
-        it "does not evaluate the variable" do
-          expect([*brew_sh_value(name), marker.exist?]).to eq([expected, "", true, false])
+        expected = if name == "HOMEBREW_COMMAND_DEPTH"
+          "1\n"
+        else
+          "unset\n"
         end
+        expect([*brew_sh_value(name), marker.exist?]).to eq([expected, "", true, false])
       end
     end
 
@@ -288,12 +275,9 @@ RSpec.describe "Bash" do
   end
 
   describe "OS detection" do
-    before do
+    it "ignores an inherited `HOMEBREW_MACOS` or `HOMEBREW_LINUX`" do
       ENV["HOMEBREW_MACOS"] = "1"
       ENV["HOMEBREW_LINUX"] = nil
-    end
-
-    it "ignores an inherited `HOMEBREW_MACOS` or `HOMEBREW_LINUX`" do
       stdout, stderr, status = Open3.capture3(
         "/bin/bash", "-c", <<~BASH, "bash", (HOMEBREW_LIBRARY_PATH/"utils/os.sh").to_s
           OSTYPE=linux-gnu
@@ -332,8 +316,12 @@ RSpec.describe "Bash" do
     ]) do |variable|
       it "rejects `#{variable}` values that curl would parse as options" do
         stdout, stderr, status = run_brew_sh(variable, "-K/tmp/config")
-        expect([stdout, stderr, status.success?])
-          .to match(["", include("#{variable} must not start with '-': '-K/tmp/config'."), false])
+
+        aggregate_failures do
+          expect(stdout).to eq("")
+          expect(stderr).to include("#{variable} must not start with '-': '-K/tmp/config'.")
+          expect(status.success?).to be(false)
+        end
       end
 
       it "accepts `#{variable}` URLs that do not start with `-`" do
@@ -347,8 +335,8 @@ RSpec.describe "Bash" do
   end
 
   describe "setup-locale" do
-    let(:setup_locale) do
-      [
+    it "uses the macOS locale charmap rather than the locale name", :needs_macos do
+      setup_locale = [
         "/bin/bash", "-c", <<~BASH, "bash", (HOMEBREW_LIBRARY_PATH/"utils/os.sh").to_s
           source "$1"
           locale() {
@@ -358,61 +346,44 @@ RSpec.describe "Bash" do
           printf "%s" "${LC_ALL-unset}"
         BASH
       ]
+      invalid_stdout, invalid_stderr, invalid_status = Open3.capture3(
+        { "LANG" => "C.utf8", "LC_CTYPE" => nil, "LC_ALL" => nil }, *setup_locale
+      )
+      valid_stdout, valid_stderr, valid_status = Open3.capture3(
+        { "LANG" => nil, "LC_CTYPE" => "UTF-8", "LC_ALL" => nil }, *setup_locale
+      )
+
+      expect([invalid_stdout, invalid_stderr, invalid_status.success?,
+              valid_stdout, valid_stderr, valid_status.success?])
+        .to eq(["en_US.UTF-8", "", true, "unset", "", true])
     end
 
-    context "with the macOS locale" do
-      let(:invalid_locale) do
-        Open3.capture3(
-          { "LANG" => "C.utf8", "LC_CTYPE" => nil, "LC_ALL" => nil }, *setup_locale
-        )
-      end
+    it "restores filtered Linux locale variables and removes their copies" do
+      stdout, stderr, status = Open3.capture3(
+        { "LANG" => nil, "LC_CTYPE" => nil, "LC_ALL" => nil },
+        "/bin/bash", "-c", <<~'BASH', "bash", (HOMEBREW_LIBRARY_PATH/"utils/os.sh").to_s
+          source "$1"
+          HOMEBREW_MACOS=
+          HOMEBREW_LANG=C
+          HOMEBREW_LC_CTYPE=C
+          HOMEBREW_LC_ALL=C.UTF-8
+          locale() {
+            if [[ "$1" == "charmap" ]]
+            then
+              [[ "${LC_ALL:-}" == "C.UTF-8" ]] && printf "UTF-8" || printf "US-ASCII"
+            else
+              printf "locale -a called\n" >&2
+              printf "C.UTF-8\n"
+            fi
+          }
+          setup-locale
+          printf "%s\n" "${LANG-unset}" "${LC_CTYPE-unset}" "${LC_ALL-unset}" \
+            "${HOMEBREW_LANG-unset}" "${HOMEBREW_LC_CTYPE-unset}" "${HOMEBREW_LC_ALL-unset}"
+        BASH
+      )
 
-      let(:valid_locale) do
-        Open3.capture3(
-          { "LANG" => nil, "LC_CTYPE" => "UTF-8", "LC_ALL" => nil }, *setup_locale
-        )
-      end
-
-      it "uses the charmap rather than the locale name", :needs_macos do
-        invalid_stdout, invalid_stderr, invalid_status = invalid_locale
-        valid_stdout, valid_stderr, valid_status = valid_locale
-        expect([invalid_stdout, invalid_stderr, invalid_status.success?,
-                valid_stdout, valid_stderr, valid_status.success?])
-          .to eq(["en_US.UTF-8", "", true, "unset", "", true])
-      end
-    end
-
-    context "with filtered Linux locale variables" do
-      let(:command_result) do
-        Open3.capture3(
-          { "LANG" => nil, "LC_CTYPE" => nil, "LC_ALL" => nil },
-          "/bin/bash", "-c", <<~'BASH', "bash", (HOMEBREW_LIBRARY_PATH/"utils/os.sh").to_s
-            source "$1"
-            HOMEBREW_MACOS=
-            HOMEBREW_LANG=C
-            HOMEBREW_LC_CTYPE=C
-            HOMEBREW_LC_ALL=C.UTF-8
-            locale() {
-              if [[ "$1" == "charmap" ]]
-              then
-                [[ "${LC_ALL:-}" == "C.UTF-8" ]] && printf "UTF-8" || printf "US-ASCII"
-              else
-                printf "locale -a called\n" >&2
-                printf "C.UTF-8\n"
-              fi
-            }
-            setup-locale
-            printf "%s\n" "${LANG-unset}" "${LC_CTYPE-unset}" "${LC_ALL-unset}" \
-              "${HOMEBREW_LANG-unset}" "${HOMEBREW_LC_CTYPE-unset}" "${HOMEBREW_LC_ALL-unset}"
-          BASH
-        )
-      end
-
-      it "restores the variables and removes their copies" do
-        stdout, stderr, status = command_result
-        expect([stdout, stderr, status.success?])
-          .to eq(["C\nC\nC.UTF-8\nunset\nunset\nunset\n", "", true])
-      end
+      expect([stdout, stderr, status.success?])
+        .to eq(["C\nC\nC.UTF-8\nunset\nunset\nunset\n", "", true])
     end
   end
 
@@ -505,18 +476,17 @@ RSpec.describe "Bash" do
   end
 
   describe "every shim script" do
-    let(:bash_shims) do
-      # These have no file extension, but can be identified by their shebang.
-      (HOMEBREW_LIBRARY_PATH/"shims").find.select do |path|
-        next false if path.directory? || path.symlink? || !path.executable?
-        next false if path.basename.to_s == "cc" # `bash -n` tries to parse the Ruby part
-
-        path.read(12) == "#!/bin/bash\n"
-      end
-    end
-
     it "has valid Bash syntax" do
-      expect(bash_shims).to all(have_valid_bash_syntax)
+      # These have no file extension, but can be identified by their shebang.
+      (HOMEBREW_LIBRARY_PATH/"shims").find do |path|
+        next if path.directory?
+        next if path.symlink?
+        next unless path.executable?
+        next if path.basename.to_s == "cc" # `bash -n` tries to parse the Ruby part
+        next if path.read(12) != "#!/bin/bash\n"
+
+        expect(path).to have_valid_bash_syntax
+      end
     end
   end
 end

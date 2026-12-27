@@ -9,12 +9,6 @@ RSpec.describe Cask::Caskroom do
   after { described_class.expected_caskroom_group = nil }
 
   describe ".ensure_caskroom_exists" do
-    sig { returns(Pathname) }
-    subject(:path) { mktmpdir/"Caskroom" }
-
-    sig { returns(String) }
-    let(:tmpdir) { mktmpdir.to_s }
-
     test_each([
       [true, "staff", false, 0],
       [true, "staff", true, 0],
@@ -23,85 +17,76 @@ RSpec.describe Cask::Caskroom do
       [true, "12345", false, 0],
       [false, "staff", false, 0020],
     ]) do |(macos, group, admin, group_write)|
-      context "with macOS, group and admin values #{[macos, group, admin]}" do
-        before do
-          allow(described_class).to receive_messages(path:, expected_caskroom_group: group,
-                                                     shared_caskroom_group: macos ? "staff" : nil,
-                                                     caskroom_group_correct?: true)
-          allow(Etc).to receive(:getgrnam).with("admin").and_return(instance_double(Etc::Group, gid: 80))
-        end
+      it "sets group write permissions for #{[macos, group, admin]}" do
+        path = mktmpdir/"Caskroom"
+        allow(described_class).to receive_messages(path:, expected_caskroom_group: group,
+                                                   shared_caskroom_group: macos ? "staff" : nil,
+                                                   caskroom_group_correct?: true)
+        allow(Etc).to receive(:getgrnam).with("admin").and_return(instance_double(Etc::Group, gid: 80))
+        allow(Process).to receive(:groups).and_return(admin ? [80] : [])
 
-        it "sets group write permissions" do
-          allow(Process).to receive(:groups).and_return(admin ? [80] : [])
+        described_class.ensure_caskroom_exists
 
-          described_class.ensure_caskroom_exists
-
-          expect(path.stat.mode & 0022).to eq(group_write)
-        end
+        expect(path.stat.mode & 0022).to eq(group_write)
       end
     end
 
     it "changes the group when sudo is unnecessary and the group is wrong" do
-      path = Pathname(tmpdir)/"Caskroom"
-      allow(described_class).to receive(:path).and_return(path)
-      allow(described_class).to receive(:caskroom_group_correct?).with(path).and_return(false)
-      expect(described_class).to receive(:chgrp_path).with(path, nil)
-
-      described_class.ensure_caskroom_exists
-    end
-
-    it "skips changing the group when it is already correct" do
-      path = Pathname(tmpdir)/"Caskroom"
-      allow(described_class).to receive(:path).and_return(path)
-      allow(described_class).to receive(:caskroom_group_correct?).with(path).and_return(true)
-      expect(described_class).not_to receive(:chgrp_path)
-
-      described_class.ensure_caskroom_exists
-    end
-
-    context "when the parent is not writable and the group is wrong" do
-      sig { returns(Pathname) }
-      subject(:path) { Pathname(tmpdir)/"sub"/"Caskroom" }
-
-      before do
-        parent = path.parent
-        allow(described_class).to receive_messages(path:, caskroom_group_correct?: false)
-        allow(path).to receive(:parent).and_return(parent)
-        allow(parent).to receive(:writable?).and_return(false)
-        allow(SystemCommand).to receive(:run)
-      end
-
-      it "changes the group with sudo" do
+      Dir.mktmpdir do |dir|
+        path = Pathname(dir)/"Caskroom"
+        allow(described_class).to receive(:path).and_return(path)
+        allow(described_class).to receive(:caskroom_group_correct?).with(path).and_return(false)
         expect(described_class).to receive(:chgrp_path).with(path, nil)
 
         described_class.ensure_caskroom_exists
       end
     end
 
-    context "when it is already correct and the parent is not writable" do
-      before do
-        path = Pathname(tmpdir)/"sub"/"Caskroom"
-        parent = path.parent
-        allow(described_class).to receive_messages(path:, caskroom_group_correct?: true)
-        allow(path).to receive(:parent).and_return(parent)
-        allow(parent).to receive(:writable?).and_return(false)
-        allow(SystemCommand).to receive(:run)
-      end
-
-      it "skips changing the group" do
+    it "skips changing the group when it is already correct" do
+      Dir.mktmpdir do |dir|
+        path = Pathname(dir)/"Caskroom"
+        allow(described_class).to receive(:path).and_return(path)
+        allow(described_class).to receive(:caskroom_group_correct?).with(path).and_return(true)
         expect(described_class).not_to receive(:chgrp_path)
 
         described_class.ensure_caskroom_exists
       end
     end
 
-    context "when the parent is user-writable" do
-      sig { returns(Pathname) }
-      subject(:path) { Pathname(tmpdir)/"Caskroom" }
+    it "changes the group with sudo when the parent is not writable and the group is wrong" do
+      Dir.mktmpdir do |dir|
+        path = Pathname(dir)/"sub"/"Caskroom"
+        parent = path.parent
+        allow(described_class).to receive_messages(path:, caskroom_group_correct?: false)
+        allow(path).to receive(:parent).and_return(parent)
+        allow(parent).to receive(:writable?).and_return(false)
+        allow(SystemCommand).to receive(:run)
 
-      before { allow(described_class).to receive(:path).and_return(path) }
+        expect(described_class).to receive(:chgrp_path).with(path, nil)
 
-      it "skips sudo on Linux", :aggregate_failures, :needs_linux do
+        described_class.ensure_caskroom_exists
+      end
+    end
+
+    it "skips changing the group when it is already correct and the parent is not writable" do
+      Dir.mktmpdir do |dir|
+        path = Pathname(dir)/"sub"/"Caskroom"
+        parent = path.parent
+        allow(described_class).to receive_messages(path:, caskroom_group_correct?: true)
+        allow(path).to receive(:parent).and_return(parent)
+        allow(parent).to receive(:writable?).and_return(false)
+        allow(SystemCommand).to receive(:run)
+
+        expect(described_class).not_to receive(:chgrp_path)
+
+        described_class.ensure_caskroom_exists
+      end
+    end
+
+    it "skips sudo on Linux when the parent is user-writable", :aggregate_failures, :needs_linux do
+      Dir.mktmpdir do |dir|
+        path = Pathname(dir)/"Caskroom"
+        allow(described_class).to receive(:path).and_return(path)
         expect(SystemCommand).not_to receive(:run).with(anything, hash_including(sudo: true))
         allow(SystemCommand).to receive(:run).and_call_original
 
@@ -149,33 +134,24 @@ RSpec.describe Cask::Caskroom do
       end
     end
 
-    context "for macOS" do
-      before do
-        ENV.delete("HOMEBREW_NO_SUDO")
-        allow(Process).to receive(:groups).and_return([1])
-      end
+    it "checks the admin group on macOS", :needs_macos do
+      ENV.delete("HOMEBREW_NO_SUDO")
+      allow(Process).to receive(:groups).and_return([1])
+      path = Pathname("/tmp/Caskroom")
+      allow(path).to receive(:stat).and_return(instance_double(File::Stat, gid: 1))
+      allow(Etc).to receive(:getgrnam).with("admin").and_return(instance_double(Etc::Group, gid: 1))
 
-      it "checks the admin group", :needs_macos do
-        path = Pathname("/tmp/Caskroom")
-        allow(path).to receive(:stat).and_return(instance_double(File::Stat, gid: 1))
-        allow(Etc).to receive(:getgrnam).with("admin").and_return(instance_double(Etc::Group, gid: 1))
-
-        expect(described_class.caskroom_group_correct?(path)).to be true
-      end
+      expect(described_class.caskroom_group_correct?(path)).to be true
     end
 
-    context "for Linux" do
-      sig { returns(String) }
-      let(:group_name) { "primary-group" }
+    it "checks the current user's primary group on Linux", :needs_linux do
+      group_name = "primary-group"
+      path = Pathname("/tmp/Caskroom")
+      allow(path).to receive(:stat).and_return(instance_double(File::Stat, gid: 1))
+      allow(Etc).to receive(:getgrgid).with(Process.egid).and_return(instance_double(Etc::Group, name: group_name))
+      allow(Etc).to receive(:getgrnam).with(group_name).and_return(instance_double(Etc::Group, gid: 1))
 
-      it "checks the current user's primary group", :needs_linux do
-        path = Pathname("/tmp/Caskroom")
-        allow(path).to receive(:stat).and_return(instance_double(File::Stat, gid: 1))
-        allow(Etc).to receive(:getgrgid).with(Process.egid).and_return(instance_double(Etc::Group, name: group_name))
-        allow(Etc).to receive(:getgrnam).with(group_name).and_return(instance_double(Etc::Group, gid: 1))
-
-        expect(described_class.caskroom_group_correct?(path)).to be true
-      end
+      expect(described_class.caskroom_group_correct?(path)).to be true
     end
 
     it "returns false when the expected group is unavailable" do
@@ -679,31 +655,25 @@ RSpec.describe Cask::Caskroom do
   end
 
   describe ".corrupt_cask_dirs" do
-    context "for directories without valid caskfiles" do
-      before do
-        dir = mktmpdir.to_s
+    it "returns tokens for directories without valid caskfiles" do
+      Dir.mktmpdir do |dir|
         allow(described_class).to receive(:path).and_return(Pathname(dir))
         (Pathname(dir)/"corrupt-cask"/"1.0").mkpath
         casks_dir = (Pathname(dir)/"installed-cask"/".metadata"/"1.0"/"0"/"Casks")
         casks_dir.mkpath
         FileUtils.touch casks_dir/"installed-cask.rb"
-      end
 
-      it "returns tokens" do
         expect(described_class.corrupt_cask_dirs).to eq(["corrupt-cask"])
       end
     end
 
-    context "when all directories have valid caskfiles" do
-      before do
-        dir = mktmpdir.to_s
+    it "returns empty array when all directories have valid caskfiles" do
+      Dir.mktmpdir do |dir|
         allow(described_class).to receive(:path).and_return(Pathname(dir))
         casks_dir = (Pathname(dir)/"installed-cask"/".metadata"/"1.0"/"0"/"Casks")
         casks_dir.mkpath
         FileUtils.touch casks_dir/"installed-cask.rb"
-      end
 
-      it "returns empty array" do
         expect(described_class.corrupt_cask_dirs).to be_empty
       end
     end

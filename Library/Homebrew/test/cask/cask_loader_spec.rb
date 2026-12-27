@@ -59,9 +59,8 @@ RSpec.describe Cask::CaskLoader, :cask do
     end
 
     context "when using the API" do
-      let(:token) { "foo" }
-
       it "does not load from the API when there is an infinite tap migration loop" do
+        token = "foo"
         core_tap = CoreTap.instance
         allow(Homebrew::API).to receive(:cask_token?).and_return(true)
         allow(tap).to receive_messages(cask_renames: {}, tap_migrations: { token => core_tap.name })
@@ -251,18 +250,14 @@ RSpec.describe Cask::CaskLoader, :cask do
 
     before { caskfile.write("{}") }
 
-    context "for missing artifacts by default" do
-      before do
-        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
-        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with("stubbed").and_return(
-          instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new("stubbed") { app "Stubbed.app" }),
-        )
-      end
+    it "falls back to the API for missing artifacts by default" do
+      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
+      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with("stubbed").and_return(
+        instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new("stubbed") { app "Stubbed.app" }),
+      )
 
-      it "falls back to the API" do
-        expect(described_class.load_from_installed_caskfile(caskfile).artifacts_list(uninstall_only: true))
-          .to eq([{ app: ["Stubbed.app"] }])
-      end
+      expect(described_class.load_from_installed_caskfile(caskfile).artifacts_list(uninstall_only: true))
+        .to eq([{ app: ["Stubbed.app"] }])
     end
 
     it "does not consult the API when api_fallback is disabled", :aggregate_failures do
@@ -281,18 +276,14 @@ RSpec.describe Cask::CaskLoader, :cask do
         .to eq(["foo"])
     end
 
-    context "with a receipt written by the same process" do
-      before do
-        tab = Cask::Tab.empty
-        tab.tabfile = Cask::Caskroom.path/"stubbed/.metadata/INSTALL_RECEIPT.json"
-        tab.runtime_dependencies = { formula: [{ "full_name" => "foo", "declared_directly" => true }] }
-        tab.write
-      end
+    it "depends on the formulae recorded in a receipt written by the same process" do
+      tab = Cask::Tab.empty
+      tab.tabfile = Cask::Caskroom.path/"stubbed/.metadata/INSTALL_RECEIPT.json"
+      tab.runtime_dependencies = { formula: [{ "full_name" => "foo", "declared_directly" => true }] }
+      tab.write
 
-      it "depends on the recorded formulae" do
-        expect(described_class.load_from_installed_caskfile(caskfile, api_fallback: false).depends_on.formula)
-          .to eq(["foo"])
-      end
+      expect(described_class.load_from_installed_caskfile(caskfile, api_fallback: false).depends_on.formula)
+        .to eq(["foo"])
     end
   end
 
@@ -367,23 +358,31 @@ RSpec.describe Cask::CaskLoader, :cask do
         .to raise_error(Cask::CaskUnavailableError)
     end
 
-    def caskfile = Cask::Caskroom.path/"test-cask/.metadata/1.0/20250101000000.000/Casks/test-cask.rb"
-
-    def setup_installed_cask
-      caskfile.dirname.mkpath
-      caskfile.write 'cask "test-cask" do version "1.0" end'
-      allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(installed_tab)
-      allow(described_class).to receive(:load).with("user/bar/test-cask", load_args)
-                                              .and_raise(Cask::CaskUnavailableError.new("test-cask", bar_tap))
-    end
-
     context "with installed metadata" do
-      before { setup_installed_cask }
+      def caskfile = Cask::Caskroom.path/"test-cask/.metadata/1.0/20250101000000.000/Casks/test-cask.rb"
+
+      before do
+        caskfile.dirname.mkpath
+        caskfile.write 'cask "test-cask" do version "1.0" end'
+        allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(installed_tab)
+        allow(described_class).to receive(:load).with("user/bar/test-cask", load_args)
+                                                .and_raise(Cask::CaskUnavailableError.new("test-cask", bar_tap))
+      end
 
       it "uses matching installed metadata when the recorded tap is unavailable", :trust_store do
         Homebrew::Trust.trust!(:cask, "user/bar/test-cask")
 
         expect(described_class.load_prefer_installed("test-cask").sourcefile_path).to eq(caskfile)
+      end
+
+      it "does not use another tap's installed metadata" do
+        allow(described_class).to receive(:load).with("test-cask", load_args)
+                                                .and_raise(Cask::CaskUnavailableError.new("test-cask"))
+        allow(described_class).to receive(:load).with("user/foo/test-cask", load_args)
+                                                .and_raise(Cask::CaskUnavailableError.new("test-cask", foo_tap))
+
+        expect { described_class.load_prefer_installed("user/foo/test-cask") }
+          .to raise_error(Cask::CaskUnavailableError)
       end
 
       it "propagates unreadable definitions instead of using installed metadata" do
@@ -392,23 +391,6 @@ RSpec.describe Cask::CaskLoader, :cask do
 
         expect { described_class.load_prefer_installed("user/bar/test-cask") }
           .to raise_error(Cask::CaskUnreadableError)
-      end
-    end
-
-    context "with installed metadata and another tap's installed metadata" do
-      before do
-        setup_installed_cask
-
-        allow(described_class).to receive(:load).with("test-cask", load_args)
-                                                .and_raise(Cask::CaskUnavailableError.new("test-cask"))
-      end
-
-      it "ignores that metadata" do
-        allow(described_class).to receive(:load).with("user/foo/test-cask", load_args)
-                                                .and_raise(Cask::CaskUnavailableError.new("test-cask", foo_tap))
-
-        expect { described_class.load_prefer_installed("user/foo/test-cask") }
-          .to raise_error(Cask::CaskUnavailableError)
       end
     end
   end
@@ -741,20 +723,14 @@ RSpec.describe Cask::CaskLoader, :cask do
       expect(described_class.resolve_installed_artifacts(token, nil, tap:)).to eq(api_artifacts)
     end
 
-    context "when the API is opted out of" do
-      let(:token) { "opted-out-cask" }
+    it "recovers from the local core tap when the API is opted out of", :no_api do
+      token = "opted-out-cask"
+      allow(Cask::CaskLoader::FromNameLoader).to receive(:try_new).with(token, warn: false).and_return(
+        instance_double(Cask::CaskLoader::FromAPILoader, load: api_cask),
+      )
+      allow(Homebrew::API).to receive(:cask_token?).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
 
-      before do
-        allow(Cask::CaskLoader::FromNameLoader).to receive(:try_new)
-          .with(token, warn: false)
-          .and_return(instance_double(Cask::CaskLoader::FromAPILoader, load: api_cask))
-        allow(Homebrew::API).to receive(:cask_token?).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
-      end
-
-      it "recovers from the local core tap", :no_api do
-        expect(described_class.resolve_installed_artifacts(token, nil,
-                                                           tap: CoreCaskTap.instance)).to eq(api_artifacts)
-      end
+      expect(described_class.resolve_installed_artifacts(token, nil, tap: CoreCaskTap.instance)).to eq(api_artifacts)
     end
 
     it "returns empty artifacts for a removed cask" do
@@ -799,8 +775,9 @@ RSpec.describe Cask::CaskLoader, :cask do
     it "returns empty artifacts when tap lookup is ambiguous" do
       token = "ambiguous"
       allow(Homebrew::API).to receive_messages(cask_token?: false, cask_renames: {})
-      allow(Cask::CaskLoader::FromNameLoader)
-        .to receive(:try_new).with(token, warn: false).and_raise(Cask::TapCaskAmbiguityError.new(token, []))
+      allow(Cask::CaskLoader::FromNameLoader).to receive(:try_new).with(token, warn: false)
+                                                                  .and_raise(Cask::TapCaskAmbiguityError.new(token,
+                                                                                                             []))
 
       expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
     end

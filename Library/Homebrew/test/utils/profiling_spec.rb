@@ -21,8 +21,12 @@ RSpec.describe Utils::Profiling do
     end
 
     it "does not recurse when a prepended module calls super" do
-      klass = Class.new { def check_example = "base" }
-      extension = Module.new { def check_example = "#{super}_extended" }
+      klass = Class.new do
+        def check_example = "base"
+      end
+      extension = Module.new do
+        def check_example = "#{super}_extended"
+      end
       klass.prepend(extension)
 
       described_class.inject_stats!(klass, /^check_/)

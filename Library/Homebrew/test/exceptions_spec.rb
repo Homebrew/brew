@@ -271,22 +271,24 @@ RSpec.describe "Exception" do
     it(:to_s) { expect(error.to_s).to include("SHA-256 mismatch") }
     it(:actual) { expect(error.actual).to eq(actual_checksum) }
 
-    def checksum_error(contents)
+    it "does not add an HTML hint for non-HTML downloads" do
       Tempfile.create("brew-checksum-test") do |file|
         file.binmode
-        file.write(contents)
+        file.write("PK\x03\x04binary-content")
         file.flush
-        described_class.new(Pathname(file.path), expected_checksum, actual_checksum).to_s
+        message = described_class.new(Pathname(file.path), expected_checksum, actual_checksum).to_s
+        expect(message).not_to include("HTML/XML")
       end
     end
 
-    it "does not add an HTML hint for non-HTML downloads" do
-      expect(checksum_error("PK\x03\x04binary-content")).not_to include("HTML/XML")
-    end
-
     it "adds an HTML hint when the download is an HTML page" do
-      expect(checksum_error('<!doctype html><html lang="en"><head><title>Oh noes!</title>'))
-        .to include("HTML/XML, not a binary")
+      Tempfile.create("brew-checksum-test") do |file|
+        file.binmode
+        file.write('<!doctype html><html lang="en"><head><title>Oh noes!</title>')
+        file.flush
+        message = described_class.new(Pathname(file.path), expected_checksum, actual_checksum).to_s
+        expect(message).to include("HTML/XML, not a binary")
+      end
     end
   end
 

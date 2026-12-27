@@ -117,21 +117,16 @@ RSpec.describe Sandbox::Landlock do
       allow(File).to receive(:exist?).with("/dev/tty").and_return(false)
     end
 
-    context "without an error socket" do
-      before do
-        sandbox.deny_all_network
-        landlock.command(["true"], tmpdir.to_s)
-        allow(described_class).to receive_messages(abi_version: 10, landlock_create_ruleset: 17, landlock_add_rule: 0,
-                                                   set_no_new_privileges: 0, landlock_restrict_self: 0)
-        allow(landlock).to receive(:open_path).and_return(18)
-      end
+    it "supports captured commands without an error socket" do
+      sandbox.deny_all_network
+      landlock.command(["true"], tmpdir.to_s)
+      allow(described_class).to receive_messages(abi_version: 10, landlock_create_ruleset: 17, landlock_add_rule: 0,
+                                                 set_no_new_privileges: 0, landlock_restrict_self: 0)
+      allow(landlock).to receive(:open_path).and_return(18)
+      allow(landlock).to receive(:open_path).with("#{tmpdir}/socket").and_raise(Errno::ENOENT)
+      allow(landlock).to receive(:close_file_descriptor)
 
-      it "supports captured commands" do
-        allow(landlock).to receive(:open_path).with("#{tmpdir}/socket").and_raise(Errno::ENOENT)
-        allow(landlock).to receive(:close_file_descriptor)
-
-        expect { landlock.apply! }.not_to raise_error
-      end
+      expect { landlock.apply! }.not_to raise_error
     end
 
     it "rejects an ABI without cross-directory rename restrictions", :aggregate_failures do
@@ -527,19 +522,15 @@ RSpec.describe Sandbox::Landlock do
         .to raise_error(ArgumentError, /Linux sandbox does not support regex path filters/)
     end
 
-    context "with paths outside denied hierarchies" do
-      let(:root) { mktmpdir }
+    it "allows reading paths outside denied hierarchies" do
+      root = mktmpdir
+      readable_dir = root/"readable"
+      denied_dir = root/"denied"
+      readable_dir.mkpath
+      denied_dir.mkpath
+      allow(landlock).to receive(:root_path).and_return(root)
 
-      let!(:readable_dir) { root/"readable" }
-
-      it "allows reading the paths" do
-        denied_dir = root/"denied"
-        readable_dir.mkpath
-        denied_dir.mkpath
-        allow(landlock).to receive(:root_path).and_return(root)
-
-        expect(landlock.readable_paths([denied_dir])).to eq([readable_dir.to_s])
-      end
+      expect(landlock.readable_paths([denied_dir])).to eq([readable_dir.to_s])
     end
 
     it "explains when the root directory cannot be listed" do
@@ -555,67 +546,49 @@ RSpec.describe Sandbox::Landlock do
       EOS
     end
 
-    context "without reopening its denied parent" do
-      let(:root) { mktmpdir }
+    it "allows an explicit input without reopening its denied parent" do
+      root = mktmpdir
+      home = root/"home"
+      home.mkpath
+      (home/".gitconfig").write("")
+      (home/".git-credentials").write("secret")
+      allow(landlock).to receive(:root_path).and_return(root)
+      sandbox.deny_read_path(home)
+      sandbox.allow_read(path: home/".gitconfig")
 
-      let(:home) { root/"home" }
-
-      before do
-        home.mkpath
-        (home/".gitconfig").write("")
-        (home/".git-credentials").write("secret")
-        allow(landlock).to receive(:root_path).and_return(root)
-      end
-
-      it "allows an explicit input" do
-        sandbox.deny_read_path(home)
-        sandbox.allow_read(path: home/".gitconfig")
-
-        expect(landlock.readable_paths([home])).to eq([(home/".gitconfig").to_s])
-      end
+      expect(landlock.readable_paths([home])).to eq([(home/".gitconfig").to_s])
     end
 
-    context "when the sandboxed command has not created an input yet" do
-      let(:root) { mktmpdir }
+    it "skips an input that the sandboxed command has not created yet" do
+      root = mktmpdir
+      home = root/"home"
+      home.mkpath
+      allow(landlock).to receive(:root_path).and_return(root)
+      sandbox.allow_read(path: home/"repository.fossil")
 
-      it "skips the missing input" do
-        home = root/"home"
-        home.mkpath
-        allow(landlock).to receive(:root_path).and_return(root)
-        sandbox.allow_read(path: home/"repository.fossil")
-
-        expect(landlock.readable_paths([home])).to be_empty
-      end
+      expect(landlock.readable_paths([home])).to be_empty
     end
 
-    context "with a symlink alias into a denied hierarchy" do
-      let(:root) { mktmpdir }
+    it "does not allow a symlink alias into a denied hierarchy" do
+      root = mktmpdir
+      denied_dir = root/"denied"
+      denied_dir.mkpath
+      alias_path = root/"alias"
+      alias_path.make_symlink(denied_dir)
+      allow(landlock).to receive(:root_path).and_return(root)
 
-      let(:denied_dir) { root/"denied" }
-
-      it "denies access through the alias" do
-        denied_dir.mkpath
-        alias_path = root/"alias"
-        alias_path.make_symlink(denied_dir)
-        allow(landlock).to receive(:root_path).and_return(root)
-
-        expect(landlock.readable_paths([denied_dir])).to be_empty
-      end
+      expect(landlock.readable_paths([denied_dir])).to be_empty
     end
 
-    context "with dangling symlinks" do
-      let(:root) { mktmpdir }
+    it "skips dangling symlinks" do
+      root = mktmpdir
+      denied_dir = root/"denied"
+      denied_dir.mkpath
+      dangling_path = root/"dangling"
+      dangling_path.make_symlink(root/"missing")
+      allow(landlock).to receive(:root_path).and_return(root)
 
-      let(:denied_dir) { root/"denied" }
-
-      it "skips the symlinks" do
-        denied_dir.mkpath
-        dangling_path = root/"dangling"
-        dangling_path.make_symlink(root/"missing")
-        allow(landlock).to receive(:root_path).and_return(root)
-
-        expect(landlock.readable_paths([denied_dir])).to be_empty
-      end
+      expect(landlock.readable_paths([denied_dir])).to be_empty
     end
   end
 end

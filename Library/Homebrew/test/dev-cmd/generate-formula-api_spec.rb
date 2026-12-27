@@ -27,29 +27,22 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaApi do
 
   it_behaves_like "parseable arguments"
 
-  describe "generated formula data" do
-    before do
-      allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load).and_return(nil)
-      allow(Formulary.factory("foo")).to receive(:to_hash_with_variations)
-        .and_return({ "name" => "foo", "desc" => "First" }, { "name" => "foo", "desc" => "Updated" })
-    end
+  it "regenerates formula data on every run" do
+    allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load).and_return(nil)
+    allow(Formulary.factory("foo")).to receive(:to_hash_with_variations)
+      .and_return({ "name" => "foo", "desc" => "First" }, { "name" => "foo", "desc" => "Updated" })
 
-    it "regenerates the data on every run" do
-      mktmpdir.cd do
-        2.times { described_class.new([]).run }
+    mktmpdir.cd do
+      2.times { described_class.new([]).run }
 
-        expect(JSON.parse(Pathname("_data/formula/foo.json").read).fetch("desc")).to eq("Updated")
-      end
+      expect(JSON.parse(Pathname("_data/formula/foo.json").read).fetch("desc")).to eq("Updated")
     end
   end
 
-  context "with formula executables" do
-    sig { returns(String) }
-    let(:tmpdir) { mktmpdir.to_s }
+  it "writes formula executables to generated formula data", :aggregate_failures do
+    allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load).and_return(nil)
 
-    before { allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load).and_return(nil) }
-
-    it "writes the executables to generated formula data", :aggregate_failures do
+    Dir.mktmpdir do |tmpdir|
       path = Pathname.new(tmpdir)
       path.cd { described_class.new([]).run }
 
@@ -59,31 +52,27 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaApi do
     end
   end
 
-  context "with an advisory-database corpus" do
-    sig { returns(Pathname) }
-    let(:path) { Pathname.new(mktmpdir.to_s) }
-
-    before do
-      advisories = Homebrew::Vulns::AdvisoryDatabase.new({
-        "meta"       => {},
-        "advisories" => {
-          "foo" => [{
-            "id"       => "BREW-foo-CVE-2024-1234",
-            "upstream" => ["CVE-2024-1234"],
-            "affected" => [{
-              "package"            => { "ecosystem" => "Homebrew", "name" => "foo" },
-              "ranges"             => [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "0" }] }],
-              "ecosystem_specific" => { "fix" => nil },
-            }],
+  it "attaches vulnerabilities from the advisory-database corpus to the public formula JSON", :aggregate_failures do
+    advisories = Homebrew::Vulns::AdvisoryDatabase.new({
+      "meta"       => {},
+      "advisories" => {
+        "foo" => [{
+          "id"       => "BREW-foo-CVE-2024-1234",
+          "upstream" => ["CVE-2024-1234"],
+          "affected" => [{
+            "package"            => { "ecosystem" => "Homebrew", "name" => "foo" },
+            "ranges"             => [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "0" }] }],
+            "ecosystem_specific" => { "fix" => nil },
           }],
-        },
-      })
-      allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load).and_return(advisories)
+        }],
+      },
+    })
+    allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load).and_return(advisories)
 
+    Dir.mktmpdir do |tmpdir|
+      path = Pathname.new(tmpdir)
       path.cd { described_class.new([]).run }
-    end
 
-    it "attaches vulnerabilities to the public formula JSON", :aggregate_failures do
       vulns = JSON.parse((path/"_data/formula/foo.json").read)["vulnerabilities"]
       expect(vulns["open"].map { |e| e["id"] }).to eq ["BREW-foo-CVE-2024-1234"]
       expect(vulns["patched"]).to eq []
@@ -92,11 +81,14 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaApi do
   end
 
   it "omits the vulnerabilities field and warns when the advisory feed cannot be loaded", :aggregate_failures do
-    allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load).and_raise(Homebrew::Vulns::CachedFeed::Error, "boom")
+    allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load)
+      .and_raise(Homebrew::Vulns::CachedFeed::Error, "boom")
 
-    tmpdir = mktmpdir.to_s
-    path = Pathname.new(tmpdir)
-    expect { path.cd { described_class.new([]).run } }.to output(/Skipping vulnerabilities field: boom/).to_stderr
-    expect(JSON.parse((path/"_data/formula/foo.json").read)).not_to have_key("vulnerabilities")
+    Dir.mktmpdir do |tmpdir|
+      path = Pathname.new(tmpdir)
+      expect { path.cd { described_class.new([]).run } }
+        .to output(/Skipping vulnerabilities field: boom/).to_stderr
+      expect(JSON.parse((path/"_data/formula/foo.json").read)).not_to have_key("vulnerabilities")
+    end
   end
 end

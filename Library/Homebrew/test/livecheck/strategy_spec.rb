@@ -100,19 +100,13 @@ RSpec.describe Homebrew::Livecheck::Strategy do
     end
 
     context "when a `strategy` block is required and one is provided" do
-      it "prefers JSON to page matching" do
+      it "returns an array of usable strategies including the specified strategy", :aggregate_failures do
         # The strategies array is naturally in alphabetic order when all
         # applicable strategies have the same priority
         expect(strategy.from_url(url, livecheck_strategy: :json, block_provided: true))
           .to eq([Homebrew::Livecheck::Strategy::Json, Homebrew::Livecheck::Strategy::PageMatch])
-      end
-
-      it "prefers page matching to XML" do
         expect(strategy.from_url(url, livecheck_strategy: :xml, block_provided: true))
           .to eq([Homebrew::Livecheck::Strategy::PageMatch, Homebrew::Livecheck::Strategy::Xml])
-      end
-
-      it "prefers page matching to YAML" do
         expect(strategy.from_url(url, livecheck_strategy: :yaml, block_provided: true))
           .to eq([Homebrew::Livecheck::Strategy::PageMatch, Homebrew::Livecheck::Strategy::Yaml])
       end
@@ -321,21 +315,19 @@ RSpec.describe Homebrew::Livecheck::Strategy do
     end
 
     # TODO: Remove this block when removing the user agent fallback logic
-    context "if `:default` doesn't return headers but `:browser` succeeds" do
-      before do
-        allow(strategy).to receive(:curl_headers) do |*_args, user_agent:, **|
-          next { responses: [], body: } if user_agent == :default
+    it "deprecates the user agent fallback if `:default` doesn't return headers but `:browser` succeeds" do
+      allow(strategy).to receive(:curl_headers) do |*_args, user_agent:, **|
+        next { responses: [], body: } if user_agent == :default
 
-          { responses:, body: }
-        end
+        { responses:, body: }
       end
 
-      it "deprecates the user agent fallback" do
-        expect(Utils::Output).to receive(:odeprecated)
-          .with("the user agent fallback in `page_headers`", "the `user_agent:` option in a `livecheck` block")
+      expect(Utils::Output).to receive(:odeprecated).with(
+        "the user agent fallback in `page_headers`",
+        "the `user_agent:` option in a `livecheck` block",
+      )
 
-        strategy.page_headers(url)
-      end
+      strategy.page_headers(url)
     end
   end
 

@@ -212,18 +212,16 @@ RSpec.describe Homebrew::Cleanup do
   end
 
   describe "::cleanup" do
-    context "for periodic cleanup" do
-      let!(:cask) { Cask::Cask.new("local-caffeine") }
+    it "cleans installed casks during periodic cleanup", :cask do
+      cask = Cask::Cask.new("local-caffeine")
+      ENV["HOMEBREW_NO_AUTOREMOVE"] = "1"
+      allow(Formula).to receive(:installed).and_return([])
+      allow(Cask::Caskroom).to receive(:casks).and_return([cask])
 
-      it "cleans installed casks", :cask do
-        ENV["HOMEBREW_NO_AUTOREMOVE"] = "1"
-        allow(Formula).to receive(:installed).and_return([])
-        allow(Cask::Caskroom).to receive(:casks).and_return([cask])
+      expect(cleanup).to receive(:cleanup_cask)
+        .with(cask, ds_store: false, cleanup_unreferenced: false)
 
-        expect(cleanup).to receive(:cleanup_cask).with(cask, ds_store: false, cleanup_unreferenced: false)
-
-        cleanup.clean!(periodic: true)
-      end
+      cleanup.clean!(periodic: true)
     end
 
     it "autoremoves by default" do
@@ -261,25 +259,22 @@ RSpec.describe Homebrew::Cleanup do
       expect(reinstall_keg).not_to exist
     end
 
-    context "with an exclusive lock" do
-      let(:lock) { lock_file.open(File::RDWR | File::CREAT) }
-
-      before do
-        lock.flock(File::LOCK_EX | File::LOCK_NB)
+    it "doesn't remove the lock file if it is locked" do
+      lock_file.open(File::RDWR | File::CREAT) do |file|
+        file.flock(File::LOCK_EX | File::LOCK_NB)
         GC.start
-      end
 
-      after { lock.close }
-
-      it "keeps the lock file" do
         cleanup.clean!
+
         expect(lock_file).to exist
       end
     end
 
     it "cleans up unreferenced downloads once, however many formulae are installed" do
       ENV["HOMEBREW_NO_AUTOREMOVE"] = "1"
-      installed = ["foo", "bar", "baz"].map { |name| instance_double(Formula, name:, eligible_kegs_for_cleanup: []) }
+      installed = ["foo", "bar", "baz"].map do |name|
+        instance_double(Formula, name:, eligible_kegs_for_cleanup: [])
+      end
       allow(Formula).to receive(:installed).and_return(installed)
 
       expect(cleanup).to receive(:cleanup_unreferenced_downloads).once.and_call_original
@@ -287,73 +282,56 @@ RSpec.describe Homebrew::Cleanup do
       cleanup.clean!
     end
 
-    context "when cleaning the cache" do
-      let(:cache_file) { HOMEBREW_CACHE/"untrusted--1.0" }
+    it "doesn't load untrusted installed formulae while cleaning the cache", :aggregate_failures do
+      cache_file = HOMEBREW_CACHE/"untrusted--1.0"
+      cache_file.write "cached"
+      (HOMEBREW_CELLAR/"untrusted/1.0").mkpath
 
-      before do
-        cache_file.write "cached"
-        (HOMEBREW_CELLAR/"untrusted/1.0").mkpath
-      end
+      expect(Formulary).to receive(:from_rack).with(HOMEBREW_CELLAR/"untrusted", from_cache: true)
+                                              .and_raise(Homebrew::UntrustedTapError, "untrusted tap")
 
-      it "does not load untrusted installed formulae", :aggregate_failures do
-        expect(Formulary).to receive(:from_rack).with(HOMEBREW_CELLAR/"untrusted", from_cache: true)
-                                                .and_raise(Homebrew::UntrustedTapError, "untrusted tap")
-
-        expect { cleanup.cleanup_cache([{ path: cache_file, type: nil }]) }.to output(/untrusted tap/).to_stderr
-        expect(cache_file).to exist
-      end
+      expect { cleanup.cleanup_cache([{ path: cache_file, type: nil }]) }
+        .to output(/untrusted tap/).to_stderr
+      expect(cache_file).to exist
     end
 
-    context "with several cache files" do
-      let(:cache_files) { %w[1.0 2.0].map { |version| HOMEBREW_CACHE/"untrusted-twice--#{version}" } }
+    it "warns once about an untrusted formula with several cache files" do
+      cache_files = %w[1.0 2.0].map { |version| HOMEBREW_CACHE/"untrusted-twice--#{version}" }
+      cache_files.each { |cache_file| cache_file.write "cached" }
+      (HOMEBREW_CELLAR/"untrusted-twice/2.0").mkpath
 
-      before do
-        cache_files.each { |cache_file| cache_file.write "cached" }
-        (HOMEBREW_CELLAR/"untrusted-twice/2.0").mkpath
-
-        allow(Formulary).to receive(:from_rack).with(HOMEBREW_CELLAR/"untrusted-twice", from_cache: true)
-                                               .and_raise(Homebrew::UntrustedTapError, "untrusted tap")
-      end
-
-      it "warns once about an untrusted formula" do
-        expect { cleanup.cleanup_cache(cache_files.map { |path| { path:, type: nil } }) }
-          .to output("Warning: untrusted tap\n").to_stderr
-      end
-    end
-
-    context "with several cache files for an untrusted cask" do
-      let(:cache_files) do
-        Cask::Cache.path.mkpath
-        %w[1.0 2.0].map { |version| Cask::Cache.path/"untrusted-cask--#{version}.zip" }
-      end
-
-      it "warns only once" do
-        cache_files.each { |cache_file| cache_file.write "cached" }
-
-        allow(Cask::CaskLoader).to receive(:load_from_name).with("untrusted-cask", warn: false)
-                                                           .and_raise(Homebrew::UntrustedTapError, "untrusted tap")
-
-        expect { cleanup.cleanup_cache(cache_files.map { |path| { path:, type: :cask } }) }
-          .to output("Warning: untrusted tap\n").to_stderr
-      end
-    end
-
-    context "with several cached API sources" do
-      let(:cache_files) do
-        %w[abc123 def456].map do |git_head|
-          HOMEBREW_CACHE/"api-source/thirdparty/homebrew-foo/#{git_head}/Formula/untrusted.rb"
-        end
-      end
-
-      it "warns once about an untrusted formula" do
-        cache_files.each { |cache_file| write_test_file(cache_file, "cached") }
-
-        allow(Formulary).to receive(:factory).with("thirdparty/homebrew-foo/untrusted")
+      allow(Formulary).to receive(:from_rack).with(HOMEBREW_CELLAR/"untrusted-twice", from_cache: true)
                                              .and_raise(Homebrew::UntrustedTapError, "untrusted tap")
 
-        expect { cleanup.cleanup_cache(cache_files.map { |path| { path:, type: :api_source } }) }
-          .to output("Warning: untrusted tap\n").to_stderr
+      expect { cleanup.cleanup_cache(cache_files.map { |path| { path:, type: nil } }) }
+        .to output("Warning: untrusted tap\n").to_stderr
+    end
+
+    it "warns once about an untrusted cask with several cache files" do
+      Cask::Cache.path.mkpath
+      cache_files = %w[1.0 2.0].map { |version| Cask::Cache.path/"untrusted-cask--#{version}.zip" }
+      cache_files.each { |cache_file| cache_file.write "cached" }
+
+      allow(Cask::CaskLoader).to receive(:load_from_name).with("untrusted-cask", warn: false)
+                                                         .and_raise(Homebrew::UntrustedTapError, "untrusted tap")
+
+      expect { cleanup.cleanup_cache(cache_files.map { |path| { path:, type: :cask } }) }
+        .to output("Warning: untrusted tap\n").to_stderr
+    end
+
+    it "warns once about an untrusted formula with several cached API sources" do
+      cache_files = %w[abc123 def456].map do |git_head|
+        HOMEBREW_CACHE/"api-source/thirdparty/homebrew-foo/#{git_head}/Formula/untrusted.rb"
       end
+      cache_files.each do |cache_file|
+        write_test_file(cache_file, "cached")
+      end
+
+      allow(Formulary).to receive(:factory).with("thirdparty/homebrew-foo/untrusted")
+                                           .and_raise(Homebrew::UntrustedTapError, "untrusted tap")
+
+      expect { cleanup.cleanup_cache(cache_files.map { |path| { path:, type: :api_source } }) }
+        .to output("Warning: untrusted tap\n").to_stderr
     end
 
     context "when it can't remove a keg" do
@@ -723,27 +701,20 @@ RSpec.describe Homebrew::Cleanup do
       expect(lib).to exist.and have_attributes(children: eq([lib/"baz"]))
     end
 
-    context "with empty directories" do
-      let(:dir) { lib/"test" }
+    it "removes empty directories" do
+      dir = lib/"test"
+      dir.mkpath
+      file = lib/"keep/file"
+      file.dirname.mkpath
+      FileUtils.touch file
 
-      before { dir.mkpath }
-
-      it "removes them" do
-        file = lib/"keep/file"
-        file.dirname.mkpath
-        FileUtils.touch file
-
-        cleanup.prune_prefix_symlinks_and_directories
-        expect([dir, file]).to match([not_to_exist, exist])
-      end
+      cleanup.prune_prefix_symlinks_and_directories
+      expect([dir, file]).to match([not_to_exist, exist])
     end
 
     context "when libexec exists" do
       let(:libexec) { HOMEBREW_PREFIX/"libexec" }
-
       let(:link) { libexec/"container" }
-
-      let(:plugins) { libexec/"container/plugins" }
 
       before do
         libexec.mkpath
@@ -768,6 +739,7 @@ RSpec.describe Homebrew::Cleanup do
       end
 
       it "keeps valid symlinks and user files" do
+        plugins = libexec/"container/plugins"
         plugins.mkpath
         (plugins/"custom").write "plugin"
         (plugins/"linked").make_relative_symlink(plugins/"custom")
@@ -823,67 +795,58 @@ RSpec.describe Homebrew::Cleanup do
           Would remove (empty directory): #{child_dir}
           Would remove (empty directory): #{dir}
         EOS
-        expect([broken_link, link_to_broken_link]).to all(be_a_symlink)
+
+        expect(broken_link).to be_a_symlink
+        expect(link_to_broken_link).to be_a_symlink
         expect(grandchild_dir).to exist
       end
     end
 
-    context "for uninstalled migrated Casks" do
-      let(:caskroom) { Cask::Caskroom.path }
+    it "removes broken symlinks for uninstalled migrated Casks", :aggregate_failures do
+      caskroom = Cask::Caskroom.path
+      old_cask_dir = caskroom/"old"
+      new_cask_dir = caskroom/"new"
+      unrelated_cask_dir = caskroom/"other"
+      unrelated_cask_dir.mkpath
+      FileUtils.ln_s new_cask_dir, old_cask_dir
 
-      let!(:old_cask_dir) { caskroom/"old" }
-
-      let(:unrelated_cask_dir) { caskroom/"other" }
-
-      before do
-        new_cask_dir = caskroom/"new"
-
-        unrelated_cask_dir.mkpath
-        FileUtils.ln_s new_cask_dir, old_cask_dir
-
-        cleanup.prune_prefix_symlinks_and_directories
-      end
-
-      it "removes broken symlinks", :aggregate_failures do
-        expect(unrelated_cask_dir).to exist
-        expect(old_cask_dir).not_to be_a_symlink
-        expect(old_cask_dir).not_to exist
-      end
+      cleanup.prune_prefix_symlinks_and_directories
+      expect(unrelated_cask_dir).to exist
+      expect(old_cask_dir).not_to be_a_symlink
+      expect(old_cask_dir).not_to exist
     end
   end
 
   describe "#cleanup_formula" do
-    context "for a dry run" do
-      let(:test_formula) { Testball.new }
+    it "preserves .DS_Store files during a dry run" do
+      formula = Testball.new
+      metadata = formula.rack/".DS_Store"
+      metadata.dirname.mkpath
+      metadata.write "metadata"
 
-      it "preserves .DS_Store files" do
-        metadata = test_formula.rack/".DS_Store"
-        metadata.dirname.mkpath
-        metadata.write "metadata"
+      described_class.new(dry_run: true).cleanup_formula(formula, quiet: true)
 
-        described_class.new(dry_run: true).cleanup_formula(test_formula, quiet: true)
+      expect(metadata).to exist
+    end
 
-        expect(metadata).to exist
-      end
+    it "preserves cache database files during a dry run" do
+      cache_files = %w[desc_cache.json linkage.db linkage.db.db].map { |name| HOMEBREW_CACHE/name }
+      cache_files.each { |path| path.write "cache" }
 
-      it "preserves cache database files during a dry run" do
-        cache_files = %w[desc_cache.json linkage.db linkage.db.db].map { |name| HOMEBREW_CACHE/name }
-        cache_files.each { |path| path.write "cache" }
+      described_class.new(dry_run: true).cleanup_formula(Testball.new, quiet: true)
 
-        described_class.new(dry_run: true).cleanup_formula(test_formula, quiet: true)
+      expect(cache_files).to all(exist)
+    end
 
-        expect(cache_files).to all(exist)
-      end
+    it "preserves linkage cache entries during a dry run" do
+      formula = Testball.new
+      cache_file = HOMEBREW_CACHE/"linkage.json"
+      cached_linkage = { (formula.rack/"0.1").to_s => { "keg_files_dylibs" => {} } }
+      cache_file.write cached_linkage.to_json
 
-      it "preserves linkage cache entries" do
-        cache_file = HOMEBREW_CACHE/"linkage.json"
-        cached_linkage = { (test_formula.rack/"0.1").to_s => { "keg_files_dylibs" => {} } }
-        cache_file.write cached_linkage.to_json
+      described_class.new(dry_run: true).cleanup_formula(formula, quiet: true)
 
-        described_class.new(dry_run: true).cleanup_formula(test_formula, quiet: true)
-
-        expect(JSON.parse(cache_file.read)).to eq(cached_linkage)
-      end
+      expect(JSON.parse(cache_file.read)).to eq(cached_linkage)
     end
   end
 
@@ -953,23 +916,18 @@ RSpec.describe Homebrew::Cleanup do
       expect(HOMEBREW_TEMP_CASKROOM/"local-caffeine").not_to exist
     end
 
-    context "when a leftover cannot be removed" do
-      let(:read_only) { HOMEBREW_TEMP_CASKROOM/"a-read-only/1.0/App.app/Contents" }
+    it "warns and continues when a leftover cannot be removed", :aggregate_failures do
+      read_only = HOMEBREW_TEMP_CASKROOM/"a-read-only/1.0/App.app/Contents"
+      (read_only/"file").dirname.mkpath
+      FileUtils.touch read_only/"file"
+      read_only.chmod 0555
+      removable = HOMEBREW_TEMP_CASKROOM/"b-removable/1.0"
+      removable.mkpath
 
-      before do
-        (read_only/"file").dirname.mkpath
-        FileUtils.touch read_only/"file"
-        read_only.chmod 0555
-        removable = HOMEBREW_TEMP_CASKROOM/"b-removable/1.0"
-        removable.mkpath
-      end
-
-      after { read_only.chmod 0755 if read_only.exist? }
-
-      it "warns and continues", :aggregate_failures do
-        expect { cleanup.cleanup_temp_staging }.to output(/Permission denied/).to_stderr
-        expect(HOMEBREW_TEMP_CASKROOM/"b-removable").not_to exist
-      end
+      expect { cleanup.cleanup_temp_staging }.to output(/Permission denied/).to_stderr
+      expect(HOMEBREW_TEMP_CASKROOM/"b-removable").not_to exist
+    ensure
+      read_only&.chmod 0755
     end
   end
 
@@ -1188,13 +1146,10 @@ RSpec.describe Homebrew::Cleanup do
   end
 
   describe "::cleanup_bootsnap" do
-    let(:cache) { mktmpdir }
-
-    let!(:current) { cache/"bootsnap/current" }
-
-    let!(:stale) { cache/"bootsnap/stale" }
-
     it "removes stale keys and keeps the current key" do
+      cache = mktmpdir
+      current = cache/"bootsnap/current"
+      stale = cache/"bootsnap/stale"
       current.mkpath
       stale.mkpath
       allow(Homebrew::Bootsnap).to receive(:key).and_return("current")
@@ -1258,22 +1213,19 @@ RSpec.describe Homebrew::Cleanup do
       expect(bundler_cache).not_to exist
     end
 
-    context "with a content-addressed npm_cache" do
-      let(:npm_cache) { HOMEBREW_CACHE/"npm_cache" }
-
-      let!(:old_file) { npm_cache/"_cacache/old" }
-
-      let(:new_file) { npm_cache/"_cacache/new" }
-
-      it "prunes only old files" do
-        [old_file, new_file].each { |file| write_test_file(file, "") }
-        allow(described_class).to receive(:prune?).and_return(false)
-        allow(described_class).to receive(:prune?).with(old_file, anything).and_return(true)
-
-        cleanup.cleanup_cache
-
-        expect([old_file, new_file]).to match([not_to_exist, exist])
+    it "prunes only old files from the content-addressed 'npm_cache'" do
+      npm_cache = (HOMEBREW_CACHE/"npm_cache")
+      old_file = npm_cache/"_cacache/old"
+      new_file = npm_cache/"_cacache/new"
+      [old_file, new_file].each do |file|
+        write_test_file(file, "")
       end
+      allow(described_class).to receive(:prune?).and_return(false)
+      allow(described_class).to receive(:prune?).with(old_file, anything).and_return(true)
+
+      cleanup.cleanup_cache
+
+      expect([old_file, new_file]).to match([not_to_exist, exist])
     end
 
     it "cleans up 'glide_home'" do
@@ -1312,22 +1264,18 @@ RSpec.describe Homebrew::Cleanup do
       expect(gclient_cache).not_to exist
     end
 
-    context "with files and directories" do
-      let!(:git) { HOMEBREW_CACHE/"gist--git" }
+    it "cleans up all files and directories" do
+      git = (HOMEBREW_CACHE/"gist--git")
+      gist = (HOMEBREW_CACHE/"gist")
+      svn = (HOMEBREW_CACHE/"gist--svn")
 
-      let!(:gist) { HOMEBREW_CACHE/"gist" }
+      git.mkpath
+      gist.mkpath
+      FileUtils.touch svn
 
-      let!(:svn) { HOMEBREW_CACHE/"gist--svn" }
+      described_class.new(days: 0).cleanup_cache
 
-      it "cleans up all entries" do
-        git.mkpath
-        gist.mkpath
-        FileUtils.touch svn
-
-        described_class.new(days: 0).cleanup_cache
-
-        expect([git, gist, svn]).to match([not_to_exist, exist, not_to_exist])
-      end
+      expect([git, gist, svn]).to match([not_to_exist, exist, not_to_exist])
     end
 
     it "does not clean up directories that are not VCS checkouts" do
@@ -1339,16 +1287,13 @@ RSpec.describe Homebrew::Cleanup do
       expect(git).to exist
     end
 
-    context "with modified time < prune time" do
-      let(:foo) { HOMEBREW_CACHE/"--foo" }
-
-      it "cleans up VCS checkout directories" do
-        foo.mkpath
-        allow_any_instance_of(Pathname).to receive(:ctime).and_return(Time.now - (2 * 60 * 60 * 24))
-        allow_any_instance_of(Pathname).to receive(:mtime).and_return(Time.now - (2 * 60 * 60 * 24))
-        described_class.new(days: 1).cleanup_cache
-        expect(foo).not_to exist
-      end
+    it "cleans up VCS checkout directories with modified time < prune time" do
+      foo = (HOMEBREW_CACHE/"--foo")
+      foo.mkpath
+      allow_any_instance_of(Pathname).to receive(:ctime).and_return(Time.now - (2 * 60 * 60 * 24))
+      allow_any_instance_of(Pathname).to receive(:mtime).and_return(Time.now - (2 * 60 * 60 * 24))
+      described_class.new(days: 1).cleanup_cache
+      expect(foo).not_to exist
     end
 
     it "does not clean up VCS checkout directories with modified time >= prune time" do
@@ -1810,7 +1755,6 @@ RSpec.describe Homebrew::Cleanup do
     context "when a local formula has the cache name" do
       let(:fixture_dir) { mktmpdir }
       let(:marker) { fixture_dir/"evaluated" }
-      let(:cache_file) { HOMEBREW_CACHE/"cache-name.rb--1.0.tar.gz" }
 
       before do
         (fixture_dir/"cache-name.rb").write <<~RUBY
@@ -1824,6 +1768,7 @@ RSpec.describe Homebrew::Cleanup do
 
       test_each([false, true]) do |dry_run|
         it "does not evaluate a local formula with dry_run=#{dry_run}" do
+          cache_file = HOMEBREW_CACHE/"cache-name.rb--1.0.tar.gz"
           FileUtils.touch cache_file
 
           Dir.chdir(fixture_dir) do
@@ -1842,7 +1787,9 @@ RSpec.describe Homebrew::Cleanup do
 
         it "does not evaluate a local formula through an installed keg with dry_run=#{dry_run}" do
           (HOMEBREW_CELLAR/"cache-name.rb/1.0").mkpath
+          cache_file = HOMEBREW_CACHE/"cache-name.rb--1.0.tar.gz"
           FileUtils.touch cache_file
+
           Dir.chdir(fixture_dir) do
             expect { cleanup_cache_file(cache_file, dry_run:) }.not_to change(marker, :exist?)
           end
@@ -1875,23 +1822,16 @@ RSpec.describe Homebrew::Cleanup do
       end
     end
 
-    context "with a top-level `__pycache__`" do
-      let(:pycache) { HOMEBREW_PREFIX/"lib/python3.99/site-packages/__pycache__" }
+    it "cleans up stale `*.pyc` files in the top-level `__pycache__`" do
+      pycache = HOMEBREW_PREFIX/"lib/python3.99/site-packages/__pycache__"
+      foo_pyc = pycache/"foo.cypthon-3.99.pyc"
+      pycache.mkpath
+      FileUtils.touch foo_pyc
 
-      let!(:foo_pyc) { pycache/"foo.cypthon-3.99.pyc" }
-
-      before do
-        pycache.mkpath
-        FileUtils.touch foo_pyc
-
-        allow_any_instance_of(Pathname).to receive(:ctime).and_return(Time.now - (2 * 60 * 60 * 24))
-      end
-
-      it "cleans up stale `*.pyc` files" do
-        allow_any_instance_of(Pathname).to receive(:mtime).and_return(Time.now - (2 * 60 * 60 * 24))
-        described_class.new(days: 1).cleanup_python_site_packages
-        expect(foo_pyc).not_to exist
-      end
+      allow_any_instance_of(Pathname).to receive(:ctime).and_return(Time.now - (2 * 60 * 60 * 24))
+      allow_any_instance_of(Pathname).to receive(:mtime).and_return(Time.now - (2 * 60 * 60 * 24))
+      described_class.new(days: 1).cleanup_python_site_packages
+      expect(foo_pyc).not_to exist
     end
   end
 end

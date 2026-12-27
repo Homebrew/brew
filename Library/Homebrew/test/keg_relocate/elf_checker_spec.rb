@@ -52,24 +52,20 @@ RSpec.describe Keg do
       expect(candidates).not_to include(rpath)
     end
 
-    context "with unreferenced loader strings" do
-      before do
-        # Shrinking the RPATH leaves an in-place `X` run inside `.dynstr`;
-        # writing a prefix string over it recreates the dead bytes a moved or
-        # rewritten string table leaves behind.
-        patch_rpath "#{Keg::PREFIX_PLACEHOLDER}/lib"
-        corpse_offset = File.binread(file).index("X" * (dir.to_s.length + 2))
-        raise "no X padding run found" if corpse_offset.nil?
+    it "drops dead loader strings nothing references any more" do
+      # Shrinking the RPATH leaves an in-place `X` run inside `.dynstr`;
+      # writing a prefix string over it recreates the dead bytes a moved or
+      # rewritten string table leaves behind.
+      patch_rpath "#{Keg::PREFIX_PLACEHOLDER}/lib"
+      corpse_offset = File.binread(file).index("X" * (dir.to_s.length + 2))
+      raise "no X padding run found" if corpse_offset.nil?
 
-        File.open(file, "r+b") do |f|
-          f.seek(corpse_offset)
-          f.write("#{dir}\x00")
-        end
+      File.open(file, "r+b") do |f|
+        f.seek(corpse_offset)
+        f.write("#{dir}\x00")
       end
 
-      it "drops dead strings" do
-        expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil)).to be_empty
-      end
+      expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil)).to be_empty
     end
 
     it "drops prefix strings outside every section" do
@@ -159,21 +155,17 @@ RSpec.describe Keg do
       expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).size).to eq 1
     end
 
-    context "with ordinary sections" do
-      before do
-        patch_rpath "#{Keg::PREFIX_PLACEHOLDER}/lib"
-        text_offset = file.open("rb") do |stream|
-          ELFTools::ELFFile.new(stream).section_by_name(".text").header.sh_offset.to_i
-        end
-        File.open(file, "r+b") do |f|
-          f.seek(text_offset)
-          f.write("\x00#{dir}\x00")
-        end
+    it "keeps prefix strings compiled into ordinary sections" do
+      patch_rpath "#{Keg::PREFIX_PLACEHOLDER}/lib"
+      text_offset = file.open("rb") do |stream|
+        ELFTools::ELFFile.new(stream).section_by_name(".text").header.sh_offset.to_i
+      end
+      File.open(file, "r+b") do |f|
+        f.seek(text_offset)
+        f.write("\x00#{dir}\x00")
       end
 
-      it "keeps compiled-in prefix strings" do
-        expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).size).to eq 1
-      end
+      expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).size).to eq 1
     end
   end
 end

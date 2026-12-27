@@ -17,10 +17,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
   before do
     Homebrew::Bundle::Checker.reset!
     allow_any_instance_of(IO).to receive(:puts)
-    stub_formula_loader formula("mas") {
-      T.bind(self, T.class_of(Formula))
-      url "mas-1.0"
-    }
+    allow(Homebrew::Bundle::MacAppStore).to receive(:app_ids).and_return([])
   end
 
   context "when dependencies are satisfied" do
@@ -211,7 +208,6 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
 
   context "when apps are not installed", :needs_macos do
     it "raises an error" do
-      allow(Homebrew::Bundle::MacAppStore).to receive(:app_ids).and_return([])
       allow(Homebrew::Bundle::Brew).to receive(:upgradable_formulae).and_return([])
       allow_any_instance_of(Pathname).to receive(:read).and_return("mas 'foo', id: 123")
       expect { do_check }.to raise_error(SystemExit)
@@ -239,19 +235,15 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
       allow(Homebrew::Bundle::Brew::Services).to receive(:started?).with("def").and_return(false)
     end
 
-    context "when no service needs to be started" do
-      before do
-        Homebrew::Bundle::Checker.reset!
-        allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'abc'")
-      end
+    it "does not raise error when no service needs to be started", :aggregate_failures do
+      Homebrew::Bundle::Checker.reset!
+      allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'abc'")
 
-      it "does not raise error", :aggregate_failures do
-        expect(Homebrew::Bundle::Brew.installed_formulae).to include("abc")
-        expect(Homebrew::Bundle::Cask.installed_casks).not_to include("abc")
-        expect(Homebrew::Bundle::Brew::Services.started?("abc")).to be(true)
+      expect(Homebrew::Bundle::Brew.installed_formulae).to include("abc")
+      expect(Homebrew::Bundle::Cask.installed_casks).not_to include("abc")
+      expect(Homebrew::Bundle::Brew::Services.started?("abc")).to be(true)
 
-        expect { do_check }.not_to raise_error
-      end
+      expect { do_check }.not_to raise_error
     end
 
     context "when restart_service is true" do
@@ -379,18 +371,14 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
   end
 
   context "when verbose mode is not enabled" do
-    context "with a missing formula" do
-      before do
-        allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([])
-        allow(Homebrew::Bundle::Brew).to receive(:upgradable_formulae).and_return([])
-        allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'abc'\nbrew 'def'")
-      end
+    it "stops checking after the first missing formula", :aggregate_failures do
+      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([])
+      allow(Homebrew::Bundle::Brew).to receive(:upgradable_formulae).and_return([])
+      allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'abc'\nbrew 'def'")
 
-      it "stops checking after the first missing formula", :aggregate_failures do
-        expect_any_instance_of(Homebrew::Bundle::Brew).to \
-          receive(:exit_early_check).once.and_call_original
-        expect { do_check }.to raise_error(SystemExit)
-      end
+      expect_any_instance_of(Homebrew::Bundle::Brew).to \
+        receive(:exit_early_check).once.and_call_original
+      expect { do_check }.to raise_error(SystemExit)
     end
 
     it "stops checking after the first missing cask", :aggregate_failures, :needs_macos do
@@ -420,7 +408,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
   end
 
   context "when a new checker fails to implement installed_and_up_to_date" do
-    before do
+    it "raises an exception" do
       stub_const("TestChecker", Class.new(Homebrew::Bundle::PackageType) do
         def self.type = :test
         def self.check_label = "Test"
@@ -431,9 +419,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
         def self.install!(*, **); end
         def self.dump = ""
       end.freeze)
-    end
 
-    it "raises an exception" do
       test_entry = Homebrew::Bundle::Dsl::Entry.new(:test, "test")
       expect { TestChecker.new.find_actionable([test_entry]) }.to raise_error(NotImplementedError)
     end

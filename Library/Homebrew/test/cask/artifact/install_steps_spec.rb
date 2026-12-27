@@ -119,11 +119,9 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
 
     let(:sandbox) { expect_install_sandbox(cask, network_access_allowed: false) }
 
-    let(:installer) { Cask::Installer.new(cask, command: NeverSudoSystemCommand) }
-
     before do
       ENV["HOME"] = original_home.to_s
-      allow(sandbox).to receive(:run)
+      sandbox
       (cask.staged_path/"helper").write <<~SH
         #!/bin/sh
         touch "#{cask.staged_path}/sandbox-ran"
@@ -131,45 +129,33 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
       (cask.staged_path/"helper").chmod 0755
     end
 
-    it "limits writes to the requested paths", :aggregate_failures do
+    it "limits access to the requested paths", :aggregate_failures do
+      expect(Sandbox).to receive(:with_preserved_brew_file).and_yield
       [cask.caskroom_path, Pathname("/Library/Example"), original_home/"Library/Application Support"].each do |path|
         expect(sandbox).to receive(:allow_write_path).with(path)
       end
       expect(sandbox).not_to receive(:allow_write_path).with(Pathname("/"))
-      installer.install_artifacts
-    end
-
-    it "preserves the brew file and allows reading application support", :aggregate_failures do
-      expect(Sandbox).to receive(:with_preserved_brew_file).and_yield
       expect(sandbox).to receive(:allow_read).with(path: original_home/"Library/Application Support", type: :subpath)
-      installer.install_artifacts
+      allow(sandbox).to receive(:run)
+
+      Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
     end
 
-    context "with a complete sandbox payload" do
-      let(:invocations) { [] }
-
-      before do
-        allow(sandbox).to receive(:run) do |*args, **|
-          invocations << [args, JSON.parse(File.binread(args.fetch(-2)))]
-          Utils.safe_fork { exec(*args.map(&:to_s)) }
-        end
-        installer.install_artifacts
-      end
-
-      it "runs the complete step block once", :aggregate_failures do
-        expect(invocations.size).to eq(1)
-        args, payload = invocations.fetch(0)
+    it "sandboxes complete step blocks, including system commands", :aggregate_failures do
+      expect(sandbox).to receive(:run).once do |*args, **|
         expect(args).to include(HOMEBREW_LIBRARY_PATH/"cask_artifact.rb")
-        expect(payload.fetch("action")).to eq("install_steps")
-      end
 
-      it "sandboxes system commands in order", :aggregate_failures do
-        _, payload = invocations.fetch(0)
+        payload = JSON.parse(File.binread(args.fetch(-2)))
+        expect(payload.fetch("action")).to eq("install_steps")
         runs = payload.fetch("steps").select { |step| step["type"] == "run" }
         expect(runs.map { |step| step.dig("command", "path") }).to eq(%w[helper /usr/bin/true])
-        expect([cask.staged_path/"sandbox-ran",
-                original_home/"Library/Application Support/cask-home-state"]).to all(exist)
+        Utils.safe_fork { exec(*args.map(&:to_s)) }
       end
+
+      Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
+
+      expect([cask.staged_path/"sandbox-ran",
+              original_home/"Library/Application Support/cask-home-state"]).to all(exist)
     end
   end
 

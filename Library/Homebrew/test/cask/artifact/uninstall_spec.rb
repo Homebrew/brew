@@ -15,7 +15,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
     context "when sudo is disabled" do
       let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-launchctl")) }
 
-      before do
+      it "removes user services without probing system services" do
         ENV["HOMEBREW_NO_SUDO"] = "1"
         allow(Homebrew::Services::System).to receive(:launchctl_find_service)
           .with("my.fancy.package.service", sudo: false)
@@ -25,9 +25,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
                 must_succeed: false, sudo: false, sudo_as_root: false)
           .and_return(instance_double(SystemCommand::Result, success?: true))
         allow(artifact).to receive(:sleep)
-      end
 
-      it "removes user services without probing system services" do
         expect { artifact.uninstall_phase(command: fake_system_command) }.not_to raise_error
       end
     end
@@ -279,35 +277,27 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       allow(artifact).to receive(:quit).and_return(instance_double(SystemCommand::Result, success?: true))
     end
 
-    context "when the application hosts the `brew` process" do
-      before do
-        allow(artifact).to receive(:running?).with("com.example.app").and_return(true)
-        allow(Cask::Artifact::AbstractUninstall).to receive(:ancestor_bundle_ids).and_return(["com.Example.App"])
-      end
+    it "does not quit the application hosting the `brew` process", :aggregate_failures do
+      allow(artifact).to receive(:running?).with("com.example.app").and_return(true)
+      allow(Cask::Artifact::AbstractUninstall).to receive(:ancestor_bundle_ids).and_return(["com.Example.App"])
 
-      it "does not quit it", :aggregate_failures do
-        expect(artifact).not_to receive(:quit)
-        expect { artifact.uninstall_quit("com.example.app", upgrade: true, command: fake_system_command) }
-          .to output(/Skipping quitting application 'com.example.app'/).to_stderr
+      expect(artifact).not_to receive(:quit)
+      expect do
+        artifact.uninstall_quit("com.example.app", upgrade: true, command: fake_system_command)
+      end.to output(/Skipping quitting application 'com.example.app'/).to_stderr
 
-        expect(artifact.bundle_ids_to_reopen).to be_empty
-      end
+      expect(artifact.bundle_ids_to_reopen).to be_empty
     end
 
-    context "with a wildcard bundle ID" do
-      before do
-        allow(artifact).to receive(:running_bundle_ids)
-          .and_return(["com.example.app", "com.example.app.helper", "com.other.app"])
-        allow(artifact).to receive(:running?).with("com.example.app").and_return(true, false)
-      end
+    it "quits every running application matching a wildcard" do
+      allow(artifact).to receive(:running_bundle_ids)
+        .and_return(["com.example.app", "com.example.app.helper", "com.other.app"])
+      allow(artifact).to receive(:running?).with("com.example.app").and_return(true, false)
+      allow(artifact).to receive(:running?).with("com.example.app.helper").and_return(true, false)
 
-      it "quits every matching running application" do
-        allow(artifact).to receive(:running?).with("com.example.app.helper").and_return(true, false)
+      artifact.uninstall_quit("com.example.app*", upgrade: true, command: fake_system_command)
 
-        artifact.uninstall_quit("com.example.app*", upgrade: true, command: fake_system_command)
-
-        expect(artifact.bundle_ids_to_reopen).to eq ["com.example.app", "com.example.app.helper"]
-      end
+      expect(artifact.bundle_ids_to_reopen).to eq ["com.example.app", "com.example.app.helper"]
     end
 
     it "matches a wildcard without regard to case" do
@@ -357,69 +347,53 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       allow(Cask::Artifact::AbstractUninstall).to receive(:owner_uid).and_return(Process.uid)
     end
 
-    context "with processes owned by other users" do
-      before do
-        allow(artifact).to receive(:running_bundle_ids).and_return(["my.fancy.package"])
-        allow(artifact).to receive(:running_processes)
-          .with("my.fancy.package")
-          .and_return([[123, 0, "my.fancy.package"], [456, 0, "my.fancy.package"]])
-        allow(Cask::Artifact::AbstractUninstall).to receive(:owner_uid).with(123).and_return(Process.uid + 1)
-      end
+    it "does not signal processes owned by other users" do
+      allow(artifact).to receive(:running_bundle_ids).and_return(["my.fancy.package"])
+      allow(artifact).to receive(:running_processes).with("my.fancy.package")
+                                                    .and_return([[123, 0, "my.fancy.package"],
+                                                                 [456, 0, "my.fancy.package"]])
+      allow(Cask::Artifact::AbstractUninstall).to receive(:owner_uid).with(123).and_return(Process.uid + 1)
 
-      it "does not signal them" do
-        expect(Process).to receive(:kill).with("TERM", 456)
+      expect(Process).to receive(:kill).with("TERM", 456)
 
-        artifact.uninstall_phase(command: fake_system_command)
-      end
+      artifact.uninstall_phase(command: fake_system_command)
     end
 
-    context "when the process owner cannot be determined" do
-      before do
-        allow(artifact).to receive(:running_bundle_ids).and_return(["my.fancy.package"])
-        allow(artifact).to receive(:running_processes).with("my.fancy.package")
-                                                      .and_return([[123, 0, "my.fancy.package"]])
-        allow(Cask::Artifact::AbstractUninstall).to receive(:owner_uid).with(123).and_return(nil)
-      end
+    it "does not signal processes whose owner cannot be determined" do
+      allow(artifact).to receive(:running_bundle_ids).and_return(["my.fancy.package"])
+      allow(artifact).to receive(:running_processes).with("my.fancy.package")
+                                                    .and_return([[123, 0, "my.fancy.package"]])
+      allow(Cask::Artifact::AbstractUninstall).to receive(:owner_uid).with(123).and_return(nil)
 
-      it "does not signal the process" do
-        expect(Process).not_to receive(:kill)
+      expect(Process).not_to receive(:kill)
 
-        artifact.uninstall_phase(command: fake_system_command)
-      end
+      artifact.uninstall_phase(command: fake_system_command)
     end
 
-    context "when the target hosts the `brew` process" do
-      before do
-        allow(artifact).to receive(:running_processes).with("my.fancy.package")
-                                                      .and_return([[123, 0, "my.fancy.package"]])
-        allow(artifact).to receive(:running_bundle_ids).and_return(["my.fancy.package"])
-        allow(Cask::Artifact::AbstractUninstall).to receive(:ancestor_bundle_ids).and_return(["my.fancy.package"])
-      end
+    it "does not signal the application hosting the `brew` process", :aggregate_failures do
+      allow(artifact).to receive(:running_processes).with("my.fancy.package")
+                                                    .and_return([[123, 0, "my.fancy.package"]])
+      allow(artifact).to receive(:running_bundle_ids).and_return(["my.fancy.package"])
+      allow(Cask::Artifact::AbstractUninstall).to receive(:ancestor_bundle_ids).and_return(["my.fancy.package"])
 
-      it "does not signal the application", :aggregate_failures do
-        expect(Process).not_to receive(:kill)
+      expect(Process).not_to receive(:kill)
 
-        expect { artifact.uninstall_phase(command: fake_system_command) }
-          .to output(/Skipping signalling application 'my.fancy.package'/).to_stderr
-      end
+      expect { artifact.uninstall_phase(command: fake_system_command) }
+        .to output(/Skipping signalling application 'my.fancy.package'/).to_stderr
     end
 
-    context "with a wildcard process match" do
-      before do
-        allow(artifact).to receive(:running_bundle_ids)
-          .and_return(["my.fancy.package", "my.fancy.package.helper", "my.other.package"])
-        allow(artifact).to receive(:running_processes).with("my.fancy.package")
-                                                      .and_return([[123, 0, "my.fancy.package"]])
-        allow(artifact).to receive(:running_processes).with("my.fancy.package.helper")
-                                                      .and_return([[456, 0, "my.fancy.package.helper"]])
-      end
+    it "signals the running processes of every application matching a wildcard", :aggregate_failures do
+      allow(artifact).to receive(:running_bundle_ids)
+        .and_return(["my.fancy.package", "my.fancy.package.helper", "my.other.package"])
+      allow(artifact).to receive(:running_processes).with("my.fancy.package")
+                                                    .and_return([[123, 0, "my.fancy.package"]])
+      allow(artifact).to receive(:running_processes).with("my.fancy.package.helper")
+                                                    .and_return([[456, 0, "my.fancy.package.helper"]])
 
-      it "signals the running processes of every matching application", :aggregate_failures do
-        expect(Process).to receive(:kill).with("TERM", 123)
-        expect(Process).to receive(:kill).with("TERM", 456)
+      expect(Process).to receive(:kill).with("TERM", 123)
+      expect(Process).to receive(:kill).with("TERM", 456)
 
-        artifact.uninstall_phase(command: fake_system_command)
-      end
+      artifact.uninstall_phase(command: fake_system_command)
     end
 
     it "looks for no processes when a wildcard matches no running application" do
@@ -470,20 +444,15 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       expect(klass.ancestor_bundle_ids).to be_empty
     end
 
-    context "for each brew invocation" do
-      before do
-        stub_process_tree({ pid => 300, 300 => 1 })
-        allow(klass).to receive(:bundle_identifier_for_pid).and_return("com.example.terminal")
+    it "looks up the ancestry once for each brew invocation", :aggregate_failures do
+      stub_process_tree({ pid => 300, 300 => 1 })
+      allow(klass).to receive(:bundle_identifier_for_pid).and_return("com.example.terminal")
 
-        klass.ancestor_bundle_ids
-      end
+      klass.ancestor_bundle_ids
+      expect(klass).not_to receive(:parent_pid)
+      expect(klass).not_to receive(:bundle_identifier_for_pid)
 
-      it "looks up the ancestry once", :aggregate_failures do
-        expect(klass).not_to receive(:parent_pid)
-        expect(klass).not_to receive(:bundle_identifier_for_pid)
-
-        expect(klass.ancestor_bundle_ids).to eq %w[com.example.terminal com.example.terminal]
-      end
+      expect(klass.ancestor_bundle_ids).to eq %w[com.example.terminal com.example.terminal]
     end
   end
 

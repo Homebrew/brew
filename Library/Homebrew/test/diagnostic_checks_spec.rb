@@ -298,7 +298,10 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       EOS
 
       expect(check_untrusted_taps)
-        .not_to include("brew trust --formula <user>/<tap>/<formula>", "brew trust --cask <user>/<tap>/<cask>")
+        .not_to include(
+          "brew trust --formula <user>/<tap>/<formula>",
+          "brew trust --cask <user>/<tap>/<cask>",
+        )
     end
   end
 

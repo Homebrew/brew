@@ -164,13 +164,13 @@ RSpec.describe Utils::Analytics::Influx do
 
       it "groups x86-64 CPU families by level and keeps other CPU families" do
         command = described_class.new
-        records = [
-          { "os" => "Linux", "arch" => "x86_64", "cpu_family" => "zen4", "ci" => "true", "count" => 4 },
-          { "os" => "Linux", "arch" => "x86_64", "cpu_family" => "skylake", "ci" => "false", "count" => 2 },
-          { "os" => "Linux", "arch" => "x86_64", "cpu_family" => "zen3", "ci" => "false", "count" => 1 },
-          { "os" => "Linux", "arch" => "arm64", "cpu_family" => "armv8_2_a", "ci" => "false", "count" => 1 },
-        ]
-        allow(command).to receive(:each_influx_record) { |_query, &block| records.each(&block) }
+        allow(command).to receive(:each_influx_record)
+          .and_yield({ "os" => "Linux", "arch" => "x86_64", "cpu_family" => "zen4", "ci" => "true", "count" => 4 })
+          .and_yield({ "os" => "Linux", "arch" => "x86_64", "cpu_family" => "skylake", "ci" => "false",
+                       "count" => 2 })
+          .and_yield({ "os" => "Linux", "arch" => "x86_64", "cpu_family" => "zen3", "ci" => "false", "count" => 1 })
+          .and_yield({ "os" => "Linux", "arch" => "arm64", "cpu_family" => "armv8_2_a", "ci" => "false",
+                       "count" => 1 })
 
         expect(command.query(categories: [:homebrew_os_arch_level_ci]).fetch(0).fetch(:items))
           .to eq([
@@ -431,42 +431,41 @@ passed: true))
   end
 
   describe "#each_influx_record" do
-    sig { returns(Utils::Analytics::Influx) }
-    subject(:command) { described_class.new }
+    it "streams the JSON request to the bridge script and parses JSON lines" do
+      command = described_class.new
+      bridge = mktmpdir/"fake-python"
+      bridge.write "#!/bin/sh\ncat\n"
+      bridge.chmod 0755
+      allow(command).to receive(:venv_python).and_return(bridge)
+      records = []
 
-    sig { returns(Pathname) }
-    let(:bridge) { mktmpdir/"fake-python" }
+      command.each_influx_record("SELECT 1") { |record| records << record }
 
-    describe "bridge script" do
-      before do
-        bridge.write "#!/bin/sh\ncat\n"
-        bridge.chmod 0755
-        allow(command).to receive(:venv_python).and_return(bridge)
-      end
+      expect(records).to eq [{
+        "host"     => "analytics.brew.sh",
+        "org"      => Utils::Analytics::INFLUX_ORG,
+        "database" => Utils::Analytics::INFLUX_BUCKET,
+        "query"    => "SELECT 1",
+      }]
+    end
 
-      it "streams the JSON request and parses JSON lines" do
-        records = []
+    it "queries the dev host when HOMEBREW_INFLUXDB_DEV_HOST is set" do
+      ENV["HOMEBREW_INFLUXDB_DEV_HOST"] = "1"
+      command = described_class.new
+      bridge = mktmpdir/"fake-python"
+      bridge.write "#!/bin/sh\ncat\n"
+      bridge.chmod 0755
+      allow(command).to receive(:venv_python).and_return(bridge)
+      records = []
 
-        command.each_influx_record("SELECT 1") { |record| records << record }
+      command.each_influx_record("SELECT 1") { |record| records << record }
 
-        expect(records).to eq [{
-          "host"     => "analytics.brew.sh",
-          "org"      => Utils::Analytics::INFLUX_ORG,
-          "database" => Utils::Analytics::INFLUX_BUCKET,
-          "query"    => "SELECT 1",
-        }]
-      end
-
-      it "queries the dev host when HOMEBREW_INFLUXDB_DEV_HOST is set" do
-        ENV["HOMEBREW_INFLUXDB_DEV_HOST"] = "1"
-        records = []
-        command.each_influx_record("SELECT 1") { |record| records << record }
-
-        expect(records).to contain_exactly(a_hash_including("host" => "dev.analytics.brew.sh"))
-      end
+      expect(records).to contain_exactly(a_hash_including("host" => "dev.analytics.brew.sh"))
     end
 
     it "reports unauthenticated bridge errors as a token problem" do
+      command = described_class.new
+      bridge = mktmpdir/"fake-python"
       bridge.write <<~SH
         #!/bin/sh
         cat >/dev/null
@@ -477,26 +476,25 @@ passed: true))
       allow(command).to receive(:venv_python).and_return(bridge)
 
       expect { command.each_influx_record("SELECT 1") { nil } }
-        .to raise_error(SystemExit).and output(/Could not authenticate with InfluxDB/).to_stderr
+        .to raise_error(SystemExit)
+        .and output(/Could not authenticate with InfluxDB/).to_stderr
     end
 
-    context "with their standard error output" do
-      before do
-        bridge.write <<~SH
-          #!/bin/sh
-          cat >/dev/null
-          echo "Traceback: boom" >&2
-          exit 1
-        SH
-        bridge.chmod 0755
-        allow(command).to receive(:venv_python).and_return(bridge)
-      end
+    it "reports other bridge failures with their standard error output" do
+      command = described_class.new
+      bridge = mktmpdir/"fake-python"
+      bridge.write <<~SH
+        #!/bin/sh
+        cat >/dev/null
+        echo "Traceback: boom" >&2
+        exit 1
+      SH
+      bridge.chmod 0755
+      allow(command).to receive(:venv_python).and_return(bridge)
 
-      it "reports other bridge failures" do
-        expect { command.each_influx_record("SELECT 1") { nil } }
-          .to raise_error(SystemExit)
-          .and output(/InfluxDB query failed:\nTraceback: boom/).to_stderr
-      end
+      expect { command.each_influx_record("SELECT 1") { nil } }
+        .to raise_error(SystemExit)
+        .and output(/InfluxDB query failed:\nTraceback: boom/).to_stderr
     end
   end
 end

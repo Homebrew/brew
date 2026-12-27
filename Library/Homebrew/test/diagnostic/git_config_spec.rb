@@ -51,18 +51,14 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       end
     end
 
-    context "with launcher warnings" do
-      before do
-        allow(GitDownloadStrategy).to receive(:sandboxed_git).and_wrap_original do |original, *args, **options|
-          original.call(*args, **options).tap do |result|
-            allow(result).to receive(:stderr).and_return("git: warning: confstr() failed; using /tmp instead\n")
-          end
+    it "accepts successful configuration reads with launcher warnings" do
+      allow(GitDownloadStrategy).to receive(:sandboxed_git).and_wrap_original do |original, *args, **options|
+        original.call(*args, **options).tap do |result|
+          allow(result).to receive(:stderr).and_return("git: warning: confstr() failed; using /tmp instead\n")
         end
       end
 
-      it "accepts successful configuration reads" do
-        expect(checks.check_git_config_in_sandbox).to be_nil
-      end
+      expect(checks.check_git_config_in_sandbox).to be_nil
     end
 
     it "uses just one sandboxed Git call" do

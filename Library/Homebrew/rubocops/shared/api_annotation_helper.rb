@@ -22,7 +22,6 @@ module RuboCop
         cask/dsl/requirements.rb
         cask/dsl/source.rb
         cask/dsl/version.rb
-        cask/dsl/version/components.rb
       ].freeze
 
       # Source files whose `@api` annotations define the public API surface.
@@ -51,13 +50,13 @@ module RuboCop
         "deps"                  => "formula.rb",
         "desc"                  => "formula.rb",
         "change_dylib_id"       => "formula.rb",
-        "env_script_all_files"  => "extend/pathname/scripts.rb",
+        "env_script_all_files"  => "extend/pathname.rb",
         "fails_with"            => "formula.rb",
         "fetch"                 => "formula.rb",
         "post_install_steps"    => "formula.rb",
         "head"                  => "formula.rb",
         "homepage"              => "formula.rb",
-        "install_symlink"       => "extend/pathname/installation.rb",
+        "install_symlink"       => "extend/pathname.rb",
         "keg_only"              => "formula.rb",
         "libexec"               => "formula.rb",
         "license"               => "formula.rb",
@@ -74,9 +73,9 @@ module RuboCop
         "version"               => "formula.rb",
         "version_scheme"        => "formula.rb",
         "with_test_process"     => "formula_assertions.rb",
-        "write_env_script"      => "extend/pathname/scripts.rb",
-        "write_exec_script"     => "extend/pathname/scripts.rb",
-        "write_jar_script"      => "extend/pathname/scripts.rb",
+        "write_env_script"      => "extend/pathname.rb",
+        "write_exec_script"     => "extend/pathname.rb",
+        "write_jar_script"      => "extend/pathname.rb",
       }.freeze, T::Hash[String, String])
 
       # Methods documented in docs/Cask-Cookbook.md mapped to their
@@ -84,19 +83,19 @@ module RuboCop
       # Validated by `Homebrew/PublicApiCookbook`
       # against `@api public` annotations in cask source files.
       CASK_COOKBOOK_METHODS = T.let({
-        "after_comma"          => "cask/dsl/version/components.rb",
+        "after_comma"          => "cask/dsl/version.rb",
         "app"                  => "cask/dsl/artifacts.rb",
         "appdir"               => "cask/dsl/artifacts.rb",
         "arch"                 => "cask/dsl/requirements.rb",
         "artifact"             => "cask/dsl/artifacts.rb",
         "auto_updates"         => "cask/dsl/metadata.rb",
-        "before_comma"         => "cask/dsl/version/components.rb",
+        "before_comma"         => "cask/dsl/version.rb",
         "binary"               => "cask/dsl/artifacts.rb",
         "caveats"              => "cask/dsl/metadata.rb",
-        "chomp"                => "cask/dsl/version/components.rb",
+        "chomp"                => "cask/dsl/version.rb",
         "conflicts_with"       => "cask/dsl/requirements.rb",
         "container"            => "cask/dsl/source.rb",
-        "csv"                  => "cask/dsl/version/components.rb",
+        "csv"                  => "cask/dsl/version.rb",
         "depends_on"           => "cask/dsl/requirements.rb",
         "deprecate!"           => "cask/dsl/metadata.rb",
         "desc"                 => "cask/dsl/metadata.rb",
@@ -108,19 +107,19 @@ module RuboCop
         "installer"            => "cask/dsl/artifacts.rb",
         "language"             => "cask/dsl/languages.rb",
         "livecheck"            => "cask/dsl/metadata.rb",
-        "major"                => "cask/dsl/version/components.rb",
-        "major_minor"          => "cask/dsl/version/components.rb",
-        "major_minor_patch"    => "cask/dsl/version/components.rb",
+        "major"                => "cask/dsl/version.rb",
+        "major_minor"          => "cask/dsl/version.rb",
+        "major_minor_patch"    => "cask/dsl/version.rb",
         "manpage"              => "cask/dsl/artifacts.rb",
-        "minor"                => "cask/dsl/version/components.rb",
-        "minor_patch"          => "cask/dsl/version/components.rb",
+        "minor"                => "cask/dsl/version.rb",
+        "minor_patch"          => "cask/dsl/version.rb",
         "name"                 => "cask/dsl/metadata.rb",
         "no_autobump!"         => "cask/dsl/metadata.rb",
-        "no_dividers"          => "cask/dsl/version/components.rb",
+        "no_dividers"          => "cask/dsl/version.rb",
         "no_dots"              => "cask/dsl/version.rb",
         "no_hyphens"           => "cask/dsl/version.rb",
         "no_underscores"       => "cask/dsl/version.rb",
-        "patch"                => "cask/dsl/version/components.rb",
+        "patch"                => "cask/dsl/version.rb",
         "pkg"                  => "cask/dsl/artifacts.rb",
         "postflight"           => "cask/dsl/artifacts.rb",
         "preflight"            => "cask/dsl/artifacts.rb",

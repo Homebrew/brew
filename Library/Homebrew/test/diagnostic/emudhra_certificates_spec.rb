@@ -130,19 +130,17 @@ RSpec.describe Homebrew::Diagnostic::Checks do
   describe "#check_for_emudhra_certificates", :needs_macos do
     subject(:checks) { described_class.new }
 
-    describe "mitigation selection" do
-      before { ENV.delete("GITHUB_ACTIONS") }
+    it "selects the affected roots and mitigation" do
+      ENV.delete("GITHUB_ACTIONS")
 
-      it "selects the affected roots and mitigation" do
-        expect(checks).to receive(:certificate_trust_check).with(
-          "/etc/ssl/cert.pem",
-          root_names:   ["emSign ECC Root CA - G3", "AAA Certificate Services"],
-          advisory_url: "https://support.apple.com/en-us/149555",
-          script:       (HOMEBREW_LIBRARY_PATH/"utils/emudhra_certificates.rb").to_s.shellescape,
-        )
+      expect(checks).to receive(:certificate_trust_check).with(
+        "/etc/ssl/cert.pem",
+        root_names:   ["emSign ECC Root CA - G3", "AAA Certificate Services"],
+        advisory_url: "https://support.apple.com/en-us/149555",
+        script:       (HOMEBREW_LIBRARY_PATH/"utils/emudhra_certificates.rb").to_s.shellescape,
+      )
 
-        checks.check_for_emudhra_certificates
-      end
+      checks.check_for_emudhra_certificates
     end
 
     it "skips GitHub Actions runners" do
@@ -252,25 +250,20 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       expect([status.success?, bundle.read]).to eq([true, unaffected])
     end
 
-    context "when the backup is interrupted" do
-      let(:original) { bundle.read }
+    it "does not publish a partial backup or reuse it on retry" do
+      bundle = mktmpdir/"cert.pem"
+      bundle.write "=== /CN=emSign ECC Root CA - G3\n#{certificate_pem("emSign ECC Root CA - G3")}" \
+                   "=== /CN=Unaffected Root CA\n#{certificate_pem("Unaffected Root CA")}"
+      original = bundle.read
 
-      before do
-        bundle.write "=== /CN=emSign ECC Root CA - G3\n#{certificate_pem("emSign ECC Root CA - G3")}" \
-                     "=== /CN=Unaffected Root CA\n#{certificate_pem("Unaffected Root CA")}"
-        original
-      end
+      _, _, status = run_mitigation(bundle, backup_failure: true)
+      failed_attempt = [status.success?, bundle.read, Pathname("#{bundle}.orig").exist?,
+                        Pathname("#{bundle}.bak").exist?]
 
-      it "does not publish or reuse a partial backup" do
-        _, _, status = run_mitigation(bundle, backup_failure: true)
-        failed_attempt = [status.success?, bundle.read, Pathname("#{bundle}.orig").exist?,
-                          Pathname("#{bundle}.bak").exist?]
+      _, _, status = run_mitigation(bundle)
 
-        _, _, status = run_mitigation(bundle)
-
-        expect([failed_attempt, status.success?, Pathname("#{bundle}.orig").read, Pathname("#{bundle}.bak").read])
-          .to eq([[false, original, false, false], true, original, original])
-      end
+      expect([failed_attempt, status.success?, Pathname("#{bundle}.orig").read, Pathname("#{bundle}.bak").read])
+        .to eq([[false, original, false, false], true, original, original])
     end
 
     test_each([".pem", ".bak"]) do |suffix|

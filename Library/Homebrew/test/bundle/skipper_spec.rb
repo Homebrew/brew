@@ -38,16 +38,14 @@ RSpec.describe Homebrew::Bundle::Skipper do
     context "with an unbottled formula on ARM" do
       let(:entry) { Homebrew::Bundle::Dsl::Entry.new(:brew, "mysql") }
 
-      before do
+      it "returns true" do
         allow(Hardware::CPU).to receive(:arm?).and_return(true)
         allow(Homebrew).to receive(:default_prefix?).and_return(true)
         stub_formula_loader formula("mysql") {
           T.bind(self, T.class_of(Formula))
           url "mysql-1.0"
         }
-      end
 
-      it "returns true" do
         expect(skipper.skip?(entry)).to be true
       end
     end
@@ -151,10 +149,12 @@ RSpec.describe Homebrew::Bundle::Skipper do
     let(:entry) { Homebrew::Bundle::Dsl::Entry.new(:cask, "testball", full_name:) }
 
     it "uses the requested tap when the same token requires macOS in homebrew/cask" do
-      allow(Cask::CaskLoader)
-        .to receive(:load).with("testball").and_return(instance_double(Cask::Cask, supports_linux?: false))
-      allow(Cask::CaskLoader)
-        .to receive(:load).with(full_name).and_return(instance_double(Cask::Cask, supports_linux?: true))
+      allow(Cask::CaskLoader).to receive(:load).with("testball").and_return(
+        instance_double(Cask::Cask, supports_linux?: false),
+      )
+      allow(Cask::CaskLoader).to receive(:load).with(full_name).and_return(
+        instance_double(Cask::Cask, supports_linux?: true),
+      )
 
       expect(skipper.requires_macos?(entry)).to be false
     end

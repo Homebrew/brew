@@ -22,21 +22,17 @@ RSpec.describe Caveats do
       expect(caveats).to be_empty
     end
 
-    context "if the Formula has caveats" do
-      let(:test_f) do
-        formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
+    it "returns false if the Formula has caveats" do
+      f = formula do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
 
-          def caveats
-            "something"
-          end
+        def caveats
+          "something"
         end
       end
 
-      it "returns false" do
-        expect(described_class.new(test_f)).not_to be_empty
-      end
+      expect(described_class.new(f)).not_to be_empty
     end
   end
 

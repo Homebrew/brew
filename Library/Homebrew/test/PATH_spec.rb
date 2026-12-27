@@ -103,19 +103,15 @@ RSpec.describe PATH do
   end
 
   describe "#existing" do
-    context "without non-existent paths" do
-      before do
-        allow(File).to receive(:directory?).with("/path1").and_return(true)
-        allow(File).to receive(:directory?).with("/path2").and_return(false)
-      end
+    it "returns a new PATH without non-existent paths", :aggregate_failures do
+      allow(File).to receive(:directory?).with("/path1").and_return(true)
+      allow(File).to receive(:directory?).with("/path2").and_return(false)
 
-      it "returns a new PATH", :aggregate_failures do
-        path = described_class.new("/path1", "/path2")
-        existing = path.existing
-        expect(existing).not_to be_nil
-        expect(existing&.to_ary).to eq(["/path1"])
-        expect(path.to_ary).to eq(["/path1", "/path2"])
-      end
+      path = described_class.new("/path1", "/path2")
+      existing = path.existing
+      expect(existing).not_to be_nil
+      expect(existing&.to_ary).to eq(["/path1"])
+      expect(path.to_ary).to eq(["/path1", "/path2"])
     end
 
     it "returns nil instead of an empty #{described_class}" do

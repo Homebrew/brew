@@ -9,20 +9,15 @@ RSpec.describe Ignorable do
   end
 
   describe "::hook_raise" do
-    context "when the handler returns :ignore" do
-      let(:result) do
-        steps = []
-        described_class.hook_raise(on_ignorable: ->(_e) { :ignore }) do
-          steps << :before
-          raise_runtime_error
-          steps << :after
-          steps
-        end
+    it "resumes execution after the raise site when the handler returns :ignore" do
+      steps = []
+      result = described_class.hook_raise(on_ignorable: ->(_e) { :ignore }) do
+        steps << :before
+        raise_runtime_error
+        steps << :after
+        steps
       end
-
-      it "resumes execution after the raise site" do
-        expect(result).to eq([:before, :after])
-      end
+      expect(result).to eq([:before, :after])
     end
 
     it "extends exceptions passed to the handler with ExceptionMixin" do
@@ -34,18 +29,13 @@ RSpec.describe Ignorable do
       expect(exception).to be_a(Ignorable::ExceptionMixin)
     end
 
-    context "when the handler returns :raise and the block rescues the error" do
-      let(:result) do
-        described_class.hook_raise(on_ignorable: ->(_e) { :raise }) do
-          raise_runtime_error
-        rescue RuntimeError
-          :rescued_in_block
-        end
+    it "raises at the raise site when the handler returns :raise" do
+      result = described_class.hook_raise(on_ignorable: ->(_e) { :raise }) do
+        raise_runtime_error
+      rescue RuntimeError
+        :rescued_in_block
       end
-
-      it "raises at the raise site" do
-        expect(result).to eq(:rescued_in_block)
-      end
+      expect(result).to eq(:rescued_in_block)
     end
 
     it "propagates unrescued exceptions when the handler returns :raise" do
@@ -54,42 +44,30 @@ RSpec.describe Ignorable do
       end.to raise_error(RuntimeError, "raised in block")
     end
 
-    context "when the handler returns :raise and records the backtrace" do
-      let(:raised_exception) do
-        yielded_backtrace = T.let(nil, T.nilable(T::Array[String]))
-        exception = nil
-        begin
-          described_class.hook_raise(on_ignorable: lambda { |e|
-            yielded_backtrace = e.backtrace.dup
-            :raise
-          }) { raise_runtime_error }
-        rescue RuntimeError => e
-          exception = e
-        end
-        [exception, yielded_backtrace]
+    it "preserves the exception's backtrace when the handler returns :raise" do
+      yielded_backtrace = T.let(nil, T.nilable(T::Array[String]))
+      exception = nil
+      begin
+        described_class.hook_raise(on_ignorable: lambda { |e|
+          yielded_backtrace = e.backtrace.dup
+          :raise
+        }) { raise_runtime_error }
+      rescue RuntimeError => e
+        exception = e
       end
-
-      it "preserves the exception backtrace" do
-        exception, yielded_backtrace = raised_exception
-        expect(exception).to have_attributes(backtrace: yielded_backtrace)
-      end
+      expect(exception).to have_attributes(backtrace: yielded_backtrace)
     end
 
-    context "with a handler that raises" do
-      subject(:run_hook) do
+    it "runs the block's ensure blocks when the handler raises", :aggregate_failures do
+      ensured = T.let(false, T::Boolean)
+      expect do
         described_class.hook_raise(on_ignorable: ->(e) { raise e }) do
           raise_runtime_error
         ensure
-          steps << :ensure
+          ensured = true
         end
-      end
-
-      let!(:steps) { [] }
-
-      it "runs the block's ensure blocks when the handler raises", :aggregate_failures do
-        expect { run_hook }.to raise_error(RuntimeError, "raised in block")
-        expect(steps).to eq([:ensure])
-      end
+      end.to raise_error(RuntimeError, "raised in block")
+      expect(ensured).to be(true)
     end
 
     it "does not consult the handler for exceptions not raised from Ruby code" do
@@ -109,16 +87,13 @@ RSpec.describe Ignorable do
       expect(Object.instance_method(:raise).owner).to eq(Kernel)
     end
 
-    context "when an exception propagates" do
-      before do
+    it "restores the original raise when an exception propagates" do
+      begin
         described_class.hook_raise(on_ignorable: ->(_e) { :raise }) { raise_runtime_error }
       rescue RuntimeError
         nil
       end
-
-      it "restores the original raise" do
-        expect(Object.instance_method(:fail).owner).to eq(Kernel)
-      end
+      expect(Object.instance_method(:fail).owner).to eq(Kernel)
     end
   end
 end
