@@ -42,7 +42,11 @@ homebrew-update-reset()
     fi
 
     case "${option}" in
-      -*) homebrew-command-common-short-options "${option}" ;;
+      -*)
+        onoe "Unknown option: ${option}"
+        brew help update-reset
+        exit 1
+        ;;
       *)
         if [[ -d "${option}/.git" ]]
         then
