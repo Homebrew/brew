@@ -14,12 +14,6 @@ module Homebrew
         ).returns(Homebrew::API::SourceDownload)
       }
       def self.source_download_path(formula, path, checksum: nil, download_queue: nil, enqueue: false)
-        require "local_patch"
-
-        unless LocalPatch.valid_path?(path)
-          raise ArgumentError, "API source path must be a relative path within the repository."
-        end
-
         if checksum.nil? && (sha256 = formula.local_patch_checksums[path])
           checksum = Checksum.new(sha256)
         end
@@ -29,16 +23,9 @@ module Homebrew
                 "Run `brew update` to refresh the API metadata and try again."
         end
 
-        path = Pathname(path).cleanpath
-
-        git_head = formula.tap_git_head || "HEAD"
-        tap = formula.tap&.full_name || "Homebrew/homebrew-core"
-
-        download = Homebrew::API::SourceDownload.new(
-          "https://raw.githubusercontent.com/#{tap}/#{git_head}/#{path}",
-          checksum,
-          formula:,
-          cache:   HOMEBREW_CACHE_API_SOURCE/"#{tap}/#{git_head}"/path.dirname,
+        download = Homebrew::API::SourceDownload.for_path(
+          tap: formula.tap&.full_name || "Homebrew/homebrew-core", git_head: formula.tap_git_head || "HEAD",
+          path:, checksum:, formula:
         )
 
         if enqueue
@@ -46,17 +33,7 @@ module Homebrew
           download_queue ||= Homebrew::DownloadQueue.default
           download_queue.enqueue(download)
         else
-          begin
-            if !download.symlink_location.exist? || !download.symlink_location.symlink?
-              download.fetch
-            else
-              download.verify_download_integrity(download.symlink_location)
-            end
-          rescue ChecksumMismatchError
-            # Remove the known-bad download so the next attempt fetches it again.
-            download.clear_cache
-            raise
-          end
+          download.fetch_verified
         end
 
         download

@@ -50,12 +50,29 @@ module Homebrew
         livecheck_cask = livecheck.cask
         return [nil, references] if livecheck_formula.blank? && livecheck_cask.blank?
 
-        # Load the referenced formula or cask
-        referenced_formula_or_cask = Homebrew::API.with_no_api_env do
-          if livecheck_formula
-            Formulary.factory(livecheck_formula.to_s)
+        # Keep both metadata and source download progress out of JSON output.
+        referenced_formula_or_cask = Formulary.with_context(quiet: true, verbose: false) do
+          loader = Homebrew::API.with_api_env(
+            allow_api: !(livecheck_formula ? CoreTap.instance : CoreCaskTap.instance).installed?,
+          ) do
+            if livecheck_formula
+              Formulary.loader_for(livecheck_formula.to_s, warn: false)
+            else
+              Cask::CaskLoader.loader_for(livecheck_cask)
+            end
+          end
+
+          # API metadata omits livecheck blocks.
+          case loader
+          when Formulary::FromAPILoader
+            Homebrew::API::Formula.source_download_formula(loader.get_formula(:stable))
+          when Cask::CaskLoader::FromAPILoader
+            Homebrew::API::Cask.source_download_cask(loader.token)
           else
-            Cask::CaskLoader.load(livecheck_cask)
+            # Check local tap trust against the checkout's actual remote.
+            Homebrew::API.with_no_api_env do
+              loader.is_a?(Formulary::FormulaLoader) ? loader.get_formula(:stable) : loader.load(config: nil)
+            end
           end
         end
 

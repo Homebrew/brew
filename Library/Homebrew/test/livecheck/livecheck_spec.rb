@@ -122,6 +122,119 @@ RSpec.describe Homebrew::Livecheck do
   end
 
   describe "::resolve_livecheck_reference" do
+    context "when a third-party formula references a core formula" do
+      let(:cross_gcc) do
+        formula("cross-gcc", tap: Tap.fetch("user/tools"), url: stable_url) do
+          T.bind(self, T.class_of(Formula))
+          livecheck { formula "gcc" }
+        end
+      end
+
+      before do
+        source = write_test_file(mktmpdir/"gcc.rb", <<~RUBY)
+          class Gcc < Formula
+            url "#{stable_url}"
+            livecheck { url "#{livecheck_url}" }
+          end
+        RUBY
+        (Homebrew::API::HOMEBREW_CACHE_API_SOURCE/"Homebrew/homebrew-core/abc123/Formula/g/gcc.rb")
+          .make_relative_symlink(source)
+        api = Hash.new { {} }
+        api["formula_tap_git_head"] = "abc123"
+        api["formulae"] = {
+          "gcc" => { "desc" => "GCC", "homepage" => homepage_url, "license" => "GPL-3.0-or-later",
+                     "stable_version" => "0.0.1", "stable_url_args" => [stable_url],
+                     "ruby_source_checksum" => source.sha256 },
+        }
+        allow(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([api, false])
+      end
+
+      it "uses the livecheck block from source when homebrew/core is not tapped" do
+        allow(CoreTap.instance).to receive(:installed?).and_return(false)
+
+        expect(livecheck.resolve_livecheck_reference(cross_gcc).first.livecheck.url).to eq(livecheck_url)
+      end
+
+      it "resolves the reference when bump temporarily disables the API" do
+        allow(CoreTap.instance).to receive(:installed?).and_return(false)
+
+        Homebrew::API.with_no_api_env do
+          expect(livecheck.resolve_livecheck_reference(cross_gcc).first.livecheck.url).to eq(livecheck_url)
+        end
+      end
+
+      it "respects an explicit API opt-out", :no_api do
+        allow(CoreTap.instance).to receive(:installed?).and_return(false)
+
+        expect { livecheck.resolve_livecheck_reference(cross_gcc) }.to raise_error(FormulaUnavailableError)
+      end
+
+      it "refuses an untrusted homebrew/core checkout", :trust_store do
+        allow(CoreTap.instance).to receive(:remote).and_return("https://example.com/other/homebrew-core")
+        write_test_file(CoreTap.instance.new_formula_path("gcc"), 'raise "should not be evaluated"')
+
+        expect { livecheck.resolve_livecheck_reference(cross_gcc) }.to raise_error(Homebrew::UntrustedTapError)
+      end
+    end
+
+    context "when a third-party formula references a core cask" do
+      let(:browser) do
+        formula("browser", tap: Tap.fetch("user/tools"), url: stable_url) do
+          T.bind(self, T.class_of(Formula))
+          livecheck { cask "firefox" }
+        end
+      end
+      let(:source) do
+        write_test_file(mktmpdir/"firefox.rb", <<~RUBY)
+          cask "firefox" do
+            version "1.0"
+            url "#{cask_url}"
+            livecheck { url "#{livecheck_url}" }
+          end
+        RUBY
+      end
+
+      before do
+        (Homebrew::API::HOMEBREW_CACHE_API_SOURCE/"Homebrew/homebrew-cask/abc123/Casks/f/firefox.rb")
+          .make_relative_symlink(source)
+        api = Hash.new { {} }
+        api["cask_tap_git_head"] = "abc123"
+        api["casks"] = {
+          "firefox" => { "version" => "1.0", "url_args" => [cask_url], "tap_string" => "homebrew/cask",
+                         "ruby_source_path" => "Casks/f/firefox.rb",
+                         "ruby_source_checksum" => { ":sha256" => source.sha256 } },
+        }
+        stub_const("Homebrew::API::HOMEBREW_CACHE_API", mktmpdir)
+        allow(Utils::Curl).to receive(:curl_download) { |*_, to:, **| write_test_file(to, "{}") }
+        allow(Homebrew::API).to receive(:verify_and_parse_jws).and_return([true, api])
+      end
+
+      it "uses the livecheck block from source when homebrew/cask is not tapped" do
+        expect(livecheck.resolve_livecheck_reference(browser).first)
+          .to have_attributes(tap: CoreCaskTap.instance, livecheck: have_attributes(url: livecheck_url))
+      end
+
+      it "keeps metadata download progress off terminal stdout" do
+        expect do
+          allow($stdout).to receive(:tty?).and_return(true)
+          Homebrew::API.with_no_api_env { livecheck.resolve_livecheck_reference(browser) }
+        end.not_to output.to_stdout
+      end
+
+      it "rejects a cached cask with a mismatched checksum" do
+        source.write('raise "should not be evaluated"')
+
+        expect { livecheck.resolve_livecheck_reference(browser) }.to raise_error(ChecksumMismatchError)
+      end
+
+      it "refuses an untrusted homebrew/cask checkout", :trust_store do
+        allow(CoreCaskTap.instance).to receive(:remote).and_return("https://example.com/other/homebrew-cask")
+        write_test_file(CoreCaskTap.instance.new_cask_path("firefox"), 'raise "should not be evaluated"')
+
+        expect { livecheck.resolve_livecheck_reference(browser) }.to raise_error(Homebrew::UntrustedTapError)
+      end
+    end
+
     context "when a formula/cask has a `livecheck` block without formula/cask methods" do
       it "returns [nil, []]" do
         expect([livecheck.resolve_livecheck_reference(f), livecheck.resolve_livecheck_reference(c)])
