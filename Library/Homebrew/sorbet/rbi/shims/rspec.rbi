@@ -58,6 +58,14 @@ class RSpec::Core::ExampleGroup
   def cop; end
 end
 
+module RSpec::Core::MemoizedHelpers
+  # The name is RSpec's.
+  # rubocop:disable Naming/PredicatePrefix
+  sig { returns(RSpec::Expectations::ExpectationTarget) }
+  def is_expected; end
+  # rubocop:enable Naming/PredicatePrefix
+end
+
 module RSpec::Expectations::ExpectationTarget::InstanceMethods
   sig { params(matcher: T.anything, message: T.nilable(T.any(String, Proc)), block: T.nilable(Proc)).void }
   def not_to(matcher = nil, message = nil, &block); end
@@ -67,8 +75,32 @@ module RSpec::Expectations::ExpectationTarget::InstanceMethods
 end
 
 module RSpec::Matchers
+  sig {
+    params(receiver: T.anything, message: T.nilable(Symbol), block: T.nilable(Proc))
+      .returns(RSpec::Matchers::BuiltIn::Change)
+  }
+  def change(receiver = nil, message = nil, &block); end
+
+  sig { params(args: T.anything, block: T.nilable(Proc)).returns(RSpec::Matchers::AliasedNegatedMatcher) }
+  def not_to_output(*args, &block); end
+
   sig { params(expected: T.anything).returns(RSpec::Matchers::BuiltIn::Output) }
   def output(expected = nil); end
+
+  sig {
+    params(error: T.anything, message: T.anything, block: T.nilable(Proc))
+      .returns(RSpec::Matchers::BuiltIn::RaiseError)
+  }
+  def raise_error(error = nil, message = nil, &block); end
+end
+
+# `method_missing` forwards these to the `output` matcher that `not_to_output` negates.
+class RSpec::Matchers::AliasedNegatedMatcher
+  sig { returns(T.self_type) }
+  def to_stderr; end
+
+  sig { returns(T.self_type) }
+  def to_stdout; end
 end
 
 class RSpec::Matchers::BuiltIn::Output
@@ -77,6 +109,11 @@ class RSpec::Matchers::BuiltIn::Output
 
   sig { returns(T.self_type) }
   def to_stdout; end
+end
+
+module RSpec::Matchers::Composable
+  sig { params(matcher: T.anything).returns(RSpec::Matchers::BuiltIn::Compound::And) }
+  def and(matcher); end
 end
 
 # RSpec evaluates matcher definitions on the matcher's class and `match` blocks on a matcher instance.
@@ -118,6 +155,14 @@ class RSpec::Mocks::AnyInstanceAllowanceTarget
   def to(matcher, &block); end
 end
 
+module RSpec::Mocks::ArgumentMatchers
+  sig { returns(RSpec::Mocks::ArgumentMatchers::AnyArgsMatcher) }
+  def any_args; end
+
+  sig { params(args: T.anything).returns(RSpec::Mocks::ArgumentMatchers::HashIncludingMatcher) }
+  def hash_including(*args); end
+end
+
 module RSpec::Mocks::ExampleMethods
   sig { params(target: T.anything).returns(RSpec::Mocks::AllowanceTarget) }
   def allow(target); end
@@ -127,6 +172,12 @@ module RSpec::Mocks::ExampleMethods
 
   sig { params(method_name: T.any(String, Symbol), block: T.nilable(Proc)).returns(RSpec::Mocks::Matchers::Receive) }
   def receive(method_name, &block); end
+
+  sig {
+    params(message_return_value_hash: T::Hash[Symbol, T.anything], _block: T.nilable(Proc))
+      .returns(RSpec::Mocks::Matchers::ReceiveMessages)
+  }
+  def receive_messages(message_return_value_hash, &_block); end
 end
 
 # The rspec-mocks RBI defines `ExpectHost#expect(target)` with a required
