@@ -128,5 +128,22 @@ RSpec.describe DependencyCollector do
 
       expect(collector.implicit_dependency_names).to eq(Set.new)
     end
+
+    context "with downloads" do
+      sig { returns(T::Array[String]) }
+      let(:names) do
+        downloads = %w[7z bz2 lha lz rar xz zip zst].map { |extension| ["foo.#{extension}", nil] } +
+                    %w[cvs fossil git homebrew_curl hg svn].map { |strategy| ["foo", strategy.to_sym] }
+        downloads.flat_map do |file, using|
+          resource = Resource.new
+          resource.url("https://brew.sh/#{file}", using:)
+          Array(collector.add(resource)).compact.map(&:name)
+        end
+      end
+
+      it "includes every dependency that a download can add" do
+        expect(collector.implicit_dependency_names(downloads: true)).to include("lzip", *names)
+      end
+    end
   end
 end

@@ -10,12 +10,15 @@ class DependencyCollector
 
   # Names implicitly added to any formula's deps right now, reusing the same checks
   # `Formula#add_global_deps_to_spec` uses to inject them onto a real formula.
-  sig { returns(T::Set[String]) }
-  def implicit_dependency_names
-    [
-      gcc_dep_if_needed(Set.new),
-      glibc_dep_if_needed(Set.new),
-    ].compact.to_set(&:name)
+  # `downloads` adds the names that `resource_dep` can add for a formula's downloads.
+  sig { params(downloads: T::Boolean).returns(T::Set[String]) }
+  def implicit_dependency_names(downloads: false)
+    deps = [gcc_dep_if_needed(Set.new), glibc_dep_if_needed(Set.new)]
+    return deps.compact.to_set(&:name) unless downloads
+
+    deps.push(git_dep_if_needed([]), curl_dep_if_needed([]), subversion_dep_if_needed([]), cvs_dep_if_needed([]),
+              xz_dep_if_needed([]), zstd_dep_if_needed([]), unzip_dep_if_needed([]), bzip2_dep_if_needed([]))
+    deps.compact.to_set(&:name).merge(%w[mercurial fossil breezy lha lzip libarchive p7zip])
   end
 
   sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
