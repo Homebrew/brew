@@ -82,6 +82,25 @@ RSpec.describe Homebrew::Livecheck do
     expect(described_class.check_package(f, progress:, json: true, quiet: true)).to be_nil
   end
 
+  it "omits resource metadata from non-verbose JSON results" do
+    allow(livecheck).to receive(:resource_version).and_return({ resource: "foo", meta: { cached: true } })
+
+    expect(livecheck.resource_versions(f, "0.0.2", json: true)).to eq([{ resource: "foo" }])
+  end
+
+  it "returns a resource error when no version matched" do
+    allow(livecheck).to receive(:resource_version).and_return({})
+
+    expect(livecheck.resource_versions(f, "0.0.2", json: true))
+      .to contain_exactly(include(resource: "foo", status: "error", messages: ["Unable to get versions"]))
+  end
+
+  it "allows an explicit page match strategy even if not selected by URL" do
+    strategy = Homebrew::Livecheck::Strategy::PageMatch
+
+    expect(livecheck.strategy_applicable?(strategy, [], :page_match, url_spec: :stable)).to be(true)
+  end
+
   describe "::livecheck_strategy_names" do
     context "when provided with a strategy class" do
       it "returns demodulized class name", :aggregate_failures do
@@ -102,13 +121,22 @@ RSpec.describe Homebrew::Livecheck do
 
   describe "::livecheck_find_versions_parameters" do
     context "when provided with a strategy class" do
-      it "returns parameter names", :aggregate_failures do
-        strategy_class = Class.new do
+      let(:strategy_class) do
+        Class.new do
           extend Homebrew::Livecheck::Strategic
 
           def self.match?(_url) = true
           def self.find_versions(url:, regex: nil) = {}
         end
+      end
+
+      it "rejects a strategy requiring an explicit URL when none is configured" do
+        stub_const("CustomStrategy", strategy_class)
+
+        expect(livecheck.strategy_applicable?(strategy_class, [strategy_class], :custom, url_spec: nil)).to be(false)
+      end
+
+      it "returns parameter names", :aggregate_failures do
         parameters = strategy_class.method(:find_versions).parameters.map(&:second)
 
         # We run this twice with the same argument to exercise the caching logic

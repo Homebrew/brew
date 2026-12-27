@@ -22,6 +22,16 @@ RSpec.describe Cask::Cask, :cask do
     Cask::CaskLoader.from_path(path)
   end
 
+  describe ".compare_numeric_prefixes" do
+    it "orders versions by the first different numeric segment" do
+      expect(described_class.compare_numeric_prefixes(["2", "10", "beta"], ["2", "9", "rc"])).to eq(1)
+    end
+
+    it "stops at the first non-numeric segment" do
+      expect(described_class.compare_numeric_prefixes(["2", "beta", "1"], ["2", "rc", "2"])).to be_nil
+    end
+  end
+
   describe ".all" do
     it "skips untrusted tap casks when trust is enabled", :aggregate_failures do
       tap = Tap.fetch("thirdparty", "foo")

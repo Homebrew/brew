@@ -15,6 +15,23 @@ RSpec.describe Homebrew::DevCmd::Audit do
       .to be_a_success
   end
 
+  describe "#taps_to_audit" do
+    it "restricts an explicit tap audit to the specified tap" do
+      tap = Tap.fetch("homebrew/test")
+      allow(Tap).to receive(:installed).and_return([tap, Tap.fetch("homebrew/other")])
+
+      expect(described_class.new(["--tap=homebrew/test"]).taps_to_audit([])).to eq([tap])
+    end
+
+    it "audits only the source taps of named packages" do
+      tap = Tap.fetch("homebrew/test")
+      allow(Tap).to receive(:installed).and_return([tap, Tap.fetch("homebrew/other")])
+      package = formula("foo", tap:, url: "https://example.com/foo-1.0.tar.gz")
+
+      expect(described_class.new(["foo"]).taps_to_audit([package])).to eq([tap])
+    end
+  end
+
   describe "#format_problem_summary" do
     subject(:audit) { described_class.new([]) }
 

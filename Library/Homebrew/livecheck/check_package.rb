@@ -44,10 +44,7 @@ module Homebrew
       # comparison.
       current = current_version(formula_or_cask)
       unless current
-        raise Livecheck::Error, NO_CURRENT_VERSION_MSG unless json
-        return if quiet
-
-        return status_hash(formula_or_cask, "error", [NO_CURRENT_VERSION_MSG], full_name:)
+        return version_error(formula_or_cask, NO_CURRENT_VERSION_MSG, json:, quiet:, full_name:)
       end
 
       current_str = current.to_s
@@ -63,27 +60,12 @@ module Homebrew
       end
 
       if check_resources && formula && formula.resources.present?
-        resource_version_info = formula.resources.map do |resource|
-          res_skip_info = SkipConditions.skip_information(resource)
-          next res_skip_info if res_skip_info.present?
-
-          res_version_info = resource_version(resource, latest.to_s, json:, full_name:, debug:, quiet:, verbose:)
-          res_version_info.presence || status_hash(resource, "error", [NO_VERSIONS_MSG])
-        end.compact_blank
-        Homebrew.failed = true if resource_version_info.any? { |info| info[:status] == "error" }
-        resource_version_info.each { |info| info.delete(:meta) } if json && !verbose
+        resource_version_info = resource_versions(formula, latest.to_s, json:, full_name:, debug:, quiet:, verbose:)
       end
 
       if latest.blank?
-        raise Livecheck::Error, NO_VERSIONS_MSG unless json
-        return if quiet
-
-        return version_info if version_info.is_a?(Hash) && version_info[:status] && version_info[:messages]
-
-        latest_info = status_hash(formula_or_cask, "error", [NO_VERSIONS_MSG], full_name:)
-        latest_info[:resources] = resource_version_info if resource_version_info
-
-        return latest_info
+        return version_error(formula_or_cask, NO_VERSIONS_MSG, json:, quiet:, full_name:,
+                             version_info:, resources: resource_version_info)
       end
 
       if (m = latest.to_s.match(/(.*)-release$/)) && !current.to_s.match(/.*-release$/)
@@ -129,5 +111,22 @@ module Homebrew
         print_resources_info(resource_version_info, verbose:) if !json && !quiet && resource_version_info
       end
     end
+
+    sig {
+      params(package: T.any(Formula, Cask::Cask), message: String, json: T::Boolean, quiet: T::Boolean,
+             full_name: T::Boolean, version_info: T.nilable(T::Hash[Symbol, T.anything]),
+             resources: T.nilable(T::Array[T::Hash[Symbol, T.anything]]))
+        .returns(T.nilable(T::Hash[Symbol, T.anything]))
+    }
+    def self.version_error(package, message, json:, quiet:, full_name:, version_info: nil, resources: nil)
+      raise Livecheck::Error, message unless json
+      return if quiet
+      return version_info if version_info && version_info[:status] && version_info[:messages]
+
+      info = status_hash(package, "error", [message], full_name:)
+      info[:resources] = resources if resources
+      info
+    end
+    private_class_method :version_error
   end
 end

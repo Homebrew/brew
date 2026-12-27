@@ -221,8 +221,14 @@ module Homebrew
       # livecheck should fetch a URL using brewed curl if the formula/cask
       # contains a `stable`/`url` or `head` URL `using: :homebrew_curl` that
       # shares the same host or uses it as a parent domain.
-      sig { params(formula_or_cask: T.any(Formula, Cask::Cask), url: String).returns(T::Boolean) }
-      def use_homebrew_curl?(formula_or_cask, url)
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask, Resource), url: String, strategy: T.nilable(String))
+          .returns(T::Boolean)
+      }
+      def use_homebrew_curl?(formula_or_cask, url, strategy: "PageMatch")
+        return false if formula_or_cask.is_a?(Resource)
+        return false unless %w[PageMatch HeaderMatch].include?(strategy)
+
         host = url_host(url)
         return false unless host
 

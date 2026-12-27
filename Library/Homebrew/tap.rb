@@ -76,8 +76,7 @@ class Tap # rubocop:disable Metrics/ClassLength
     return CoreTap.instance if ["Homebrew", "Linuxbrew"].include?(user) && ["core", "homebrew"].include?(repository)
     return CoreCaskTap.instance if user == "Homebrew" && repository == "cask"
 
-    cache_key = "#{user}/#{repository}".downcase
-    cache.fetch(cache_key) { |key| cache[key] = new(user, repository) }
+    cache.fetch("#{user}/#{repository}".downcase) { |key| cache[key] = new(user, repository) }
   end
 
   # Get a {Tap} from its path or a path inside of it.
@@ -194,10 +193,7 @@ class Tap # rubocop:disable Metrics/ClassLength
     normalised = normalize_remote(url)
     return if normalised.blank?
 
-    match = normalised.match(HOMEBREW_TAP_REPOSITORY_REGEX)
-    return normalised unless match
-
-    remote_repository = match[:remote_repository]
+    remote_repository = normalised[HOMEBREW_TAP_REPOSITORY_REGEX, :remote_repository]
     return normalised unless remote_repository
 
     tap = fetch(remote_repository)
@@ -361,30 +357,35 @@ class Tap # rubocop:disable Metrics/ClassLength
     return unless (git_file = path/".git").file?
     return unless (git_dir = git_file.read[/\Agitdir: (.+)\n?\z/, 1])
 
-    git_dir_path = Pathname(git_dir)
-    git_dir_path = path/git_dir_path unless git_dir_path.absolute?
+    worktrees = (path/git_dir).dirname
 
     # A linked worktree points at `<source>/.git/worktrees/<name>`, so use
     # the matching source tap when it is already checked out there.
-    if git_dir_path.dirname.dirname.basename.to_s == ".git" && git_dir_path.dirname.basename.to_s == "worktrees"
-      source_path = git_dir_path.dirname.dirname.dirname
+    if worktrees.basename.to_s == "worktrees" && worktrees.dirname.basename.to_s == ".git"
+      source_path = worktrees.dirname.dirname
       return source_path if path != HOMEBREW_REPOSITORY
 
-      candidate_source_tap_path = source_path/"Library/Taps/#{full_name.downcase}"
-      return candidate_source_tap_path if (candidate_source_tap_path/".git").exist?
-
+      main_tap = source_tap_path(source_path)
+      return main_tap if main_tap
     end
 
     Utils.popen_read("git", "-C", path, "worktree", "list", "--porcelain")
          .each_line do |line|
       next unless line.start_with?("worktree ")
 
-      candidate_source_tap_path = Pathname(line.delete_prefix("worktree ").chomp)/"Library/Taps/#{full_name.downcase}"
-      return candidate_source_tap_path if (candidate_source_tap_path/".git").exist?
+      candidate = source_tap_path(Pathname(line.delete_prefix("worktree ").chomp))
+      return candidate if candidate
     end
 
     nil
   end
+
+  sig { params(repository_path: Pathname).returns(T.nilable(Pathname)) }
+  def source_tap_path(repository_path)
+    candidate = repository_path/"Library/Taps/#{full_name.downcase}"
+    candidate if (candidate/".git").exist?
+  end
+  private :source_tap_path
 
   sig { overridable.void }
   def ensure_installed!
@@ -570,21 +571,8 @@ class Tap # rubocop:disable Metrics/ClassLength
 
     # Redirect targets must pass the same allow/forbid checks as requested remotes.
     redirect_target = redirected_tap || self
-    redirect_allowed = redirect_target.allowed_by_env?(remote: redirected_remote)
-    redirect_forbidden = redirect_target.forbidden_by_env?(remote: redirected_remote)
-    if !redirect_allowed || redirect_forbidden
-      owner = Homebrew::EnvConfig.forbidden_owner
-      owner_contact = if (contact = Homebrew::EnvConfig.forbidden_owner_contact.presence)
-        "\n#{contact}"
-      end
-
-      error_message = "#{old_name} was redirected to #{redirected_remote} but #{owner}\n"
-      error_message << "has not allowed this tap in `$HOMEBREW_ALLOWED_TAPS`" unless redirect_allowed
-      error_message << " and\n" if !redirect_allowed && redirect_forbidden
-      error_message << "has forbidden this tap in `$HOMEBREW_FORBIDDEN_TAPS`" if redirect_forbidden
-      error_message << ".#{owner_contact}"
-
-      raise TapRedirectNotAllowedError, error_message
+    if (reason = redirect_target.remote_restriction(remote: redirected_remote))
+      raise TapRedirectNotAllowedError, "#{old_name} was redirected to #{redirected_remote} but #{reason}"
     end
 
     require "trust"
@@ -728,29 +716,14 @@ class Tap # rubocop:disable Metrics/ClassLength
       raise TapAlreadyTappedError, name unless shallow?
     end
 
-    tap_allowed = allowed_by_env?(remote: requested_remote)
-    tap_forbidden = forbidden_by_env?(remote: requested_remote)
-    if !tap_allowed || tap_forbidden
-      owner = Homebrew::EnvConfig.forbidden_owner
-      owner_contact = if (contact = Homebrew::EnvConfig.forbidden_owner_contact.presence)
-        "\n#{contact}"
-      end
-
-      error_message = "The installation of the #{full_name} was requested but #{owner}\n"
-      error_message << "has not allowed this tap in `$HOMEBREW_ALLOWED_TAPS`" unless tap_allowed
-      error_message << " and\n" if !tap_allowed && tap_forbidden
-      error_message << "has forbidden this tap in `$HOMEBREW_FORBIDDEN_TAPS`" if tap_forbidden
-      error_message << ".#{owner_contact}"
-
-      odie error_message
+    if (reason = remote_restriction(remote: requested_remote))
+      odie "The installation of the #{full_name} was requested but #{reason}"
     end
 
     # ensure git is installed
     Utils::Git.ensure_installed!
 
-    use_worktree_source_tap = core_tap? || (core_cask_tap? && clone_target.nil? && !custom_remote)
-    worktree_source_tap_path = worktree_source_tap_path_for(path: HOMEBREW_REPOSITORY) if use_worktree_source_tap
-
+    quiet_args = quiet ? ["--quiet"] : []
     if installed?
       if requested_remote != remote # we are sure that clone_target is not nil and custom_remote is true here
         fix_remote_configuration(requested_remote:, quiet:)
@@ -758,16 +731,22 @@ class Tap # rubocop:disable Metrics/ClassLength
 
       config.delete(:forceautoupdate)
 
-      $stderr.ohai "Unshallowing #{name}" if shallow? && !quiet
-      args = %w[fetch]
+      args = ["fetch", *quiet_args]
       # Git throws an error when attempting to unshallow a full clone
-      args << "--unshallow" if shallow?
-      args << "-q" if quiet
+      if shallow?
+        $stderr.ohai "Unshallowing #{name}" unless quiet
+        args << "--unshallow"
+      end
       result = git_command!(args, chdir: path)
       update_remote_from_git_redirect!(result.stderr, quiet:)
       return
-    elsif (core_tap? || core_cask_tap?) && !Homebrew::EnvConfig.no_install_from_api? && !force &&
-          worktree_source_tap_path.blank?
+    end
+
+    if core_tap? || (core_cask_tap? && clone_target.nil? && !custom_remote)
+      worktree_source_tap_path = worktree_source_tap_path_for(path: HOMEBREW_REPOSITORY)
+    end
+    if (core_tap? || core_cask_tap?) && !Homebrew::EnvConfig.no_install_from_api? && !force &&
+       worktree_source_tap_path.blank?
       odie "#{name} does not need to be tapped because Homebrew uses its API.\n" \
            "To edit its files locally, pass #{Formatter.option("--force")}."
     end
@@ -776,18 +755,6 @@ class Tap # rubocop:disable Metrics/ClassLength
     Tap.clear_cache
 
     $stderr.ohai "Tapping #{name}" unless quiet
-    args = %w[clone]
-
-    # Override possible user configs like:
-    #   git config --global clone.defaultRemoteName notorigin
-    args << "--origin=origin"
-    args << "-q" if quiet
-
-    # Override user-set default template.
-    args << "--template="
-    # Prevent `fsmonitor` from watching this repository.
-    args << "--config" << "core.fsmonitor=false"
-    args << "--end-of-options" << requested_remote << path.to_s
 
     begin
       if worktree_source_tap_path
@@ -798,7 +765,7 @@ class Tap # rubocop:disable Metrics/ClassLength
         if SystemCommand.run(
           "git",
           args:         ["-c", "core.hooksPath=#{File::NULL}", "-C", worktree_source_tap_path, "fetch",
-                         *(quiet ? ["--quiet"] : []), "origin", "HEAD"],
+                         *quiet_args, "origin", "HEAD"],
           env:          { "GIT_TERMINAL_PROMPT" => "0" },
           print_stderr: false,
         ).success?
@@ -810,12 +777,17 @@ class Tap # rubocop:disable Metrics/ClassLength
             worktree_head = fetched_head
           end
         end
-        worktree_args = ["-c", "core.hooksPath=#{File::NULL}", "-C", worktree_source_tap_path, "worktree", "add"]
-        worktree_args << "--quiet" if quiet
-        worktree_args += ["--detach", path, worktree_head]
-        SystemCommand.safe_system "git", args: worktree_args
+        SystemCommand.safe_system "git", args: [
+          "-c", "core.hooksPath=#{File::NULL}", "-C", worktree_source_tap_path, "worktree", "add",
+          *quiet_args, "--detach", path, worktree_head
+        ]
       else
-        result = git_command!(args)
+        # Override the user's default remote name and template and prevent
+        # `fsmonitor` from watching this repository.
+        result = git_command!([
+          "clone", "--origin=origin", *quiet_args, "--template=", "--config", "core.fsmonitor=false",
+          "--end-of-options", requested_remote, path.to_s
+        ])
         # This tap is removed again if it fails verification below.
         update_remote_from_git_redirect!(result.stderr, quiet:, update_receipts: false)
       end
@@ -844,38 +816,14 @@ class Tap # rubocop:disable Metrics/ClassLength
     formatted_contents = Utils::Text.to_sentence(contents).presence&.prepend(" ")
     $stderr.puts "Tapped#{formatted_contents} (#{path.abv})." unless quiet
 
-    require "description_cache_store"
-    if formula_names.present?
-      CacheStoreDatabase.use(:descriptions) do |db|
-        DescriptionCacheStore.new(T.cast(db, CacheStoreDatabase[String, T.anything]))
-                             .update_from_formula_names!(formula_names)
-      end
-    end
-    if cask_tokens.present?
-      CacheStoreDatabase.use(:cask_descriptions) do |db|
-        CaskDescriptionCacheStore.new(T.cast(db, CacheStoreDatabase[String, T.anything]))
-                                 .update_from_cask_tokens!(cask_tokens)
-      end
-    end
-
-    if official?
-      untapped = self.class.untapped_official_taps
-      untapped -= [name]
-
-      if untapped.empty?
-        Homebrew::Settings.delete :untapped
-      else
-        Homebrew::Settings.write :untapped, untapped.join(";")
-      end
-    end
+    update_description_cache(install: true)
+    update_untapped_official_taps(install: true) if official?
 
     return if clone_target
     return unless private?
     return if quiet
 
-    path.cd do
-      return if Utils.popen_read("git", "config", "--get", "credential.helper").present?
-    end
+    return if Utils.popen_read("git", "-C", path, "config", "--get", "credential.helper").present?
 
     $stderr.puts <<~EOS
       It looks like you tapped a private repository. To avoid entering your
@@ -956,15 +904,7 @@ class Tap # rubocop:disable Metrics/ClassLength
     abv = path.abv
     formatted_contents = Utils::Text.to_sentence(contents).presence&.prepend(" ")
 
-    require "description_cache_store"
-    CacheStoreDatabase.use(:descriptions) do |db|
-      DescriptionCacheStore.new(T.cast(db, CacheStoreDatabase[String, T.anything]))
-                           .delete_from_formula_names!(formula_names)
-    end
-    CacheStoreDatabase.use(:cask_descriptions) do |db|
-      CaskDescriptionCacheStore.new(T.cast(db, CacheStoreDatabase[String, T.anything]))
-                               .delete_from_cask_tokens!(cask_tokens)
-    end
+    update_description_cache(install: false)
 
     require "utils/link"
     Utils::Link.unlink_manpages(path)
@@ -980,14 +920,54 @@ class Tap # rubocop:disable Metrics/ClassLength
     clear_cache
     Tap.clear_cache
 
-    return if !manual || !official?
-
-    untapped = self.class.untapped_official_taps
-    return if untapped.include? name
-
-    untapped << name
-    Homebrew::Settings.write :untapped, untapped.join(";")
+    update_untapped_official_taps(install: false) if manual && official?
   end
+
+  sig { params(install: T::Boolean).void }
+  def update_untapped_official_taps(install:)
+    untapped = self.class.untapped_official_taps
+    if install
+      untapped.delete(name)
+    else
+      return if untapped.include?(name)
+
+      untapped << name
+    end
+
+    if untapped.empty?
+      Homebrew::Settings.delete :untapped
+    else
+      Homebrew::Settings.write :untapped, untapped.join(";")
+    end
+  end
+  private :update_untapped_official_taps
+
+  sig { params(install: T::Boolean).void }
+  def update_description_cache(install:)
+    require "description_cache_store"
+
+    if formula_names.present?
+      CacheStoreDatabase.use(:descriptions) do |db|
+        store = DescriptionCacheStore.new(T.cast(db, CacheStoreDatabase[String, T.anything]))
+        if install
+          store.update_from_formula_names!(formula_names)
+        else
+          store.delete_from_formula_names!(formula_names)
+        end
+      end
+    end
+    return if cask_tokens.empty?
+
+    CacheStoreDatabase.use(:cask_descriptions) do |db|
+      store = CaskDescriptionCacheStore.new(T.cast(db, CacheStoreDatabase[String, T.anything]))
+      if install
+        store.update_from_cask_tokens!(cask_tokens)
+      else
+        store.delete_from_cask_tokens!(cask_tokens)
+      end
+    end
+  end
+  private :update_description_cache
 
   # Check whether the {#remote} of {Tap} is customized.
   #
@@ -1072,21 +1052,10 @@ class Tap # rubocop:disable Metrics/ClassLength
 
   sig { returns(T::Array[String]) }
   def contents
-    contents = []
-
-    if (command_count = command_files.count).positive?
-      contents << Utils.pluralize("command", command_count, include_count: true)
-    end
-
-    if (cask_count = cask_files.count).positive?
-      contents << Utils.pluralize("cask", cask_count, include_count: true)
-    end
-
-    if (formula_count = formula_files.count).positive?
-      contents << Utils.pluralize("formula", formula_count, include_count: true)
-    end
-
-    contents
+    { "command" => command_files.count, "cask" => cask_files.count, "formula" => formula_files.count }
+      .filter_map do |type, count|
+        Utils.pluralize(type, count, include_count: true) if count.positive?
+      end
   end
 
   # An array of all {Formula} files of this {Tap}.
@@ -1520,21 +1489,15 @@ class Tap # rubocop:disable Metrics/ClassLength
                .returns(T.any(T::Boolean, String))
   }
   def audit_exception(list, formula_or_cask, value = nil)
-    return false if audit_exceptions.blank?
-    return false unless audit_exceptions.key? list
-
-    list = audit_exceptions[list]
-
-    case list
+    case entries = audit_exceptions[list]
     when Array
-      list.include? formula_or_cask
+      entries.include?(formula_or_cask)
     when Hash
-      return false unless list.include? formula_or_cask
-      return list[formula_or_cask] if value.blank?
+      entry = entries.fetch(formula_or_cask, false)
+      return entry if value.blank?
+      return entry.include?(value) if entry.is_a?(Array)
 
-      return list[formula_or_cask].include?(value) if list[formula_or_cask].is_a?(Array)
-
-      list[formula_or_cask] == value
+      entry == value
     else
       false
     end
@@ -1552,6 +1515,21 @@ class Tap # rubocop:disable Metrics/ClassLength
   def forbidden_by_env?(remote: self.remote)
     self.class.forbidden_taps.any? { |reference| matches_reference?(reference, remote:) }
   end
+
+  sig { params(remote: String).returns(T.nilable(String)) }
+  def remote_restriction(remote:)
+    reasons = []
+    reasons << "has not allowed this tap in `$HOMEBREW_ALLOWED_TAPS`" unless allowed_by_env?(remote:)
+    reasons << "has forbidden this tap in `$HOMEBREW_FORBIDDEN_TAPS`" if forbidden_by_env?(remote:)
+    return if reasons.empty?
+
+    message = "#{Homebrew::EnvConfig.forbidden_owner}\n#{reasons.join(" and\n")}."
+    if (contact = Homebrew::EnvConfig.forbidden_owner_contact.presence)
+      message << "\n#{contact}"
+    end
+    message
+  end
+  protected :remote_restriction
 
   # Whether to implicitly allow/trust this tap as an official one without it appearing in an
   # allow/trust list. Only when its formulae come from the API or it is a Git checkout of an

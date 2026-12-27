@@ -73,6 +73,19 @@ RSpec.describe Utils::Analytics::Repository do
     end
   end
 
+  it "counts current maintainers once across roles and ignores former maintainers" do
+    (repository/"README.md").write <<~EOS
+      Project Leader: [A](https://github.com/A)
+
+      Maintainers: [A](https://github.com/a), [B](https://github.com/b)
+
+      Former maintainers: [C](https://github.com/c)
+    EOS
+    commit("2026-02-01T12:00:00Z")
+
+    expect(described_class.new(repository, "Homebrew/brew").maintainer_count("HEAD")).to eq(2)
+  end
+
   describe "#catalogue_count" do
     subject(:report) { described_class.new(repository, "Homebrew/homebrew-core") }
 

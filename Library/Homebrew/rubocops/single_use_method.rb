@@ -47,6 +47,10 @@ module RuboCop
         # Homebrew also calls these formula methods by name, so they must stay methods.
         FORMULA_HOOK_METHODS = [:caveats, :fetch, :install, :post_install, :test].freeze
 
+        METHOD_METRICS = %w[
+          Metrics/MethodLength Metrics/AbcSize Metrics/CyclomaticComplexity Metrics/PerceivedComplexity
+        ].freeze
+
         # Expose RuboCop's own complexity scoring so inlining is checked against the same limits.
         class CyclomaticComplexityScore < Metrics::CyclomaticComplexity
           exclude_from_registry
@@ -96,8 +100,11 @@ module RuboCop
           return if namespace.nil?
           return if FORMULA_HOOK_METHODS.include?(node.method_name) && formula_class?(namespace)
 
+          ast = processed_source.ast
+          return unless ast
+
           name = node.method_name
-          references = processed_source.ast&.each_node(:call, :def, :any_sym, :str, :dstr)&.select do |reference|
+          references = ast.each_node(:call, :def, :any_sym, :str, :dstr).select do |reference|
             next false if reference.equal?(node)
 
             # Matching raises on string literals with invalid byte sequences, hence `scrub`.
@@ -112,7 +119,7 @@ module RuboCop
               prefix.present? && name.start_with?(prefix)
             end
           end
-          return if references&.length != 1
+          return if references.length != 1
 
           call = references.first
           return unless call.is_a?(RuboCop::AST::SendNode)
@@ -141,33 +148,10 @@ module RuboCop
           # that would then need suppressing.
           return if call.each_ancestor(:any_def, :any_block).any? do |scope|
             if scope.any_block_type?
-              next !scope.class_constructor? && inlining_exceeds_length?("Metrics/BlockLength", scope, node)
+              next !scope.class_constructor? && inlining_exceeds_limit?("Metrics/BlockLength", scope, node)
             end
-            next true if inlining_exceeds_length?("Metrics/MethodLength", scope, node)
 
-            max_abc = enabled_metrics_max("Metrics/AbcSize", scope)
-            discount_repeated_attributes = !config.for_cop("Metrics/AbcSize")["CountRepeatedAttributes"]
-            abc = [scope, node].sum do |method|
-              Metrics::Utils::AbcSizeCalculator.calculate(method, discount_repeated_attributes:).first
-            end
-            next true if max_abc && abc > max_abc
-
-            {
-              "Metrics/CyclomaticComplexity" => CyclomaticComplexityScore,
-              "Metrics/PerceivedComplexity"  => PerceivedComplexityScore,
-            }.any? do |cop_name, score_class|
-              max_complexity = enabled_metrics_max(cop_name, scope)
-              next false if max_complexity.nil?
-
-              score = score_class.new(config)
-              complexity = [scope, node].sum do |method|
-                score.reset_repeated_csend
-                body = method.body
-                body ? score.complexity(body) : 1
-              end
-              # Each method starts from a score of 1 but the inlined result only has one.
-              complexity - 1 > max_complexity
-            end
+            METHOD_METRICS.any? { |cop| inlining_exceeds_limit?(cop, scope, node) }
           end
 
           max_nesting = config.for_enabled_cop("Metrics/BlockNesting")["Max"]
@@ -198,40 +182,52 @@ module RuboCop
           return false if !method.is_a?(Rubydex::Method) || method.public?
 
           definitions, references, symbols = index_name_counts
-          definitions[name.to_s] == 1 && references[name.to_s] == 1 && !symbols.include?(name.to_s)
+          key = name.to_s
+          definitions[key] == 1 && references[key] == 1 && !symbols.include?(key)
         end
 
         sig {
           params(cop_name: String, scope: T.any(RuboCop::AST::DefNode, RuboCop::AST::BlockNode),
                  node: RuboCop::AST::DefNode).returns(T::Boolean)
         }
-        def inlining_exceeds_length?(cop_name, scope, node)
-          max_length = enabled_metrics_max(cop_name, scope)
-          return false if max_length.nil?
-
-          cop_config = config.for_cop(cop_name)
-          length = [scope, node].sum do |method|
-            Metrics::Utils::CodeLengthCalculator.new(
-              method, processed_source,
-              count_comments: cop_config["CountComments"],
-              foldable_types: Array(cop_config["CountAsOne"]).map(&:to_sym)
-            ).calculate
-          end
-          length > max_length
-        end
-
-        # The `Max` of an enabled `Metrics` cop, unless it allows the method or block by name.
-        sig {
-          params(cop_name: String, scope: T.any(RuboCop::AST::DefNode, RuboCop::AST::BlockNode))
-            .returns(T.nilable(T.any(Integer, Float)))
-        }
-        def enabled_metrics_max(cop_name, scope)
+        def inlining_exceeds_limit?(cop_name, scope, node)
           cop_config = config.for_enabled_cop(cop_name)
-          name = scope.method_name.to_s
-          return if Array(cop_config["AllowedMethods"]).include?(name)
-          return if Array(cop_config["AllowedPatterns"]).any? { |pattern| Regexp.new(pattern).match?(name) }
+          return false unless (max = cop_config["Max"])
 
-          cop_config["Max"]
+          name = scope.method_name.to_s
+          return false if Array(cop_config["AllowedMethods"]).include?(name)
+          return false if Array(cop_config["AllowedPatterns"]).any? { |pattern| Regexp.new(pattern).match?(name) }
+
+          total = case cop_name
+          when "Metrics/BlockLength", "Metrics/MethodLength"
+            [scope, node].sum do |method|
+              Metrics::Utils::CodeLengthCalculator.new(
+                method, processed_source,
+                count_comments: cop_config["CountComments"],
+                foldable_types: Array(cop_config["CountAsOne"]).map(&:to_sym)
+              ).calculate
+            end
+          when "Metrics/AbcSize"
+            discount_repeated_attributes = !cop_config["CountRepeatedAttributes"]
+            [scope, node].sum do |method|
+              Metrics::Utils::AbcSizeCalculator.calculate(method, discount_repeated_attributes:).first
+            end
+          else
+            score_class = if cop_name == "Metrics/CyclomaticComplexity"
+              CyclomaticComplexityScore
+            else
+              PerceivedComplexityScore
+            end
+            score = score_class.new(config)
+            complexity = [scope, node].sum do |method|
+              score.reset_repeated_csend
+              body = method.body
+              body ? score.complexity(body) : 1
+            end
+            # Each method starts from a score of 1 but the inlined result only has one.
+            complexity - 1
+          end
+          total > max
         end
 
         sig { returns([T::Hash[String, Integer], T::Hash[String, Integer], T::Set[String]]) }

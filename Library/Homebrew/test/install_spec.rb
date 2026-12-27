@@ -42,6 +42,29 @@ RSpec.describe Homebrew::Install do
     end
   end
 
+  describe ".check_formula_tap" do
+    before do
+      installed_formula.prefix.mkpath
+      allow(installed_formula).to receive(:tap).and_return(Tap.fetch("other/tap"))
+    end
+
+    it "rejects a formula installed from a different tap" do
+      tab = Tab.create(installed_formula)
+      tab.tap = Tap.fetch("original/tap")
+      tab.write
+
+      expect { described_class.check_formula_tap(installed_formula) }.to raise_error(SystemExit)
+    end
+
+    it "allows an installation without a recorded tap" do
+      tab = Tab.create(installed_formula)
+      tab.tap = nil
+      tab.write
+
+      expect { described_class.check_formula_tap(installed_formula) }.not_to raise_error
+    end
+  end
+
   describe "::install_formula?" do
     it "keeps dependencies in the install plan if the formula is unlinked during the check" do
       installed_formula.bin.mkpath

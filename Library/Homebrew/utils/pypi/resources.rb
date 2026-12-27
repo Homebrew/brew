@@ -166,13 +166,12 @@ module PyPI
     main_package.python_name = python_name if main_package
 
     extra_packages = Array(extra_packages).map { |p| Package.new p }
-    exclude_packages = Array(exclude_packages).map { |p| Package.new p }
-    exclude_packages += %w[argparse pip wsgiref].map { |p| Package.new p }
+    exclude_packages = (Array(exclude_packages) + %w[argparse pip wsgiref]).map { |p| Package.new p }
     if (newest_python = python_deps.first) && newest_python.version < Version.new("3.12")
       exclude_packages.append(Package.new("setuptools"))
     end
     # remove packages from the exclude list if we've explicitly requested them as an extra package
-    exclude_packages.delete_if { |package| extra_packages.include?(package) }
+    exclude_packages -= extra_packages
 
     input_packages = self.input_packages(main_package, extra_packages, ignore_non_pypi_packages:)
 
@@ -196,13 +195,12 @@ module PyPI
       exclude_packages = pip_report(exclude_packages, python_name:, print_stderr:)
     end
     # Keep extra_packages even if they are dependencies of exclude_packages
-    exclude_packages.delete_if { |package| extra_packages.include? package }
+    exclude_packages -= extra_packages
     main_package&.name&.then { |name| exclude_packages << Package.new(name) }
 
     found_packages.sort.each do |package|
-      if exclude_packages.include? package
+      if exclude_packages.delete(package)
         ohai "Excluding \"#{package}\"" if show_info
-        exclude_packages.delete package
         next
       end
       section.add(package, show_info:, ignore_errors:)

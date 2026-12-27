@@ -41,6 +41,21 @@ module Homebrew
 
       protected
 
+      # Let the formula use its Git dependency during the phases that require it.
+      sig { params(deps: T::Array[Dependency], testing: T::Boolean).returns(T::Hash[String, NilClass]) }
+      def git_dependency_env(deps, testing:)
+        needs_git = deps.any? do |dep|
+          next false if dep.name != "git"
+
+          if testing
+            !dep.build? || dep.test?
+          else
+            !dep.test? || dep.build?
+          end
+        end
+        needs_git ? { "HOMEBREW_GIT_PATH" => nil } : {}
+      end
+
       sig { params(formula: Formula).returns(T.nilable(String)) }
       def unsatisfied_requirements_messages(formula)
         f = Formulary.factory(formula.full_name)

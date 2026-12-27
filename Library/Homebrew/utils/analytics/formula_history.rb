@@ -33,6 +33,12 @@ module Utils
         prop :head, String, default: ""
         prop :packages, T::Hash[String, Package], default: {}
         prop :years, T::Hash[String, T::Hash[String, Integer]], default: {}
+
+        # Include the entire history until the first revision has been processed.
+        sig { params(revision: String).returns(String) }
+        def range_to(revision)
+          head.empty? ? revision : "#{head}..#{revision}"
+        end
       end
 
       class Change < T::Struct
@@ -96,12 +102,11 @@ module Utils
         Homebrew::API.with_no_api_env do
           seed(state, deadline) unless state.seeded
           if state.seeded && state.head != target
-            range = state.head.empty? ? target : "#{state.head}..#{target}"
             git("rev-list", "--first-parent", "--reverse",
-                range).lines(chomp: true).each_slice(BATCH_SIZE) do |revisions|
+                state.range_to(target)).lines(chomp: true).each_slice(BATCH_SIZE) do |revisions|
               break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
 
-              batch = commits(state.head.empty? ? revisions.fetch(-1) : "#{state.head}..#{revisions.fetch(-1)}")
+              batch = commits(state.range_to(revisions.fetch(-1)))
               sources = sources(batch.flat_map(&:changes).select(&:regular).map(&:blob).uniq)
               batch.each do |commit|
                 commit.changes.each do |change|

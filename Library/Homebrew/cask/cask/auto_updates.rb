@@ -10,7 +10,26 @@ module Cask
     PLAIN_VERSION_REGEX = /\A\d+(?:\.\d+)*\z/
     private_constant :PLAIN_VERSION_REGEX
 
+    # Only the first difference in the leading numeric segments determines the order.
+    sig { params(installed: T::Array[String], tap: T::Array[String]).returns(T.nilable(Integer)) }
+    def self.compare_numeric_prefixes(installed, tap)
+      installed.zip(tap)
+               .take_while { |segments| segments.all?(/\A\d+\z/) }
+               .map { |left, right| left.to_i <=> right.to_i }
+               .find(&:nonzero?)
+    end
+
     private
+
+    sig { params(version: T.nilable(String)).returns(T.nilable(String)) }
+    def usable_bundle_version(version)
+      version unless AUTO_UPDATES_BAD_BUNDLE_VERSIONS.include?(version)
+    end
+
+    sig { params(installed: T.nilable(String), versions: T::Array[DSL::Version]).returns(T::Array[T.nilable(Integer)]) }
+    def compare_bundle_versions(installed, versions)
+      versions.map { |candidate| compare_version_strings(installed, candidate) }
+    end
 
     sig {
       params(installed_version: String, on_self_update: T.nilable(T.proc.params(cask: Cask, installed: Cask).void))
@@ -31,10 +50,8 @@ module Cask
       end
       return false if installed_cask.nil? || !installed_cask.artifacts.one?(Artifact::App)
 
-      installed_short_version = installed_cask.bundle_short_version
-      raw_bundle_version = installed_cask.bundle_long_version
-      installed_short_version = nil if AUTO_UPDATES_BAD_BUNDLE_VERSIONS.include?(installed_short_version)
-      raw_bundle_version = nil if AUTO_UPDATES_BAD_BUNDLE_VERSIONS.include?(raw_bundle_version)
+      installed_short_version = usable_bundle_version(installed_cask.bundle_short_version)
+      raw_bundle_version = usable_bundle_version(installed_cask.bundle_long_version)
       bundle_versions = [installed_short_version, raw_bundle_version].compact
       return false if bundle_versions.empty?
 
@@ -57,7 +74,7 @@ module Cask
       tap_short_version = tap_versions.first.to_s.presence || version.to_s
       short_comparison = compare_version_strings(installed_short_version, tap_short_version)
       if tap_builds.present? && short_comparison&.zero?
-        comparisons = tap_builds.map { |build| compare_version_strings(installed_bundle_version, build) }
+        comparisons = compare_bundle_versions(installed_bundle_version, tap_builds)
         return false if comparisons.intersect?([0, 1])
         return true if comparisons.all?(-1)
       end
@@ -82,9 +99,8 @@ module Cask
       # Some apps split a cask version like 2.61-2057 across the short
       # version and bundle version fields.
       if installed_short_version && installed_bundle_version
-        combined_version_comparisons = tap_versions.filter_map do |candidate|
-          compare_version_strings("#{installed_short_version}-#{installed_bundle_version}", candidate.to_s)
-        end
+        combined_version = "#{installed_short_version}-#{installed_bundle_version}"
+        combined_version_comparisons = compare_bundle_versions(combined_version, tap_versions).compact
         return false if combined_version_comparisons.include?(0)
         return false if combined_version_comparisons.present? && combined_version_comparisons.exclude?(-1)
         return false if combined_version_comparisons.empty? &&
@@ -99,21 +115,16 @@ module Cask
         return Version.new(installed_version) < Version.new(tap_short_version)
       end
 
-      build_comparisons = tap_versions.filter_map do |candidate|
-        compare_version_strings(installed_bundle_version, candidate.to_s)
-      end
+      build_comparisons = compare_bundle_versions(installed_bundle_version, tap_versions).compact
       return false if build_comparisons.include?(0)
 
       short_segments = installed_short_version.to_s.split(".")
       tap_segments = tap_short_version.split(".")
       # A single number may identify the build. Prefer a comparable build in that case.
       if build_comparisons.empty? || (short_segments.size > 1 && tap_segments.size > 1)
-        short_segments.zip(tap_segments) do |installed, tap|
-          break unless [installed, tap].all?(/\A\d+\z/)
-
-          comparison = installed.to_i <=> tap.to_i
-          return false if comparison.positive?
-          return build_comparisons.all?(&:negative?) if comparison.negative?
+        case Cask.compare_numeric_prefixes(short_segments, tap_segments)
+        when 1 then return false
+        when -1 then return build_comparisons.all?(&:negative?)
         end
       end
 

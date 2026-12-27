@@ -84,6 +84,19 @@ module Homebrew
       puts JSON.pretty_generate(results)
     end
 
+    sig {
+      params(livecheck: ::Livecheck, reference: T.nilable(::Livecheck))
+        .returns([T.nilable(Regexp), T.nilable(Proc), T.nilable(Symbol)])
+    }
+    def self.matching_options(livecheck, reference)
+      [
+        livecheck.regex || reference&.regex,
+        livecheck.strategy_block || reference&.strategy_block,
+        livecheck.strategy || reference&.strategy,
+      ]
+    end
+    private_class_method :matching_options
+
     sig { params(strategy_class: T::Class[Strategic]).returns(String) }
     def self.livecheck_strategy_names(strategy_class)
       @livecheck_strategy_names ||= T.let({}, T.nilable(T::Hash[T::Class[Strategic], String]))

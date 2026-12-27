@@ -985,6 +985,59 @@ module RuboCop
             problem "Use `ENV` instead of invoking `#{match[1]}` to modify the environment"
           end
 
+          audit_deprecated_usage(body_node)
+
+          fileutils_methods = Regexp.new(
+            FileUtils.singleton_methods(false)
+                     .map { |m| "(?-mix:^#{Regexp.escape(m)}$)" }
+                     .join("|"),
+          )
+          system_calls.each do |method|
+            next unless (match = regex_match_group(parameters(method).fetch(0), fileutils_methods))
+
+            problem "Use the `#{match}` Ruby method instead of `#{method.source}`"
+          end
+        end
+
+        sig { params(param: RuboCop::AST::Node).void }
+        def audit_compiler(param)
+          if (match = regex_match_group(param, %r{^(?:/usr/bin/)?(gcc|clang|cc|c[89]9)(?:\s|$)}))
+            problem "Use `\#{ENV.cc}` instead of hard-coding `#{match[1]}`"
+          elsif (match = regex_match_group(param, %r{^(?:/usr/bin/)?((?:g|clang|c)\+\+)(?:\s|$)}))
+            problem "Use `\#{ENV.cxx}` instead of hard-coding `#{match[1]}`"
+          end
+        end
+
+        sig { params(node: T.nilable(RuboCop::AST::Node)).returns(T::Boolean) }
+        def modifier?(node)
+          node.is_a?(RuboCop::AST::IfNode) && node.modifier_form?
+        end
+
+        def_node_search :conditional_dependencies, <<~EOS
+          {$(if (send (send nil? :build) ${:include? :with? :without?} $(str _))
+              (send nil? :depends_on $({str sym} _)) nil?)
+
+           $(if (send (send nil? :build) ${:include? :with? :without?} $(str _)) nil?
+              (send nil? :depends_on $({str sym} _)))}
+        EOS
+
+        def_node_matcher :hash_dep, <<~EOS
+          (hash (pair $(str _) $_))
+        EOS
+
+        def_node_matcher :destructure_hash, <<~EOS
+          (hash (pair $(str _) $(sym _)))
+        EOS
+
+        def_node_search :formula_path_strings, <<~EOS
+          {(dstr (begin (send nil? %1)) $(str _ ))
+           (dstr _ (begin (send nil? %1)) $(str _ ))}
+        EOS
+
+        private
+
+        sig { params(body_node: RuboCop::AST::Node).void }
+        def audit_deprecated_usage(body_node)
           find_every_method_call_by_name(body_node, :depends_on).each do |method|
             param = parameters(method).fetch(0)
             hash_dep(param) do |dep, option|
@@ -1086,53 +1139,7 @@ module RuboCop
 
             problem "`Dir([\"#{string_content(path)}\"])` is unnecessary; just use `#{match[0]}`"
           end
-
-          fileutils_methods = Regexp.new(
-            FileUtils.singleton_methods(false)
-                     .map { |m| "(?-mix:^#{Regexp.escape(m)}$)" }
-                     .join("|"),
-          )
-          system_calls.each do |method|
-            next unless (match = regex_match_group(parameters(method).fetch(0), fileutils_methods))
-
-            problem "Use the `#{match}` Ruby method instead of `#{method.source}`"
-          end
         end
-
-        sig { params(param: RuboCop::AST::Node).void }
-        def audit_compiler(param)
-          if (match = regex_match_group(param, %r{^(?:/usr/bin/)?(gcc|clang|cc|c[89]9)(?:\s|$)}))
-            problem "Use `\#{ENV.cc}` instead of hard-coding `#{match[1]}`"
-          elsif (match = regex_match_group(param, %r{^(?:/usr/bin/)?((?:g|clang|c)\+\+)(?:\s|$)}))
-            problem "Use `\#{ENV.cxx}` instead of hard-coding `#{match[1]}`"
-          end
-        end
-
-        sig { params(node: T.nilable(RuboCop::AST::Node)).returns(T::Boolean) }
-        def modifier?(node)
-          node.is_a?(RuboCop::AST::IfNode) && node.modifier_form?
-        end
-
-        def_node_search :conditional_dependencies, <<~EOS
-          {$(if (send (send nil? :build) ${:include? :with? :without?} $(str _))
-              (send nil? :depends_on $({str sym} _)) nil?)
-
-           $(if (send (send nil? :build) ${:include? :with? :without?} $(str _)) nil?
-              (send nil? :depends_on $({str sym} _)))}
-        EOS
-
-        def_node_matcher :hash_dep, <<~EOS
-          (hash (pair $(str _) $_))
-        EOS
-
-        def_node_matcher :destructure_hash, <<~EOS
-          (hash (pair $(str _) $(sym _)))
-        EOS
-
-        def_node_search :formula_path_strings, <<~EOS
-          {(dstr (begin (send nil? %1)) $(str _ ))
-           (dstr _ (begin (send nil? %1)) $(str _ ))}
-        EOS
       end
     end
   end

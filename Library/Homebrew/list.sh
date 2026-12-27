@@ -265,8 +265,7 @@ homebrew-list()
       echo "${cask_output}"
     fi
 
-    # Keep in sync with Homebrew::Cmd::List#warn_about_broken_caskroom_symlinks
-    # in Library/Homebrew/cmd/list.rb.
+    # Keep in sync with Homebrew::Cmd::List#run in Library/Homebrew/cmd/list.rb.
     local broken_cask_symlinks=()
     local cask_path
     for cask_path in "${HOMEBREW_CASKROOM}"/*
@@ -286,7 +285,7 @@ homebrew-list()
   fi
 }
 
-# Keep in sync with Homebrew::Cmd::List#filtered_list in Library/Homebrew/cmd/list.rb.
+# Keep in sync with Homebrew::Cmd::List#list_formulae in Library/Homebrew/cmd/list.rb.
 # Casks, aliases, renamed formulae and names without a rack return 1 so Ruby handles them.
 homebrew-list-formula-versions()
 {

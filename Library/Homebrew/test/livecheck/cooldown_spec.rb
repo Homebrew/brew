@@ -72,6 +72,36 @@ RSpec.describe Homebrew::Livecheck, :cask, :no_api do
     end
   end
 
+  it "ignores yanked PyPI files and files with a different suffix" do
+    files = [
+      { url: "foo.tar.gz", yanked: true },
+      { url: "foo.zip" },
+      { url: "foo.tar.gz", upload_time_iso_8601: "2026-04-01" },
+    ]
+    content = { info: { version: "1.0" }, releases: { "1.0" => files } }.to_json
+
+    expect(described_class.pypi_releases(content, ".tar.gz", current: "0.9", latest: "1.0"))
+      .to eq([[["1.0", "2026-04-01", nil]], "1.0"])
+  end
+
+  it "keeps only Crate releases whose extracted version survived filtering" do
+    release = ["v1.0", "2026-04-01", "1.0"]
+    data = { releases: [release, ["v1.1-beta", "2026-04-02", "1.1-beta"]] }
+
+    expect(described_class.registry_metadata("Crate", data, { "1.0" => Version.new("1.0") }))
+      .to eq({ releases: [release] })
+  end
+
+  it "checks only RubyGems releases for the requested platform" do
+    releases = [
+      { number: "1.0", platform: "ruby", created_at: "2026-04-01" },
+      { number: "1.1", platform: "java", created_at: "2026-04-02" },
+    ]
+
+    expect(described_class.rubygems_releases(releases.to_json, "java", current: "1.0"))
+      .to eq([["1.1", "2026-04-02", nil]])
+  end
+
   describe ".bump_versions" do
     {
       crate:     ["https://static.crates.io/crates/example/example-1.2.3.crate", "1.2.5-rc.1"],

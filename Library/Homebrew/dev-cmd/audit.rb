@@ -136,8 +136,9 @@ module Homebrew
         tap_name = args.tap
         strict = new_formula || args.strict?
         online = new_formula || args.online?
-        skip_style = args.skip_style? || args.no_named? || tap_name.present?
-        no_named_args = args.changed? || (tap_name.blank? && (args.installed? || args.no_named?)) || false
+        tap_audit = tap_name.present?
+        skip_style = args.skip_style? || args.no_named? || tap_audit
+        no_named_args = args.changed? || ((args.installed? || args.no_named?) && !tap_audit)
 
         gem_groups = ["audit", "ast"]
         gem_groups << "style" unless skip_style
@@ -160,11 +161,8 @@ module Homebrew
         end
 
         # Run tap audits first
-        named_arg_taps = [*audit_formulae, *audit_casks].map(&:tap).uniq if !tap_name && !no_named_args
-        tap_problems = Tap.installed.each_with_object({}) do |tap, problems|
-          next if tap_name && tap != tap_name
-          next if named_arg_taps&.exclude?(tap)
-
+        named_packages = [*audit_formulae, *audit_casks] if !tap_name && !no_named_args
+        tap_problems = taps_to_audit(named_packages).each_with_object({}) do |tap, problems|
           errors = TapAuditor.new(tap, strict: args.strict?).tap(&:audit).problems
           problems[[tap.name, tap.path]] = errors if errors.any?
         end
@@ -203,7 +201,7 @@ module Homebrew
                   only:                only_cops ? ["style"] : args.only,
                   except:              args.except,
                   style_offenses:      style_offenses&.for_path(path),
-                  tap_audit: tap_name.present?,
+                  tap_audit:,
                   spdx_license_data:,
                   spdx_exception_data:,
                 ).tap(&:audit)
@@ -224,9 +222,7 @@ module Homebrew
           problems[[cask.full_name, cask.sourcefile_path]] = errors if errors.any?
         end
 
-        print_problems(tap_problems)
-        print_problems(formula_problems)
-        print_problems(cask_problems)
+        [tap_problems, formula_problems, cask_problems].each { |problems| print_problems(problems) }
 
         problem_groups = { formula: formula_problems, cask: cask_problems, tap: tap_problems }
 
@@ -261,6 +257,18 @@ module Homebrew
             )
             puts annotation if annotation.relevant?
           end
+        end
+      end
+
+      # Only audit the taps containing the requested packages for a named audit.
+      sig { params(packages: T.nilable(T::Array[T.any(Formula, Cask::Cask)])).returns(T::Array[Tap]) }
+      def taps_to_audit(packages)
+        if (tap_name = args.tap)
+          Tap.installed.select { |tap| tap == tap_name }
+        elsif packages
+          Tap.installed & packages.filter_map(&:tap)
+        else
+          Tap.installed
         end
       end
 

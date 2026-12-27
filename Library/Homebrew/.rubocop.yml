@@ -111,7 +111,7 @@ Metrics:
     - "test/support/fixtures/**/*"
 
 Metrics/AbcSize:
-  Max: 195
+  Max: 170
 
 # Keep blocks at 25 lines, close to the method target despite a median
 # override of 50. The DSL exceptions cover declarations and shared setup.
@@ -139,10 +139,10 @@ Metrics/CollectionLiteralLength:
   Max: 100
 
 Metrics/CyclomaticComplexity:
-  Max: 75
+  Max: 50
 
 Metrics/MethodLength:
-  Max: 140
+  Max: 100
   CountAsOne: [array, hash, heredoc]
 
 Metrics/ModuleLength:
@@ -154,7 +154,7 @@ Metrics/ParameterLists:
   CountKeywordArgs: false
 
 Metrics/PerceivedComplexity:
-  Max: 80
+  Max: 50
 
 Naming/InclusiveLanguage:
   Enabled: true

@@ -38,6 +38,29 @@ module Homebrew
 
         installation_status
       end
+
+      private
+
+      sig { params(formula: Formula, build: T::Boolean).returns(T.nilable(String)) }
+      def dependent_summary(formula, build:)
+        names = self.class.installed_dependent_names(formula.possible_names, build:)
+        return if names.empty?
+
+        type = build ? "Build dependents" : "Dependents"
+        if args.verbose?
+          "#{type} (#{names.count}): #{names.join(", ")}"
+        else
+          "#{type}: #{names.count}"
+        end
+      end
+
+      sig { params(kegs: T::Array[Keg], newest_first: T::Boolean).returns(T::Array[Keg]) }
+      def ordered_kegs(kegs, newest_first: false)
+        heads, versioned = kegs.partition { |keg| keg.version.head? }
+        versioned.sort_by!(&:scheme_and_version)
+        versioned.reverse! if newest_first
+        heads.sort_by! { |keg| -keg.tab.time.to_i } + versioned
+      end
     end
   end
 end

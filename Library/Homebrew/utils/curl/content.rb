@@ -17,7 +17,8 @@ module Utils
       secure_url = url.sub(/\Ahttp:/, "https:")
       secure_details = T.let(nil, T.nilable(T::Hash[Symbol, T.untyped]))
       hash_needed = T.let(false, T::Boolean)
-      if url != secure_url
+      secure = url == secure_url
+      unless secure
         user_agents.each do |user_agent|
           secure_details = begin
             curl_http_content_headers_and_checksum(secure_url, specs:, hash_needed: true, use_homebrew_curl:,
@@ -37,8 +38,7 @@ module Utils
       details = T.let({}, T::Hash[Symbol, T.untyped])
       attempts = 0
       # The body is only read to compare an HTTP URL with its HTTPS counterpart.
-      head_only = T.let(false, T::Boolean)
-      head_only = true if url == secure_url
+      head_only = T.let(secure, T::Boolean)
       user_agents.each do |user_agent|
         loop do
           details = curl_http_content_headers_and_checksum(
@@ -64,8 +64,7 @@ module Utils
             next
           end
 
-          # Retry on network issues
-          break if details[:exit_status] != 52 && details[:exit_status] != 56
+          break unless CURL_RETRYABLE_EXIT_CODES.include?(details[:exit_status])
 
           attempts += 1
           break if attempts >= Homebrew::EnvConfig.curl_retries.to_i
