@@ -263,11 +263,6 @@ module UnpackStrategy
     extract_nestedly(to:, basename:, verbose:)
   end
 
-  private
-
-  sig { abstract.params(unpack_dir: Pathname, basename: Pathname, verbose: T::Boolean).void }
-  def extract_to_dir(unpack_dir, basename:, verbose:); end
-
   # Extract one layer into an empty directory and return the strategy for a lone nested file.
   sig {
     params(to: Pathname, basename: T.nilable(T.any(String, Pathname)), verbose: T::Boolean,
@@ -293,6 +288,11 @@ module UnpackStrategy
     end
     nil
   end
+
+  private
+
+  sig { abstract.params(unpack_dir: Pathname, basename: Pathname, verbose: T::Boolean).void }
+  def extract_to_dir(unpack_dir, basename:, verbose:); end
 end
 
 require "unpack_strategy/air"
