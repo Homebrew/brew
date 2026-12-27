@@ -1648,7 +1648,7 @@ RSpec.describe Homebrew::InstallSteps do
 
     let(:site_packages) { root/"homebrew/lib/python3.9/site-packages" }
     let(:site_packages_cellar) { root/"prefix/lib/python3.9/site-packages" }
-    let(:pip_install_args) { [] }
+    let(:commands) { [] }
     let(:wheels) do
       bundled = root/"prefix/lib/python3.9/ensurepip/_bundled"
       [
@@ -1676,9 +1676,7 @@ RSpec.describe Homebrew::InstallSteps do
       (root/"homebrew/bin").mkpath
       runner = Homebrew::InstallSteps::Runner.new(context: python)
       allow(runner).to receive(:run_command) do |*args|
-        next unless args.include?("--target=#{site_packages}")
-
-        pip_install_args.concat(args)
+        commands << args
         framework_compat = site_packages/"setuptools/_distutils/command/_framework_compat.py"
         framework_compat.dirname.mkpath
         framework_compat.write "    homebrew_prefix = None\n"
@@ -1695,7 +1693,10 @@ RSpec.describe Homebrew::InstallSteps do
 
     it "installs the bundled wheels and configures distutils and setuptools", :aggregate_failures do
       expect(python).to be_loaded_from_api
-      expect(pip_install_args).to include(*wheels)
+      expect(commands).to contain_exactly(
+        start_with(root/"prefix/bin/python3.9", "-I", wheels.fetch(1)/"pip", "install")
+          .and(include("--target=#{site_packages}", *wheels)),
+      )
       expect((root/"prefix/lib/python3.9/distutils/distutils.cfg").read).to eq <<~INI
         [install]
         prefix=#{root}/homebrew

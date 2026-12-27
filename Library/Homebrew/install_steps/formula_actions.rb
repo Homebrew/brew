@@ -229,7 +229,6 @@ module Homebrew
         end
 
         python = context_path("bin")/"python#{version_major_minor}"
-        run_command python, "-Im", "ensurepip"
         bundled = lib_cellar/"ensurepip/_bundled"
         wheels = [
           bundled/"setuptools-*-py3-none-any.whl",
@@ -242,8 +241,10 @@ module Homebrew
           matches.fetch(0)
         end
 
-        run_command python, "-Im", "pip", "install", "-v", "--no-deps", "--no-index", "--upgrade", "--isolated",
-                    "--target=#{site_packages}", *wheels
+        # Run `pip` from its own wheel, as `ensurepip` does, so it is only installed once.
+        pip_wheel = wheels.fetch(1)
+        run_command python, "-I", pip_wheel/"pip", "install", "-v", "--no-deps", "--no-index", "--upgrade",
+                    "--isolated", "--target=#{site_packages}", *wheels
         FileUtils.mv (site_packages/"bin").children, context_path("bin")
         (site_packages/"bin").rmdir
         FileUtils.rm_r context_path("bin").glob("pip{,3}"), force: true
