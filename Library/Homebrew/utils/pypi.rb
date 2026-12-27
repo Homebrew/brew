@@ -210,4 +210,17 @@ module PyPI
 
     blocks
   end
+
+  # Point a resource block at a new archive while keeping its patches, comments and other stanzas.
+  # Returns `nil` if the block would still describe the previous archive.
+  sig { params(name: String, block: String, url: String, checksum: String).returns(T.nilable(String)) }
+  def self.update_resource_block(name, block, url:, checksum:)
+    formula_ast = Utils::AST::FormulaAST.new("class Foo < Formula\n  #{block}\nend")
+    return unless [:url, :sha256].all? { |stanza| formula_ast.resource_stanza?(name, stanza) }
+    return if [:mirror, :version].any? { |stanza| formula_ast.resource_stanza?(name, stanza) }
+
+    formula_ast.replace_resource_stanza_value(name, :url, url)
+    formula_ast.replace_resource_stanza_value(name, :sha256, checksum)
+    resource_blocks_from_formula(formula_ast.process)[name]
+  end
 end
