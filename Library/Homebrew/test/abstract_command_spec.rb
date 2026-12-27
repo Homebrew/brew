@@ -46,17 +46,12 @@ RSpec.describe Homebrew::AbstractCommand do
         require "dev-cmd/formula"
         expect(Homebrew::DevCmd::FormulaCmd.command_name).to eq("formula")
       end
-    end
 
-    describe "command names with an overridden command name" do
-      let(:tac) do
-        Class.new(Homebrew::AbstractCommand) do
+      it "looks up an overridden command name" do
+        tac = Class.new(Homebrew::AbstractCommand) do
           def self.command_name = "t-a-c"
           def run; end
         end
-      end
-
-      it "finds the command" do
         stub_const("Tac", tac)
 
         expect(described_class.command("t-a-c")).to be(Tac)

@@ -35,23 +35,18 @@ RSpec.describe Cask::Uninstall, :cask do
       end.not_to raise_error
     end
 
-    context "with a pinned Cask" do
-      let(:caffeine) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
+    it "does not uninstall a pinned Cask", :aggregate_failures do
+      caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
+      InstallHelper.stub_cask_installation(caffeine)
+      caffeine.pin
 
-      before do
-        InstallHelper.stub_cask_installation(caffeine)
-        caffeine.pin
-      end
+      expect(Cask::Installer).not_to receive(:new)
+      expect do
+        described_class.uninstall_casks(caffeine)
+      end.to output(/local-caffeine is pinned\. You must unpin it to uninstall\./).to_stderr
 
-      after { caffeine.unpin }
-
-      it "keeps it pinned and skips the installer", :aggregate_failures do
-        expect(Cask::Installer).not_to receive(:new)
-        expect do
-          described_class.uninstall_casks(caffeine)
-        end.to output(/local-caffeine is pinned\. You must unpin it to uninstall\./).to_stderr
-        expect(caffeine).to be_pinned
-      end
+      expect(caffeine).to be_pinned
+      caffeine.unpin
     end
 
     it "does not unpin a Cask during a forced dry run" do
@@ -155,16 +150,13 @@ RSpec.describe Cask::Uninstall, :cask do
         end
       end
 
-      it "uninstalls the most recent version first", :aggregate_failures do
+      it "uninstalls one version at a time", :aggregate_failures do
         described_class.uninstall_casks(Cask::Cask.new("versioned-cask"))
 
         expect(caskroom_path.join(first_installed_version)).to exist
         expect(caskroom_path.join(last_installed_version)).not_to exist
         expect(caskroom_path).to exist
-      end
 
-      it "removes the Caskroom directory after the last uninstall", :aggregate_failures do
-        described_class.uninstall_casks(Cask::Cask.new("versioned-cask"))
         described_class.uninstall_casks(Cask::Cask.new("versioned-cask"))
 
         expect(caskroom_path.join(first_installed_version)).not_to exist

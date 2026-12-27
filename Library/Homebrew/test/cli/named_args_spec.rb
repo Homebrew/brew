@@ -595,15 +595,13 @@ RSpec.describe Homebrew::CLI::NamedArgs do
     end
 
     context "when without_api: true" do
-      before do
+      it "returns a bare path for an API-known formula when the tap is not installed" do
         allow(CoreTap.instance).to receive(:installed?).and_return(false)
 
         require "api"
         allow(Homebrew::API).to receive(:formula_names).and_return(["foo"])
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return("foo" => {})
-      end
 
-      it "returns a bare path for an API-known formula when the tap is not installed" do
         named_args = described_class.new("foo", without_api: true)
         paths = named_args.to_paths
 

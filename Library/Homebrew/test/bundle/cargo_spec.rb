@@ -146,52 +146,37 @@ RSpec.describe Homebrew::Bundle::Cargo do
         .to raise_error(RuntimeError, /Invalid Cargo version/)
     end
 
-    context "when the crate version is unchanged" do
-      before do
-        ENV["GIT_TERMINAL_PROMPT"] = "1"
-        stub_cargo_list("example-tool v1.0.0 (https://example.com/tool?branch=next#12345678):\n")
-        allow(SystemCommand).to receive(:run!)
-          .with("git", args: ["ls-remote", "--exit-code", "https://example.com/tool", "refs/heads/next"],
-                       env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false)
-          .and_return(instance_double(SystemCommand::Result, stdout: "abcdef1234567890\trefs/heads/next\n"))
-      end
-
-      it "checks Git branches even" do
-        expect(described_class.package_outdated?("example-tool", source: "https://example.com/tool?branch=next"))
-          .to be(true)
-      end
+    it "checks Git branches even when the crate version is unchanged" do
+      ENV["GIT_TERMINAL_PROMPT"] = "1"
+      stub_cargo_list("example-tool v1.0.0 (https://example.com/tool?branch=next#12345678):\n")
+      allow(SystemCommand).to receive(:run!)
+        .with("git", args: ["ls-remote", "--exit-code", "https://example.com/tool", "refs/heads/next"],
+                     env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false)
+        .and_return(instance_double(SystemCommand::Result, stdout: "abcdef1234567890\trefs/heads/next\n"))
+      expect(described_class.package_outdated?("example-tool", source: "https://example.com/tool?branch=next"))
+        .to be(true)
     end
 
-    context "with a symbolic Git revision" do
-      before do
-        stub_cargo_list("example-tool v1.0.0 (https://example.com/tool?rev=next#12345678):\n")
-        allow(SystemCommand).to receive(:run!)
-          .with("git", args: ["ls-remote", "--exit-code", "https://example.com/tool",
-                              "next", "refs/heads/next", "refs/tags/next", "refs/tags/next^{}"],
-                       env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false)
-          .and_return(instance_double(SystemCommand::Result, stdout: "abcdef1234567890\trefs/heads/next\n"))
-      end
-
-      it "checks the revision" do
-        expect(described_class.package_outdated?("example-tool", source: "https://example.com/tool?rev=next"))
-          .to be(true)
-      end
+    it "checks symbolic Git revisions" do
+      stub_cargo_list("example-tool v1.0.0 (https://example.com/tool?rev=next#12345678):\n")
+      allow(SystemCommand).to receive(:run!)
+        .with("git", args: ["ls-remote", "--exit-code", "https://example.com/tool",
+                            "next", "refs/heads/next", "refs/tags/next", "refs/tags/next^{}"],
+                     env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false)
+        .and_return(instance_double(SystemCommand::Result, stdout: "abcdef1234567890\trefs/heads/next\n"))
+      expect(described_class.package_outdated?("example-tool", source: "https://example.com/tool?rev=next"))
+        .to be(true)
     end
 
-    context "with an annotated tag" do
-      before do
-        stub_cargo_list("example-tool v1.0.0 (https://example.com/tool?tag=v1#12345678):\n")
-        allow(SystemCommand).to receive(:run!)
-          .with("git", args: ["ls-remote", "--exit-code", "https://example.com/tool", "refs/tags/v1",
-                              "refs/tags/v1^{}"], env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false)
-          .and_return(instance_double(SystemCommand::Result,
-                                      stdout: "abcdef1234567890\trefs/tags/v1\n1234567890abcdef\trefs/tags/v1^{}\n"))
-      end
-
-      it "compares its peeled commit" do
-        expect(described_class.package_outdated?("example-tool", source: "https://example.com/tool?tag=v1"))
-          .to be(false)
-      end
+    it "compares annotated tags using their peeled commit" do
+      stub_cargo_list("example-tool v1.0.0 (https://example.com/tool?tag=v1#12345678):\n")
+      allow(SystemCommand).to receive(:run!)
+        .with("git", args: ["ls-remote", "--exit-code", "https://example.com/tool", "refs/tags/v1",
+                            "refs/tags/v1^{}"], env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false)
+        .and_return(instance_double(SystemCommand::Result,
+                                    stdout: "abcdef1234567890\trefs/tags/v1\n1234567890abcdef\trefs/tags/v1^{}\n"))
+      expect(described_class.package_outdated?("example-tool", source: "https://example.com/tool?tag=v1"))
+        .to be(false)
     end
 
     it "checks the default branch when no reference was specified" do
@@ -284,10 +269,15 @@ RSpec.describe Homebrew::Bundle::Cargo do
 
     describe "#installed_and_up_to_date?" do
       it "passes the source through when checking a crate installed from a source", :aggregate_failures do
-        source = "ssh://git@example.com/tools/example-repo.git"
-        expect(described_class).to receive(:package_installed?).with("source-tool", source:).and_return(true)
+        expect(described_class).to receive(:package_installed?)
+          .with("source-tool", source: "ssh://git@example.com/tools/example-repo.git")
+          .and_return(true)
 
-        expect(checker.installed_and_up_to_date?({ name: "source-tool", options: { source: } })).to be(true)
+        expect(
+          checker.installed_and_up_to_date?(
+            { name: "source-tool", options: { source: "ssh://git@example.com/tools/example-repo.git" } },
+          ),
+        ).to be(true)
       end
 
       it "passes a nil source through for a registry crate", :aggregate_failures do
@@ -340,19 +330,19 @@ RSpec.describe Homebrew::Bundle::Cargo do
         allow(described_class).to receive(:package_manager_executable).and_return(Pathname.new("cargo"))
       end
 
-      let(:cargo_list) do
-        <<~EOS
-          third-tool v13.0.0:
-              example-command
-          example-tool v0.24.0 (https://example.com/tools/example-tool#3492d620)
-        EOS
-      end
-
       it "returns package list", :aggregate_failures do
         expect(described_class).to receive(:command_output)
           .with(Pathname("cargo"), args: ["install", "--list"], print_stderr: true) do
-          cargo_list.tap { expect_cargo_environment }
+          expect(ENV.fetch("CARGO_HOME", nil)).to eq("~/.cargo")
+          expect(ENV.fetch("CARGO_INSTALL_ROOT", nil)).to eq("~/.cargo/bin")
+          expect(ENV.fetch("RUSTUP_HOME", nil)).to eq("~/.rustup")
+          <<~EOS
+            third-tool v13.0.0:
+                example-command
+            example-tool v0.24.0 (https://example.com/tools/example-tool#3492d620)
+          EOS
         end
+
         expect(dumper.packages).to eql([
           { name: "third-tool", source: nil },
           { name: "example-tool", source: "https://example.com/tools/example-tool" },

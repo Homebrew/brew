@@ -295,21 +295,17 @@ RSpec.describe Utils::Output do
   end
 
   describe "#pretty_duration" do
-    test_each_hash({
-      1      => "1 second",
-      2.5    => "2 seconds",
-      42     => "42 seconds",
-      240    => "4 minutes",
-      252.45 => "4 minutes 12 seconds",
-      300    => "5 minutes",
-      365    => "6 minutes",
-      3600   => "1 hour",
-      3660   => "1 hour 1 minute",
-      73_085 => "20 hours 18 minutes",
-    }) do |seconds, expected|
-      it "formats #{seconds} seconds" do
-        expect(described_class.pretty_duration(seconds)).to eq(expected)
-      end
+    it "converts seconds to a human-readable string", :aggregate_failures do
+      expect(described_class.pretty_duration(1)).to eq("1 second")
+      expect(described_class.pretty_duration(2.5)).to eq("2 seconds")
+      expect(described_class.pretty_duration(42)).to eq("42 seconds")
+      expect(described_class.pretty_duration(240)).to eq("4 minutes")
+      expect(described_class.pretty_duration(252.45)).to eq("4 minutes 12 seconds")
+      expect(described_class.pretty_duration(300)).to eq("5 minutes")
+      expect(described_class.pretty_duration(365)).to eq("6 minutes")
+      expect(described_class.pretty_duration(3600)).to eq("1 hour")
+      expect(described_class.pretty_duration(3660)).to eq("1 hour 1 minute")
+      expect(described_class.pretty_duration(73_085)).to eq("20 hours 18 minutes")
     end
   end
 

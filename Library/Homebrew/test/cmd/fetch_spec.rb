@@ -67,19 +67,14 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
       expect(downloads).to eq([foo.resource("fixture"), bottle])
     end
 
-    context "when using the API" do
-      before do
-        ENV.delete("HOMEBREW_TEST_GENERIC_OS")
-        allow(foo).to receive(:loaded_from_api?).and_return(true)
-      end
+    it "loads the formula source to find test resources when using the API" do
+      ENV.delete("HOMEBREW_TEST_GENERIC_OS")
+      allow(foo).to receive(:loaded_from_api?).and_return(true)
+      source_foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
+      allow(source_foo).to receive(:loaded_from_api?).and_return(false)
+      expect(Homebrew::API::Formula).to receive(:source_download_formula).with(foo).and_return(source_foo)
 
-      it "loads the formula source to find test resources" do
-        source_foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
-        allow(source_foo).to receive(:loaded_from_api?).and_return(false)
-        expect(Homebrew::API::Formula).to receive(:source_download_formula).with(foo).and_return(source_foo)
-
-        cmd.run
-      end
+      cmd.run
     end
 
     it "runs the build fetch hook when fetching sources" do
@@ -95,20 +90,16 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
     end
 
     test_each(%w[--build-from-source --build-bottle --force-bottle --bottle-tag=arm64_tahoe --deps]) do |flag|
-      context "with #{flag}" do
-        before do
-          cmd = described_class.new(["--test", flag, "foo"])
-          allow(cmd.args.named).to receive_messages(to_formulae: [foo], to_formulae_and_casks: [foo])
-          allow(cmd).to receive(:fetch_bottle?).and_return(false)
-          allow(cmd).to receive(:run_fetch_hook)
-          allow(foo).to receive(:recursive_dependencies).and_return([])
+      it "combines test resource downloads with #{flag}" do
+        cmd = described_class.new(["--test", flag, "foo"])
+        allow(cmd.args.named).to receive_messages(to_formulae: [foo], to_formulae_and_casks: [foo])
+        allow(cmd).to receive(:fetch_bottle?).and_return(false)
+        allow(cmd).to receive(:run_fetch_hook)
+        allow(foo).to receive(:recursive_dependencies).and_return([])
 
-          cmd.run
-        end
+        cmd.run
 
-        it "combines test resource downloads" do
-          expect(downloads).to eq([foo.resource("fixture"), foo.resource, foo.resource("build")])
-        end
+        expect(downloads).to eq([foo.resource("fixture"), foo.resource, foo.resource("build")])
       end
     end
   end
@@ -297,34 +288,30 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
       described_class.new(["--cask", "--all-platforms", cask.token]).cask_downloads(cask)
     end
 
-    context "with multiple queued downloads" do
-      let(:downloads) do
-        cask = Cask::CaskLoader.from_content(<<~RUBY)
-          cask "localised-platforms" do
-            version "1.0"
-            arch arm: "arm", intel: "intel"
-            os macos: "macos", linux: "linux"
-            language "en", default: true do
-              sha256 "#{"0" * 64}"
-              "en"
-            end
-            language "fr" do
-              sha256 "#{"1" * 64}"
-              "fr"
-            end
-            url "https://example.com/\#{os}-\#{arch}-\#{language}.zip"
+    it "keeps each queued download's platform and language values independent" do
+      cask = Cask::CaskLoader.from_content(<<~RUBY)
+        cask "localised-platforms" do
+          version "1.0"
+          arch arm: "arm", intel: "intel"
+          os macos: "macos", linux: "linux"
+          language "en", default: true do
+            sha256 "#{"0" * 64}"
+            "en"
           end
-        RUBY
-        described_class.new(["--cask", "--all-platforms", cask.token]).cask_downloads(cask)
-      end
+          language "fr" do
+            sha256 "#{"1" * 64}"
+            "fr"
+          end
+          url "https://example.com/\#{os}-\#{arch}-\#{language}.zip"
+        end
+      RUBY
+      downloads = described_class.new(["--cask", "--all-platforms", cask.token]).cask_downloads(cask)
 
-      it "keeps platform and language values independent" do
-        expect(downloads.map { |download| [File.basename(download.url.to_s), download.checksum.to_s] })
-          .to match_array(%w[macos linux].product(%w[intel arm], %w[en fr]).map do |os, arch, language|
-            english = language == "en"
-            ["#{os}-#{arch}-#{language}.zip", (english ? "0" : "1") * 64]
-          end)
-      end
+      expect(downloads.map { |download| [File.basename(download.url.to_s), download.checksum.to_s] })
+        .to match_array(%w[macos linux].product(%w[intel arm], %w[en fr]).map do |os, arch, language|
+          english = language == "en"
+          ["#{os}-#{arch}-#{language}.zip", (english ? "0" : "1") * 64]
+        end)
     end
 
     it "fetches platform-specific artifacts with `--all-platforms` flag" do

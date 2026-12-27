@@ -153,76 +153,54 @@ RSpec.describe Homebrew::API::Formula do
       described_class.source_download(f)
     end
 
-    context "when symlink_location is a valid symlink" do
-      before do
-        target = mktmpdir/"testball_target.rb"
-        target.write("content")
-        symlink = mktmpdir/"testball.rb"
-        FileUtils.ln_s(target, symlink)
+    it "skips download when symlink_location is a valid symlink" do
+      target = mktmpdir/"testball_target.rb"
+      target.write("content")
+      symlink = mktmpdir/"testball.rb"
+      FileUtils.ln_s(target, symlink)
 
-        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
-      end
+      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
+      expect_any_instance_of(Homebrew::API::SourceDownload).not_to receive(:fetch)
 
-      it "skips download" do
-        expect_any_instance_of(Homebrew::API::SourceDownload).not_to receive(:fetch)
-
-        described_class.source_download(f)
-      end
+      described_class.source_download(f)
     end
 
-    context "with a cached source file" do
-      let(:symlink) { mktmpdir/"testball.rb" }
+    it "verifies a cached source file before trusting its symlink", :aggregate_failures do
+      target = mktmpdir/"testball_target.rb"
+      target.write("mismatched")
+      symlink = mktmpdir/"testball.rb"
+      FileUtils.ln_s(target, symlink)
+      allow(f).to receive(:ruby_source_checksum)
+        .and_return(Checksum.new(Digest::SHA256.hexdigest("valid")))
+      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
 
-      before do
-        target = mktmpdir/"testball_target.rb"
-        target.write("mismatched")
-
-        FileUtils.ln_s(target, symlink)
-        allow(f).to receive(:ruby_source_checksum).and_return(Checksum.new(Digest::SHA256.hexdigest("valid")))
-        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
-      end
-
-      it "verifies the file before trusting its symlink", :aggregate_failures do
-        expect { described_class.source_download(f) }.to raise_error(ChecksumMismatchError)
-        expect(symlink).not_to exist
-      end
+      expect { described_class.source_download(f) }.to raise_error(ChecksumMismatchError)
+      expect(symlink).not_to exist
     end
 
-    context "when a freshly downloaded file fails verification" do
-      before do
-        missing = mktmpdir/"testball.rb"
-        checksum = Checksum.new(Digest::SHA256.hexdigest("valid"))
-        allow(f).to receive(:ruby_source_checksum).and_return(checksum)
-        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(missing)
-        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:fetch)
-          .and_raise(ChecksumMismatchError.new(missing, checksum, Checksum.new(Digest::SHA256.hexdigest("bad"))))
-      end
+    it "removes a freshly downloaded source file that fails verification", :aggregate_failures do
+      missing = mktmpdir/"testball.rb"
+      checksum = Checksum.new(Digest::SHA256.hexdigest("valid"))
+      allow(f).to receive(:ruby_source_checksum).and_return(checksum)
+      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(missing)
+      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:fetch)
+        .and_raise(ChecksumMismatchError.new(missing, checksum, Checksum.new(Digest::SHA256.hexdigest("bad"))))
+      expect_any_instance_of(Homebrew::API::SourceDownload).to receive(:clear_cache)
 
-      it "removes the source file", :aggregate_failures do
-        expect_any_instance_of(Homebrew::API::SourceDownload).to receive(:clear_cache)
-
-        expect { described_class.source_download(f) }.to raise_error(ChecksumMismatchError)
-      end
+      expect { described_class.source_download(f) }.to raise_error(ChecksumMismatchError)
     end
 
-    context "with a cached source file that matches its checksum" do
-      let(:symlink) { mktmpdir/"testball.rb" }
+    it "reuses a cached source file that matches its checksum", :aggregate_failures do
+      content = "valid"
+      target = mktmpdir/"testball_target.rb"
+      target.write(content)
+      symlink = mktmpdir/"testball.rb"
+      FileUtils.ln_s(target, symlink)
+      allow(f).to receive(:ruby_source_checksum).and_return(Checksum.new(Digest::SHA256.hexdigest(content)))
+      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
+      expect_any_instance_of(Homebrew::API::SourceDownload).not_to receive(:fetch)
 
-      before do
-        content = "valid"
-        target = mktmpdir/"testball_target.rb"
-        target.write(content)
-
-        FileUtils.ln_s(target, symlink)
-        allow(f).to receive(:ruby_source_checksum).and_return(Checksum.new(Digest::SHA256.hexdigest(content)))
-        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
-      end
-
-      it "reuses the file", :aggregate_failures do
-        expect_any_instance_of(Homebrew::API::SourceDownload).not_to receive(:fetch)
-
-        expect(described_class.source_download(f).symlink_location).to eq(symlink)
-      end
+      expect(described_class.source_download(f).symlink_location).to eq(symlink)
     end
   end
 

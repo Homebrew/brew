@@ -193,10 +193,8 @@ RSpec.describe Commands do
   end
 
   describe "::rebuild_commands_completion_list" do
-    describe ".internal_commands_aliases" do
-      let(:cache) { mktmpdir }
-
-      it "omits internal command aliases from the cached command list" do
+    it "omits internal command aliases from the cached command list" do
+      mktmpdir do |cache|
         stub_const("HOMEBREW_CACHE", cache)
         allow(described_class).to receive(:external_commands).and_return(["external"])
 
@@ -207,16 +205,12 @@ RSpec.describe Commands do
       end
     end
 
-    context "with a cached command list" do
-      let(:cache) { mktmpdir }
-
-      before do
+    it "omits commands hidden from the manpage from the cached command list" do
+      mktmpdir do |cache|
         stub_const("HOMEBREW_CACHE", cache)
         allow(described_class).to receive(:external_commands).and_return(["external"])
         (cmd_path/"rbcmd.rb").write("hide_from_man_page!\n")
-      end
 
-      it "omits commands hidden from the manpage" do
         described_class.rebuild_commands_completion_list
 
         commands = (cache/"all_commands_list.txt").read.lines(chomp: true)

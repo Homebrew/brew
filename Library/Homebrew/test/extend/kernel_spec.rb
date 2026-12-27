@@ -40,7 +40,9 @@ RSpec.describe Kernel do
     end
 
     it "restores ENV after the block", :aggregate_failures do
-      with_env(PATH: "/bin") { expect(ENV.fetch("PATH", nil)).to eq("/bin") }
+      with_env(PATH: "/bin") do
+        expect(ENV.fetch("PATH", nil)).to eq("/bin")
+      end
       path = ENV.fetch("PATH", nil)
       expect(path).not_to be_nil
       expect(path).not_to eq("/bin")
@@ -48,9 +50,14 @@ RSpec.describe Kernel do
 
     it "restores ENV if an exception is raised", :aggregate_failures do
       expect do
-        with_env(PATH: "/bin") { raise StandardError, "boom" }
+        with_env(PATH: "/bin") do
+          raise StandardError, "boom"
+        end
       end.to raise_error(StandardError)
-      expect(ENV.fetch("PATH")).not_to eq("/bin")
+
+      path = ENV.fetch("PATH", nil)
+      expect(path).not_to be_nil
+      expect(path).not_to eq("/bin")
     end
   end
 end

@@ -177,27 +177,21 @@ RSpec.describe Homebrew::Livecheck::Strategy::Git do
   end
 
   describe "::ls_remote_tags" do
-    context "with a remote URL" do
-      let(:command_call) do
-        receive(:system_command)
-          .with(
-            "git",
-            args:         ["ls-remote", "--tags", "--end-of-options", "-u:evil"],
-            env:          { "GIT_TERMINAL_PROMPT" => "0" },
-            print_stdout: false,
-            print_stderr: false,
-            debug:        false,
-            verbose:      false,
-            timeout:      20,
-          )
-          .and_return([nil, nil, nil])
-      end
+    it "terminates options before the URL" do
+      expect(git).to receive(:system_command)
+        .with(
+          "git",
+          args:         ["ls-remote", "--tags", "--end-of-options", "-u:evil"],
+          env:          { "GIT_TERMINAL_PROMPT" => "0" },
+          print_stdout: false,
+          print_stderr: false,
+          debug:        false,
+          verbose:      false,
+          timeout:      20,
+        )
+        .and_return([nil, nil, nil])
 
-      it "terminates options before the URL" do
-        expect(git).to command_call
-
-        git.ls_remote_tags("-u:evil")
-      end
+      git.ls_remote_tags("-u:evil")
     end
 
     it "returns the Git tags for the provided remote URL", :needs_network do

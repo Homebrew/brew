@@ -117,13 +117,13 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
           url "rbenv-1.0"
         }
         ENV["HOMEBREW_RBENV_ROOT"] = rbenv_root.to_s
-
-        allow(described_class).to receive(:exec).with("/usr/bin/true").and_return(0)
-        allow(ENV).to receive(:fetch).with(any_args).and_call_original
-        allow(ENV).to receive(:prepend_path).with(any_args).once.and_call_original
       end
 
       it "prepends the path of the rbenv shims to PATH before running", :aggregate_failures do
+        allow(described_class).to receive(:exec).with("/usr/bin/true").and_return(0)
+        allow(ENV).to receive(:fetch).with(any_args).and_call_original
+        allow(ENV).to receive(:prepend_path).with(any_args).once.and_call_original
+
         expect(ENV).to receive(:fetch).with("HOMEBREW_RBENV_ROOT", "#{Dir.home}/.rbenv").once.and_call_original
         expect(ENV).to receive(:prepend_path).with("PATH", rbenv_root/"shims").once.and_call_original
         described_class.run_external_command("/usr/bin/true")
@@ -210,17 +210,17 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
           T.bind(self, T.class_of(Formula))
           url "gtk+3-3.24.0"
         }
+      end
 
+      it "escapes the formula name when replacing opt paths", :aggregate_failures do
         ENV["PKG_CONFIG_PATH"] = "/opt/homebrew/opt/gtk+3/lib/pkgconfig:/usr/lib/pkgconfig"
         ENV["GTK3_DIR"] = "/opt/homebrew/opt/gtk+3"
         ENV["HOMEBREW_BUNDLE_FORMULA_VERSION_GTKX3"] = "3.24.0"
         allow(described_class).to receive(:which).and_return(Pathname("/usr/bin/bundle"))
         described_class.run_external_command("bundle", "install")
-      end
-
-      it "escapes the formula name when replacing opt paths", :aggregate_failures do
-        expect(ENV.fetch("PKG_CONFIG_PATH"))
-          .to eq("/opt/homebrew/Cellar/gtk+3/3.24.0/lib/pkgconfig:/usr/lib/pkgconfig")
+        expect(ENV.fetch("PKG_CONFIG_PATH")).to eq(
+          "/opt/homebrew/Cellar/gtk+3/3.24.0/lib/pkgconfig:/usr/lib/pkgconfig",
+        )
         expect(ENV.fetch("GTK3_DIR")).to eq("/opt/homebrew/Cellar/gtk+3/3.24.0")
       end
     end

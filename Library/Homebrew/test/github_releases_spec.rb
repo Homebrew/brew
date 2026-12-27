@@ -299,67 +299,59 @@ RSpec.describe GitHubReleases do
       end
     end
 
-    context "with a published release" do
-      before do
-        allow(GitHub).to receive(:get_release).and_return({
-          "id"     => 456,
-          "draft"  => false,
-          "assets" => [{ "id" => 101, "name" => "foo.bottle.tar.gz" }],
-        })
-        allow(GitHub).to receive(:upload_release_asset)
-          .and_raise(GitHub::API::ValidationFailedError.new("Validation Failed", ["already_exists"]))
-        allow(GitHub::API).to receive(:open_rest).and_raise("Published assets must not be deleted")
-      end
-
-      it "does not replace assets" do
-        bottles_hash = {
-          "foo" => {
-            "bottle" => {
-              "root_url" => "https://github.com/homebrew/homebrew-core/releases/download/test",
-              "tags"     => {
-                "arm64" => {
-                  "filename"       => "foo.bottle.tar.gz",
-                  "local_filename" => "foo.bottle.tar.gz",
-                },
+    it "does not replace assets on a published release" do
+      bottles_hash = {
+        "foo" => {
+          "bottle" => {
+            "root_url" => "https://github.com/homebrew/homebrew-core/releases/download/test",
+            "tags"     => {
+              "arm64" => {
+                "filename"       => "foo.bottle.tar.gz",
+                "local_filename" => "foo.bottle.tar.gz",
               },
             },
           },
-        }
-        expect { described_class.new.upload_bottles(bottles_hash) }
-          .to raise_error(GitHub::API::ValidationFailedError, /already_exists/)
-      end
+        },
+      }
+      allow(GitHub).to receive(:get_release).and_return({
+        "id"     => 456,
+        "draft"  => false,
+        "assets" => [{ "id" => 101, "name" => "foo.bottle.tar.gz" }],
+      })
+      allow(GitHub).to receive(:upload_release_asset)
+        .and_raise(GitHub::API::ValidationFailedError.new("Validation Failed", ["already_exists"]))
+      allow(GitHub::API).to receive(:open_rest).and_raise("Published assets must not be deleted")
+
+      expect { described_class.new.upload_bottles(bottles_hash) }
+        .to raise_error(GitHub::API::ValidationFailedError, /already_exists/)
     end
 
-    context "when its replacement file is missing" do
-      before do
-        allow(GitHub).to receive(:get_release).and_raise(GitHub::API::HTTPNotFoundError.new("not found"))
-        allow(GitHub).to receive(:create_or_update_release)
-          .and_raise(GitHub::API::Error.new("tag_name already exists"))
-        allow(GitHub).to receive(:get_draft_release).and_return({
-          "id"     => 456,
-          "draft"  => true,
-          "assets" => [{ "id" => 101, "name" => "foo.bottle.tar.gz" }],
-        })
-        allow(GitHub::API).to receive(:open_rest).and_raise("Draft asset must not be deleted")
-      end
-
-      it "keeps a draft asset" do
-        bottles_hash = {
-          "foo" => {
-            "bottle" => {
-              "root_url" => "https://github.com/homebrew/homebrew-core/releases/download/test",
-              "tags"     => {
-                "arm64" => {
-                  "filename"       => "foo.bottle.tar.gz",
-                  "local_filename" => (mktmpdir/"missing.bottle.tar.gz").to_s,
-                },
+    it "keeps a draft asset when its replacement file is missing" do
+      bottles_hash = {
+        "foo" => {
+          "bottle" => {
+            "root_url" => "https://github.com/homebrew/homebrew-core/releases/download/test",
+            "tags"     => {
+              "arm64" => {
+                "filename"       => "foo.bottle.tar.gz",
+                "local_filename" => (mktmpdir/"missing.bottle.tar.gz").to_s,
               },
             },
           },
-        }
-        expect { described_class.new.upload_bottles(bottles_hash) }
-          .to raise_error(GitHub::API::Error, /not a readable file/)
-      end
+        },
+      }
+      allow(GitHub).to receive(:get_release).and_raise(GitHub::API::HTTPNotFoundError.new("not found"))
+      allow(GitHub).to receive(:create_or_update_release)
+        .and_raise(GitHub::API::Error.new("tag_name already exists"))
+      allow(GitHub).to receive(:get_draft_release).and_return({
+        "id"     => 456,
+        "draft"  => true,
+        "assets" => [{ "id" => 101, "name" => "foo.bottle.tar.gz" }],
+      })
+      allow(GitHub::API).to receive(:open_rest).and_raise("Draft asset must not be deleted")
+
+      expect { described_class.new.upload_bottles(bottles_hash) }
+        .to raise_error(GitHub::API::Error, /not a readable file/)
     end
   end
 end

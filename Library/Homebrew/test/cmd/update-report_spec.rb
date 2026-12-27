@@ -441,19 +441,11 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
   end
 
   context "with installed Ruby and internal JSON cask metadata" do
-    subject(:caskroom) { mktmpdir/"Caskroom" }
-
+    let(:caskroom) { mktmpdir/"Caskroom" }
     let(:rb_caskfile) { cask_metadata(caskroom, "local-caffeine", "rb") }
-
     let(:uninstall_flight_caskfile) { cask_metadata(caskroom, "with-uninstall-preflight", "rb") }
-
     let(:receiptless_caskfile) { cask_metadata(caskroom, "receiptless-cask", "rb") }
-
     let(:internal_json_caskfile) { cask_metadata(caskroom, "api-cask", "internal.json") }
-
-    def json_caskfile = rb_caskfile.sub_ext(".json")
-
-    def receiptless_json_caskfile = receiptless_caskfile.sub_ext(".json")
 
     before do
       write_test_file(rb_caskfile, <<~RUBY)
@@ -513,13 +505,11 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
       allow(Homebrew::EnvConfig).to receive_messages(developer?: false, disable_load_formula?: true,
                                                      no_install_from_api?: true)
-
-      json_caskfile
-
-      receiptless_json_caskfile
     end
 
     it "migrates supported Caskroom Ruby and internal JSON metadata to JSON for all users" do
+      json_caskfile = rb_caskfile.sub_ext(".json")
+      receiptless_json_caskfile = receiptless_caskfile.sub_ext(".json")
       api_caskfile = internal_json_caskfile.dirname/"api-cask.json"
       run_quiet_update_report
 
@@ -1361,45 +1351,41 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       hub.migrate_cask_renames
     end
 
-    context "with new formulae" do
-      before do
-        allow(hub).to receive(:select_formula_or_cask).with(:A).and_return(["foo", "bar", "baz"])
-        allow(hub).to receive(:installed?).and_return(false)
-        allow(Homebrew::API::Internal).to receive(:formula_hash) do |name|
-          { "foo" => { "desc" => "foobly things" }, "baz" => { "desc" => "baz desc" } }[name]
-        end
-        allow(Homebrew::API).to receive(:fetch_json_api_file).and_raise("unexpected public API lookup")
+    it "dumps new formulae report" do
+      allow(hub).to receive(:select_formula_or_cask).with(:A).and_return(["foo", "bar", "baz"])
+      allow(hub).to receive(:installed?).and_return(false)
+      allow(Homebrew::API::Internal).to receive(:formula_hash) do |name|
+        {
+          "foo" => { "desc" => "foobly things" },
+          "baz" => { "desc" => "baz desc" },
+        }[name]
       end
-
-      it "dumps the new formulae report" do
-        expect { hub.dump }.to output(<<~EOS).to_stdout
-          ==> New Formulae
-          bar
-          baz: baz desc
-          foo: foobly things
-        EOS
-      end
+      allow(Homebrew::API).to receive(:fetch_json_api_file).and_raise("unexpected public API lookup")
+      expect { hub.dump }.to output(<<~EOS).to_stdout
+        ==> New Formulae
+        bar
+        baz: baz desc
+        foo: foobly things
+      EOS
     end
 
-    context "with new casks" do
-      before do
-        allow(hub).to receive(:select_formula_or_cask).with(:AC).and_return(["cask1", "cask2", "foo/tap/cask3"])
-        allow(hub).to receive(:cask_installed?).and_return(false)
-        allow(Homebrew::API::Internal).to receive(:cask_hash) do |token|
-          { "cask1" => { "desc" => "desc1" }, "cask3" => { "desc" => "desc3" } }[token]
-        end
+    it "dumps new casks report" do
+      allow(hub).to receive(:select_formula_or_cask).with(:AC).and_return(["cask1", "cask2", "foo/tap/cask3"])
+      allow(hub).to receive(:cask_installed?).and_return(false)
+      allow(Homebrew::API::Internal).to receive(:cask_hash) do |token|
+        {
+          "cask1" => { "desc" => "desc1" },
+          "cask3" => { "desc" => "desc3" },
+        }[token]
       end
-
-      it "dumps the new casks report" do
-        allow(Homebrew::API).to receive(:fetch_json_api_file).and_raise("unexpected public API lookup")
-        allow(Cask::Caskroom).to receive(:any_casks_installed?).and_return(true)
-        expect { hub.dump }.to output(<<~EOS).to_stdout
-          ==> New Casks
-          cask1: desc1
-          cask2
-          cask3
-        EOS
-      end
+      allow(Homebrew::API).to receive(:fetch_json_api_file).and_raise("unexpected public API lookup")
+      allow(Cask::Caskroom).to receive(:any_casks_installed?).and_return(true)
+      expect { hub.dump }.to output(<<~EOS).to_stdout
+        ==> New Casks
+        cask1: desc1
+        cask2
+        cask3
+      EOS
     end
 
     it "does not dump update details when HOMEBREW_AUTO_UPDATE_QUIET is set during auto-update" do
@@ -1418,30 +1404,25 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       expect { hub.dump }.to output("==> New Formulae\nfoo\n").to_stdout
     end
 
-    context "with deleted installed formulae and casks" do
-      before do
-        allow(hub).to receive(:select_formula_or_cask).with(:D).and_return(["baz", "foo", "bar"])
-        allow(hub).to receive(:installed?).with("baz").and_return(true)
-        allow(hub).to receive(:installed?).with("foo").and_return(true)
-        allow(hub).to receive(:installed?).with("bar").and_return(true)
-        allow(hub).to receive(:select_formula_or_cask).with(:A).and_return([])
-        allow(hub).to receive(:select_formula_or_cask).with(:DC).and_return(["cask2", "cask1"])
-        allow(hub).to receive(:cask_installed?).with("cask1").and_return(true)
-      end
-
-      it "dumps the deletion report" do
-        allow(hub).to receive(:cask_installed?).with("cask2").and_return(true)
-        allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_linux?).and_return(false)
-        expect { hub.dump }.to output(<<~EOS).to_stdout
-          ==> Deleted Installed Formulae
-          bar
-          baz
-          foo
-          ==> Deleted Installed Casks
-          cask1
-          cask2
-        EOS
-      end
+    it "dumps deleted installed formulae and casks report" do
+      allow(hub).to receive(:select_formula_or_cask).with(:D).and_return(["baz", "foo", "bar"])
+      allow(hub).to receive(:installed?).with("baz").and_return(true)
+      allow(hub).to receive(:installed?).with("foo").and_return(true)
+      allow(hub).to receive(:installed?).with("bar").and_return(true)
+      allow(hub).to receive(:select_formula_or_cask).with(:A).and_return([])
+      allow(hub).to receive(:select_formula_or_cask).with(:DC).and_return(["cask2", "cask1"])
+      allow(hub).to receive(:cask_installed?).with("cask1").and_return(true)
+      allow(hub).to receive(:cask_installed?).with("cask2").and_return(true)
+      allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_linux?).and_return(false)
+      expect { hub.dump }.to output(<<~EOS).to_stdout
+        ==> Deleted Installed Formulae
+        bar
+        baz
+        foo
+        ==> Deleted Installed Casks
+        cask1
+        cask2
+      EOS
     end
 
     it "dumps outdated formulae and casks report" do
@@ -1493,19 +1474,15 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       expect { hub.dump }.not_to output.to_stdout
     end
 
-    context "with frozen report arrays" do
-      before do
-        allow(hub).to receive(:select_formula_or_cask).and_call_original
-        first_reporter = instance_double(Reporter, report: { A: ["foo"].freeze })
-        second_reporter = instance_double(Reporter, report: { A: ["bar"] })
+    it "merges frozen report arrays" do
+      allow(hub).to receive(:select_formula_or_cask).and_call_original
+      first_reporter = instance_double(Reporter, report: { A: ["foo"].freeze })
+      second_reporter = instance_double(Reporter, report: { A: ["bar"] })
 
-        hub.add(first_reporter)
-        hub.add(second_reporter)
-      end
+      hub.add(first_reporter)
+      hub.add(second_reporter)
 
-      it "merges the arrays" do
-        expect(hub.select_formula_or_cask(:A)).to eq(%w[foo bar])
-      end
+      expect(hub.select_formula_or_cask(:A)).to eq(%w[foo bar])
     end
   end
 

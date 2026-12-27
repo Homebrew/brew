@@ -29,14 +29,11 @@ RSpec.describe Dependency do
   end
 
   describe "::merge_repeats" do
-    let(:merged) do
+    it "merges duplicate dependencies", :aggregate_failures do
       dep = described_class.new("foo", [:build])
       dep2 = described_class.new("foo", ["bar"])
       dep3 = described_class.new("xyz", ["abc"])
-      described_class.merge_repeats([dep, dep2, dep3])
-    end
-
-    it "merges duplicate dependencies", :aggregate_failures do
+      merged = described_class.merge_repeats([dep, dep2, dep3])
       expect(merged.count).to eq(2)
       expect(merged.first).to be_a described_class
       expect(merged.to_h { |d| [d.name, d.tags] }).to eq("foo" => ["bar"], "xyz" => ["abc"])
@@ -141,16 +138,13 @@ RSpec.describe Dependency do
       expect(loaded).not_to exist
     end
 
-    describe "#to_formula" do
-      before do
+    specify "#to_formula does not load it" do
+      begin
         dependency.to_formula
       rescue FormulaUnavailableError
         nil
       end
-
-      specify "does not load the formula" do
-        expect(loaded).not_to exist
-      end
+      expect(loaded).not_to exist
     end
   end
 

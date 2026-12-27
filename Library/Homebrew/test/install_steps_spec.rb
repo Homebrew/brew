@@ -327,13 +327,11 @@ RSpec.describe Homebrew::InstallSteps do
       end
     end
 
-    let(:types) do
-      %w[link_dir link_children write gdk_pixbuf_query_loaders gtk_update_icon_cache
-         delete_keychain_certificate symlink init_data_dir]
-    end
-
     specify "keeps canonical DSL calls compatible with shipped API values", :aggregate_failures do
-      expect(steps.map { |step| step.fetch("type") }).to eq(types)
+      expect(steps.map { |step| step.fetch("type") }).to eq(
+        %w[link_dir link_children write gdk_pixbuf_query_loaders gtk_update_icon_cache
+           delete_keychain_certificate symlink init_data_dir],
+      )
       expect(steps.fetch(2)).to include("content" => "content", "overwrite" => true)
       expect(steps.fetch(5)).to include("matching_certificate" => { "path" => "certificate" })
       expect(steps.fetch(6)).to include("force" => true, "uninstall" => true)
@@ -1478,8 +1476,6 @@ RSpec.describe Homebrew::InstallSteps do
 
     let(:config_dir) { root/"prefix/etc/clang" }
 
-    let(:macos_version) { MacOSVersion.new("14") }
-
     before do
       require "utils/clang"
 
@@ -1488,19 +1484,22 @@ RSpec.describe Homebrew::InstallSteps do
       config_dir.mkpath
       (config_dir/"arm64-apple-darwin23.cfg").write ""
       (config_dir/"arm64-apple-macosx14.cfg").write ""
+    end
 
-      version = macos_version
+    specify "repairs incomplete Clang system configuration" do
+      macos_version = MacOSVersion.new("14")
       stub_const("MacOS", Module.new do
-        define_singleton_method(:version) { version }
+        define_singleton_method(:version) { macos_version }
       end)
       allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_macos?).and_return(true)
       allow(OS).to receive(:kernel_version).and_return(Version.new("23"))
       allow(Hardware::CPU).to receive(:arch).and_return(:arm64)
-    end
-
-    specify "repairs incomplete Clang system configuration" do
-      expect(Utils::Clang)
-        .to receive(:write_system_config_files).with(config_dir:, macos_version:, kernel_version: "23", arch: :arm64)
+      expect(Utils::Clang).to receive(:write_system_config_files).with(
+        config_dir:,
+        macos_version:,
+        kernel_version: "23",
+        arch:           :arm64,
+      )
 
       Homebrew::InstallSteps::Runner.new(context: clang_context).run(steps)
     end
@@ -1800,36 +1799,26 @@ RSpec.describe Homebrew::InstallSteps do
       end
     end
 
-    context "with gtk4" do
-      before do
-        stub_const("HOMEBREW_PREFIX", root/"homebrew")
-        create_executable HOMEBREW_PREFIX/"opt/gtk4/bin/gtk4-update-icon-cache"
-        allow(Utils::Path).to receive(:formula_any_version_installed?).with("gtk4").and_return(true)
-      end
-
-      it "with gtk4" do
-        runner = Homebrew::InstallSteps::Runner.new(context:)
-        expect(runner).to receive(:run_command)
-          .with(root/"homebrew/opt/gtk4/bin/gtk4-update-icon-cache", "-q", "-t", "-f",
-                HOMEBREW_PREFIX/"share/icons/hicolor").ordered
-        runner.run(steps)
-      end
+    it "with gtk4" do
+      stub_const("HOMEBREW_PREFIX", root/"homebrew")
+      create_executable HOMEBREW_PREFIX/"opt/gtk4/bin/gtk4-update-icon-cache"
+      allow(Utils::Path).to receive(:formula_any_version_installed?).with("gtk4").and_return(true)
+      runner = Homebrew::InstallSteps::Runner.new(context:)
+      expect(runner).to receive(:run_command)
+        .with(root/"homebrew/opt/gtk4/bin/gtk4-update-icon-cache", "-q", "-t", "-f",
+              HOMEBREW_PREFIX/"share/icons/hicolor").ordered
+      runner.run(steps)
     end
 
-    context "with gtk+3" do
-      before do
-        stub_const("HOMEBREW_PREFIX", root/"homebrew")
-        create_executable HOMEBREW_PREFIX/"opt/gtk+3/bin/gtk3-update-icon-cache"
-        allow(Utils::Path).to receive(:formula_any_version_installed?).with("gtk4").and_return(false)
-      end
-
-      it "with gtk+3" do
-        runner = Homebrew::InstallSteps::Runner.new(context:)
-        expect(runner).to receive(:run_command)
-          .with(root/"homebrew/opt/gtk+3/bin/gtk3-update-icon-cache", "-q", "-t", "-f",
-                HOMEBREW_PREFIX/"share/icons/hicolor").ordered
-        runner.run(steps)
-      end
+    it "with gtk+3" do
+      stub_const("HOMEBREW_PREFIX", root/"homebrew")
+      create_executable HOMEBREW_PREFIX/"opt/gtk+3/bin/gtk3-update-icon-cache"
+      allow(Utils::Path).to receive(:formula_any_version_installed?).with("gtk4").and_return(false)
+      runner = Homebrew::InstallSteps::Runner.new(context:)
+      expect(runner).to receive(:run_command)
+        .with(root/"homebrew/opt/gtk+3/bin/gtk3-update-icon-cache", "-q", "-t", "-f",
+              HOMEBREW_PREFIX/"share/icons/hicolor").ordered
+      runner.run(steps)
     end
   end
 

@@ -44,19 +44,16 @@ RSpec.describe DescriptionCacheStore do
   end
 
   describe "#populate_if_empty!" do
-    let!(:test_database) { CacheStoreDatabase.new(:descriptions) }
-
-    before do
+    it "takes core formula descriptions from the API and loads only tap formulae" do
+      database = CacheStoreDatabase.new(:descriptions)
       allow(Homebrew::API::Internal).to receive(:formula_names).and_return(["core"])
       allow(Homebrew::API::Internal).to receive(:formula_hash).with("core").and_return("desc" => "Core desc")
       tap_formula = instance_double(Formula, full_name: "user/tap/f", desc: "Tap desc")
       allow(Formula).to receive(:all).with(core_names: []).and_return([tap_formula])
 
-      described_class.new(test_database).populate_if_empty!
-    end
+      described_class.new(database).populate_if_empty!
 
-    it "takes core formula descriptions from the API and loads only tap formulae" do
-      expect(test_database.select { true }).to eq("core" => "Core desc", "user/tap/f" => "Tap desc")
+      expect(database.select { true }).to eq("core" => "Core desc", "user/tap/f" => "Tap desc")
     end
   end
 
@@ -106,21 +103,16 @@ RSpec.describe DescriptionCacheStore do
       cache_store.update_from_formula_names!([formula_name])
     end
 
-    context "with formula descriptions" do
-      let(:f) do
-        formula do
-          T.bind(self, T.class_of(Formula))
-          url "url-1"
-          desc "desc"
-        end
+    it "sets the formulae descriptions", :aggregate_failures do
+      f = formula do
+        T.bind(self, T.class_of(Formula))
+        url "url-1"
+        desc "desc"
       end
-
-      it "sets the descriptions", :aggregate_failures do
-        expect(Formulary).to receive(:factory).with(f.name).and_return(f)
-        expect(database).to receive(:empty?).and_return(false)
-        expect(database).to receive(:set).with(f.name, f.desc)
-        cache_store.update_from_formula_names!([f.name])
-      end
+      expect(Formulary).to receive(:factory).with(f.name).and_return(f)
+      expect(database).to receive(:empty?).and_return(false)
+      expect(database).to receive(:set).with(f.name, f.desc)
+      cache_store.update_from_formula_names!([f.name])
     end
 
     it "deletes untrusted formulae descriptions", :aggregate_failures do
@@ -150,9 +142,8 @@ RSpec.describe DescriptionCacheStore do
     end
 
     describe "#populate_if_empty!" do
-      let!(:test_database) { CacheStoreDatabase.new(:cask_descriptions) }
-
-      before do
+      it "takes core cask descriptions from the API and loads only localised and tap casks" do
+        database = CacheStoreDatabase.new(:cask_descriptions)
         allow(Homebrew::API::Internal).to receive(:cask_names).and_return(%w[core localised])
         allow(Homebrew::API::Internal).to receive(:cask_hash).with("core")
                                                              .and_return("names" => ["Core"], "desc" => "Core desc")
@@ -163,11 +154,9 @@ RSpec.describe DescriptionCacheStore do
           instance_double(Cask::Cask, full_name: "user/tap/c", name: ["Tap"], desc: "Tap desc"),
         ])
 
-        described_class.new(test_database).populate_if_empty!
-      end
+        described_class.new(database).populate_if_empty!
 
-      it "takes core cask descriptions from the API and loads only localised and tap casks" do
-        expect(test_database.select { true }).to eq(
+        expect(database.select { true }).to eq(
           "core"       => ["Core", "Core desc"],
           "localised"  => ["Localised", nil],
           "user/tap/c" => ["Tap", "Tap desc"],

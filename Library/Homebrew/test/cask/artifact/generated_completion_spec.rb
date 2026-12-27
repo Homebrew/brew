@@ -155,7 +155,8 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
 
         stub_completion_sandbox
 
-        expect { artifact.install_phase }.to output(/Failed to generate bash completions/).to_stderr
+        expect { artifact.install_phase }
+          .to output(/Failed to generate bash completions/).to_stderr
 
         expect(cask.config.zsh_completion/"_foo").to be_a_file
       end

@@ -122,14 +122,11 @@ RSpec.describe "patching", type: :system do
       end
     end
 
-    let(:external_patch) { f.stable.patches.last }
-
-    before do
+    specify "external_patch_dsl_rejects_unverified_cached_download", :aggregate_failures do
+      external_patch = f.stable.patches.last
       external_patch.cached_download.dirname.mkpath
       FileUtils.cp patch_fixture("noop-a"), external_patch.cached_download
-    end
 
-    specify "external_patch_dsl_rejects_unverified_cached_download", :aggregate_failures do
       expect { f.brew(fetch: false) { |formula, _| formula.patch } }.to raise_error(ChecksumMismatchError)
       expect(external_patch.cached_download).not_to exist
     ensure

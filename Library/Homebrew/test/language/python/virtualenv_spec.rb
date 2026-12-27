@@ -6,8 +6,7 @@ require "resource"
 
 RSpec.describe Language::Python::Virtualenv do
   describe "#virtualenv_install_with_resources" do
-    subject(:venv) { instance_double(Language::Python::Virtualenv::Virtualenv) }
-
+    let(:venv) { instance_double(Language::Python::Virtualenv::Virtualenv) }
     let(:f) do
       virtualenv_module = described_class
       formula "foo" do
@@ -46,51 +45,35 @@ RSpec.describe Language::Python::Virtualenv do
 
     before { f.buildpath = Pathname(TEST_TMPDIR) }
 
-    context "with test-only resources" do
-      before do
-        f.resource("fixture", :test) do
-          T.bind(self, Resource)
-          url "https://brew.sh/fixture.tar.gz"
-        end
-        allow(f).to receive(:virtualenv_create).and_return(venv)
-        allow(venv).to receive(:pip_install_and_link)
+    it "does not install test-only resources" do
+      f.resource("fixture", :test) do
+        T.bind(self, Resource)
+        url "https://brew.sh/fixture.tar.gz"
       end
+      allow(f).to receive(:virtualenv_create).and_return(venv)
+      allow(venv).to receive(:pip_install_and_link)
 
-      it "does not install them" do
-        expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
+      expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
 
-        f.virtualenv_install_with_resources(using: "python")
-      end
+      f.virtualenv_install_with_resources(using: "python")
     end
 
-    context "with Python selected explicitly" do
-      let(:create_virtualenv) do
-        receive(:virtualenv_create)
-          .with(f.libexec, "python", { system_site_packages: true, without_pip: true })
-          .and_return(venv)
-      end
-
-      it "installs resources in order", :aggregate_failures do
-        expect(f).to create_virtualenv
-        expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
-        expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
-        f.virtualenv_install_with_resources(using: "python")
-      end
+    it "works with `using: \"python\"` and installs resources in order", :aggregate_failures do
+      expect(f).to receive(:virtualenv_create).with(
+        f.libexec, "python", { system_site_packages: true, without_pip: true }
+      ).and_return(venv)
+      expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
+      f.virtualenv_install_with_resources(using: "python")
     end
 
-    context "with Python 3.12 selected explicitly" do
-      let(:create_virtualenv) do
-        receive(:virtualenv_create)
-          .with(f.libexec, "python3.12", { system_site_packages: true, without_pip: true })
-          .and_return(venv)
-      end
-
-      it "installs resources in order", :aggregate_failures do
-        expect(f).to create_virtualenv
-        expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
-        expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
-        f.virtualenv_install_with_resources(using: "python@3.12")
-      end
+    it "works with `using: \"python@3.12\"` and installs resources in order", :aggregate_failures do
+      expect(f).to receive(:virtualenv_create).with(
+        f.libexec, "python3.12", { system_site_packages: true, without_pip: true }
+      ).and_return(venv)
+      expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
+      f.virtualenv_install_with_resources(using: "python@3.12")
     end
 
     it "skips a `without` resource string and installs remaining resources in order", :aggregate_failures do

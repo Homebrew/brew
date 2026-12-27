@@ -128,20 +128,18 @@ RSpec.describe Homebrew::Cmd::Bundle::RemoveSubcommand do
     end
   end
 
-  context "with a cask description" do
-    let(:brewfile) do
-      path = mktmpdir
-      path/"Brewfile"
-    end
-
-    it "removes the cask and its description comment", :aggregate_failures, :cask, :integration_test do
+  it "removes a cask and its description comment", :aggregate_failures, :cask, :integration_test do
+    mktmpdir do |path|
+      brewfile = path/"Brewfile"
       brewfile.write <<~BREWFILE
         # BitTorrent client
         cask "local-transmission"
       BREWFILE
 
       expect { brew "bundle", "remove", "local-transmission", "--cask", "--file=#{brewfile}" }
-        .to not_to_output.to_stdout.and not_to_output.to_stderr.and be_a_success
+        .to not_to_output.to_stdout
+        .and not_to_output.to_stderr
+        .and be_a_success
       expect(brewfile.read).to eq("\n")
     end
   end

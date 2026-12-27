@@ -2,30 +2,25 @@
 # frozen_string_literal: true
 
 RSpec.describe MachOShim do
-  context "with Sorbet runtime" do
-    let(:command_result) do
-      ruby = <<~RUBY
-        ENV.delete("HOMEBREW_SORBET_RUNTIME")
+  specify "Sorbet runtime loads MachO before Pathname initialisation", :integration_test do
+    ruby = <<~RUBY
+      ENV.delete("HOMEBREW_SORBET_RUNTIME")
 
-        require "os/mac/mach"
-        Pathname.prepend(MachOShim)
-        Pathname.new("test")
+      require "os/mac/mach"
+      Pathname.prepend(MachOShim)
+      Pathname.new("test")
 
-        abort "MachO is not defined" unless Object.const_defined?(:MachO)
-      RUBY
+      abort "MachO is not defined" unless Object.const_defined?(:MachO)
+    RUBY
 
-      Open3.capture3(
-        { "HOMEBREW_SORBET_RUNTIME" => "1" },
-        *HOMEBREW_RUBY_EXEC_ARGS,
-        "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
-        "-rpathname", "-rstandalone/sorbet", "-e", ruby
-      )
-    end
+    _, stderr, status = Open3.capture3(
+      { "HOMEBREW_SORBET_RUNTIME" => "1" },
+      *HOMEBREW_RUBY_EXEC_ARGS,
+      "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
+      "-rpathname", "-rstandalone/sorbet", "-e", ruby
+    )
 
-    specify "loads MachO before Pathname initialisation", :integration_test do
-      _, stderr, status = command_result
-      expect(status).to be_success, stderr
-    end
+    expect(status).to be_success, stderr
   end
 
   sig { params(arch: Symbol, type: T.nilable(Symbol)).returns(RSpec::Matchers::BuiltIn::HaveAttributes) }

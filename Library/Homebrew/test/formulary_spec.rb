@@ -73,20 +73,23 @@ RSpec.describe Formulary do
       RUBY
     end
 
-    let(:urls) do
-      [:arm, :intel].map do |arch|
+    it "reads formula source only once across simulated platforms" do
+      expect(formula_path).to receive(:open).once.and_call_original
+
+      [:arm, :intel].each do |arch|
         Homebrew::SimulateSystem.with(os: :linux, arch:) do
-          described_class.load_formula_from_path(formula_name, formula_path, flags: [], ignore_errors: false).url
+          described_class.load_formula_from_path(formula_name, formula_path, flags: [], ignore_errors: false)
         end
       end
     end
 
-    it "reads formula source only once across simulated platforms" do
-      expect(formula_path).to receive(:open).once.and_call_original
-      urls
-    end
-
     it "evaluates a separate formula class for each platform" do
+      urls = [:arm, :intel].map do |arch|
+        Homebrew::SimulateSystem.with(os: :linux, arch:) do
+          described_class.load_formula_from_path(formula_name, formula_path, flags: [], ignore_errors: false).url
+        end
+      end
+
       expect(urls).to eq(%w[https://example.com/arm-1.0.tar.gz https://example.com/intel-1.0.tar.gz])
     end
 
@@ -99,21 +102,15 @@ RSpec.describe Formulary do
       expect(described_class.formula_contents(formula_path)).to eq(updated_source)
     end
 
-    context "with a non-UTF-8 default internal encoding" do
-      around do |example|
-        original_internal_encoding = Encoding.default_internal
-        example.run
-      ensure
-        Encoding.default_internal = original_internal_encoding
-      end
+    it "preserves source checksums with a non-UTF-8 default internal encoding" do
+      original_internal_encoding = Encoding.default_internal
+      formula_path.write "#{formula_path.read}\n# café\n"
+      Encoding.default_internal = Encoding::ISO_8859_1
 
-      it "preserves source checksums" do
-        formula_path.write "#{formula_path.read}\n# café\n"
-        Encoding.default_internal = Encoding::ISO_8859_1
-
-        expect(described_class.from_path(formula_path).ruby_source_checksum.hexdigest)
-          .to eq(Digest::SHA256.file(formula_path).hexdigest)
-      end
+      expect(described_class.from_path(formula_path).ruby_source_checksum.hexdigest)
+        .to eq(Digest::SHA256.file(formula_path).hexdigest)
+    ensure
+      Encoding.default_internal = original_internal_encoding
     end
   end
 
@@ -464,21 +461,15 @@ RSpec.describe Formulary do
       expect(described_class.from_path(formula_path)).to be_a(Formula)
     end
 
-    describe ".factory" do
-      let(:temp_formula_path) { HOMEBREW_TEMP/formula_path.basename }
-
-      before do
-        ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
-        FileUtils.cp formula_path, HOMEBREW_TEMP
-      end
-
-      it "errors when given a path but paths are disabled" do
-        expect do
-          described_class.factory(temp_formula_path.to_s)
-        ensure
-          temp_formula_path.unlink
-        end.to raise_error(FormulaUnavailableError)
-      end
+    it "errors when given a path but paths are disabled" do
+      ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
+      FileUtils.cp formula_path, HOMEBREW_TEMP
+      temp_formula_path = HOMEBREW_TEMP/formula_path.basename
+      expect do
+        described_class.factory(temp_formula_path.to_s)
+      ensure
+        temp_formula_path.unlink
+      end.to raise_error(FormulaUnavailableError)
     end
 
     it "rejects file URLs" do
@@ -965,8 +956,9 @@ RSpec.describe Formulary do
         formula = api_formula
         expect(formula.declared_deps.count).to eq(6)
         expect(formula.deps.count).to eq(OS.mac? ? 5 : 6)
-        expect(formula.requirements)
-          .to contain_exactly(an_instance_of(XcodeRequirement).and(have_attributes(version: "1.0", tags: [:build])))
+        expect(formula.requirements).to contain_exactly(
+          an_instance_of(XcodeRequirement).and(have_attributes(version: "1.0", tags: [:build])),
+        )
       end
 
       it "loads conflicts and linking instructions", :aggregate_failures do
@@ -1497,16 +1489,13 @@ RSpec.describe Formulary do
         .to eq(Pathname.new("#{HOMEBREW_LIBRARY}/Taps/homebrew/homebrew-core/Formula/#{name}.rb"))
     end
 
-    context "for API-known formulae" do
-      before { ENV.delete("HOMEBREW_NO_INSTALL_FROM_API") }
-
-      it "returns the sharded path directly" do
-        name = "foo-bar"
-        allow(Homebrew::API::Internal).to receive(:formula_hashes_cached?).and_return(true)
-        allow(Homebrew::API).to receive(:formula_name?).with(name).and_return(true)
-        expect(described_class.core_path(name))
-          .to eq(Pathname.new("#{HOMEBREW_LIBRARY}/Taps/homebrew/homebrew-core/Formula/f/#{name}.rb"))
-      end
+    it "returns the sharded path directly for API-known formulae" do
+      ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
+      name = "foo-bar"
+      allow(Homebrew::API::Internal).to receive(:formula_hashes_cached?).and_return(true)
+      allow(Homebrew::API).to receive(:formula_name?).with(name).and_return(true)
+      expect(described_class.core_path(name))
+        .to eq(Pathname.new("#{HOMEBREW_LIBRARY}/Taps/homebrew/homebrew-core/Formula/f/#{name}.rb"))
     end
   end
 

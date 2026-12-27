@@ -154,21 +154,16 @@ RSpec.describe "Executable selection", type: :system do
         expect(select_tool(tool).stdout).to eq(brewed_tool.to_s)
       end
 
-      context "when explicitly invalidated" do
-        before do
-          require "utils/tool"
+      it "rechecks after explicit invalidation" do
+        require "utils/tool"
 
-          select_tool(tool)
-          stub_const("HOMEBREW_CACHE", test_root/"cache")
-          Utils::Tool.invalidate_cache(tool.to_sym)
-        end
+        select_tool(tool)
+        stub_const("HOMEBREW_CACHE", test_root/"cache")
+        Utils::Tool.invalidate_cache(tool.to_sym)
+        (test_root/"probes").unlink
+        select_tool(tool)
 
-        it "rechecks the result" do
-          (test_root/"probes").unlink
-          select_tool(tool)
-
-          expect((test_root/"probes").read.lines.length).to eq(2)
-        end
+        expect((test_root/"probes").read.lines.length).to eq(2)
       end
 
       it "works when the cache cannot be created" do

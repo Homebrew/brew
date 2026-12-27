@@ -22,9 +22,8 @@ RSpec.describe UnpackStrategy do
   end
 
   describe "#each_directory" do
-    let(:root) { mktmpdir }
-
     it "only yields directories owned by the extracted tree" do
+      root = mktmpdir
       (root/"directory").mkpath
       (root/"link").make_symlink(mktmpdir)
       directories = []

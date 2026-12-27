@@ -49,77 +49,54 @@ RSpec.describe CompilerSelector do
       end
     end
 
-    context "if gcc formula offers gcc-10 and fails with gcc-10 and gcc-12" do
-      before do
-        software_spec.fails_with(:clang)
-        software_spec.fails_with(gcc: "10")
-        software_spec.fails_with(gcc: "12")
-      end
-
-      it "returns gcc-11" do
-        allow(Formulary).to receive(:factory).with(described_class.preferred_gcc)
-                                             .and_return(instance_double(Formula, version: Version.new("10.0")))
-        expect(selector.compiler).to eq("gcc-11")
-      end
+    it "returns gcc-11 if gcc formula offers gcc-10 and fails with gcc-10 and gcc-12" do
+      software_spec.fails_with(:clang)
+      software_spec.fails_with(gcc: "10")
+      software_spec.fails_with(gcc: "12")
+      allow(Formulary).to receive(:factory)
+        .with(described_class.preferred_gcc)
+        .and_return(instance_double(Formula, version: Version.new("10.0")))
+      expect(selector.compiler).to eq("gcc-11")
     end
 
-    context "if gcc formula offers gcc-11 and fails with gcc <= 11" do
-      before do
-        software_spec.fails_with(:clang)
-        software_spec.fails_with(:gcc) do
-          T.bind(self, CompilerFailure)
-          version "11"
-        end
+    it "returns gcc-12 if gcc formula offers gcc-11 and fails with gcc <= 11" do
+      software_spec.fails_with(:clang)
+      software_spec.fails_with(:gcc) do
+        T.bind(self, CompilerFailure)
+        version "11"
       end
-
-      it "returns gcc-12" do
-        allow(Formulary).to receive(:factory).with(described_class.preferred_gcc)
-                                             .and_return(instance_double(Formula, version: Version.new("11.0")))
-        expect(selector.compiler).to eq("gcc-12")
-      end
+      allow(Formulary).to receive(:factory)
+        .with(described_class.preferred_gcc)
+        .and_return(instance_double(Formula, version: Version.new("11.0")))
+      expect(selector.compiler).to eq("gcc-12")
     end
 
-    context "if gcc-12 is version 12.1 but spec fails with gcc-12 <= 12.0" do
-      before do
-        software_spec.fails_with(:clang)
-        software_spec.fails_with(gcc: "12") do
-          T.bind(self, CompilerFailure)
-          version "12.0"
-        end
+    it "returns gcc-12 if gcc-12 is version 12.1 but spec fails with gcc-12 <= 12.0" do
+      software_spec.fails_with(:clang)
+      software_spec.fails_with(gcc: "12") do
+        T.bind(self, CompilerFailure)
+        version "12.0"
       end
-
-      it "returns gcc-12" do
-        expect(selector.compiler).to eq("gcc-12")
-      end
+      expect(selector.compiler).to eq("gcc-12")
     end
 
-    context "if gcc-12 is version 12.1 but spec fails with gcc-12 <= 12.1" do
-      before do
-        software_spec.fails_with(:clang)
-        software_spec.fails_with(gcc: "12") do
-          T.bind(self, CompilerFailure)
-          version "12.1"
-        end
+    it "returns gcc-11 if gcc-12 is version 12.1 but spec fails with gcc-12 <= 12.1" do
+      software_spec.fails_with(:clang)
+      software_spec.fails_with(gcc: "12") do
+        T.bind(self, CompilerFailure)
+        version "12.1"
       end
-
-      it "returns gcc-11" do
-        expect(selector.compiler).to eq("gcc-11")
-      end
+      expect(selector.compiler).to eq("gcc-11")
     end
 
-    context "when gcc or llvm is missing (hash syntax)" do
-      before do
-        software_spec.fails_with(:clang)
-        software_spec.fails_with(gcc: "12")
-        software_spec.fails_with(gcc: "11")
-      end
+    it "raises an error when gcc or llvm is missing (hash syntax)" do
+      software_spec.fails_with(:clang)
+      software_spec.fails_with(gcc: "12")
+      software_spec.fails_with(gcc: "11")
+      software_spec.fails_with(gcc: "10")
+      software_spec.fails_with(gcc: "9")
 
-      it "raises an error" do
-        software_spec.fails_with(gcc: "10")
-        software_spec.fails_with(gcc: "9")
-
-        expect { selector.compiler }.to raise_error(CompilerSelectionError)
-      end
+      expect { selector.compiler }.to raise_error(CompilerSelectionError)
     end
 
     it "raises an error when gcc or llvm is missing (symbol syntax)" do

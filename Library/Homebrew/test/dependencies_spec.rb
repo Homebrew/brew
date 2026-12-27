@@ -19,7 +19,9 @@ RSpec.describe Dependencies do
       dependencies << Dependency.new(hash[1])
       dependencies << Dependency.new(hash[2])
 
-      dependencies.each_with_index { |dep, i| expect(dep.name).to eq(hash[i]) }
+      dependencies.each_with_index do |dep, i|
+        expect(dep.name).to eq(hash[i])
+      end
     end
   end
 

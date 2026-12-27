@@ -167,112 +167,88 @@ RSpec.describe Homebrew::Cmd::TapInfo do
       expect { tap_info.decorate_formula(tap, "broken", installed: true) }.to raise_error(NoMethodError, "broken")
     end
 
-    context "with an installed formula" do
-      before do
-        formula = instance_double(
-          Formula,
-          outdated?:       false,
-          deprecated?:     false,
-          disabled?:       false,
-          incompatible?:   false,
-          valid_platform?: true,
-        )
-        allow(Formulary).to receive(:factory).with("homebrew/foo/installed").and_return(formula)
-      end
+    it "marks an installed formula as satisfied" do
+      formula = instance_double(
+        Formula,
+        outdated?:       false,
+        deprecated?:     false,
+        disabled?:       false,
+        incompatible?:   false,
+        valid_platform?: true,
+      )
+      allow(Formulary).to receive(:factory).with("homebrew/foo/installed").and_return(formula)
 
-      it "marks it as satisfied" do
-        expect(tap_info.decorate_formula(tap, "installed", installed: true)).to match(/installed.*✔/)
-      end
+      expect(tap_info.decorate_formula(tap, "installed", installed: true)).to match(/installed.*✔/)
     end
 
-    context "with an outdated installed formula" do
-      before do
-        formula = instance_double(
-          Formula,
-          outdated?:       true,
-          deprecated?:     false,
-          disabled?:       false,
-          incompatible?:   false,
-          valid_platform?: true,
-        )
-        allow(Formulary).to receive(:factory).with("homebrew/foo/outdated").and_return(formula)
-      end
+    it "marks an outdated installed formula as upgradable" do
+      formula = instance_double(
+        Formula,
+        outdated?:       true,
+        deprecated?:     false,
+        disabled?:       false,
+        incompatible?:   false,
+        valid_platform?: true,
+      )
+      allow(Formulary).to receive(:factory).with("homebrew/foo/outdated").and_return(formula)
 
-      it "marks it as upgradable" do
-        expect(tap_info.decorate_formula(tap, "outdated", installed: true)).to match(/outdated.*↑/)
-      end
+      expect(tap_info.decorate_formula(tap, "outdated", installed: true)).to match(/outdated.*↑/)
     end
 
-    context "with `(deprecated)`" do
-      before do
-        formula = instance_double(
-          Formula,
-          outdated?:       false,
-          deprecated?:     true,
-          disabled?:       false,
-          incompatible?:   false,
-          valid_platform?: true,
-        )
-        allow(Formulary).to receive(:factory).with("homebrew/foo/old").and_return(formula)
-      end
+    it "marks a deprecated formula with `(deprecated)`" do
+      formula = instance_double(
+        Formula,
+        outdated?:       false,
+        deprecated?:     true,
+        disabled?:       false,
+        incompatible?:   false,
+        valid_platform?: true,
+      )
+      allow(Formulary).to receive(:factory).with("homebrew/foo/old").and_return(formula)
 
-      it "marks a deprecated formula" do
-        expect(tap_info.decorate_formula(tap, "old", installed: false)).to match(/old.*\(deprecated\)/)
-      end
+      expect(tap_info.decorate_formula(tap, "old", installed: false)).to match(/old.*\(deprecated\)/)
     end
 
-    context "with `(disabled)` and ⊘" do
-      before do
-        formula = instance_double(
-          Formula,
-          outdated?:       false,
-          deprecated?:     false,
-          disabled?:       true,
-          incompatible?:   false,
-          valid_platform?: true,
-        )
-        allow(Formulary).to receive(:factory).with("homebrew/foo/gone").and_return(formula)
-      end
+    it "marks a disabled formula with `(disabled)` and ⊘" do
+      formula = instance_double(
+        Formula,
+        outdated?:       false,
+        deprecated?:     false,
+        disabled?:       true,
+        incompatible?:   false,
+        valid_platform?: true,
+      )
+      allow(Formulary).to receive(:factory).with("homebrew/foo/gone").and_return(formula)
 
-      it "marks a disabled formula" do
-        expect(tap_info.decorate_formula(tap, "gone", installed: false)).to match(/gone.*⊘.*\(disabled\)/)
-      end
+      expect(tap_info.decorate_formula(tap, "gone", installed: false)).to match(/gone.*⊘.*\(disabled\)/)
     end
 
-    context "with `(incompatible)` and ⊘" do
-      before do
-        formula = instance_double(
-          Formula,
-          outdated?:       false,
-          deprecated?:     false,
-          disabled?:       false,
-          incompatible?:   true,
-          valid_platform?: true,
-        )
-        allow(Formulary).to receive(:factory).with("homebrew/foo/newer").and_return(formula)
-      end
+    it "marks an incompatible formula with `(incompatible)` and ⊘" do
+      formula = instance_double(
+        Formula,
+        outdated?:       false,
+        deprecated?:     false,
+        disabled?:       false,
+        incompatible?:   true,
+        valid_platform?: true,
+      )
+      allow(Formulary).to receive(:factory).with("homebrew/foo/newer").and_return(formula)
 
-      it "marks an incompatible formula" do
-        expect(tap_info.decorate_formula(tap, "newer", installed: false)).to match(/newer.*⊘.*\(incompatible\)/)
-      end
+      expect(tap_info.decorate_formula(tap, "newer", installed: false)).to match(/newer.*⊘.*\(incompatible\)/)
     end
 
-    context "with a formula that cannot be installed on this platform" do
-      before do
-        formula = instance_double(
-          Formula,
-          outdated?:       false,
-          deprecated?:     false,
-          disabled?:       false,
-          incompatible?:   false,
-          valid_platform?: false,
-        )
-        allow(Formulary).to receive(:factory).with("homebrew/foo/incompatible").and_return(formula)
-      end
+    it "marks a formula that cannot be installed on this platform with ⊘" do
+      formula = instance_double(
+        Formula,
+        outdated?:       false,
+        deprecated?:     false,
+        disabled?:       false,
+        incompatible?:   false,
+        valid_platform?: false,
+      )
+      allow(Formulary).to receive(:factory).with("homebrew/foo/incompatible").and_return(formula)
 
-      it "marks it with ⊘" do
-        expect(tap_info.decorate_formula(tap, "incompatible", installed: false)).to match(/incompatible.*⊘/)
-      end
+      expect(tap_info.decorate_formula(tap, "incompatible", installed: false)).to match(/incompatible.*⊘/)
     end
   end
 
@@ -309,112 +285,88 @@ RSpec.describe Homebrew::Cmd::TapInfo do
       expect { tap_info.decorate_cask(tap, "broken", installed: true) }.to raise_error(NoMethodError, "broken")
     end
 
-    context "with an installed cask" do
-      before do
-        cask = instance_double(
-          Cask::Cask,
-          outdated?:       false,
-          deprecated?:     false,
-          disabled?:       false,
-          incompatible?:   false,
-          valid_platform?: true,
-        )
-        allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/installed").and_return(cask)
-      end
+    it "marks an installed cask as satisfied" do
+      cask = instance_double(
+        Cask::Cask,
+        outdated?:       false,
+        deprecated?:     false,
+        disabled?:       false,
+        incompatible?:   false,
+        valid_platform?: true,
+      )
+      allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/installed").and_return(cask)
 
-      it "marks it as satisfied" do
-        expect(tap_info.decorate_cask(tap, "installed", installed: true)).to match(/installed.*✔/)
-      end
+      expect(tap_info.decorate_cask(tap, "installed", installed: true)).to match(/installed.*✔/)
     end
 
-    context "with an outdated installed cask" do
-      before do
-        cask = instance_double(
-          Cask::Cask,
-          outdated?:       true,
-          deprecated?:     false,
-          disabled?:       false,
-          incompatible?:   false,
-          valid_platform?: true,
-        )
-        allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/outdated").and_return(cask)
-      end
+    it "marks an outdated installed cask as upgradable" do
+      cask = instance_double(
+        Cask::Cask,
+        outdated?:       true,
+        deprecated?:     false,
+        disabled?:       false,
+        incompatible?:   false,
+        valid_platform?: true,
+      )
+      allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/outdated").and_return(cask)
 
-      it "marks it as upgradable" do
-        expect(tap_info.decorate_cask(tap, "outdated", installed: true)).to match(/outdated.*↑/)
-      end
+      expect(tap_info.decorate_cask(tap, "outdated", installed: true)).to match(/outdated.*↑/)
     end
 
-    context "with `(deprecated)`" do
-      before do
-        cask = instance_double(
-          Cask::Cask,
-          outdated?:       false,
-          deprecated?:     true,
-          disabled?:       false,
-          incompatible?:   false,
-          valid_platform?: true,
-        )
-        allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/old").and_return(cask)
-      end
+    it "marks a deprecated cask with `(deprecated)`" do
+      cask = instance_double(
+        Cask::Cask,
+        outdated?:       false,
+        deprecated?:     true,
+        disabled?:       false,
+        incompatible?:   false,
+        valid_platform?: true,
+      )
+      allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/old").and_return(cask)
 
-      it "marks a deprecated cask" do
-        expect(tap_info.decorate_cask(tap, "old", installed: false)).to match(/old.*\(deprecated\)/)
-      end
+      expect(tap_info.decorate_cask(tap, "old", installed: false)).to match(/old.*\(deprecated\)/)
     end
 
-    context "with `(disabled)` and ⊘" do
-      before do
-        cask = instance_double(
-          Cask::Cask,
-          outdated?:       false,
-          deprecated?:     false,
-          disabled?:       true,
-          incompatible?:   false,
-          valid_platform?: true,
-        )
-        allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/gone").and_return(cask)
-      end
+    it "marks a disabled cask with `(disabled)` and ⊘" do
+      cask = instance_double(
+        Cask::Cask,
+        outdated?:       false,
+        deprecated?:     false,
+        disabled?:       true,
+        incompatible?:   false,
+        valid_platform?: true,
+      )
+      allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/gone").and_return(cask)
 
-      it "marks a disabled cask" do
-        expect(tap_info.decorate_cask(tap, "gone", installed: false)).to match(/gone.*⊘.*\(disabled\)/)
-      end
+      expect(tap_info.decorate_cask(tap, "gone", installed: false)).to match(/gone.*⊘.*\(disabled\)/)
     end
 
-    context "with `(incompatible)` and ⊘" do
-      before do
-        cask = instance_double(
-          Cask::Cask,
-          outdated?:       false,
-          deprecated?:     false,
-          disabled?:       false,
-          incompatible?:   true,
-          valid_platform?: true,
-        )
-        allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/newer").and_return(cask)
-      end
+    it "marks an incompatible cask with `(incompatible)` and ⊘" do
+      cask = instance_double(
+        Cask::Cask,
+        outdated?:       false,
+        deprecated?:     false,
+        disabled?:       false,
+        incompatible?:   true,
+        valid_platform?: true,
+      )
+      allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/newer").and_return(cask)
 
-      it "marks an incompatible cask" do
-        expect(tap_info.decorate_cask(tap, "newer", installed: false)).to match(/newer.*⊘.*\(incompatible\)/)
-      end
+      expect(tap_info.decorate_cask(tap, "newer", installed: false)).to match(/newer.*⊘.*\(incompatible\)/)
     end
 
-    context "with a cask that cannot be installed on this platform" do
-      before do
-        cask = instance_double(
-          Cask::Cask,
-          outdated?:       false,
-          deprecated?:     false,
-          disabled?:       false,
-          incompatible?:   false,
-          valid_platform?: false,
-        )
-        allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/incompatible").and_return(cask)
-      end
+    it "marks a cask that cannot be installed on this platform with ⊘" do
+      cask = instance_double(
+        Cask::Cask,
+        outdated?:       false,
+        deprecated?:     false,
+        disabled?:       false,
+        incompatible?:   false,
+        valid_platform?: false,
+      )
+      allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/incompatible").and_return(cask)
 
-      it "marks it with ⊘" do
-        expect(tap_info.decorate_cask(tap, "incompatible", installed: false)).to match(/incompatible.*⊘/)
-      end
+      expect(tap_info.decorate_cask(tap, "incompatible", installed: false)).to match(/incompatible.*⊘/)
     end
   end
 

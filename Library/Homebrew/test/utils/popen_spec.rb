@@ -92,7 +92,11 @@ RSpec.describe Utils do
     end
 
     it "can be given a block to manually read from the pipe", :aggregate_failures do
-      expect(described_class.popen_read("sh", "-c", "echo success") { |pipe| pipe.read.chomp }).to eq("success")
+      expect(
+        described_class.popen_read("sh", "-c", "echo success") do |pipe|
+          pipe.read.chomp
+        end,
+      ).to eq("success")
       expect($CHILD_STATUS).to be_a_success
     end
 

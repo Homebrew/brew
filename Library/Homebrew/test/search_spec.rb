@@ -254,20 +254,15 @@ RSpec.describe Homebrew::Search do
         .to eq([described_class.pretty_installed("testball")])
     end
 
-    describe ".search_casks" do
-      before do
-        allow(Tap).to receive(:flat_map)
-          .and_return(['cask "testball" do HOMEBREW_CACHE.join("evaluated").write("yes") end'])
-        allow(Cask::CaskLoader).to receive(:load).and_call_original
-      end
+    it "does not evaluate cask source in cask file names" do
+      allow(Tap).to receive(:flat_map)
+        .and_return(['cask "testball" do HOMEBREW_CACHE.join("evaluated").write("yes") end'])
+      allow(Cask::CaskLoader).to receive(:load).and_call_original
+      allow(Cask::CaskLoader).to receive(:load_from_name).and_call_original
 
-      it "does not evaluate cask source in cask file names" do
-        allow(Cask::CaskLoader).to receive(:load_from_name).and_call_original
+      described_class.search_casks(/testball/)
 
-        described_class.search_casks(/testball/)
-
-        expect(HOMEBREW_CACHE/"evaluated").not_to exist
-      end
+      expect(HOMEBREW_CACHE/"evaluated").not_to exist
     end
 
     it "loads tap-qualified casks by full name" do

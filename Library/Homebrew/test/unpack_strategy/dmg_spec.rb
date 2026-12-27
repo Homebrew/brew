@@ -109,16 +109,14 @@ RSpec.describe UnpackStrategy::Dmg do
       EOS
     end
 
-    context "without chaining the error" do
-      let(:error) do
+    it "preserves the command failure details without chaining the error" do
+      error = begin
         unpack_strategy.mount { nil }
       rescue ErrorDuringExecution => e
         e
       end
 
-      it "preserves the command failure details" do
-        expect(error).to have_attributes(cmd: attach_error.cmd, exitstatus: 1, stderr:, cause: nil)
-      end
+      expect(error).to have_attributes(cmd: attach_error.cmd, exitstatus: 1, stderr:, cause: nil)
     end
 
     context "without the disk image warning" do

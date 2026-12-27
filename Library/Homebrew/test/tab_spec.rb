@@ -630,18 +630,14 @@ RSpec.describe Tab do
       expect(tab.tabfile).to eq(f_tab_path)
     end
 
-    context "without listing installed Kegs" do
-      before do
-        f.prefix.mkpath
-        f_tab_path.write f_tab_content
-        f.opt_prefix.parent.mkpath
-        FileUtils.ln_s f.prefix, f.opt_prefix
-      end
+    it "uses the opt prefix's Tab without listing installed Kegs" do
+      f.prefix.mkpath
+      f_tab_path.write f_tab_content
+      f.opt_prefix.parent.mkpath
+      FileUtils.ln_s f.prefix, f.opt_prefix
 
-      it "uses the opt prefix's Tab" do
-        expect(f).not_to receive(:installed_prefixes)
-        described_class.for_formula(f)
-      end
+      expect(f).not_to receive(:installed_prefixes)
+      described_class.for_formula(f)
     end
 
     it "can create a Tab for a non-existent Formula" do
@@ -651,40 +647,31 @@ RSpec.describe Tab do
       expect(tab.tabfile).to be_nil
     end
 
-    context "for a Formula with multiple Kegs" do
-      let(:f2) { formula(url: "foo-2.0") }
+    it "can create a Tab for a Formula with multiple Kegs", :aggregate_failures do
+      f.prefix.mkpath
+      f_tab_path.write f_tab_content
 
-      before do
-        f.prefix.mkpath
-        f_tab_path.write f_tab_content
+      f2 = formula(url: "foo-2.0")
+      f2.prefix.mkpath
 
-        f2.prefix.mkpath
-      end
+      expect(f2.rack).to eq(f.rack)
+      expect(f.installed_prefixes.length).to eq(2)
 
-      it "can create a Tab", :aggregate_failures do
-        expect(f2.rack).to eq(f.rack)
-        expect(f.installed_prefixes.length).to eq(2)
-
-        tab = described_class.for_formula(f)
-        expect(tab.tabfile).to eq(f_tab_path)
-      end
+      tab = described_class.for_formula(f)
+      expect(tab.tabfile).to eq(f_tab_path)
     end
 
-    context "for a Formula with an outdated Kegs" do
-      before do
-        f.prefix.mkpath
-        f_tab_path.write f_tab_content
-      end
+    it "can create a Tab for a Formula with an outdated Kegs", :aggregate_failures do
+      f.prefix.mkpath
+      f_tab_path.write f_tab_content
 
-      it "can create a Tab", :aggregate_failures do
-        f2 = formula(url: "foo-2.0")
+      f2 = formula(url: "foo-2.0")
 
-        expect(f2.rack).to eq(f.rack)
-        expect(f.installed_prefixes.length).to eq(1)
+      expect(f2.rack).to eq(f.rack)
+      expect(f.installed_prefixes.length).to eq(1)
 
-        tab = described_class.for_formula(f)
-        expect(tab.tabfile).to eq(f_tab_path)
-      end
+      tab = described_class.for_formula(f)
+      expect(tab.tabfile).to eq(f_tab_path)
     end
   end
 

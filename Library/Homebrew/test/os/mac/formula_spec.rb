@@ -63,38 +63,27 @@ RSpec.describe Formula do
       FileUtils.rm_rf f.rack
     end
 
-    context "when an older keg is opt-linked" do
-      before do
-        old_keg = f.rack/"1.0"
-        (old_keg/"lib").mkpath
-        FileUtils.cp dylib_path("x86_64"), old_keg/"lib/libfoo.dylib"
-        Keg.new(old_keg).optlink
+    it "thins the keg being installed when an older keg is opt-linked" do
+      old_keg = f.rack/"1.0"
+      (old_keg/"lib").mkpath
+      FileUtils.cp dylib_path("x86_64"), old_keg/"lib/libfoo.dylib"
+      Keg.new(old_keg).optlink
 
-        f.deuniversalize_machos
-      end
+      f.deuniversalize_machos
 
-      it "thins the keg being installed" do
-        expect(MachOPathname.wrap(dylib).arch).to eq(:x86_64)
-      end
+      expect(MachOPathname.wrap(dylib).arch).to eq(:x86_64)
     end
 
-    context "when the formula's keg is not installed" do
-      let(:old_dylib) { f.rack/"1.0/lib/libfoo.dylib" }
+    it "falls back to the installed keg when the formula's keg is not installed" do
+      FileUtils.rm_rf f.prefix
+      old_dylib = f.rack/"1.0/lib/libfoo.dylib"
+      old_dylib.dirname.mkpath
+      FileUtils.cp dylib_path("fat"), old_dylib
+      Keg.new(f.rack/"1.0").optlink
 
-      before do
-        FileUtils.rm_rf f.prefix
+      f.deuniversalize_machos
 
-        old_dylib.dirname.mkpath
-        FileUtils.cp dylib_path("fat"), old_dylib
-      end
-
-      it "falls back to the installed keg" do
-        Keg.new(f.rack/"1.0").optlink
-
-        f.deuniversalize_machos
-
-        expect(MachOPathname.wrap(old_dylib).arch).to eq(:x86_64)
-      end
+      expect(MachOPathname.wrap(old_dylib).arch).to eq(:x86_64)
     end
   end
 
@@ -236,19 +225,16 @@ RSpec.describe Formula do
   end
 
   describe "#shared_library" do
-    test_each([
-      [["foobar"], "foobar.dylib"],
-      [["foobar", 2], "foobar.2.dylib"],
-      [["foobar", nil], "foobar.dylib"],
-      [["foobar", "*"], "foobar{,.*}.dylib"],
-      [["*"], "*.dylib"],
-      [["*", 2], "*.2.dylib"],
-      [["*", nil], "*.dylib"],
-      [["*", "*"], "*.dylib"],
-    ]) do |(args, expected)|
-      it "generates a shared library name for #{args.inspect}" do
-        expect(Testball.new.shared_library(*args)).to eq(expected)
-      end
+    it "generates a shared library string", :aggregate_failures do
+      f = Testball.new
+      expect(f.shared_library("foobar")).to eq("foobar.dylib")
+      expect(f.shared_library("foobar", 2)).to eq("foobar.2.dylib")
+      expect(f.shared_library("foobar", nil)).to eq("foobar.dylib")
+      expect(f.shared_library("foobar", "*")).to eq("foobar{,.*}.dylib")
+      expect(f.shared_library("*")).to eq("*.dylib")
+      expect(f.shared_library("*", 2)).to eq("*.2.dylib")
+      expect(f.shared_library("*", nil)).to eq("*.dylib")
+      expect(f.shared_library("*", "*")).to eq("*.dylib")
     end
   end
 end

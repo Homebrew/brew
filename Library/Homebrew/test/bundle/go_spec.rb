@@ -36,29 +36,20 @@ RSpec.describe Homebrew::Bundle::Go do
         .and_return(instance_double(SystemCommand::Result, stdout: "v1.1.0\n"))
     end
 
-    let(:binaries) { { "/tmp/tool" => "example.com/tools/cmd/tool" } }
-
     it "checks the module version rather than the command package path" do
       expect(described_class.package_outdated?("example.com/tools/cmd/tool")).to be(true)
     end
 
-    context "for two commands from the same module" do
-      let(:binaries) do
-        { "/tmp/tool" => "example.com/tools/cmd/tool", "/tmp/other" => "example.com/tools/cmd/other" }
-      end
+    it "checks the latest version once for two commands from the same module", :aggregate_failures do
+      binaries = { "/tmp/tool" => "example.com/tools/cmd/tool", "/tmp/other" => "example.com/tools/cmd/other" }
+      allow(described_class).to receive(:discovered_binaries).and_return(binaries)
+      allow(described_class).to receive(:command_output)
+        .with(Pathname("go"), args: ["version", "-m", "/tmp/other"])
+        .and_return("\tmod\texample.com/tools\tv1.1.0\th1:hash\n")
 
-      before do
-        allow(described_class).to receive(:discovered_binaries).and_return(binaries)
-        allow(described_class).to receive(:command_output)
-          .with(Pathname("go"), args: ["version", "-m", "/tmp/other"])
-          .and_return("\tmod\texample.com/tools\tv1.1.0\th1:hash\n")
-      end
-
-      it "checks the latest version once", :aggregate_failures do
-        expect(SystemCommand).to receive(:run!).once.and_return(instance_double(SystemCommand::Result,
-                                                                                stdout: "v1.1.0"))
-        expect(binaries.values.map { |name| described_class.package_outdated?(name) }).to eq([true, false])
-      end
+      expect(SystemCommand).to receive(:run!).once.and_return(instance_double(SystemCommand::Result,
+                                                                              stdout: "v1.1.0"))
+      expect(binaries.values.map { |name| described_class.package_outdated?(name) }).to eq([true, false])
     end
 
     context "when the latest-module lookup fails" do
@@ -88,7 +79,10 @@ RSpec.describe Homebrew::Bundle::Go do
     end
 
     it "discovers binaries once between resets" do
-      expect(described_class).to receive(:discovered_binaries).with(Pathname("go")).twice.and_return(binaries)
+      expect(described_class).to receive(:discovered_binaries)
+        .with(Pathname("go"))
+        .twice
+        .and_return({ "/tmp/tool" => "example.com/tools/cmd/tool" })
       2.times do
         2.times { described_class.package_outdated?("example.com/tools/cmd/tool") }
         described_class.reset!
@@ -108,20 +102,16 @@ RSpec.describe Homebrew::Bundle::Go do
       ["v1.2.4", "v1.2.4+incompatible", false],
       ["v1.2.4-beta2", "v1.2.4-beta11", false],
     ]) do |installed, latest, outdated|
-      context "with #{installed} installed and #{latest} available" do
-        before do
-          allow(described_class).to receive(:command_output)
-            .with(Pathname("go"), args: ["version", "-m", "/tmp/tool"])
-            .and_return("\tmod\texample.com/tools\t#{installed}\th1:hash\n")
-          allow(SystemCommand).to receive(:run!)
-            .with(Pathname("go"), args: ["list", "-m", "-f", "{{.Version}}", "example.com/tools@latest"],
-                                  chdir: HOMEBREW_TEMP, print_stderr: false)
-            .and_return(instance_double(SystemCommand::Result, stdout: "#{latest}\n"))
-        end
+      it "compares #{installed} with #{latest} using Go version precedence" do
+        allow(described_class).to receive(:command_output)
+          .with(Pathname("go"), args: ["version", "-m", "/tmp/tool"])
+          .and_return("\tmod\texample.com/tools\t#{installed}\th1:hash\n")
+        allow(SystemCommand).to receive(:run!)
+          .with(Pathname("go"), args: ["list", "-m", "-f", "{{.Version}}", "example.com/tools@latest"],
+                                chdir: HOMEBREW_TEMP, print_stderr: false)
+          .and_return(instance_double(SystemCommand::Result, stdout: "#{latest}\n"))
 
-        it "uses Go version precedence" do
-          expect(described_class.package_outdated?("example.com/tools/cmd/tool")).to be(outdated)
-        end
+        expect(described_class.package_outdated?("example.com/tools/cmd/tool")).to be(outdated)
       end
     end
 
@@ -238,13 +228,6 @@ RSpec.describe Homebrew::Bundle::Go do
       SH
     end
 
-    def dump_brewfile(brewfile)
-      Homebrew::Bundle::Dumper.dump_brewfile(
-        global: false, file: brewfile.to_s, describe: false, force: true, no_restart: false,
-        formulae: false, taps: false, casks: false, extension_types: { go: true }
-      )
-    end
-
     test_each(["GOBIN", "GOPATH"]) do |variable|
       it "rejects a failed #{variable} query" do
         go.write <<~SH
@@ -263,7 +246,6 @@ RSpec.describe Homebrew::Bundle::Go do
 
     test_each(["GOBIN", "GOPATH"]) do |variable|
       context "when the binary directory comes from #{variable}" do
-        let(:brewfile) { write_test_file(mktmpdir/"Brewfile", "# existing Brewfile\n") }
         let(:bin_dir) { mktmpdir/"bin" }
 
         before do
@@ -282,8 +264,16 @@ RSpec.describe Homebrew::Bundle::Go do
 
         it "preserves an existing Brewfile when the directory is a regular file" do
           bin_dir.write ""
+          brewfile = mktmpdir/"Brewfile"
+          brewfile.write "# existing Brewfile\n"
+
           aggregate_failures do
-            expect { dump_brewfile(brewfile) }.to raise_error(Errno::ENOTDIR)
+            expect do
+              Homebrew::Bundle::Dumper.dump_brewfile(
+                global: false, file: brewfile.to_s, describe: false, force: true, no_restart: false,
+                formulae: false, taps: false, casks: false, extension_types: { go: true }
+              )
+            end.to raise_error(Errno::ENOTDIR)
             expect(brewfile.read).to eq("# existing Brewfile\n")
           end
         end
@@ -337,33 +327,31 @@ RSpec.describe Homebrew::Bundle::Go do
     end
 
     test_each([:packages, :installed_packages]) do |inventory_method|
-      context "when malformed metadata is corrected for #{inventory_method}" do
-        before { write_metadata("\tpath\texample.com/my tool\n") }
+      it "retries #{inventory_method} after malformed metadata is corrected" do
+        write_metadata("\tpath\texample.com/my tool\n")
+        aggregate_failures do
+          expect do
+            described_class.public_send(inventory_method)
+          end.to raise_error(RuntimeError, /Invalid Go package path/)
+          write_metadata("\tpath\texample.com/tool\n")
 
-        let(:invalid_path) { raise_error(RuntimeError, /Invalid Go package path/) }
-
-        it "retries the inventory" do
-          aggregate_failures do
-            expect { described_class.public_send(inventory_method) }.to invalid_path
-            write_metadata("\tpath\texample.com/tool\n")
-            expect(described_class.public_send(inventory_method)).to eq(["example.com/tool"])
-          end
+          expect(described_class.public_send(inventory_method)).to eq(["example.com/tool"])
         end
       end
     end
 
-    context "when successful metadata is malformed" do
-      let(:brewfile) { mktmpdir/"Brewfile" }
+    it "preserves an existing Brewfile when successful metadata is malformed", :aggregate_failures do
+      brewfile = mktmpdir/"Brewfile"
+      brewfile.write "# existing Brewfile\n"
+      write_metadata("\tpath\texample.com/my tool\n")
 
-      before do
-        brewfile.write "# existing Brewfile\n"
-        write_metadata("\tpath\texample.com/my tool\n")
-      end
-
-      it "preserves an existing Brewfile", :aggregate_failures do
-        expect { dump_brewfile(brewfile) }.to raise_error(RuntimeError, /Invalid Go package path/)
-        expect(brewfile.read).to eq("# existing Brewfile\n")
-      end
+      expect do
+        Homebrew::Bundle::Dumper.dump_brewfile(
+          global: false, file: brewfile.to_s, describe: false, force: true, no_restart: false,
+          formulae: false, taps: false, casks: false, extension_types: { go: true }
+        )
+      end.to raise_error(RuntimeError, /Invalid Go package path/)
+      expect(brewfile.read).to eq("# existing Brewfile\n")
     end
 
     it "rejects later malformed metadata before removing any executable", :aggregate_failures do

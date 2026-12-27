@@ -340,26 +340,21 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to raise_error(UsageError, /explicit.*--overrides/)
     end
 
-    context "with failed revisions" do
-      before do
-        failures = [:arm, :intel].map do |arch|
-          Homebrew::Vulns::History::LoadFailure.new(
-            formula: "requests", revision: "abc123", path: "Formula/r/requests.rb",
-            platform: "linux/#{arch}", error_class: "NoMethodError", message: "missing DSL"
-          )
-        end
-        allow(matcher).to receive(:history_load_failures).and_return(failures)
+    it "reports distinct failed revisions separately from platform loads and held records" do
+      failures = [:arm, :intel].map do |arch|
+        Homebrew::Vulns::History::LoadFailure.new(
+          formula: "requests", revision: "abc123", path: "Formula/r/requests.rb",
+          platform: "linux/#{arch}", error_class: "NoMethodError", message: "missing DSL"
+        )
       end
+      allow(matcher).to receive(:history_load_failures).and_return(failures)
+      command = cmd_for("--verbose")
 
-      let(:command) { cmd_for("--verbose") }
-
-      it "reports distinct revisions separately from platform loads and held records" do
-        expect { command.report_history_load_failures(matcher) }.to output(
-          "  History loads: 1 failed formula revisions across 1 formulae (2 platform loads)\n    " \
-          "requests: abc123:Formula/r/requests.rb [linux/arm] NoMethodError: missing DSL\n    " \
-          "requests: abc123:Formula/r/requests.rb [linux/intel] NoMethodError: missing DSL\n",
-        ).to_stdout
-      end
+      expect { command.report_history_load_failures(matcher) }.to output(
+        "  History loads: 1 failed formula revisions across 1 formulae (2 platform loads)\n    " \
+        "requests: abc123:Formula/r/requests.rb [linux/arm] NoMethodError: missing DSL\n    " \
+        "requests: abc123:Formula/r/requests.rb [linux/intel] NoMethodError: missing DSL\n",
+      ).to_stdout
     end
 
     it "keeps failed-load details out of non-verbose summaries" do
@@ -518,70 +513,53 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to output(/range_expansion: 1/).to_stdout
     end
 
-    context "for byte" do
-      before do
-        intervals = [
-          Homebrew::Vulns::Match::Interval.new(introduced: "2.20.0", fixed: "2.21.0"),
-          Homebrew::Vulns::Match::Interval.new(introduced: "2.27.0", fixed: "2.28.1"),
+    it "preserves an identical reviewed split history byte for byte" do
+      intervals = [
+        Homebrew::Vulns::Match::Interval.new(introduced: "2.20.0", fixed: "2.21.0"),
+        Homebrew::Vulns::Match::Interval.new(introduced: "2.27.0", fixed: "2.28.1"),
+      ]
+      stored.fetch("affected").fetch(0)["ranges"] = intervals.map do |interval|
+        { "type" => "ECOSYSTEM", "events" => JSON.parse(JSON.generate(interval.events)) }
+      end
+      allow(matcher).to receive(:reconcile_history).and_return(result.with(intervals: intervals.map(&:serialize)))
+
+      reconcile_record { |path, original| expect(File.read(path)).to eq original }
+    end
+
+    it "keeps unknown platforms held even when another platform is affected", :aggregate_failures do
+      allow(matcher).to receive(:reconcile_history) do
+        if Homebrew::SimulateSystem.simulating_or_running_on_linux?
+          history_result(state: :unresolved, reasons: [:history_unavailable])
+        else
+          result
+        end
+      end
+
+      expect { reconcile_record { |path, original| expect(File.read(path)).to eq original } }
+        .to output(/history_unavailable: 1/).to_stdout
+    end
+
+    it "does not delete a record affected on only one platform" do
+      allow(matcher).to receive(:reconcile_history) do
+        Homebrew::SimulateSystem.simulating_or_running_on_linux? ? result : result.with(state: :never_affected)
+      end
+
+      reconcile_record do |path, _original|
+        expect(JSON.parse(File.read(path)).dig("affected", 0, "ranges", 0, "events")).to eq [
+          { "introduced" => "2.20.0" }, { "fixed" => "2.28.1" }
         ]
-        stored.fetch("affected").fetch(0)["ranges"] = intervals.map do |interval|
-          { "type" => "ECOSYSTEM", "events" => JSON.parse(JSON.generate(interval.events)) }
-        end
-        allow(matcher).to receive(:reconcile_history).and_return(result.with(intervals: intervals.map(&:serialize)))
-      end
-
-      it "preserves an identical reviewed split history byte" do
-        reconcile_record { |path, original| expect(File.read(path)).to eq original }
       end
     end
 
-    context "when another platform is affected" do
-      before do
-        allow(matcher).to receive(:reconcile_history) do
-          if Homebrew::SimulateSystem.simulating_or_running_on_linux?
-            history_result(state: :unresolved, reasons: [:history_unavailable])
-          else
-            result
-          end
-        end
-      end
-
-      it "keeps unknown platforms held even", :aggregate_failures do
-        expect { reconcile_record { |path, original| expect(File.read(path)).to eq original } }
-          .to output(/history_unavailable: 1/).to_stdout
-      end
-    end
-
-    context "with a record affected on only one platform" do
-      before do
-        allow(matcher).to receive(:reconcile_history) do
-          Homebrew::SimulateSystem.simulating_or_running_on_linux? ? result : result.with(state: :never_affected)
-        end
-      end
-
-      it "keeps the record" do
-        reconcile_record do |path, _original|
-          expect(JSON.parse(File.read(path)).dig("affected", 0, "ranges", 0, "events")).to eq [
-            { "introduced" => "2.20.0" }, { "fixed" => "2.28.1" }
-          ]
-        end
-      end
-    end
-
-    context "with a matched terminal range" do
-      let(:expected) do
-        record = stored.deep_dup
-        record.fetch("affected").fetch(0)["ranges"] = [{ "type" => "ECOSYSTEM", "events" => [
+    it "shrinks a matched terminal range while preserving every other field" do
+      reconcile_record do |path, _original|
+        updated = JSON.parse(File.read(path))
+        expected = stored.deep_dup
+        expected["modified"] = updated.fetch("modified")
+        expected.fetch("affected").fetch(0)["ranges"] = [{ "type" => "ECOSYSTEM", "events" => [
           { "introduced" => "2.20.0" }, { "fixed" => "2.28.1" }
         ] }]
-        record
-      end
-
-      it "shrinks the range while preserving every other field" do
-        reconcile_record do |path, _original|
-          updated = JSON.parse(File.read(path))
-          expect(updated).to eq expected.merge("modified" => updated.fetch("modified"))
-        end
+        expect(updated).to eq expected
       end
     end
 
@@ -650,11 +628,12 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
 
     it "does not create new records" do
-      dir = mktmpdir.to_s
-      overrides = File.join(dir, "overrides.yml")
-      File.write(overrides, "{}\n")
-      cmd_for("requests", "--output", dir, "--overrides", overrides, "--reconcile-history").run
-      expect(Dir.glob(File.join(dir, "BREW-*.json"))).to be_empty
+      Dir.mktmpdir do |dir|
+        overrides = File.join(dir, "overrides.yml")
+        File.write(overrides, "{}\n")
+        cmd_for("requests", "--output", dir, "--overrides", overrides, "--reconcile-history").run
+        expect(Dir.glob(File.join(dir, "BREW-*.json"))).to be_empty
+      end
     end
 
     it "rejects changed stored provenance before walking history", :aggregate_failures do
@@ -698,67 +677,54 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       reconcile_record { |path, original| expect(File.read(path)).to eq original }
     end
 
-    context "with differing known platform histories" do
-      before do
-        allow(matcher).to receive(:reconcile_history) do
-          Homebrew::Vulns::Match::ReconciledHistory.new(
-            state:     :range,
-            intervals: [Homebrew::Vulns::Match::Interval.new(
-              introduced: "2.20.0",
-              fixed:      Homebrew::SimulateSystem.simulating_or_running_on_linux? ? "2.29.0" : "2.28.1",
-            )],
-            reasons:   [],
-          )
-        end
+    it "unions differing known platform histories" do
+      allow(matcher).to receive(:reconcile_history) do
+        Homebrew::Vulns::Match::ReconciledHistory.new(
+          state:     :range,
+          intervals: [Homebrew::Vulns::Match::Interval.new(
+            introduced: "2.20.0",
+            fixed:      Homebrew::SimulateSystem.simulating_or_running_on_linux? ? "2.29.0" : "2.28.1",
+          )],
+          reasons:   [],
+        )
       end
-
-      it "takes the union of the histories" do
-        reconcile_record do |path, _original|
-          expect(JSON.parse(File.read(path)).dig("affected", 0, "ranges", 0, "events")).to eq [
-            { "introduced" => "2.20.0" }, { "fixed" => "2.29.0" }
-          ]
-        end
+      reconcile_record do |path, _original|
+        expect(JSON.parse(File.read(path)).dig("affected", 0, "ranges", 0, "events")).to eq [
+          { "introduced" => "2.20.0" }, { "fixed" => "2.29.0" }
+        ]
       end
     end
 
-    context "without filling their safe gap" do
-      before do
-        allow(matcher).to receive(:reconcile_history) do
-          if Homebrew::SimulateSystem.simulating_or_running_on_linux?
-            history_result(introduced: "2.27.0", fixed: "2.28.1")
-          else
-            history_result(introduced: "2.20.0", fixed: "2.21.0")
-          end
+    it "unions disjoint platform intervals without filling their safe gap" do
+      allow(matcher).to receive(:reconcile_history) do
+        if Homebrew::SimulateSystem.simulating_or_running_on_linux?
+          history_result(introduced: "2.27.0", fixed: "2.28.1")
+        else
+          history_result(introduced: "2.20.0", fixed: "2.21.0")
         end
       end
 
-      it "unions disjoint platform intervals" do
-        reconcile_record do |path, _original|
-          expect(JSON.parse(File.read(path)).dig("affected", 0, "ranges", 0, "events")).to eq [
-            { "introduced" => "2.20.0" }, { "fixed" => "2.21.0" },
-            { "introduced" => "2.27.0" }, { "fixed" => "2.28.1" }
-          ]
-        end
+      reconcile_record do |path, _original|
+        expect(JSON.parse(File.read(path)).dig("affected", 0, "ranges", 0, "events")).to eq [
+          { "introduced" => "2.20.0" }, { "fixed" => "2.21.0" },
+          { "introduced" => "2.27.0" }, { "fixed" => "2.28.1" }
+        ]
       end
     end
 
-    context "with overlapping platform intervals" do
-      before do
-        allow(matcher).to receive(:reconcile_history) do
-          if Homebrew::SimulateSystem.simulating_or_running_on_linux?
-            history_result(introduced: "2.26.0", fixed: "2.28.1")
-          else
-            history_result(introduced: "2.20.0", fixed: "2.27.0")
-          end
+    it "unions overlapping platform intervals before narrowing the reviewed range" do
+      allow(matcher).to receive(:reconcile_history) do
+        if Homebrew::SimulateSystem.simulating_or_running_on_linux?
+          history_result(introduced: "2.26.0", fixed: "2.28.1")
+        else
+          history_result(introduced: "2.20.0", fixed: "2.27.0")
         end
       end
 
-      it "merges the intervals before narrowing the reviewed range" do
-        reconcile_record do |path, _original|
-          expect(JSON.parse(File.read(path)).dig("affected", 0, "ranges", 0, "events")).to eq [
-            { "introduced" => "2.20.0" }, { "fixed" => "2.28.1" }
-          ]
-        end
+      reconcile_record do |path, _original|
+        expect(JSON.parse(File.read(path)).dig("affected", 0, "ranges", 0, "events")).to eq [
+          { "introduced" => "2.20.0" }, { "fixed" => "2.28.1" }
+        ]
       end
     end
 
@@ -1139,28 +1105,23 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       })
     end
 
-    context "with registry evidence" do
-      let(:outcomes) do
-        cases = [
-          [{ strategy: :distro, key: "Debian:13/foo" }, { strategy: :distro, key: "Ubuntu:24.04/bar" }],
-          [{ strategy: :cpansa, key: "pkg:cpan/Foo@1" }, { strategy: :cpansa, key: "pkg:cpan/Bar@1" }],
-          [{ strategy: :git, key: "https://github.com/o/old" },
-           { strategy: :git, key: "https://github.com/o/new" }],
-          [{ strategy: :registry, key: "pkg:npm/@scope-a/name@1" },
-           { strategy: :registry, key: "pkg:npm/@scope-b/other@1" }],
-          [{ strategy: :registry, key: "pkg:pypi/x@1", subject_version: nil },
-           { strategy: :registry, key: "pkg:pypi/x@1", subject_version: "1" }],
-        ]
-        cases.map do |before, after|
-          primary = { strategy: :registry, key: "pkg:pypi/primary@1" }
+    it "detects distro, CPANSA, Git, scoped package and checkability drift alongside registry evidence" do
+      cases = [
+        [{ strategy: :distro, key: "Debian:13/foo" }, { strategy: :distro, key: "Ubuntu:24.04/bar" }],
+        [{ strategy: :cpansa, key: "pkg:cpan/Foo@1" }, { strategy: :cpansa, key: "pkg:cpan/Bar@1" }],
+        [{ strategy: :git, key: "https://github.com/o/old" },
+         { strategy: :git, key: "https://github.com/o/new" }],
+        [{ strategy: :registry, key: "pkg:npm/@scope-a/name@1" },
+         { strategy: :registry, key: "pkg:npm/@scope-b/other@1" }],
+        [{ strategy: :registry, key: "pkg:pypi/x@1", subject_version: nil },
+         { strategy: :registry, key: "pkg:pypi/x@1", subject_version: "1" }],
+      ]
+      outcomes = cases.map do |before, after|
+        primary = { strategy: :registry, key: "pkg:pypi/primary@1" }
 
-          basis_for([primary, before]) != basis_for([primary, after])
-        end
+        basis_for([primary, before]) != basis_for([primary, after])
       end
-
-      it "detects distro, CPANSA, Git, scoped package and checkability drift" do
-        expect(outcomes).to eq [true, true, true, true, true]
-      end
+      expect(outcomes).to eq [true, true, true, true, true]
     end
 
     it "detects removal of a secondary resource even when the deciding resource is unchanged" do
@@ -1192,22 +1153,18 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       expect(basis_for([], { upstream_fixed_in: "1" })).not_to eq basis_for([])
     end
 
-    context "with CPAN author transfers and equivalent PyPI spellings" do
-      let(:outcomes) do
-        identities = [
-          ["cpansa", "CPAN", "Foo", "pkg:cpan/ABCD/Foo@1.0", "pkg:cpan/EFGH/Foo@1.1"],
-          ["registry", "PyPI", "foo-bar", "pkg:pypi/foo.bar@1.0", "pkg:pypi/foo-bar@1.1"],
-        ]
-        identities.map do |strategy, ecosystem, name, previous_key, current_key|
-          row = { strategy:, ecosystem:, name:, resource: "dependency", subject_version: "1.0" }
-          basis_for([row.merge(key: previous_key)], { resource_purl: previous_key }) ==
-            basis_for([row.merge(key: current_key)], { resource_purl: current_key })
-        end
+    it "uses runtime identities across CPAN author transfers and equivalent PyPI spellings" do
+      identities = [
+        ["cpansa", "CPAN", "Foo", "pkg:cpan/ABCD/Foo@1.0", "pkg:cpan/EFGH/Foo@1.1"],
+        ["registry", "PyPI", "foo-bar", "pkg:pypi/foo.bar@1.0", "pkg:pypi/foo-bar@1.1"],
+      ]
+      outcomes = identities.map do |strategy, ecosystem, name, previous_key, current_key|
+        row = { strategy:, ecosystem:, name:, resource: "dependency", subject_version: "1.0" }
+        basis_for([row.merge(key: previous_key)], { resource_purl: previous_key }) ==
+          basis_for([row.merge(key: current_key)], { resource_purl: current_key })
       end
 
-      it "uses runtime identities" do
-        expect(outcomes).to eq [true, true]
-      end
+      expect(outcomes).to eq [true, true]
     end
   end
 
@@ -1507,23 +1464,17 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       expect(JSON.parse(File.read(path)).dig("database_specific", "upstream_evidence")).not_to be_nil
     end
 
-    context "with a single reviewed open introduction" do
-      let(:original) { File.read(path) }
+    it "rejects a fixed boundary preceding a single reviewed open introduction", :aggregate_failures do
+      existing[:affected].first[:ranges].first[:events] = [{ introduced: "2.29.0" }]
+      File.write(path, JSON.generate(existing))
+      original = File.read(path)
+      matcher = Homebrew::Vulns::Match.new
+      allow(matcher).to receive(:first_fixed_version).and_return("2.28.1")
+      allow(Homebrew::Vulns::Match).to receive(:new).and_return(matcher)
 
-      before do
-        existing[:affected].first[:ranges].first[:events] = [{ introduced: "2.29.0" }]
-        File.write(path, JSON.generate(existing))
-        original
-        matcher = Homebrew::Vulns::Match.new
-        allow(matcher).to receive(:first_fixed_version).and_return("2.28.1")
-        allow(Homebrew::Vulns::Match).to receive(:new).and_return(matcher)
-      end
-
-      it "rejects an earlier fixed boundary", :aggregate_failures do
-        expect { cmd_for("requests", "--output", dir, "--new-history").run }
-          .to output(/fixed 2\.28\.1 does not follow its reviewed range/).to_stderr
-        expect([File.read(path), Homebrew.failed?]).to eq [original, true]
-      end
+      expect { cmd_for("requests", "--output", dir, "--new-history").run }
+        .to output(/fixed 2\.28\.1 does not follow its reviewed range/).to_stderr
+      expect([File.read(path), Homebrew.failed?]).to eq [original, true]
     end
   end
 
@@ -1968,10 +1919,8 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
     end
 
-    context "with repeated daily runs" do
-      let(:dir) { mktmpdir.to_s }
-
-      it "emits and preserves both closed intervals" do
+    it "emits and preserves both closed intervals on repeated daily runs" do
+      Dir.mktmpdir do |dir|
         cmd_for("requests", "--output", dir, "--new-history").run
         path = File.join(dir, "BREW-requests-CVE-2024-1234.json")
         first = File.read(path)
@@ -3057,60 +3006,40 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       ]
     end
 
-    context "with an existing rejected record" do
-      subject(:baseline_output) { capture_stdout { cmd_for("requests", "--output", dir, "--new-history").run } }
+    it "processes an existing rejected record exactly as without the flag" do
+      stored["summary"] = "old summary"
+      original = JSON.generate(stored)
+      allow(Time).to receive(:now).and_return(Time.utc(2026))
+      File.write(record_path, original)
+      baseline_output = capture_stdout { cmd_for("requests", "--output", dir, "--new-history").run }
+      baseline = File.read(record_path)
+      File.write(record_path, original)
 
-      let(:baseline) { File.read(record_path) }
-
-      before do
-        stored["summary"] = "old summary"
-        original = JSON.generate(stored)
-        allow(Time).to receive(:now).and_return(Time.utc(2026))
-        File.write(record_path, original)
-        baseline_output
-        baseline
-        File.write(record_path, original)
-      end
-
-      it "processes the record exactly as without the flag" do
-        output = capture_stdout { command.run }
-        expect([File.read(record_path), output, JSON.parse(File.read(record_path))["summary"]])
-          .to eq [baseline, baseline_output, "s"]
-      end
+      output = capture_stdout { command.run }
+      expect([File.read(record_path), output, JSON.parse(File.read(record_path))["summary"]])
+        .to eq [baseline, baseline_output, "s"]
     end
 
-    context "with no reviewed range" do
-      before do
-        stored.fetch("affected").fetch(0)["ranges"] = []
-        File.write(record_path, JSON.generate(stored))
-      end
+    it "does not skip an existing record with no reviewed range", :aggregate_failures do
+      stored.fetch("affected").fetch(0)["ranges"] = []
+      File.write(record_path, JSON.generate(stored))
+      expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
 
-      it "does not skip an existing record", :aggregate_failures do
-        expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
-
-        output = capture_stdout { command.run }
-        expect([JSON.parse(File.read(record_path)).dig("affected", 0, "ranges", 0, "events"), output])
-          .to match [[{ "introduced" => "2.27.0" }, { "fixed" => "2.28.1" }], a_string_matching(/4 history walks/)]
-      end
+      output = capture_stdout { command.run }
+      expect([JSON.parse(File.read(record_path)).dig("affected", 0, "ranges", 0, "events"), output])
+        .to match [[{ "introduced" => "2.27.0" }, { "fixed" => "2.28.1" }], a_string_matching(/4 history walks/)]
     end
 
-    context "with an unreviewed alias of a rejected canonical ID" do
-      let(:alias_path) { File.join(dir, "#{stored.fetch("id")}.json") }
+    it "does not skip an existing unreviewed alias of a rejected canonical ID", :aggregate_failures do
+      stored["id"] = "BREW-requests-GHSA-example"
+      stored.fetch("affected").fetch(0)["ranges"] = []
+      alias_path = File.join(dir, "#{stored.fetch("id")}.json")
+      File.write(alias_path, JSON.generate(stored))
+      expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
 
-      before do
-        stored["id"] = "BREW-requests-GHSA-example"
-        stored.fetch("affected").fetch(0)["ranges"] = []
-
-        File.write(alias_path, JSON.generate(stored))
-      end
-
-      it "does not skip the alias", :aggregate_failures do
-        expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
-
-        command.run
-        expect(JSON.parse(File.read(alias_path)).dig("affected", 0, "ranges", 0, "events"))
-          .to eq [{ "introduced" => "2.27.0" }, { "fixed" => "2.28.1" }]
-      end
+      command.run
+      expect(JSON.parse(File.read(alias_path)).dig("affected", 0, "ranges", 0, "events"))
+        .to eq [{ "introduced" => "2.27.0" }, { "fixed" => "2.28.1" }]
     end
 
     it "does not treat a listed non-canonical alias as a rejected record ID", :aggregate_failures do

@@ -69,16 +69,16 @@ RSpec.describe Tapioca::Compilers::SubcommandArgs do
                                 .find { |subcommand| subcommand.subcommand_name == name }
   end
 
-  context "with subcommands" do
-    let(:output) { decorated_rbi(described_class, subcommand_named("install")) }
+  it "scopes a subcommand's `Args` module to its own options, tracking every switch alias", :aggregate_failures do
+    output = decorated_rbi(described_class, subcommand_named("install"))
 
-    it "scopes each `Args` module to its own options and tracks every switch alias", :aggregate_failures do
-      expect(output).to include("returns(T.all(TapiocaArgsTestCmd::Args, TapiocaArgsTestCmd::InstallSubcommand::Args))")
-      expect(output).to include("module TapiocaArgsTestCmd::InstallSubcommand::Args")
-      expect(output).to include("def force?; end")
-      expect(output).to include("def f?; end")
-      expect(output).not_to include("def global?; end")
-    end
+    expect(output).to include(
+      "returns(T.all(TapiocaArgsTestCmd::Args, TapiocaArgsTestCmd::InstallSubcommand::Args))",
+    )
+    expect(output).to include("module TapiocaArgsTestCmd::InstallSubcommand::Args")
+    expect(output).to include("def force?; end")
+    expect(output).to include("def f?; end")
+    expect(output).not_to include("def global?; end")
   end
 
   it "scopes a disabled, environment-backed switch to its own subcommand" do

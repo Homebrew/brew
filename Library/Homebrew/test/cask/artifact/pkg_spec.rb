@@ -18,32 +18,29 @@ RSpec.describe Cask::Artifact::Pkg, :cask do
   end
 
   describe "install_phase" do
-    let!(:pkg) { described_class.new(cask, "MyFancyPkg/Fancy.pkg", allow_untrusted: false) }
+    it "runs the system installer on the specified pkgs" do
+      pkg = cask.artifacts.find { |a| a.is_a?(described_class) }
 
-    context "with specified packages" do
-      let!(:pkg) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+      current_user = User.current&.to_s
+      expect(fake_system_command).to receive(:run!).with(
+        "/usr/sbin/installer",
+        args:         ["-pkg", cask.staged_path.join("MyFancyPkg", "Fancy.pkg"), "-target", "/"],
+        sudo:         true,
+        sudo_as_root: true,
+        print_stdout: true,
+        env:          {
+          "LOGNAME"  => an_instance_of(String).and(eq(current_user)),
+          "USER"     => an_instance_of(String).and(eq(current_user)),
+          "USERNAME" => an_instance_of(String).and(eq(current_user)),
+        },
+      )
 
-      let(:current_user) { User.current&.to_s }
-
-      it "runs the system installer on the packages" do
-        expect(fake_system_command).to receive(:run!).with(
-          "/usr/sbin/installer",
-          args:         ["-pkg", cask.staged_path.join("MyFancyPkg", "Fancy.pkg"), "-target", "/"],
-          sudo:         true,
-          sudo_as_root: true,
-          print_stdout: true,
-          env:          {
-            "LOGNAME"  => an_instance_of(String).and(eq(current_user)),
-            "USER"     => an_instance_of(String).and(eq(current_user)),
-            "USERNAME" => an_instance_of(String).and(eq(current_user)),
-          },
-        )
-
-        pkg.install_phase(command: fake_system_command)
-      end
+      pkg.install_phase(command: fake_system_command)
     end
 
     it "does not pass allowUntrusted when the option is explicitly false" do
+      pkg = described_class.new(cask, "MyFancyPkg/Fancy.pkg", allow_untrusted: false)
+
       expect(fake_system_command).to receive(:run!).with(
         "/usr/sbin/installer",
         args:         ["-pkg", cask.staged_path.join("MyFancyPkg", "Fancy.pkg"), "-target", "/"],

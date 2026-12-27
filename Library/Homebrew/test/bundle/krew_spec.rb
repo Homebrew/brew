@@ -88,40 +88,30 @@ RSpec.describe Homebrew::Bundle::Krew do
     end
 
     test_each([:packages, :installed_packages]) do |inventory_method|
-      context "with malformed #{inventory_method} data" do
-        let(:invalid_plugin) do
-          raise_error(RuntimeError, "Invalid Krew inventory: plugin names cannot contain whitespace")
-        end
+      it "retries malformed #{inventory_method} without reset" do
+        write_inventory(output: "example-tool\n \n")
+        aggregate_failures do
+          expect { described_class.public_send(inventory_method) }
+            .to raise_error(RuntimeError, "Invalid Krew inventory: plugin names cannot contain whitespace")
+          write_inventory(output: inventory_output)
 
-        before { write_inventory(output: "example-tool\n \n") }
-
-        it "retries without resetting the cache" do
-          aggregate_failures do
-            expect { described_class.public_send(inventory_method) }.to invalid_plugin
-            write_inventory(output: inventory_output)
-            expect(described_class.public_send(inventory_method)).to eq(inventory_records)
-          end
+          expect(described_class.public_send(inventory_method)).to eq(inventory_records)
         end
       end
     end
 
-    context "when a successful command returns malformed inventory" do
-      let(:brewfile) { mktmpdir/"Brewfile" }
+    it "preserves an existing Brewfile when a successful command returns malformed inventory", :aggregate_failures do
+      brewfile = mktmpdir/"Brewfile"
+      brewfile.write "# original\n"
+      write_inventory(output: "example-tool\n \n")
 
-      before do
-        brewfile.write "# original\n"
-        write_inventory(output: "example-tool\n \n")
-      end
-
-      it "preserves an existing Brewfile", :aggregate_failures do
-        expect do
-          Homebrew::Bundle::Dumper.dump_brewfile(
-            global: false, file: brewfile.to_s, describe: false, force: true, no_restart: false,
-            formulae: false, taps: false, casks: false, extension_types: { krew: true }
-          )
-        end.to raise_error(RuntimeError, "Invalid Krew inventory: plugin names cannot contain whitespace")
-        expect(brewfile.read).to eq("# original\n")
-      end
+      expect do
+        Homebrew::Bundle::Dumper.dump_brewfile(
+          global: false, file: brewfile.to_s, describe: false, force: true, no_restart: false,
+          formulae: false, taps: false, casks: false, extension_types: { krew: true }
+        )
+      end.to raise_error(RuntimeError, "Invalid Krew inventory: plugin names cannot contain whitespace")
+      expect(brewfile.read).to eq("# original\n")
     end
   end
 
@@ -308,13 +298,23 @@ RSpec.describe Homebrew::Bundle::Krew do
       end
 
       it "installs plugin", :aggregate_failures do
-        expect_krew("install", "example-tool")
+        expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
+          expect(ENV.fetch("PATH", "")).to start_with("/usr/local/bin:")
+          expect(args).to eq(["/usr/local/bin/kubectl-krew", "install", "example-tool"])
+          expect(verbose).to be(false)
+          true
+        end
         expect(described_class.preinstall!("example-tool")).to be(true)
         expect(described_class.install!("example-tool")).to be(true)
       end
 
       it "updates dump output after install", :aggregate_failures do
-        expect_krew("install", "example-tool", check_path: false)
+        expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
+          expect(args).to eq(["/usr/local/bin/kubectl-krew", "install", "example-tool"])
+          expect(verbose).to be(false)
+          true
+        end
+
         described_class.install!("example-tool")
 
         expect(described_class.dump).to eql('krew "example-tool"')
@@ -338,22 +338,24 @@ RSpec.describe Homebrew::Bundle::Krew do
       expect(described_class.cleanup_items(entries)).to eql(%w[third-tool other-tool])
     end
 
-    describe ".uninstall_package!" do
-      before do
-        allow(Homebrew::Bundle).to receive(:system).with("/usr/local/bin/kubectl-krew", "uninstall", "example",
-                                                         verbose: false)
-                                                   .and_return(false)
-      end
+    it "returns the uninstall command result" do
+      allow(Homebrew::Bundle).to receive(:system).with("/usr/local/bin/kubectl-krew", "uninstall", "example",
+                                                       verbose: false)
+                                                 .and_return(false)
 
-      it "returns the uninstall command result" do
-        expect(
-          described_class.uninstall_package!("example", executable: Pathname("/usr/local/bin/kubectl-krew")),
-        ).to be(false)
-      end
+      expect(
+        described_class.uninstall_package!("example", executable: Pathname("/usr/local/bin/kubectl-krew")),
+      ).to be(false)
     end
 
     it "uninstalls a custom index plugin using only the plugin name", :aggregate_failures do
-      expect_krew("uninstall", "third-tool")
+      expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
+        expect(ENV.fetch("PATH", "")).to start_with("/usr/local/bin:")
+        expect(args).to eq(["/usr/local/bin/kubectl-krew", "uninstall", "third-tool"])
+        expect(verbose).to be(false)
+        true
+      end
+
       expect { described_class.cleanup!(["custom/third-tool"]) }.to output("Uninstalled 1 krew plugin\n").to_stdout
     end
   end

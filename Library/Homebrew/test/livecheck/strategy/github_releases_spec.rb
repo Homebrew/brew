@@ -157,16 +157,17 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
       expect(github_releases.versions_from_content(content, regex)).to eq(matches)
     end
 
-    it "wraps the version returned by a block in an array" do
+    it "returns an array of version strings when given content and a block", :aggregate_failures do
       # Returning a string from block
       expect(github_releases.versions_from_content(content, regex) { "1.2.3" }).to eq(["1.2.3"])
-    end
 
-    it "skips drafts and prereleases in the block" do
       # Returning an array of strings from block
       expect(github_releases.versions_from_content(content, regex) do |json, regex|
-        json.reject { |release| release["draft"] || release["prerelease"] }
-            .map { |release| release["tag_name"]&.[](regex, 1) }
+        json.map do |release|
+          next if release["draft"] || release["prerelease"]
+
+          release["tag_name"]&.[](regex, 1)
+        end
       end).to eq(matches)
     end
 

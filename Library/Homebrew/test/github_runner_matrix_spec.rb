@@ -98,42 +98,37 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
       ).to be(true)
     end
 
-    context "for Linux" do
-      let(:linux_containers) do
-        described_class.new([], ["deleted"], all_supported: false, dependent_matrix: false)
-                       .active_runner_specs_hash
-                       .filter_map { |runner| runner[:container] }
-      end
+    it "uses unprivileged Linux containers" do
+      linux_containers = described_class.new([], ["deleted"], all_supported: false, dependent_matrix: false)
+                                        .active_runner_specs_hash
+                                        .filter_map { |runner| runner[:container] }
 
-      it "uses unprivileged containers" do
-        expect(linux_containers).to eq(Array.new(2) do
-          {
-            image:   "ghcr.io/homebrew/brew:main",
-            options: "--init --user linuxbrew",
-          }
-        end)
-      end
+      expect(linux_containers).to eq(Array.new(2) do
+        {
+          image:   "ghcr.io/homebrew/brew:main",
+          options: "--init --user linuxbrew",
+        }
+      end)
     end
 
-    context "for macOS 11" do
-      let(:runners) do
-        described_class.new([setup_test_runner_formula("portable-ruby")], [], all_supported:    false,
-                                                                              dependent_matrix: false)
-                       .active_runner_specs_hash
-      end
+    it "includes active macOS 11 Portable Ruby runners", :aggregate_failures do
+      runners = described_class.new([setup_test_runner_formula("portable-ruby")], [], all_supported:    false,
+                                                                                      dependent_matrix: false)
+                               .active_runner_specs_hash
+      intel_runner = runners.find { |runner| runner[:runner] == "macos-15-intel" }
+      arm_runner = runners.find { |runner| runner[:name] == "macOS 11-cross arm64" }
 
-      it "includes active Portable Ruby runners", :aggregate_failures do
-        intel_runner = runners.find { |runner| runner[:runner] == "macos-15-intel" }
-        arm_runner = runners.find { |runner| runner[:name] == "macOS 11-cross arm64" }
-
-        expect(intel_runner).to include(name: "macOS 11-cross x86_64", timeout: 360, target_macos: "11.7.10")
-        expect(arm_runner).to include(
-          name:         "macOS 11-cross arm64",
-          timeout:      2160,
-          target_macos: nil,
-          runner:       start_with("11-arm64-cross-"),
-        )
-      end
+      expect(intel_runner).to include(
+        name:         "macOS 11-cross x86_64",
+        timeout:      360,
+        target_macos: "11.7.10",
+      )
+      expect(arm_runner).to include(
+        name:         "macOS 11-cross arm64",
+        timeout:      2160,
+        target_macos: nil,
+        runner:       start_with("11-arm64-cross-"),
+      )
     end
   end
 

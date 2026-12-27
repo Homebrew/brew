@@ -37,13 +37,6 @@ RSpec.describe CurlPostDownloadStrategy do
       FileUtils.touch strategy.temporary_path
     end
 
-    def expect_post_request(args)
-      expect(strategy).to receive(:system_command)
-        .with(/curl/, hash_including(args:))
-        .at_least(:once)
-        .and_return(instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil))
-    end
-
     context "with :using and :data specified" do
       let(:specs) do
         {
@@ -56,8 +49,14 @@ RSpec.describe CurlPostDownloadStrategy do
       end
 
       it "adds the appropriate curl args" do
-        data = array_including_cons("-d", "form=data").and(array_including_cons("-d", "is=good"))
-        expect_post_request(data)
+        expect(strategy).to receive(:system_command)
+          .with(
+            /curl/,
+            hash_including(args: array_including_cons("-d", "form=data").and(array_including_cons("-d", "is=good"))),
+          )
+          .at_least(:once)
+          .and_return(instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil))
+
         strategy.fetch
       end
     end
@@ -66,7 +65,14 @@ RSpec.describe CurlPostDownloadStrategy do
       let(:specs) { { using: :post } }
 
       it "adds the appropriate curl args" do
-        expect_post_request(array_including_cons("-X", "POST"))
+        expect(strategy).to receive(:system_command)
+          .with(
+            /curl/,
+            hash_including(args: array_including_cons("-X", "POST")),
+          )
+          .at_least(:once)
+          .and_return(instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil))
+
         strategy.fetch
       end
     end
@@ -94,26 +100,19 @@ RSpec.describe CurlPostDownloadStrategy do
   test_each([["", {}], ["?form=data", {}], ["", { data: { form: "data" } }]]) do |query, options|
     context "with authentication, query #{query.inspect} and #{options}" do
       let(:url) { "https://example.com/foo.tar.gz#{query}" }
-
       let(:specs) { { using: :post, user: "user:password", **options } }
 
-      let(:command_call) do
-        receive(:system_command)
-          .with(/curl/, hash_including(args: array_including("--user", "user:password", "--output"))) do
-            FileUtils.touch strategy.temporary_path
-            instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil)
-          end
-      end
-
-      before do
+      it "preserves credentials for the POST target" do
         allow(strategy).to receive_messages(curl_version:                        Version.new("8.6.0"),
                                             resolve_url_basename_time_file_size: [
                                               url, "foo.tar.gz", nil, nil, nil, false
                                             ])
-      end
 
-      it "preserves credentials for the POST target" do
-        expect(strategy).to command_call
+        expect(strategy).to receive(:system_command)
+          .with(/curl/, hash_including(args: array_including("--user", "user:password", "--output"))) do
+            FileUtils.touch strategy.temporary_path
+            instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil)
+          end
 
         strategy.fetch
       end

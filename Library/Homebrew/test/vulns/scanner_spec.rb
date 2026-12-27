@@ -78,37 +78,32 @@ RSpec.describe Homebrew::Vulns::Scanner do
   end
 
   describe "#build_target" do
-    context "for a non-forge tarball" do
-      let(:target) do
-        curl = formula("curl") do
-          T.bind(self, T.class_of(Formula))
-          url "https://curl.se/download/curl-8.5.0.tar.bz2"
-          head "https://github.com/curl/curl.git"
-        end
-
-        described_class.new([curl]).build_target(curl)
+    it "derives repo from head and tag from stable version for a non-forge tarball" do
+      curl = formula("curl") do
+        T.bind(self, T.class_of(Formula))
+        url "https://curl.se/download/curl-8.5.0.tar.bz2"
+        head "https://github.com/curl/curl.git"
       end
 
-      it "derives repo from head and tag from stable version" do
-        expect(target).to have_attributes(repo_url: "https://github.com/curl/curl", tag: "8.5.0", version: "8.5.0")
-      end
+      target = described_class.new([curl]).build_target(curl)
+
+      expect(target).to have_attributes(repo_url: "https://github.com/curl/curl",
+                                        tag:      "8.5.0",
+                                        version:  "8.5.0")
     end
 
-    context "when no candidate is a supported forge" do
-      let(:target) do
-        bash = formula("bash") do
-          T.bind(self, T.class_of(Formula))
-          homepage "https://www.gnu.org/software/bash/"
-          url "https://ftpmirror.gnu.org/gnu/bash/bash-5.3.tar.gz"
-          head "https://git.savannah.gnu.org/git/bash.git"
-        end
-
-        described_class.new([bash]).build_target(bash)
+    it "queries a non-forge head URL verbatim when no candidate is a supported forge" do
+      bash = formula("bash") do
+        T.bind(self, T.class_of(Formula))
+        homepage "https://www.gnu.org/software/bash/"
+        url "https://ftpmirror.gnu.org/gnu/bash/bash-5.3.tar.gz"
+        head "https://git.savannah.gnu.org/git/bash.git"
       end
 
-      it "queries a non-forge head URL verbatim" do
-        expect(target).to have_attributes(repo_url: "https://git.savannah.gnu.org/git/bash.git", tag: "5.3")
-      end
+      target = described_class.new([bash]).build_target(bash)
+
+      expect(target).to have_attributes(repo_url: "https://git.savannah.gnu.org/git/bash.git",
+                                        tag:      "5.3")
     end
 
     it "queries a non-forge stable URL verbatim when its path yields a tag" do
@@ -618,26 +613,22 @@ RSpec.describe Homebrew::Vulns::Scanner do
         .to eq([["CVE-2016-2399"], []])
     end
 
-    context "when the opt-linked keg is old even if the current version is also installed" do
-      before do
-        allow(libquicktime).to receive_messages(
-          any_installed_prefix:      Pathname("/nonexistent"),
-          any_installed_version:     PkgVersion.parse("1.2.3"),
-          installed_kegs:            [instance_double(Keg, version: PkgVersion.parse("1.2.3")),
-                                      instance_double(Keg, version: libquicktime.pkg_version)],
-          latest_version_installed?: true,
-        )
-        allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2016-2399" }]])
-      end
+    it "does not suppress when the opt-linked keg is old even if the current version is also installed",
+       :aggregate_failures do
+      allow(libquicktime).to receive_messages(
+        any_installed_prefix:      Pathname("/nonexistent"),
+        any_installed_version:     PkgVersion.parse("1.2.3"),
+        installed_kegs:            [instance_double(Keg, version: PkgVersion.parse("1.2.3")),
+                                    instance_double(Keg, version: libquicktime.pkg_version)],
+        latest_version_installed?: true,
+      )
+      allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2016-2399" }]])
 
-      it "does not suppress",
-         :aggregate_failures do
-        results = described_class.new([libquicktime]).scan
+      results = described_class.new([libquicktime]).scan
 
-        expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-2016-2399"]
-        expect(results.findings.fetch(0).patched).to eq []
-        expect(results.outdated_without_sbom).to eq ["libquicktime"]
-      end
+      expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-2016-2399"]
+      expect(results.findings.fetch(0).patched).to eq []
+      expect(results.outdated_without_sbom).to eq ["libquicktime"]
     end
 
     it "suppresses via patches when the scanned keg matches the current recipe" do

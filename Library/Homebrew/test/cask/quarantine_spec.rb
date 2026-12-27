@@ -57,10 +57,13 @@ RSpec.describe Cask::Quarantine do
 
     it "uses FFI quarantine support when xattr works" do
       allow(klass).to receive(:xattr).and_return(Pathname("/usr/bin/xattr"))
-      allow(klass).to receive(:system_command).with(Pathname("/usr/bin/xattr"), args: ["-h"], print_stderr: false)
-                                              .and_return(instance_double(SystemCommand::Result, success?: true))
+      allow(klass).to receive(:system_command)
+        .with(Pathname("/usr/bin/xattr"), args: ["-h"], print_stderr: false)
+        .and_return(instance_double(SystemCommand::Result, success?: true))
 
-      with_env(HOMEBREW_DEVELOPER: nil) { expect(klass.available?).to be(true) }
+      with_env(HOMEBREW_DEVELOPER: nil) do
+        expect(klass.available?).to be(true)
+      end
     end
   end
 

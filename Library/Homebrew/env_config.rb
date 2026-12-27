@@ -3,8 +3,6 @@
 
 require "utils/output"
 require "bundle/extensions"
-require "env_config/deprecations"
-require "env_config/overrides"
 
 module Homebrew
   # Helper module for querying Homebrew-specific environment variables.
@@ -937,6 +935,133 @@ module Homebrew
           env_value(env, hash).presence
         end
       end
+    end
+
+    # This tracks process-local warnings, so it must remain mutable.
+    WARNED_DEPRECATED_ENVS = T.let(Set.new, T::Set[String]) # rubocop:disable Style/MutableConstant
+
+    sig { void }
+    def self.check_deprecated_bash_variables
+      force_brew_wrapper
+      force_brew_wrapper_help_message
+      no_force_brew_wrapper?
+
+      nil
+    end
+
+    sig { params(env: T.any(String, Symbol), hash: T::Hash[Symbol, T.untyped]).returns(T.nilable(String)) }
+    def env_value(env, hash)
+      env = env.to_s
+      env_value = ENV.fetch(env, nil)
+      return if env_value.nil?
+
+      if env_value.present? && (hash[:default] != true || FALSY_VALUES.exclude?(env_value.downcase))
+        odeprecated_env(env, hash)
+      end
+      if (replacement = hash[:replacement]).is_a?(Symbol)
+        ENV[replacement.to_s] ||= env_value
+      end
+      env_value
+    end
+
+    sig { params(env: String, hash: T::Hash[Symbol, T.untyped]).void }
+    def odeprecated_env(env, hash)
+      return if !hash[:odeprecated] && !hash[:odisabled]
+      return unless env_deprecation_applies?(hash)
+
+      replacement = hash[:replacement] if hash.key?(:replacement)
+      return if !Homebrew.raise_deprecation_exceptions? && ENV["HOMEBREW_TESTS"].blank? &&
+                !WARNED_DEPRECATED_ENVS.add?(env)
+
+      odeprecated env, replacement, disable: hash.fetch(:odisabled, false)
+    end
+
+    sig { params(hash: T::Hash[Symbol, T.untyped]).returns(T::Boolean) }
+    def env_deprecation_applies?(hash)
+      commands = Array(hash[:commands]).map(&:to_s)
+      command = ENV.fetch("HOMEBREW_COMMAND", nil)
+      return false if commands.present? && command.present? && commands.exclude?(command)
+
+      subcommands = Array(hash[:subcommands]).map(&:to_s)
+      subcommand = ENV.fetch("HOMEBREW_SUBCOMMAND", nil)
+      return false if subcommands.present? && subcommand.present? && subcommands.exclude?(subcommand)
+
+      true
+    end
+
+    sig { returns(T::Boolean) }
+    def bottle_domain_custom?
+      Homebrew::EnvConfig.bottle_domain != HOMEBREW_BOTTLE_DEFAULT_DOMAIN
+    end
+
+    sig { returns(String) }
+    def make_jobs
+      jobs = ENV["HOMEBREW_MAKE_JOBS"].to_i
+      return jobs.to_s if jobs.positive?
+
+      ENVS.fetch(:HOMEBREW_MAKE_JOBS)
+          .fetch(:default)
+          .call
+          .to_s
+    end
+
+    sig { returns(T::Array[String]) }
+    def cask_opts
+      Shellwords.shellsplit(ENV.fetch("HOMEBREW_CASK_OPTS", ""))
+    rescue ArgumentError => e
+      odie "HOMEBREW_CASK_OPTS is not valid shell syntax: #{e.message}"
+    end
+
+    sig { returns(T::Boolean) }
+    def self.cask_opts_binaries?
+      cask_opts.reverse_each do |opt|
+        return true if opt == "--binaries"
+        return false if opt == "--no-binaries"
+      end
+
+      method_name = :cask_opts_binaries
+      env_value = T.cast(Homebrew::EnvConfig.public_send(method_name), T.nilable(String))
+      return FALSY_VALUES.exclude?(env_value.downcase) if env_value.present?
+
+      true
+    end
+
+    sig { returns(T::Boolean) }
+    def cask_opts_require_sha?
+      return true if cask_opts.include?("--require-sha")
+
+      method_name = :cask_opts_require_sha
+      env_value = T.cast(Homebrew::EnvConfig.public_send(method_name), T.nilable(String))
+      env_value.present? && FALSY_VALUES.exclude?(env_value.downcase)
+    end
+
+    sig { returns(T::Boolean) }
+    def forbid_packages_from_paths?
+      true
+    end
+
+    sig { returns(T::Boolean) }
+    def automatically_set_no_install_from_api?
+      ENV["HOMEBREW_AUTOMATICALLY_SET_NO_INSTALL_FROM_API"].present?
+    end
+
+    sig { returns(T::Boolean) }
+    def devcmdrun?
+      Homebrew::Settings.read("devcmdrun") == "true"
+    end
+
+    sig { returns(Integer) }
+    def download_concurrency
+      concurrency = ENV.fetch("HOMEBREW_DOWNLOAD_CONCURRENCY", "auto")
+      concurrency = if concurrency == "auto"
+        require "os"
+        require "hardware"
+        Hardware::CPU.cores * 2
+      else
+        concurrency.to_i
+      end
+
+      [concurrency, 1].max
     end
   end
 end

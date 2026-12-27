@@ -75,16 +75,12 @@ RSpec.describe Utils::ShellCompletion do
   end
 
   describe ".generate_completion_output" do
-    context "with input available on stdin" do
-      before do
-        IO.pipe do |reader, writer|
-          writer.write("parent input")
-          writer.close
-          $stdin.reopen(reader)
-        end
-      end
+    it "gives completion generators EOF instead of inheriting standard input" do
+      IO.pipe do |reader, writer|
+        writer.write("parent input")
+        writer.close
+        $stdin.reopen(reader)
 
-      it "gives the generator EOF" do
         expect(described_class.generate_completion_output(
                  [RbConfig.ruby, "-e", 'print $stdin.read.empty? ? "completion output" : "inherited input"'], nil, {}
                )).to eq("completion output")
@@ -92,21 +88,25 @@ RSpec.describe Utils::ShellCompletion do
     end
 
     it "calls safe_popen_read with commands and shell parameter", :aggregate_failures do
-      expect(Utils).to receive(:safe_popen_read)
-        .with({}, args: ["/usr/bin/foo", "completions", "bash"], err: :err)
-        .and_return("completion output")
+      expect(Utils).to receive(:safe_popen_read).with(
+        {}, args: ["/usr/bin/foo", "completions", "bash"], err: :err
+      ).and_return("completion output")
 
-      result = described_class.generate_completion_output(["/usr/bin/foo", "completions"], "bash", {})
+      result = described_class.generate_completion_output(
+        ["/usr/bin/foo", "completions"], "bash", {}
+      )
 
       expect(result).to eq("completion output")
     end
 
     it "flattens array shell parameters" do
-      expect(Utils).to receive(:safe_popen_read)
-        .with({}, args: ["/usr/bin/foo", "completion", "zsh"], err: :err)
-        .and_return("output")
+      expect(Utils).to receive(:safe_popen_read).with(
+        {}, args: ["/usr/bin/foo", "completion", "zsh"], err: :err
+      ).and_return("output")
 
-      described_class.generate_completion_output(["/usr/bin/foo"], ["completion", "zsh"], {})
+      described_class.generate_completion_output(
+        ["/usr/bin/foo"], ["completion", "zsh"], {}
+      )
     end
 
     it "handles nil shell parameter" do
