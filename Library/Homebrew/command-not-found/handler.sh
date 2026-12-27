@@ -60,14 +60,14 @@ if [[ -n "${BASH_VERSION}" ]]
 then
   command_not_found_handle()
   {
-    homebrew_command_not_found_handle "$*"
+    homebrew_command_not_found_handle "$1"
     return $?
   }
 elif [[ -n "${ZSH_VERSION}" ]]
 then
   command_not_found_handler()
   {
-    homebrew_command_not_found_handle "$*"
+    homebrew_command_not_found_handle "$1"
     return $?
   }
 fi
