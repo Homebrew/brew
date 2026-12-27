@@ -648,10 +648,13 @@ RSpec.describe Homebrew::Cleanup do
         # Another tap only owns a keg while it still provides the formula.
         write_test_file(Tap.fetch("second/tools").new_formula_path("foo"), "")
         other_tap_keg = HOMEBREW_CELLAR/"foo/9.2"
+        alias_keg = HOMEBREW_CELLAR/"foo@1/1.5"
+        old_name_keg = HOMEBREW_CELLAR/"old-foo/9.5"
+        separate_formula_keg = HOMEBREW_CELLAR/"foo@2/2.0"
         requested = { HOMEBREW_CELLAR/"foo/9.0" => false, HOMEBREW_CELLAR/"foo/9.1" => true, other_tap_keg => false,
                       HOMEBREW_CELLAR/"foo/10.0" => false, HOMEBREW_CELLAR/"foo/11.0" => true,
-                      HOMEBREW_CELLAR/"foo/100.0" => nil, HOMEBREW_CELLAR/"foo@1/1.5" => false,
-                      HOMEBREW_CELLAR/"old-foo/9.5" => false }
+                      HOMEBREW_CELLAR/"foo/100.0" => nil, alias_keg => false, old_name_keg => false,
+                      separate_formula_keg => false }
         requested.each do |prefix, installed_on_request|
           prefix.mkpath
           tap = "first/tools"
