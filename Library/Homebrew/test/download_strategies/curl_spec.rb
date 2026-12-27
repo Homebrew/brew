@@ -57,18 +57,12 @@ RSpec.describe CurlDownloadStrategy do
   end
 
   context "with an authorization header and no cached curl version" do
-    subject(:strategy) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(CurlDownloadStrategy))
-        public :curl_output
-      end.new(url, name, version, **specs)
-    end
-
     let(:specs) { { headers: ["Authorization: token test-token"] } }
 
     before do
       ENV.delete("HOMEBREW_CURL_VERSION")
       allow(strategy).to receive(:curl_version).and_call_original
+      allow(strategy).to receive(:curl_headers).and_call_original
       allow(strategy).to receive(:curl_path).and_return("/usr/bin/curl")
       result = instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.7.1")
       allow(strategy).to receive(:system_command)
@@ -80,9 +74,10 @@ RSpec.describe CurlDownloadStrategy do
       expect(strategy).to receive(:system_command)
         .with(/curl/, hash_including(args:  array_including(url, "--header", "@-"),
                                      input: "Authorization: token test-token\n"))
-        .and_return(instance_double(SystemCommand::Result, success?: true))
+        .at_least(:once)
+        .and_return(instance_double(SystemCommand::Result, success?: true, stdout: ""))
 
-      strategy.curl_output(url)
+      strategy.basename
     end
   end
 
@@ -802,45 +797,54 @@ RSpec.describe CurlDownloadStrategy do
     end
   end
 
-  describe "#curl_output" do
-    subject(:strategy) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(CurlDownloadStrategy))
-        public :curl_output
-      end.new(url, name, version, **specs)
-    end
-
+  describe "user agent" do
     let(:specs) { { user_agent: "Mozilla/25.0.1" } }
 
-    test_each_hash({ nil => "Mozilla/25.0.1", "Explicit/1.0" => "Explicit/1.0" }) do |user_agent, expected|
-      it "passes the #{expected} user agent when given #{user_agent.inspect}" do
-        expect(strategy).to receive(:curl_with_workarounds)
-          .with(any_args, hash_including(user_agent: expected))
-          .and_return(instance_double(SystemCommand::Result))
+    def expect_user_agent(user_agent)
+      expect(strategy).to receive(:curl_with_workarounds)
+        .with(any_args, hash_including(user_agent:))
+        .at_least(:once)
+        .and_return(instance_double(SystemCommand::Result, success?: true, stdout: ""))
+    end
 
-        strategy.curl_output("--head", url, user_agent:)
+    it "is sent when resolving the filename" do
+      allow(strategy).to receive(:curl_headers).and_call_original
+      expect_user_agent("Mozilla/25.0.1")
+
+      strategy.basename
+    end
+
+    context "when a custom strategy passes its own" do
+      subject(:strategy) do
+        Class.new(described_class) do
+          def fetch(**)
+            T.bind(self, CurlDownloadStrategy)
+            curl_output("--head", url, user_agent: "Explicit/1.0")
+          end
+        end.new(url, name, version, **specs)
+      end
+
+      it "prefers the strategy's user agent" do
+        expect_user_agent("Explicit/1.0")
+
+        strategy.fetch
       end
     end
   end
 
-  describe "#curl" do
-    subject(:strategy) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(CurlDownloadStrategy))
-        public :curl
-      end.new(url, name, version, **specs)
-    end
-
+  describe "#fetch output and connection options" do
     let(:result) { instance_double(SystemCommand::Result, assert_success!: nil) }
 
+    before { prepare_partial_download }
+
     test_each_hash({ false => true, true => false }) do |quiet, printed|
-      it "prints curl's output: #{printed} when `quiet?` is #{quiet}, whatever `print_stdout:` says" do
+      it "prints curl's output: #{printed} when `quiet?` is #{quiet}" do
         strategy.quiet! if quiet
         expect(strategy).to receive(:curl_with_workarounds)
           .with(any_args, hash_including(print_stdout: printed, print_stderr: printed))
           .and_return(result)
 
-        strategy.curl(url, print_stdout: true)
+        strategy.fetch
       end
     end
 
@@ -852,7 +856,7 @@ RSpec.describe CurlDownloadStrategy do
           .with(any_args, hash_including(connect_timeout: 15))
           .and_return(result)
 
-        strategy.curl(url, connect_timeout: 60)
+        strategy.fetch
       end
     end
   end

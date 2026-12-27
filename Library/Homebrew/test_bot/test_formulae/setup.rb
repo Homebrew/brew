@@ -20,16 +20,11 @@ module Homebrew
 
       protected
 
-      sig { params(formula: Formula).returns(T::Boolean) }
-      def downloads_using_homebrew_curl?(formula)
-        [formula.stable, formula.head].compact.any? do |spec|
-          spec.using == :homebrew_curl || spec.resources.values.any? { |r| r.using == :homebrew_curl }
-        end
-      end
-
       sig { params(formula: Formula).void }
       def install_curl_if_needed(formula)
-        return unless downloads_using_homebrew_curl?(formula)
+        return if [formula.stable, formula.head].compact.none? do |spec|
+          spec.using == :homebrew_curl || spec.resources.values.any? { |r| r.using == :homebrew_curl }
+        end
 
         test "brew", "install", "curl",
              env: { "HOMEBREW_DEVELOPER" => nil }

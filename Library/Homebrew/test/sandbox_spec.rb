@@ -21,11 +21,15 @@ RSpec.describe Sandbox, :needs_macos do
   end
 
   describe "#seatbelt_profile", :no_sandbox_run do
-    subject(:sandbox) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(Sandbox))
-        public :seatbelt_profile
-      end.new
+    # The profile that `sandbox-exec` gets when running a command.
+    def seatbelt_profile
+      sandbox_profile = T.let("", String)
+      allow(described_class).to receive(:ruby_command) do |_file, _sandbox_exec, _flag, profile, *_command|
+        sandbox_profile = profile
+        ["/usr/bin/true"]
+      end
+      sandbox.capture("/usr/bin/true")
+      sandbox_profile
     end
 
     it "keeps the per-user system temporary directories writable without the download cache" do
@@ -42,7 +46,7 @@ RSpec.describe Sandbox, :needs_macos do
     end
 
     it "restricts macOS services even when network access is allowed" do
-      expect(sandbox.seatbelt_profile).to include(
+      expect(seatbelt_profile).to include(
         "(deny mach-lookup)", "(deny lsopen)", "(deny appleevent-send)",
         "(deny network-outbound (to unix-socket))",
         '(allow network-outbound (to unix-socket (path-literal "/private/var/run/mDNSResponder")))',
@@ -53,14 +57,14 @@ RSpec.describe Sandbox, :needs_macos do
     it "does not allow Keychain or system trust evaluation when network access is denied" do
       sandbox.deny_all_network
 
-      expect(sandbox.seatbelt_profile).not_to include("com.apple.TrustEvaluationAgent",
-                                                      '(global-name "com.apple.trustd")')
+      expect(seatbelt_profile).not_to include("com.apple.TrustEvaluationAgent",
+                                              '(global-name "com.apple.trustd")')
     end
 
     it "does not allow network services for an offline socket exception" do
       sandbox.deny_all_network
       sandbox.allow_network path: dir, type: :subpath
-      expect(sandbox.seatbelt_profile).not_to include(
+      expect(seatbelt_profile).not_to include(
         "mDNSResponder", "com.apple.TrustEvaluationAgent", '(global-name "com.apple.trustd")'
       )
     end
@@ -70,10 +74,11 @@ RSpec.describe Sandbox, :needs_macos do
       sandbox.deny_all_network
       sandbox.allow_network path: dir, type: :subpath
 
-      expect(sandbox.seatbelt_profile.lines.grep(/\A\((?:allow|deny) network/).map(&:chomp)).to eq([
+      expect(seatbelt_profile.lines.grep(/\A\((?:allow|deny) network/).map(&:chomp)).to match([
         "(deny network-outbound (to unix-socket))",
         "(deny network*)",
         "(allow network* network-outbound (subpath \"#{dir}\"))",
+        a_string_matching(%r{\A\(allow network\* network-outbound \(subpath ".*/homebrew-sandbox[^"]*"\)\)\z}),
       ])
     end
 
@@ -81,53 +86,48 @@ RSpec.describe Sandbox, :needs_macos do
       sandbox.deny_all_network
       sandbox.allow_network path: file
 
-      expect(sandbox.seatbelt_profile).to include("(allow network* network-outbound (literal \"#{file}\"))")
+      expect(seatbelt_profile).to include("(allow network* network-outbound (literal \"#{file}\"))")
     end
 
     it "explicitly allows outbound access within a permitted socket directory" do
       sandbox.deny_all_network
       sandbox.allow_network path: dir, type: :subpath
 
-      expect(sandbox.seatbelt_profile).to include("(allow network* network-outbound (subpath \"#{dir}\"))")
+      expect(seatbelt_profile).to include("(allow network* network-outbound (subpath \"#{dir}\"))")
     end
 
     it "allows installed Metal Toolchain discovery when network access is denied" do
       sandbox.deny_all_network
 
-      expect(sandbox.seatbelt_profile).to include('(global-name "com.apple.mobileassetd.v2")')
+      expect(seatbelt_profile).to include('(global-name "com.apple.mobileassetd.v2")')
     end
 
     it "allows runtime Metal compilation when network access is denied" do
       sandbox.deny_all_network
 
-      expect(sandbox.seatbelt_profile).to include('(xpc-service-name "com.apple.MTLCompilerService")')
+      expect(seatbelt_profile).to include('(xpc-service-name "com.apple.MTLCompilerService")')
     end
 
     it "allows process discovery when network access is denied" do
       sandbox.deny_all_network
 
-      expect(sandbox.seatbelt_profile).to include('(global-name "com.apple.sysmond")')
+      expect(seatbelt_profile).to include('(global-name "com.apple.sysmond")')
     end
 
     it "allows icon type lookup when network access is denied" do
       sandbox.deny_all_network
 
-      expect(sandbox.seatbelt_profile).to include('(global-name "com.apple.lsd.mapdb")')
+      expect(seatbelt_profile).to include('(global-name "com.apple.lsd.mapdb")')
     end
   end
 
-  describe "#sandbox_command", :no_sandbox_run do
-    subject(:sandbox) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(Sandbox))
-        public :sandbox_command, :seatbelt_profile
-      end.new
-    end
-
+  describe "#capture", :no_sandbox_run do
     it "disclaims responsibility before applying the sandbox profile" do
-      expect(sandbox.sandbox_command(["/bin/echo", "hello world"], dir.to_s))
-        .to eq(described_class.ruby_command("utils/disclaim.rb", "/usr/bin/sandbox-exec", "-p",
-                                            sandbox.seatbelt_profile, "/bin/echo", "hello world"))
+      expect(described_class).to receive(:ruby_command)
+        .with("utils/disclaim.rb", "/usr/bin/sandbox-exec", "-p", /\A\(version 1\)/, "/bin/echo", "hello world")
+        .and_return(["/usr/bin/true"])
+
+      sandbox.capture("/bin/echo", args: ["hello world"])
     end
   end
 
@@ -164,8 +164,9 @@ RSpec.describe Sandbox, :needs_macos do
         disclaim_path = (HOMEBREW_LIBRARY_PATH/"utils/disclaim").to_s.inspect
         (dir/"disclaim_fallback.rb").write <<~RUBY
           require #{disclaim_path}
-          Utils::Disclaim.singleton_class.class_eval { public :exec_without_disclaim }
-          Utils::Disclaim.exec_without_disclaim(ARGV)
+          # Simulate a macOS version without the disclaim function.
+          Fiddle::Function.define_singleton_method(:new) { |*| raise Fiddle::DLError }
+          Utils::Disclaim.exec(ARGV)
         RUBY
         allow(described_class).to receive(:ruby_command).and_wrap_original do |original, _file, *args|
           original.call((dir/"disclaim_fallback.rb").to_s, *args)

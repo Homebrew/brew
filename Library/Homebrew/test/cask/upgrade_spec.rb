@@ -22,29 +22,30 @@ RSpec.describe Cask::Upgrade, :cask do
     allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(true)
   end
 
-  describe ".reopen_apps_after_upgrade" do
-    subject(:upgrade) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(Cask::Upgrade))
-        public_class_method :reopen_apps_after_upgrade
-      end
-    end
-
+  describe ".upgrade_cask" do
     let(:environment) { mktmpdir/"reopened-app-environment" }
 
     before do
       ENV["TMPDIR"] = ENV["HOMEBREW_TEMP"] = "/private/tmp"
       environment
-      old_cask = Cask::CaskLoader.from_path(cask_path("with-uninstall-quit"))
-      old_cask.artifacts.grep(Cask::Artifact::Uninstall).fetch(0).bundle_ids_to_reopen << "my.fancy.package.app"
+      old_cask = Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))
+      Cask::Installer.new(old_cask).install
+      uninstall = Cask::Artifact::Uninstall.new(old_cask)
+      uninstall.bundle_ids_to_reopen << "my.fancy.package.app"
+      old_cask.artifacts.add(uninstall)
 
-      allow(upgrade).to receive(:system).with("open", "-b", "my.fancy.package.app", any_args)
-                                        .and_wrap_original do |system, *_, **options|
+      allow(described_class).to receive(:system)
+      allow(described_class).to receive(:system).with("open", "-b", "my.fancy.package.app", any_args)
+                                                .and_wrap_original do |system, *_, **options|
         system.call(RbConfig.ruby, "-e", 'puts ENV.values_at("TMPDIR", "HOMEBREW_TEMP").compact',
                     **options, out: environment.to_s)
       end
 
-      upgrade.reopen_apps_after_upgrade(old_cask, local_caffeine)
+      described_class.upgrade_cask(
+        old_cask, local_caffeine,
+        binaries: nil, force: nil, require_sha: nil, quit: true, skip_cask_deps: nil, verbose: nil,
+        download_queue: instance_double(Homebrew::DownloadQueue), new_cask_installer: Cask::Installer.new(local_caffeine)
+      )
     end
 
     it "reopens apps without inheriting Homebrew's temporary directory" do

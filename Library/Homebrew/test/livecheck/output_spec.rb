@@ -72,13 +72,28 @@ RSpec.describe Homebrew::Livecheck::Output do
     end
   end
 
-  describe "#print_resources_info" do
-    it "prints a skipped resource that has no messages" do
-      expect do
-        Homebrew::Livecheck.instance_eval do
-          print_resources_info([status_hash(Resource.new("test-resource"), "skipped")])
+  context "with a formula containing a skipped resource" do
+    let(:f) do
+      formula("test") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/test-1.0.tar.gz"
+
+        resource "test-resource" do
+          url "https://brew.sh/resource-1.0.tar.gz"
+
+          livecheck do
+            skip
+          end
         end
-      end.to output("  test-resource: skipped\n").to_stdout
+      end
+    end
+
+    it "prints a skipped resource that has no messages" do
+      allow(livecheck).to receive(:latest_version).and_return({ latest: Version.new("1.0") })
+      progress = Homebrew::Livecheck::Progress.new(total: 1, enabled: false)
+
+      expect { livecheck.check_package(f, progress:, check_resources: true) }
+        .to output(/^  test-resource: skipped$/).to_stdout
     end
   end
 end

@@ -59,7 +59,15 @@ module Homebrew
 
         @dependent_testing_formulae = sorted_formulae - skipped_or_failed_formulae
 
-        install_formulae_if_needed_from_bottles!(installable_bottles, args:)
+        installable_bottles.each do |formula_name|
+          formula = Formulary.factory(formula_name)
+          next if formula.latest_version_installed?
+          next unless TestRunnerFormula.new(formula).compatible_with_tag?(Utils::Bottles.tag)
+
+          install_formula_from_bottle!(formula_name, testing_formulae_dependents: true, dry_run: args.dry_run?)
+        rescue FormulaUnavailableError, TapFormulaAmbiguityError => e
+          opoo e
+        end
 
         download_artifacts_from_previous_run!("dependents{,_#{previous_run_artifact_specifier}*}",
                                               dry_run: args.dry_run?)
@@ -97,19 +105,6 @@ module Homebrew
       end
 
       private
-
-      sig { params(installable_bottles: T::Array[String], args: Homebrew::Cmd::TestBotCmd::Args).void }
-      def install_formulae_if_needed_from_bottles!(installable_bottles, args:)
-        installable_bottles.each do |formula_name|
-          formula = Formulary.factory(formula_name)
-          next if formula.latest_version_installed?
-          next unless TestRunnerFormula.new(formula).compatible_with_tag?(Utils::Bottles.tag)
-
-          install_formula_from_bottle!(formula_name, testing_formulae_dependents: true, dry_run: args.dry_run?)
-        rescue FormulaUnavailableError, TapFormulaAmbiguityError => e
-          opoo e
-        end
-      end
 
       sig { params(_dependent: Formula).returns(T::Boolean) }
       def build_dependent_from_source?(_dependent)

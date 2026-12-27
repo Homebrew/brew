@@ -20,11 +20,13 @@ RSpec.describe AbstractDownloadStrategy do
     end
   end
 
-  describe "#command!" do
+  context "when a custom strategy runs a command" do
     subject(:strategy) do
       Class.new(described_class) do
-        T.bind(self, T.class_of(AbstractDownloadStrategy))
-        public :command!
+        def fetch(**)
+          T.bind(self, AbstractDownloadStrategy)
+          command!("true", args: [], env: { "CALLER" => "1" })
+        end
       end.new(url, name, version)
     end
 
@@ -34,7 +36,7 @@ RSpec.describe AbstractDownloadStrategy do
         .with("true", hash_including(env: { "STRATEGY" => "1", "CALLER" => "1" }))
         .and_return(instance_double(SystemCommand::Result))
 
-      strategy.command!("true", args: [], env: { "CALLER" => "1" })
+      strategy.fetch
     end
   end
 end

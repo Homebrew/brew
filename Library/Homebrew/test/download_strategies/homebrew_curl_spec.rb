@@ -4,19 +4,16 @@
 require "download_strategy"
 
 RSpec.describe HomebrewCurlDownloadStrategy do
-  subject(:strategy) do
-    Class.new(described_class) do
-      T.bind(self, T.class_of(HomebrewCurlDownloadStrategy))
-      public :curl_output
-    end.new("https://example.com/foo.tar.gz", "foo", "1.2.3")
-  end
+  subject(:strategy) { described_class.new("https://example.com/foo.tar.gz", "foo", "1.2.3") }
 
-  it "uses Homebrew's curl for `curl_output` even when asked not to" do
+  it "uses Homebrew's curl to resolve the filename" do
+    allow(strategy).to receive(:curl_version).and_return(Version.new("8.15.0"))
     allow(Utils::Path).to receive(:formula_any_version_installed?).with("curl").and_return(true)
     expect(strategy).to receive(:curl_with_workarounds)
       .with(any_args, hash_including(use_homebrew_curl: true))
-      .and_return(instance_double(SystemCommand::Result))
+      .at_least(:once)
+      .and_return(instance_double(SystemCommand::Result, success?: true, stdout: ""))
 
-    strategy.curl_output("--head", "https://example.com/foo.tar.gz", use_homebrew_curl: false)
+    strategy.basename
   end
 end

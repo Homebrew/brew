@@ -1305,19 +1305,24 @@ RSpec.describe Homebrew::DevCmd::Bump do
     end
   end
 
-  describe "#livecheck_result" do
+  describe "::retrieve_versions_by_arch with release cooldowns" do
+    subject(:bump) { described_class.new(["--no-pull-requests", "test"]) }
+
     before do
       allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
       allow(f_basic).to receive(:livecheck).and_return(f_basic.livecheck.dup)
-      bump.singleton_class.class_eval do
-        T.bind(self, T.class_of(Homebrew::DevCmd::Bump))
-        public :livecheck_result
-      end
+    end
+
+    # The new version and the newest version skipped due to the release cooldown, if any.
+    def versions_with_cooldown(current)
+      allow(f_basic.stable).to receive(:version).and_return(Version.new(current))
+      info = bump.retrieve_versions_by_arch(formula_or_cask: f_basic, repositories: [])
+      [info.new_version.general, info.cooldown_skipped_versions[:general]]
     end
 
     def version_with_cooldown(version_info, current)
       allow(Homebrew::Livecheck).to receive(:latest_version).and_return(version_info)
-      bump.livecheck_result(f_basic, current).first
+      versions_with_cooldown(current).first
     end
 
     def stub_gem_versions(content)
@@ -1370,7 +1375,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
 
       stub_gem_versions(content)
 
-      expect(version_with_cooldown(version_info, Version.new("1.2.2"))).to eq(Version.new("1.2.3"))
+      expect(version_with_cooldown(version_info, "1.2.2")).to eq(Version.new("1.2.3"))
     end
 
     it "uses platform-specific RubyGems releases for native gems" do
@@ -1415,7 +1420,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
 
       stub_gem_versions(content)
 
-      expect(version_with_cooldown(version_info, Version.new("1.2.2"))).to eq(Version.new("1.2.3"))
+      expect(version_with_cooldown(version_info, "1.2.2")).to eq(Version.new("1.2.3"))
     end
 
     it "uses crates.io index publish times" do
@@ -1428,7 +1433,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
         JSON
       })
 
-      expect(bump.livecheck_result(f_basic, Version.new("1.2.2")).first).to eq(Version.new("1.2.3"))
+      expect(versions_with_cooldown("1.2.2").first).to eq(Version.new("1.2.3"))
     end
 
     it "keeps the current version when every newer release is in cooldown" do
@@ -1439,14 +1444,14 @@ RSpec.describe Homebrew::DevCmd::Bump do
         JSON
       })
 
-      expect(bump.livecheck_result(f_basic, Version.new("1.2.2")).first).to eq(Version.new("1.2.2"))
+      expect(versions_with_cooldown("1.2.2").first).to eq(Version.new("1.2.2"))
     end
 
     it "keeps the npm match when its cooldown expires and history only provides dates" do
       f_basic.livecheck.strategy(:npm) { |json| json["version"] if json["name"] == "example-package" }
       stub_npm_registry("1.2.4" => "2026-04-02T00:00:00Z")
 
-      expect(version_with_cooldown(npm_version_info("1.2.4"), Version.new("1.2.3"))).to eq(Version.new("1.2.4"))
+      expect(version_with_cooldown(npm_version_info("1.2.4"), "1.2.3")).to eq(Version.new("1.2.4"))
     end
 
     it "returns an eligible latest npm match before running the block on older manifests" do
@@ -1457,7 +1462,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
       })
       stub_npm_registry("1.2.4" => "2026-04-01T00:00:00Z", "1.2.5" => "2026-04-02T00:00:00Z")
 
-      expect(bump.livecheck_result(f_basic, Version.new("1.2.3"))).to eq([Version.new("1.2.5"), nil])
+      expect(versions_with_cooldown("1.2.3")).to eq([Version.new("1.2.5"), nil])
     end
 
     it "checks the npm publication date of the manifest that supplied the latest version" do
@@ -1468,7 +1473,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
       })
       stub_npm_registry("1.2.4" => "2026-04-01T00:00:00Z", "1.2.5" => "2026-04-04T00:00:00Z")
 
-      expect(bump.livecheck_result(f_basic, Version.new("1.2.3"))).to eq([Version.new("1.2.3"), Version.new("1.2.4")])
+      expect(versions_with_cooldown("1.2.3")).to eq([Version.new("1.2.3"), Version.new("1.2.4")])
     end
 
     context "with a PyPI strategy block" do
@@ -1488,14 +1493,14 @@ RSpec.describe Homebrew::DevCmd::Bump do
       it "checks the selected prerelease even when the stable release is old enough" do
         stub_pypi_releases("1.2.9", "1.2.9" => "2026-04-01", "1.3.0rc1" => "2026-04-02", "1.3.0rc2" => "2026-04-04")
         f_basic.livecheck.strategy(:pypi) { |json| json["releases"].keys.grep(/rc/).max }
-        expect(bump.livecheck_result(f_basic, Version.new("1.3.0rc1")))
+        expect(versions_with_cooldown("1.3.0rc1"))
           .to eq([Version.new("1.3.0rc1"), Version.new("1.3.0rc2")])
       end
 
       it "limits each historical lookup to that release" do
         stub_pypi_releases("1.2.5", "1.2.3" => "2026-04-01", "1.2.4" => "2026-04-02", "1.2.5" => "2026-04-04")
         f_basic.livecheck.strategy(:pypi) { |json| json["releases"].keys.max }
-        expect(bump.livecheck_result(f_basic, Version.new("1.2.3")))
+        expect(versions_with_cooldown("1.2.3"))
           .to eq([Version.new("1.2.4"), Version.new("1.2.5")])
       end
 
@@ -1504,13 +1509,13 @@ RSpec.describe Homebrew::DevCmd::Bump do
         f_basic.livecheck.strategy(:pypi) do |json|
           json["info"]["version"] if json["releases"].fetch("1.2.5")
         end
-        expect(bump.livecheck_result(f_basic, Version.new("1.2.3"))).to eq([Version.new("1.2.5"), nil])
+        expect(versions_with_cooldown("1.2.3")).to eq([Version.new("1.2.5"), nil])
       end
 
       it "checks an eligible selected prerelease before older PyPI entries" do
         stub_pypi_releases("1.2.9", "1.2.9" => "2026-04-01", "1.3.0rc2" => "2026-04-02")
         f_basic.livecheck.strategy(:pypi) { |json| json["releases"].keys.grep(/rc/).fetch(0) }
-        expect(bump.livecheck_result(f_basic, Version.new("1.3.0rc1"))).to eq([Version.new("1.3.0rc2"), nil])
+        expect(versions_with_cooldown("1.3.0rc1")).to eq([Version.new("1.3.0rc2"), nil])
       end
 
       it "checks an extracted info version before older PyPI entries" do
@@ -1518,7 +1523,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
         f_basic.livecheck.strategy(:pypi) do |json|
           json["info"]["version"].delete_suffix(".post1") if json["releases"].fetch("1.2.5.post1")
         end
-        expect(bump.livecheck_result(f_basic, Version.new("1.2.3"))).to eq([Version.new("1.2.5"), nil])
+        expect(versions_with_cooldown("1.2.3")).to eq([Version.new("1.2.5"), nil])
       end
     end
 
@@ -1529,7 +1534,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
         "1.2.4"        => "2026-04-04T00:00:00.000Z",
       )
 
-      expect(version_with_cooldown(npm_version_info("1.2.4"), Version.new("1.2.3-next.1")))
+      expect(version_with_cooldown(npm_version_info("1.2.4"), "1.2.3-next.1"))
         .to eq(Version.new("1.2.4-next.2"))
     end
 
@@ -1539,7 +1544,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
         "1.2.3"        => "2026-04-02T00:00:00.000Z",
       )
 
-      expect(version_with_cooldown(npm_version_info("1.2.3"), Version.new("1.2.3-next.1")))
+      expect(version_with_cooldown(npm_version_info("1.2.3"), "1.2.3-next.1"))
         .to eq(Version.new("1.2.3"))
     end
   end
