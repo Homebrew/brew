@@ -126,6 +126,14 @@ RSpec.describe Language::Python::Virtualenv do
       f.virtualenv_install_with_resources(using: "python", start_with: r_c.name)
     end
 
+    it "finds a renamed `start_with` resource by its new name" do
+      r_c.name = "renamed"
+      allow(f).to receive(:virtualenv_create).and_return(venv)
+      allow(venv).to receive(:pip_install_and_link)
+      expect(venv).to receive(:pip_install).with([r_c, r_a, r_b, r_d])
+      f.virtualenv_install_with_resources(using: "python", start_with: "renamed")
+    end
+
     it "installs all resources in `start_with` array and then remaining resources in order", :aggregate_failures do
       expect(f).to receive(:virtualenv_create).and_return(venv)
       expect(venv).to receive(:pip_install).with([r_d, r_b, r_a, r_c])

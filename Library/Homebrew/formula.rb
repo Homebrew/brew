@@ -941,8 +941,8 @@ class Formula # rubocop:disable Metrics/ClassLength
   end
 
   # The {Resource}s for the currently active {SoftwareSpec}.
-  # @!method resources
-  def_delegator :"active_spec.resources", :values, :resources
+  sig { returns(T::Array[Resource]) }
+  def resources = active_spec.resources.values
 
   # The direct dependencies for the active {SoftwareSpec}.
   # An optionally versioned name or regular expression filters by both the
@@ -4022,7 +4022,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       next if resource.test? != test
 
       download_queue.enqueue(resource)
-      resource.patches.select(&:external?).each { |patch| download_queue.enqueue(patch.resource) }
+      resource.patches.grep(ExternalPatch).each { |patch| download_queue.enqueue(patch.resource) }
     end
     return if test
 

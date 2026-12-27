@@ -109,7 +109,7 @@ RSpec.describe Formula do
       end
 
       it "applies on_linux inside the resource" do
-        expect([f.resources.length, f.resources.first.url]).to eq([1, "on_linux"])
+        expect([f.resources.length, f.resources.first&.url]).to eq([1, "on_linux"])
       end
     end
   end
