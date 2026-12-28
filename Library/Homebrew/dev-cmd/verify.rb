@@ -96,18 +96,7 @@ module Homebrew
             end
           end
         else
-          formulae = args.named.to_formulae
-          formulae = formulae.flat_map { |f| [f, *f.recursive_dependencies.map(&:to_formula)] } if args.deps?
-          formulae.uniq.flat_map do |formula|
-            args.os_arch_combinations.filter_map do |os, arch|
-              SimulateSystem.with(os:, arch:) do
-                bottle_tag = Utils::Bottles::Tag.from_arg(args.bottle_tag&.to_sym, os:, arch:)
-                bottle = formula.bottle_for_tag(bottle_tag)
-                opoo "Bottle for tag #{bottle_tag.to_sym.inspect} is unavailable." if bottle.nil?
-                bottle
-              end
-            end
-          end
+          requested_bottles
         end
 
         download_queue = Homebrew::DownloadQueue.new(force: args.force?)
@@ -242,6 +231,22 @@ module Homebrew
         # A catalogue of manifests, each with its tab or bundle, does not fit in memory.
         [manifest, bottle.github_packages_manifest_resource].each do |resource|
           resource&.manifest_annotations = nil
+        end
+      end
+
+      sig { returns(T::Array[::Bottle]) }
+      def requested_bottles
+        formulae = args.named.to_formulae
+        formulae = formulae.flat_map { |f| [f, *f.recursive_dependencies.map(&:to_formula)] } if args.deps?
+        formulae.uniq.flat_map do |formula|
+          args.os_arch_combinations.filter_map do |os, arch|
+            SimulateSystem.with(os:, arch:) do
+              bottle_tag = Utils::Bottles::Tag.from_arg(args.bottle_tag&.to_sym, os:, arch:)
+              bottle = formula.bottle_for_tag(bottle_tag)
+              opoo "Bottle for tag #{bottle_tag.to_sym.inspect} is unavailable." if bottle.nil?
+              bottle
+            end
+          end
         end
       end
     end

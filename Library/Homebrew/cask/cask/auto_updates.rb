@@ -96,6 +96,19 @@ module Cask
       order_trusted = versions.all?(PLAIN_VERSION_REGEX) && versions.map { it.count(".") }.uniq.one?
       yield self, installed_cask if refresh && order_trusted && short_comparison&.positive?
 
+      bundle_version_outdated?(installed_version, installed_short_version, installed_bundle_version,
+                               tap_versions, tap_short_version, short_comparison:)
+    rescue ErrorDuringExecution
+      false
+    end
+
+    sig {
+      params(installed_version: String, installed_short_version: T.nilable(String),
+             installed_bundle_version: T.nilable(String), tap_versions: T::Array[DSL::Version],
+             tap_short_version: String, short_comparison: T.nilable(Integer)).returns(T::Boolean)
+    }
+    def bundle_version_outdated?(installed_version, installed_short_version, installed_bundle_version,
+                                 tap_versions, tap_short_version, short_comparison:)
       # Some apps split a cask version like 2.61-2057 across the short
       # version and bundle version fields.
       if installed_short_version && installed_bundle_version
@@ -129,8 +142,6 @@ module Cask
       end
 
       build_comparisons.include?(-1)
-    rescue ErrorDuringExecution
-      false
     end
   end
 end

@@ -124,7 +124,6 @@ module Homebrew
 
       sig { override.void }
       def run
-        args = self.args
         Formulary.enable_factory_cache!
 
         os_arch_combinations = args.os_arch_combinations
@@ -155,29 +154,12 @@ module Homebrew
 
         style_files = args.named.to_paths unless skip_style
 
-        only_cops = args.only_cops
-        except_cops = if !only_cops && !new_formula
-          args.except_cops || (%w[FormulaAuditStrict] unless strict)
-        end
-
         # Run tap audits first
         named_packages = [*audit_formulae, *audit_casks] if !tap_name && !no_named_args
-        tap_problems = taps_to_audit(named_packages).each_with_object({}) do |tap, problems|
-          errors = TapAuditor.new(tap, strict: args.strict?).tap(&:audit).problems
-          problems[[tap.name, tap.path]] = errors if errors.any?
-        end
+        tap_problems = audit_taps(named_packages)
 
-        # Check style in a single batch run up front for performance
-        if style_files
-          style_offenses = Style.check_style_json(
-            style_files,
-            fix:         args.fix?,
-            except_cops:,
-            only_cops:,
-            debug:       args.debug?,
-            verbose:     args.verbose?,
-          )
-        end
+        style_offenses = check_style(style_files, new_formula:, strict:)
+
         # load licenses
         spdx_license_data = SPDX.license_data
         spdx_exception_data = SPDX.exception_data
@@ -198,7 +180,7 @@ module Homebrew
                   strict:,
                   online:,
                   git:                 args.git?,
-                  only:                only_cops ? ["style"] : args.only,
+                  only:                args.only_cops ? ["style"] : args.only,
                   except:              args.except,
                   style_offenses:      style_offenses&.for_path(path),
                   tap_audit:,
@@ -223,7 +205,6 @@ module Homebrew
         end
 
         [tap_problems, formula_problems, cask_problems].each { |problems| print_problems(problems) }
-
         problem_groups = { formula: formula_problems, cask: cask_problems, tap: tap_problems }
 
         corrected_count = (formula_problems.values + cask_problems.values)
@@ -348,6 +329,34 @@ module Homebrew
       end
 
       private
+
+      # Check style in a single batch run up front for performance.
+      sig {
+        params(style_files: T.nilable(T::Array[Pathname]), new_formula: T::Boolean, strict: T::Boolean)
+          .returns(T.nilable(Style::Offenses))
+      }
+      def check_style(style_files, new_formula:, strict:)
+        return if style_files.nil?
+
+        only_cops = args.only_cops
+        except_cops = if !only_cops && !new_formula
+          args.except_cops || (%w[FormulaAuditStrict] unless strict)
+        end
+
+        Style.check_style_json(style_files, fix: args.fix?, except_cops:, only_cops:, debug: args.debug?,
+                               verbose: args.verbose?)
+      end
+
+      sig {
+        params(packages: T.nilable(T::Array[T.any(Formula, Cask::Cask)]))
+          .returns(T::Hash[[String, Pathname], T::Array[T::Hash[Symbol, Object]]])
+      }
+      def audit_taps(packages)
+        taps_to_audit(packages).each_with_object({}) do |tap, problems|
+          errors = TapAuditor.new(tap, strict: args.strict?).tap(&:audit).problems
+          problems[[tap.name, tap.path]] = errors if errors.any?
+        end
+      end
 
       sig {
         params(cask_audit_os: Symbol, cask_audit_arch: Symbol)

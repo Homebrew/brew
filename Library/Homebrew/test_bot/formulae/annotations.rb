@@ -65,16 +65,7 @@ module Homebrew
         return if added_dependency_names.empty? && removed_dependency_names.empty?
 
         size_changes = (added_dependency_names + removed_dependency_names).map do |formula_name|
-          installed_sizes = @dependency_impact_installed_sizes ||=
-            T.let({}, T.nilable(T::Hash[String, T.nilable(Integer)]))
-          unless installed_sizes.key?(formula_name)
-            installed_sizes[formula_name] =
-              if (bottle = Formulary.factory(formula_name).bottle_for_tag(Utils::Bottles.tag))
-                bottle.fetch_tab(quiet: true)
-                bottle.installed_size
-              end
-          end
-          size = installed_sizes[formula_name]
+          size = dependency_installed_size(formula_name)
           next if size.nil?
 
           added_dependency_names.include?(formula_name) ? size : -size
@@ -111,6 +102,21 @@ module Homebrew
       rescue => e
         opoo "Failed to determine dependency impact for #{formula.full_name}: #{e}"
       end
+
+      sig { params(formula_name: String).returns(T.nilable(Integer)) }
+      def dependency_installed_size(formula_name)
+        installed_sizes = @dependency_impact_installed_sizes ||=
+          T.let({}, T.nilable(T::Hash[String, T.nilable(Integer)]))
+        unless installed_sizes.key?(formula_name)
+          installed_sizes[formula_name] =
+            if (bottle = Formulary.factory(formula_name).bottle_for_tag(Utils::Bottles.tag))
+              bottle.fetch_tab(quiet: true)
+              bottle.installed_size
+            end
+        end
+        installed_sizes[formula_name]
+      end
+      private :dependency_installed_size
     end
   end
 end

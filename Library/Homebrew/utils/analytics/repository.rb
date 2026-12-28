@@ -142,19 +142,7 @@ module Utils
 
         authors = data.fetch("authors", {})
         range = data["head"] ? "#{data.fetch("head")}..HEAD" : "HEAD"
-        git("log", "--no-merges", "--format=%ct%x09%aE", range).each_line do |line|
-          timestamp, email = line.chomp.split("\t", 2)
-          next if timestamp.nil? || email.nil?
-
-          commit_year = timestamp_year(timestamp)
-          # Historical author addresses can contain non-UTF-8 bytes.
-          (authors[commit_year] ||= []) << email.unpack1("H*")
-        end
-        authors.transform_values!(&:uniq)
-        @author_identities = authors
-        first_years = authors.keys.sort.each_with_object({}) do |period, first|
-          authors.fetch(period).each { |identity| first[identity] ||= period }
-        end.values.tally
+        first_years = contributor_start_years(authors, range)
 
         pull_requests = merged_pull_requests(range, data.fetch("pull_requests", {}))
         merged_years = pull_requests.values.tally
@@ -163,16 +151,7 @@ module Utils
         cask_changes(range, changes) if cask_repository
 
         revisions = data.fetch("year_end_revisions", {})
-        missing_years = (2009...year).reject { |y| revisions.key?(y.to_s) }
-        if missing_years.any?
-          timeline = git("log", "--first-parent", "--format=%ct%x09%H", "HEAD").lines.map do |line|
-            timestamp, revision = line.chomp.split("\t", 2)
-            [timestamp.to_i, revision]
-          end
-          missing_years.each do |y|
-            revisions[y.to_s] = timeline.find { |timestamp, _| timestamp < Time.utc(y + 1).to_i }&.last
-          end
-        end
+        fill_year_end_revisions(revisions, year)
 
         release_years = tags.lines.filter_map do |line|
           tag, annotated_date, commit_date = line.chomp.split("\t", -1)
@@ -272,6 +251,39 @@ module Utils
           period_changes[metric] = period_changes.fetch(metric, 0) + 1
         end
         changes
+      end
+
+      private
+
+      sig { params(revisions: T::Hash[String, T.nilable(String)], year: Integer).void }
+      def fill_year_end_revisions(revisions, year)
+        missing_years = (2009...year).reject { |y| revisions.key?(y.to_s) }
+        return if missing_years.empty?
+
+        timeline = git("log", "--first-parent", "--format=%ct%x09%H", "HEAD").lines.map do |line|
+          timestamp, revision = line.chomp.split("\t", 2)
+          [timestamp.to_i, revision]
+        end
+        missing_years.each do |y|
+          revisions[y.to_s] = timeline.find { |timestamp, _| timestamp < Time.utc(y + 1).to_i }&.last
+        end
+      end
+
+      sig { params(authors: T::Hash[String, T::Array[String]], range: String).returns(T::Hash[String, Integer]) }
+      def contributor_start_years(authors, range)
+        git("log", "--no-merges", "--format=%ct%x09%aE", range).each_line do |line|
+          timestamp, email = line.chomp.split("\t", 2)
+          next if timestamp.nil? || email.nil?
+
+          commit_year = timestamp_year(timestamp)
+          # Historical author addresses can contain non-UTF-8 bytes.
+          (authors[commit_year] ||= []) << email.unpack1("H*")
+        end
+        authors.transform_values!(&:uniq)
+        @author_identities = authors
+        authors.keys.sort.each_with_object({}) do |period, first|
+          authors.fetch(period).each { |identity| first[identity] ||= period }
+        end.values.tally
       end
     end
   end

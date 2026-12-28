@@ -14,32 +14,12 @@ module Homebrew
         apply_redirected_remotes
         tap_or_untap_core_taps_if_necessary
 
-        new_tag = nil
-
         revisions = [ENV["HOMEBREW_UPDATE_BEFORE"].to_s, ENV["HOMEBREW_UPDATE_AFTER"].to_s]
         odie "update-report should not be called directly!" unless revisions.all?(Reporter::REVISION_REGEX)
         initial_revision, current_revision = revisions
 
         updated = initial_revision != current_revision
-        if updated
-          auto_update_header
-
-          old_tag = Settings.read "latesttag"
-
-          new_tag = Utils.popen_read(
-            "git", "-C", HOMEBREW_REPOSITORY, "tag", "--list", "--sort=-version:refname", "*.*"
-          ).lines.fetch(0).chomp
-
-          Settings.write "latesttag", new_tag if new_tag != old_tag
-
-          initial_version = shorten_revision(initial_revision)
-          current_version = shorten_revision(current_revision)
-          if new_tag != old_tag
-            initial_version = "#{old_tag} (#{initial_version})" if old_tag.present?
-            current_version = "#{new_tag} (#{current_version})"
-          end
-          ohai "Updated Homebrew from #{initial_version} to #{current_version}."
-        end
+        old_tag, new_tag = report_brew_update(initial_revision, current_revision) if updated
 
         # Check if we can parse the JSON and do any Ruby-side follow-up.
         Homebrew::API.write_names_and_aliases unless Homebrew::EnvConfig.no_install_from_api?
@@ -90,15 +70,7 @@ module Homebrew
         if initial_revision != current_revision
           warn_if_branch_not_updated("Homebrew/brew", GitRepository.new(HOMEBREW_REPOSITORY), current_revision)
         end
-        # Unlike the reports above, include the core taps as `update.sh` also
-        # updates their Git repositories when installing from the API.
-        Tap.installed.select(&:git?).each do |tap|
-          tap_current_revision = ENV.fetch("HOMEBREW_UPDATE_AFTER#{tap.repository_var_suffix}", nil)
-          next if tap_current_revision.nil? ||
-                  tap_current_revision == ENV.fetch("HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}", nil)
-
-          warn_if_branch_not_updated(tap.name, tap.git_repository, tap_current_revision)
-        end
+        warn_if_tap_branches_not_updated
 
         puts if updated && args.auto_update?
 
@@ -148,6 +120,41 @@ module Homebrew
         EOS
         # The command that auto-updated prints its own output next.
         puts if args.auto_update?
+      end
+
+      sig { params(initial_revision: String, current_revision: String).returns([T.nilable(String), String]) }
+      def report_brew_update(initial_revision, current_revision)
+        auto_update_header
+
+        old_tag = Settings.read "latesttag"
+
+        new_tag = Utils.popen_read(
+          "git", "-C", HOMEBREW_REPOSITORY, "tag", "--list", "--sort=-version:refname", "*.*"
+        ).lines.fetch(0).chomp
+
+        Settings.write "latesttag", new_tag if new_tag != old_tag
+
+        initial_version = shorten_revision(initial_revision)
+        current_version = shorten_revision(current_revision)
+        if new_tag != old_tag
+          initial_version = "#{old_tag} (#{initial_version})" if old_tag.present?
+          current_version = "#{new_tag} (#{current_version})"
+        end
+        ohai "Updated Homebrew from #{initial_version} to #{current_version}."
+        [old_tag, new_tag]
+      end
+
+      sig { void }
+      def warn_if_tap_branches_not_updated
+        # Unlike the reports above, include the core taps as `update.sh` also
+        # updates their Git repositories when installing from the API.
+        Tap.installed.select(&:git?).each do |tap|
+          tap_current_revision = ENV.fetch("HOMEBREW_UPDATE_AFTER#{tap.repository_var_suffix}", nil)
+          next if tap_current_revision.nil? ||
+                  tap_current_revision == ENV.fetch("HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}", nil)
+
+          warn_if_branch_not_updated(tap.name, tap.git_repository, tap_current_revision)
+        end
       end
     end
   end

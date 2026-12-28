@@ -1187,6 +1187,15 @@ RSpec.describe "Utils::Curl" do
         .to include("is not reachable")
     end
 
+    test_each([nil, ""]) do |body|
+      it "skips strict length comparison when the HTTP body is #{body.inspect}" do
+        record_head_only(response.merge(file: "content", file_hash: "https"),
+                         response.merge(file: body, file_hash: "http"))
+        expect(curl_check_http_content("http://brew.sh/", "homepage URL", check_content: true, strict: true))
+          .to be_nil
+      end
+    end
+
     it "matches the same content declared in different charsets" do
       body = "<p>café</p>"
       allow(self).to receive(:curl_http_content_headers_and_checksum) do |url, **_options|

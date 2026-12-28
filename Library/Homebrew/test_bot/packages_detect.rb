@@ -253,18 +253,15 @@ module Homebrew
           end
         end
 
+        portable = /\Aportable-/
         if args.test_default_formula?
-          @added_formulae.reject! { |formula| formula.start_with?("portable-") }
-          modified_formulae.reject! { |formula| formula.start_with?("portable-") }
-          # Build the default test formulae.
-          modified_formulae += DEFAULT_TEST_FORMULAE
-        elsif @added_formulae.present? &&
-              @added_formulae.all? { |formula| formula.start_with?("portable-") }
+          @added_formulae = @added_formulae.grep_v(portable)
+          modified_formulae = modified_formulae.grep_v(portable) + DEFAULT_TEST_FORMULAE
+        elsif @added_formulae.present? && @added_formulae.all?(portable)
           @added_formulae = ["portable-ruby"]
-        elsif modified_formulae.present? &&
-              modified_formulae.all? { |formula| formula.start_with?("portable-") }
+        elsif modified_formulae.present? && modified_formulae.all?(portable)
           modified_formulae = ["portable-ruby"]
-        elsif modified_formulae.any? { |formula| formula.start_with?("portable-") } &&
+        elsif modified_formulae.any?(portable) &&
               !(ENV["GITHUB_EVENT_NAME"] == "merge_group" && args.only_packages_detect?)
           odie "Portable Ruby (and related formulae) cannot be tested in the same job as other formulae!"
         end

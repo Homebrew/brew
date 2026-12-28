@@ -34,6 +34,20 @@ module Homebrew
         end
       end
 
+      sig { params(url: T.nilable(String), current: String, custom_block: T::Boolean).returns(T.nilable(T::Array[Release])) }
+      def npm_releases(url, current:, custom_block:)
+        return if (content = cooldown_content(url&.delete_suffix("/latest"))).blank?
+
+        current_is_prerelease = Semver.prerelease?(current)
+        json = Strategy::Json.parse_json(content)
+        json["time"].to_h.except("created", "modified").filter_map do |version_str, date_str|
+          next if !current_is_prerelease && Semver.prerelease?(version_str)
+
+          data = json.dig("versions", version_str) || { "version" => version_str } if custom_block
+          [version_str, date_str, data]
+        end
+      end
+
       # PyPI blocks can inspect the release files as well as info.version.
       sig {
         params(content: String, suffix: String, current: String, latest: String, custom_block: T::Boolean,

@@ -16,22 +16,18 @@ module Utils
 
       secure_url = url.sub(/\Ahttp:/, "https:")
       secure_details = T.let(nil, T.nilable(T::Hash[Symbol, T.untyped]))
-      hash_needed = T.let(false, T::Boolean)
       secure = url == secure_url
       unless secure
         user_agents.each do |user_agent|
-          secure_details = begin
-            curl_http_content_headers_and_checksum(secure_url, specs:, hash_needed: true, use_homebrew_curl:,
-                                                   user_agent:, referer:)
-          rescue Timeout::Error
-            next
-          end
+          candidate = curl_http_content_headers_and_checksum(secure_url, specs:, hash_needed: true,
+                                                            use_homebrew_curl:, user_agent:, referer:)
+          next unless http_status_ok?(candidate[:status_code])
 
-          next unless http_status_ok?(secure_details[:status_code])
-
-          hash_needed = true
+          secure_details = candidate
           user_agents = [user_agent]
           break
+        rescue Timeout::Error
+          next
         end
       end
 
@@ -44,22 +40,14 @@ module Utils
           details = curl_http_content_headers_and_checksum(
             url,
             specs:,
-            hash_needed:,
+            hash_needed: !secure_details.nil?,
             head_only:,
             use_homebrew_curl:,
             user_agent:,
             referer:,
           )
 
-          # Some servers reject `HEAD` but serve `GET`.
-          # DNS and connection failures happen before the request is sent.
-          head_rejected = if (status_code = details[:status_code])
-            !http_status_ok?(status_code)
-          else
-            CURL_REQUEST_SENT_EXIT_CODES.include?(details[:exit_status])
-          end
-
-          if head_only && head_rejected
+          if head_only && head_rejected?(details[:status_code], details[:exit_status])
             head_only = false
             next
           end
@@ -109,7 +97,7 @@ module Utils
       end
 
       return unless secure_details
-      return if !http_status_ok?(details[:status_code]) || !http_status_ok?(secure_details[:status_code])
+      return unless http_status_ok?(details[:status_code])
 
       metadata_match = [:etag, :content_length].any? do |key|
         details[key] && details[key] == secure_details[key]
@@ -117,42 +105,55 @@ module Utils
       file_match = details[:file_hash] == secure_details[:file_hash]
 
       http_with_https_available =
-        url.start_with?("http://") &&
-        secure_details[:final_url].present? && secure_details[:final_url].start_with?("https://")
+        url.start_with?("http://") && secure_details[:final_url].to_s.start_with?("https://")
 
-      if (metadata_match || file_match) && http_with_https_available
-        return "The #{url_type} #{url} should use HTTPS rather than HTTP"
-      end
+      use_https = "The #{url_type} #{url} should use HTTPS rather than HTTP"
+      return use_https if (metadata_match || file_match) && http_with_https_available
 
       return unless check_content
 
-      no_protocol_file_contents = %r{https?:\\?/\\?/}
-      http_content, https_content = [details, secure_details].map do |response|
-        content = response[:file]&.scrub&.gsub(no_protocol_file_contents, "/")
-        # Each side may declare a different charset, so compare both as UTF-8.
-        content&.encode("UTF-8", invalid: :replace, undef: :replace)
-      rescue Encoding::ConverterNotFoundError
-        # e.g. Windows-1258 has no converter, so compare it as it is.
-        content
-      end
-
-      # Check for the same content after removing all protocols
-      if http_content && https_content && (http_content == https_content) && http_with_https_available
-        return "The #{url_type} #{url} should use HTTPS rather than HTTP"
-      end
-
+      http_content = normalized_http_content(details[:file])
+      https_content = normalized_http_content(secure_details[:file])
+      return if !http_content || !https_content
+      return use_https if http_with_https_available && http_content == https_content
       return unless strict
-
-      # Same size, different content after normalization
-      # (typical causes: Generated ID, Timestamp, Unix time)
-      if http_content.length == https_content.length
-        return "The #{url_type} #{url} may be able to use HTTPS rather than HTTP. Please verify it in a browser."
-      end
-
-      lenratio = (https_content.length * 100 / http_content.length).to_i
-      return unless (90..110).cover?(lenratio)
+      return unless similar_content_length?(http_content, https_content)
 
       "The #{url_type} #{url} may be able to use HTTPS rather than HTTP. Please verify it in a browser."
     end
+
+    # Generated IDs and timestamps can change the content without changing its size.
+    sig { params(http: String, https: String).returns(T::Boolean) }
+    def similar_content_length?(http, https)
+      return true if http.length == https.length
+      return false if http.empty?
+
+      (90..110).cover?(https.length * 100 / http.length)
+    end
+    private_class_method :similar_content_length?
+
+    # Some servers reject HEAD but serve GET. DNS and connection failures
+    # happen before the request is sent.
+    sig { params(status_code: T.nilable(String), exit_status: T.nilable(Integer)).returns(T::Boolean) }
+    def head_rejected?(status_code, exit_status)
+      return !http_status_ok?(status_code) if status_code
+
+      CURL_REQUEST_SENT_EXIT_CODES.include?(exit_status)
+    end
+    private_class_method :head_rejected?
+
+    sig { params(file: T.nilable(String)).returns(T.nilable(String)) }
+    def normalized_http_content(file)
+      return unless file
+
+      no_protocol_file_contents = %r{https?:\\?/\\?/}
+      content = file.scrub.gsub(no_protocol_file_contents, "/")
+      # Each side may declare a different charset, so compare both as UTF-8.
+      content.encode("UTF-8", invalid: :replace, undef: :replace)
+    rescue Encoding::ConverterNotFoundError
+      # e.g. Windows-1258 has no converter, so compare it as it is.
+      content
+    end
+    private_class_method :normalized_http_content
   end
 end

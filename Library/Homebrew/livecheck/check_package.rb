@@ -13,9 +13,12 @@ module Homebrew
     def self.check_package(formula_or_cask, progress:, full_name: false, ambiguous_cask: false, first: true,
                            check_resources: false, json: false, newer_only: false, extract_plist: false,
                            debug: false, quiet: false, verbose: false)
-      formula = formula_or_cask if formula_or_cask.is_a?(Formula)
-      head = formula&.head
-      head&.downloader&.quiet!
+      if formula_or_cask.is_a?(Formula)
+        formula = formula_or_cask
+        head_only = formula.head_only?
+        downloader = formula.head&.downloader
+        downloader&.quiet!
+      end
 
       name = package_or_resource_name(formula_or_cask, full_name:)
 
@@ -24,17 +27,13 @@ module Homebrew
 
       puts(first ? "" : "\n----------\n\n") if debug
 
-      # Check skip conditions for a referenced formula/cask
-      skip_options = { full_name:, extract_plist: }
-      if referenced_formula_or_cask
-        skip_info = SkipConditions.referenced_skip_information(referenced_formula_or_cask, name, **skip_options)
-      end
-
-      skip_info ||= SkipConditions.skip_information(formula_or_cask, **skip_options)
+      skip_info = package_skip_information(formula_or_cask, referenced_formula_or_cask, name,
+                                           full_name:, extract_plist:)
       if skip_info
-        return skip_info if json && !newer_only
+        return if newer_only
+        return skip_info if json
 
-        SkipConditions.print_skip_information(skip_info) if !newer_only && !quiet
+        SkipConditions.print_skip_information(skip_info) unless quiet
         return
       end
 
@@ -50,13 +49,12 @@ module Homebrew
       current_str = current.to_s
       current = LivecheckVersion.create(formula_or_cask, current)
 
-      head_only = formula&.head_only?
-      latest = if head_only && (downloader = head&.downloader).is_a?(VCSDownloadStrategy)
+      latest = if head_only && downloader.is_a?(VCSDownloadStrategy)
         Version.new(downloader.fetch_last_commit)
       else
         version_info = latest_version(formula_or_cask, referenced_formula_or_cask:, livecheck_references:,
                                       json:, full_name:, verbose:, debug:)
-        version_info[:latest] if version_info.present?
+        version_info&.fetch(:latest, nil)
       end
 
       if check_resources && formula && formula.resources.present?
@@ -91,7 +89,7 @@ module Homebrew
         meta:    { livecheck_defined: formula_or_cask.livecheck_defined? },
       }
       info[:meta][:head_only] = true if head_only
-      info[:meta].merge!(version_info[:meta]) if version_info.present? && version_info.key?(:meta)
+      info[:meta].merge!(version_info[:meta]) if version_info&.key?(:meta)
 
       info[:resources] = resource_version_info if resource_version_info
 
@@ -128,5 +126,16 @@ module Homebrew
       info
     end
     private_class_method :version_error
+
+    sig {
+      params(formula_or_cask: T.any(Formula, Cask::Cask), reference: T.nilable(T.any(Formula, Cask::Cask)),
+             name: String, full_name: T::Boolean, extract_plist: T::Boolean).returns(T.nilable(Output::StatusHash))
+    }
+    def self.package_skip_information(formula_or_cask, reference, name, full_name:, extract_plist:)
+      # Check skip conditions for a referenced formula/cask
+      skip_info = SkipConditions.referenced_skip_information(reference, name, full_name:, extract_plist:) if reference
+      skip_info || SkipConditions.skip_information(formula_or_cask, full_name:, extract_plist:)
+    end
+    private_class_method :package_skip_information
   end
 end

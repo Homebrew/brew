@@ -55,16 +55,7 @@ module Homebrew
             [match, date]
           end
         when "Npm"
-          return [latest, nil] if (content = cooldown_content(url&.delete_suffix("/latest"))).blank?
-
-          current_is_prerelease = Semver.prerelease?(current_str)
-          json = Strategy::Json.parse_json(content)
-          json["time"].to_h.except("created", "modified").filter_map do |version_str, date_str|
-            next if !current_is_prerelease && Semver.prerelease?(version_str)
-
-            data = json.dig("versions", version_str) || { "version" => version_str } if block
-            [version_str, date_str, data]
-          end
+          npm_releases(url, current: current_str, custom_block: !block.nil?)
         when "Pypi"
           suffix = original_url.to_s[Strategy::Pypi::URL_MATCH_REGEX, :suffix]
           return [latest, nil] unless suffix
@@ -97,22 +88,33 @@ module Homebrew
           matches
         end
 
-        # Either throttle can allow a release when the patch throttle is inherited.
-        throttle_rate = version_info.dig(:meta, :throttle)
-        days = version_info.dig(:meta, :throttle_days)
-        throttle_rate = nil if throttle_rate && days && throttle_interval_elapsed?(formula_or_cask, days)
-
-        eligible = versions.select do |version_str|
-          next false unless version_at_least?(strategy, latest_str, version_str)
-          next false unless version_at_least?(strategy, version_str, current_str)
-
-          !throttle_rate || throttle_allows_bump?(formula_or_cask, version_str, throttle_rate:)
-        end
-        cooldown_version = eligible.max { |left, right| compare_versions_for_strategy(strategy, left, right) || 0 }
+        cooldown_version = eligible_version(formula_or_cask, versions, strategy, latest: latest_str,
+                                            current: current_str, throttle_rate: version_info.dig(:meta, :throttle),
+                                            days: version_info.dig(:meta, :throttle_days))
         return [nil, latest] unless cooldown_version
 
         skipped = latest if version_newer?(strategy, latest_str, cooldown_version)
         [Version.new(cooldown_version), skipped]
+      end
+
+      private
+
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask), versions: T::Array[String], strategy: T.nilable(String),
+               latest: String, current: String, throttle_rate: T.nilable(Integer), days: T.nilable(Integer))
+          .returns(T.nilable(String))
+      }
+      def eligible_version(formula_or_cask, versions, strategy, latest:, current:, throttle_rate:, days:)
+        # Either throttle can allow a release when the patch throttle is inherited.
+        throttle_rate = nil if throttle_rate && days && throttle_interval_elapsed?(formula_or_cask, days)
+
+        eligible = versions.select do |version_str|
+          next false unless version_at_least?(strategy, latest, version_str)
+          next false unless version_at_least?(strategy, version_str, current)
+
+          !throttle_rate || throttle_allows_bump?(formula_or_cask, version_str, throttle_rate:)
+        end
+        eligible.max { |left, right| compare_versions_for_strategy(strategy, left, right) || 0 }
       end
     end
   end

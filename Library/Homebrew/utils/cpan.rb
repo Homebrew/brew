@@ -91,18 +91,15 @@ module CPAN
     ).returns(T::Boolean)
   }
   def self.update_perl_resources!(formula, print_only: false, quiet: false, verbose: false, ignore_errors: false)
-    cpan_resources = formula.resources.select { |resource| resource.url&.start_with?(METACPAN_URL_PREFIX) }
+    cpan_resources, other_resources = formula.resources.partition do |resource|
+      resource.url&.start_with?(METACPAN_URL_PREFIX)
+    end
 
     odie "\"#{formula.name}\" has no CPAN resources to update." if cpan_resources.empty?
 
-    non_cpan_resource_names = formula.resources.filter_map do |resource|
-      resource.name unless resource.url&.start_with?(METACPAN_URL_PREFIX)
-    end
-    livecheck_resource_names = cpan_resources.filter_map do |resource|
-      resource.name if resource.livecheck_defined?
-    end
-
     unless print_only
+      non_cpan_resource_names = other_resources.map(&:name)
+      livecheck_resource_names = cpan_resources.select(&:livecheck_defined?).map(&:name)
       odie <<~EOS unless non_cpan_resource_names.empty?
         "#{formula.name}" contains non-CPAN resources: #{non_cpan_resource_names.sort.join(", ")}
         Please update the resources manually.
@@ -152,20 +149,7 @@ module CPAN
         ohai "\"#{resource.name}\": already up to date (#{current_version})" if current_version
       end
 
-      if (block = existing_blocks[name]) && (resource.url != url || resource.checksum&.hexdigest != checksum)
-        block = Utils::AST.update_resource_block(name, block, url:, checksum:)
-      end
-      dropped_patches.delete(name) if block
-      block ||= <<~EOS.chomp
-        resource "#{name}" do
-          url "#{url}"
-          sha256 "#{checksum}"
-        end
-      EOS
-      # Resources in `on_*` blocks are indented further. Only align them if that keeps strings, e.g. inline patches.
-      aligned_block = block.gsub(/^#{block[/^ *(?=end\z)/]}/, "  ").lstrip
-      block = aligned_block if Utils::AST.process_source(aligned_block).last == Utils::AST.process_source(block).last
-      new_resource_blocks += "  #{block}\n\n"
+      new_resource_blocks += resource_block(resource, existing_blocks[name], url:, checksum:, dropped_patches:)
     end
 
     opoo "Patches not kept for resources: #{dropped_patches.join(", ")}" if dropped_patches.any?
@@ -198,4 +182,27 @@ module CPAN
 
     true
   end
+
+  sig {
+    params(resource: Resource, block: T.nilable(String), url: String, checksum: String,
+           dropped_patches: T::Array[String]).returns(String)
+  }
+  def self.resource_block(resource, block, url:, checksum:, dropped_patches:)
+    name = resource.name
+    if block && (resource.url != url || resource.checksum&.hexdigest != checksum)
+      block = Utils::AST.update_resource_block(name, block, url:, checksum:)
+    end
+    dropped_patches.delete(name) if block
+    block ||= <<~EOS.chomp
+      resource "#{name}" do
+        url "#{url}"
+        sha256 "#{checksum}"
+      end
+    EOS
+    # Resources in `on_*` blocks are indented further. Only align them if that keeps strings, e.g. inline patches.
+    aligned_block = block.gsub(/^#{block[/^ *(?=end\z)/]}/, "  ").lstrip
+    block = aligned_block if Utils::AST.process_source(aligned_block).last == Utils::AST.process_source(block).last
+    "  #{block}\n\n"
+  end
+  private_class_method :resource_block
 end

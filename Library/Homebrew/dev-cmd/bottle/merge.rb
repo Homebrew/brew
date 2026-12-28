@@ -59,12 +59,7 @@ module Homebrew
 
         no_bottle_changes = if !args.no_all_checks? && old_bottle_spec_matches &&
                                bottle.rebuild != old_bottle_spec.rebuild
-          bottle.collector.tags.all? do |tag|
-            tag_spec = bottle.tag_specification_for(tag)
-            old_tag_spec = old_bottle_spec.tag_specification_for(tag)
-            tag_spec && old_tag_spec && tag_spec.cellar == old_tag_spec.cellar &&
-              tag_spec.checksum.hexdigest == old_tag_spec.checksum.hexdigest
-          end
+          identical_bottles?(bottle, old_bottle_spec)
         end
 
         all_bottle_hash = T.let(nil, T.nilable(T::Hash[String, T.untyped]))
@@ -132,6 +127,16 @@ module Homebrew
           SystemCommand.safe_system "git", "commit", "--no-edit", "--verbose",
                                     "--message=#{short_name}: #{action} #{pkg_version} bottle.",
                                     "--", path
+        end
+      end
+
+      sig { params(bottle: BottleSpecification, old_bottle_spec: BottleSpecification).returns(T::Boolean) }
+      def identical_bottles?(bottle, old_bottle_spec)
+        bottle.collector.tags.all? do |tag|
+          tag_spec = bottle.tag_specification_for(tag)
+          old_tag_spec = old_bottle_spec.tag_specification_for(tag)
+          tag_spec && old_tag_spec && tag_spec.cellar == old_tag_spec.cellar &&
+            tag_spec.checksum.hexdigest == old_tag_spec.checksum.hexdigest
         end
       end
     end

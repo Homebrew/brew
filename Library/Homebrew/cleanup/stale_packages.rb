@@ -38,22 +38,11 @@ module Homebrew
         end
         return false unless valid_cache_formula_name?(formula_name)
 
-        formula = begin
-          Formulary.from_rack(HOMEBREW_CELLAR/formula_name, from_cache: true)
-        rescue FormulaUnavailableError, TapFormulaAmbiguityError
-          nil
-        end
-
-        formula_excluded_versions_from_cleanup = nil
+        formula = cached_formula(formula_name)
         if formula.blank? && formula_name.delete_suffix!("_bottle_manifest")
           return false unless valid_cache_formula_name?(formula_name)
 
-          formula = begin
-            Formulary.from_rack(HOMEBREW_CELLAR/formula_name, from_cache: true)
-          rescue FormulaUnavailableError, TapFormulaAmbiguityError
-            nil
-          end
-
+          formula = cached_formula(formula_name)
           return false if formula.blank?
 
           formula_excluded_versions_from_cleanup = excluded_versions_from_cleanup(formula)
@@ -92,8 +81,7 @@ module Homebrew
           return true unless patch_hashes&.include?(Checksum.new(version.to_s))
         elsif resource_name && stable && (resource_version = stable.resources[resource_name]&.version)
           return true if resource_version != version
-        elsif (formula_excluded_versions_from_cleanup ||= excluded_versions_from_cleanup(formula).presence) &&
-              formula_excluded_versions_from_cleanup.include?(version.to_s)
+        elsif excluded_versions_from_cleanup(formula).include?(version.to_s)
           return false
         elsif (formula.latest_version_installed? && formula.pkg_version.to_s != version) ||
               formula.pkg_version.to_s > version
@@ -127,6 +115,13 @@ module Homebrew
 
         cleanup_threshold = (DateTime.now - CLEANUP_DEFAULT_DAYS).to_time
         pathname.mtime < cleanup_threshold && pathname.ctime < cleanup_threshold
+      end
+
+      sig { params(name: String).returns(T.nilable(Formula)) }
+      def cached_formula(name)
+        Formulary.from_rack(HOMEBREW_CELLAR/name, from_cache: true)
+      rescue FormulaUnavailableError, TapFormulaAmbiguityError
+        nil
       end
     end
   end

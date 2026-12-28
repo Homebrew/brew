@@ -56,29 +56,7 @@ module Homebrew
             set_default_options
             validate_options
           end
-          @conflicts.each do |mutually_exclusive_options_group|
-            @constraints.each do |p, s, _subcommands|
-              next unless Set[p, s].subset?(mutually_exclusive_options_group.to_set)
-
-              raise InvalidConstraintError.new(p, s)
-            end
-          end
-          check_conflicts
-          constraint_subcommand = subcommand_name(named_args)
-          @constraints.each do |primary, secondary, subcommands|
-            next if subcommands.present? &&
-                    (constraint_subcommand.nil? || subcommands.exclude?(constraint_subcommand))
-
-            primary_passed = option_passed?(primary)
-            secondary_passed = option_passed?(secondary)
-
-            next if !secondary_passed || (primary_passed && secondary_passed)
-
-            primary = name_to_option(primary)
-            secondary = name_to_option(secondary)
-
-            raise OptionConstraintError.new(primary, secondary, missing: true)
-          end
+          check_constraints(named_args)
           check_named_args_count(named_args, @named_args_type, @min_named_args, @max_named_args)
           check_subcommand_violations(named_args)
         end
@@ -119,6 +97,35 @@ module Homebrew
         end
 
         @args
+      end
+
+      private
+
+      T::Sig::WithoutRuntime.sig { params(named_args: T::Array[String]).void }
+      def check_constraints(named_args)
+        @conflicts.each do |mutually_exclusive_options_group|
+          @constraints.each do |p, s, _subcommands|
+            next unless Set[p, s].subset?(mutually_exclusive_options_group.to_set)
+
+            raise InvalidConstraintError.new(p, s)
+          end
+        end
+        check_conflicts
+        constraint_subcommand = subcommand_name(named_args)
+        @constraints.each do |primary, secondary, subcommands|
+          next if subcommands.present? &&
+                  (constraint_subcommand.nil? || subcommands.exclude?(constraint_subcommand))
+
+          primary_passed = option_passed?(primary)
+          secondary_passed = option_passed?(secondary)
+
+          next if !secondary_passed || primary_passed
+
+          primary = name_to_option(primary)
+          secondary = name_to_option(secondary)
+
+          raise OptionConstraintError.new(primary, secondary, missing: true)
+        end
       end
     end
   end

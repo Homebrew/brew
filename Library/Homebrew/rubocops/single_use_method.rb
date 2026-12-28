@@ -100,30 +100,11 @@ module RuboCop
           return if namespace.nil?
           return if FORMULA_HOOK_METHODS.include?(node.method_name) && formula_class?(namespace)
 
-          ast = processed_source.ast
-          return unless ast
+          call = single_call(node)
+          return unless call
+          return if call.receiver && !call.self_receiver?
 
           name = node.method_name
-          references = ast.each_node(:call, :def, :any_sym, :str, :dstr).select do |reference|
-            next false if reference.equal?(node)
-
-            # Matching raises on string literals with invalid byte sequences, hence `scrub`.
-            case reference.type
-            when :send, :csend, :def then reference.method?(name)
-            when :sym then reference.value == name
-            when :str then reference.value.scrub.scan(IDENTIFIER_PATTERN).include?(name.to_s)
-            else
-              # `send(:"format_#{type}")` may call any method starting with `format_`.
-              first = reference.children.first
-              prefix = first.value.scrub[NAME_PREFIX_PATTERN] if first&.any_str_type?
-              prefix.present? && name.start_with?(prefix)
-            end
-          end
-          return if references.length != 1
-
-          call = references.first
-          return unless call.is_a?(RuboCop::AST::SendNode)
-          return if call.receiver && !call.self_receiver?
           return unless call.each_ancestor(:class, :module).first.equal?(namespace)
           return if call.each_ancestor(:def).include?(node)
 
@@ -168,6 +149,35 @@ module RuboCop
         end
 
         private
+
+        sig { params(node: RuboCop::AST::DefNode).returns(T.nilable(RuboCop::AST::SendNode)) }
+        def single_call(node)
+          ast = processed_source.ast
+          return unless ast
+
+          name = node.method_name
+          references = ast.each_node(:call, :def, :any_sym, :str, :dstr).select do |reference|
+            next false if reference.equal?(node)
+
+            # Matching raises on string literals with invalid byte sequences, hence `scrub`.
+            case reference.type
+            when :send, :csend, :def then reference.method?(name)
+            when :sym then reference.value == name
+            when :str then reference.value.scrub.scan(IDENTIFIER_PATTERN).include?(name.to_s)
+            else
+              # `send(:"format_#{type}")` may call any method starting with `format_`.
+              first = reference.children.first
+              prefix = first.value.scrub[NAME_PREFIX_PATTERN] if first&.any_str_type?
+              prefix.present? && name.start_with?(prefix)
+            end
+          end
+          return if references.length != 1
+
+          call = references.first
+          return unless call.is_a?(RuboCop::AST::SendNode)
+
+          call
+        end
 
         sig {
           params(namespace: T.any(RuboCop::AST::ClassNode, RuboCop::AST::ModuleNode), name: Symbol).returns(T::Boolean)

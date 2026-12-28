@@ -629,24 +629,7 @@ class Tap # rubocop:disable Metrics/ClassLength
 
     trust_invalidated = Homebrew::Trust.invalidate_tap_references!(old_name, remote: old_remote)
 
-    if update_receipts && old_name != name
-      require "cask/cask"
-      require "cask/caskroom"
-      require "formula"
-
-      # Receipts naming the old tap stop installed casks seeing upgrades and
-      # make `brew doctor` report installed formulae as untapped.
-      [*Keg.all, *Cask::Caskroom.tokens].each do |keg_or_token|
-        tab = (keg_or_token.is_a?(Keg) ? keg_or_token : Cask::Cask.new(keg_or_token)).tab
-        next if tab.source["tap"] != old_name
-
-        tab.tap = self
-        tab.source["path"] = tab.source["path"]&.sub("#{old_path}/", "#{path}/")
-        tab.write
-      rescue => e
-        opoo "Failed to update the receipt for #{keg_or_token}: #{e}"
-      end
-    end
+    update_redirected_receipts(old_name, old_path) if update_receipts && old_name != name
 
     return if quiet
 
@@ -660,6 +643,88 @@ class Tap # rubocop:disable Metrics/ClassLength
     trust_status = trust_invalidated ? "Untrusted" : "Not trusted"
     $stderr.puts "#{trust_status} tap: #{old_name}"
   end
+
+  sig { params(old_name: String, old_path: Pathname).void }
+  def update_redirected_receipts(old_name, old_path)
+    require "cask/cask"
+    require "cask/caskroom"
+    require "formula"
+
+    # Receipts naming the old tap stop installed casks seeing upgrades and
+    # make `brew doctor` report installed formulae as untapped.
+    [*Keg.all, *Cask::Caskroom.tokens].each do |keg_or_token|
+      tab = (keg_or_token.is_a?(Keg) ? keg_or_token : Cask::Cask.new(keg_or_token)).tab
+      next if tab.source["tap"] != old_name
+
+      tab.tap = self
+      tab.source["path"] = tab.source["path"]&.sub("#{old_path}/", "#{path}/")
+      tab.write
+    rescue => e
+      opoo "Failed to update the receipt for #{keg_or_token}: #{e}"
+    end
+  end
+  private :update_redirected_receipts
+
+  sig { params(source: Pathname, quiet_args: T::Array[String]).void }
+  def add_tap_worktree(source, quiet_args)
+    # Keep core and cask taps connected to the same local source checkout as brew.
+    # Disable Git hooks as in `git_command!`.
+    require "system_command"
+    worktree_head = "HEAD"
+    if SystemCommand.run(
+      "git",
+      args:         ["-c", "core.hooksPath=#{File::NULL}", "-C", source, "fetch",
+                     *quiet_args, "origin", "HEAD"],
+      env:          { "GIT_TERMINAL_PROMPT" => "0" },
+      print_stderr: false,
+    ).success?
+      result = SystemCommand.run(
+        "git", args:         ["-C", source, "rev-parse", "--verify", "FETCH_HEAD^{commit}"],
+               print_stderr: false
+      )
+      if result.success? && (fetched_head = result.stdout.chomp.presence)
+        worktree_head = fetched_head
+      end
+    end
+    SystemCommand.safe_system "git", args: [
+      "-c", "core.hooksPath=#{File::NULL}", "-C", source, "worktree", "add",
+      *quiet_args, "--detach", path, worktree_head
+    ]
+  end
+  private :add_tap_worktree
+
+  sig { void }
+  def check_deprecated_tap!
+    if official? && DEPRECATED_OFFICIAL_TAPS.include?(repository)
+      odie "#{name} was deprecated. This tap is now empty and all its contents were either deleted or migrated."
+    elsif user == "caskroom" || name == "phinze/cask"
+      new_repository = if repository == "cask"
+        "cask"
+      else
+        "cask-#{repository}"
+      end
+      odie "#{name} was moved. Tap homebrew/#{new_repository} instead."
+    end
+  end
+  private :check_deprecated_tap!
+
+  sig { params(requested_remote: String, quiet: T::Boolean).void }
+  def fetch_existing_tap(requested_remote, quiet:)
+    fix_remote_configuration(requested_remote:, quiet:) if requested_remote != remote
+
+    config.delete(:forceautoupdate)
+
+    args = ["fetch"]
+    args << "--quiet" if quiet
+    # Git throws an error when attempting to unshallow a full clone
+    if shallow?
+      $stderr.ohai "Unshallowing #{name}" unless quiet
+      args << "--unshallow"
+    end
+    result = git_command!(args, chdir: path)
+    update_remote_from_git_redirect!(result.stderr, quiet:)
+  end
+  private :fetch_existing_tap
 
   sig { params(args: T::Array[T.any(String, Pathname)], chdir: T.nilable(Pathname)).returns(T.untyped) }
   def git_command!(args, chdir: nil)
@@ -696,17 +761,7 @@ class Tap # rubocop:disable Metrics/ClassLength
     require "readall"
     require "trust"
 
-    if official? && DEPRECATED_OFFICIAL_TAPS.include?(repository)
-      odie "#{name} was deprecated. This tap is now empty and all its contents were either deleted or migrated."
-    elsif user == "caskroom" || name == "phinze/cask"
-      new_repository = if repository == "cask"
-        "cask"
-      else
-        "cask-#{repository}"
-      end
-      odie "#{name} was moved. Tap homebrew/#{new_repository} instead."
-    end
-
+    check_deprecated_tap!
     raise TapNoCustomRemoteError, name if custom_remote && clone_target.nil?
 
     requested_remote = (clone_target || default_remote).to_s
@@ -723,22 +778,8 @@ class Tap # rubocop:disable Metrics/ClassLength
     # ensure git is installed
     Utils::Git.ensure_installed!
 
-    quiet_args = quiet ? ["--quiet"] : []
     if installed?
-      if requested_remote != remote # we are sure that clone_target is not nil and custom_remote is true here
-        fix_remote_configuration(requested_remote:, quiet:)
-      end
-
-      config.delete(:forceautoupdate)
-
-      args = ["fetch", *quiet_args]
-      # Git throws an error when attempting to unshallow a full clone
-      if shallow?
-        $stderr.ohai "Unshallowing #{name}" unless quiet
-        args << "--unshallow"
-      end
-      result = git_command!(args, chdir: path)
-      update_remote_from_git_redirect!(result.stderr, quiet:)
+      fetch_existing_tap(requested_remote, quiet:)
       return
     end
 
@@ -756,31 +797,10 @@ class Tap # rubocop:disable Metrics/ClassLength
 
     $stderr.ohai "Tapping #{name}" unless quiet
 
+    quiet_args = quiet ? ["--quiet"] : []
     begin
       if worktree_source_tap_path
-        # Keep core and cask taps connected to the same local source checkout as brew.
-        # Disable Git hooks as in `git_command!`.
-        require "system_command"
-        worktree_head = "HEAD"
-        if SystemCommand.run(
-          "git",
-          args:         ["-c", "core.hooksPath=#{File::NULL}", "-C", worktree_source_tap_path, "fetch",
-                         *quiet_args, "origin", "HEAD"],
-          env:          { "GIT_TERMINAL_PROMPT" => "0" },
-          print_stderr: false,
-        ).success?
-          result = SystemCommand.run(
-            "git", args:         ["-C", worktree_source_tap_path, "rev-parse", "--verify", "FETCH_HEAD^{commit}"],
-                   print_stderr: false
-          )
-          if result.success? && (fetched_head = result.stdout.chomp.presence)
-            worktree_head = fetched_head
-          end
-        end
-        SystemCommand.safe_system "git", args: [
-          "-c", "core.hooksPath=#{File::NULL}", "-C", worktree_source_tap_path, "worktree", "add",
-          *quiet_args, "--detach", path, worktree_head
-        ]
+        add_tap_worktree(worktree_source_tap_path, quiet_args)
       else
         # Override the user's default remote name and template and prevent
         # `fsmonitor` from watching this repository.

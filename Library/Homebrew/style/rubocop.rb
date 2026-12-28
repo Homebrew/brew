@@ -63,24 +63,16 @@ module Homebrew
       # Only the default configuration, `Library/Homebrew/.rubocop.yml`, loads this plugin.
       registry = registry.without_department(:InternalAffairs) if args.include?("--config")
 
-      if except_cops
-        except_cops.map! { |cop| registry.qualified_cop_name(cop.to_s, "") }
-        cops_to_exclude = except_cops.select do |cop|
-          registry.names.include?(cop) ||
-            registry.departments.include?(cop.to_sym)
+      if (requested = except_cops || only_cops)
+        requested.map! { |cop| registry.qualified_cop_name(cop.to_s, "") }
+        cops = requested.select { |cop| registry.names.include?(cop) || registry.departments.include?(cop.to_sym) }
+        if except_cops
+          args << "--except" << cops.join(",") unless cops.empty?
+        else
+          odie "RuboCops #{requested.join(",")} were not found" if cops.empty?
+
+          args << "--only" << cops.join(",")
         end
-
-        args << "--except" << cops_to_exclude.join(",") unless cops_to_exclude.empty?
-      elsif only_cops
-        only_cops.map! { |cop| registry.qualified_cop_name(cop.to_s, "") }
-        cops_to_include = only_cops.select do |cop|
-          registry.names.include?(cop) ||
-            registry.departments.include?(cop.to_sym)
-        end
-
-        odie "RuboCops #{only_cops.join(",")} were not found" if cops_to_include.empty?
-
-        args << "--only" << cops_to_include.join(",")
       end
 
       HOMEBREW_CACHE.mkpath

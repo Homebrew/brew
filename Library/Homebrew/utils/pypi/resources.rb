@@ -89,6 +89,36 @@ module PyPI
       @errors << "  # RESOURCE-ERROR: Unable to resolve \"#{package}\" (#{package_error})\n"
     end
 
+    sig { params(formula: Formula, print_only: T::Boolean, quiet: T::Boolean).void }
+    def write(formula, print_only:, quiet:)
+      opoo "Patches not kept for resources: #{dropped_patches.join(", ")}" if dropped_patches.any?
+
+      if print_only
+        puts to_s.chomp
+        return
+      end
+
+      formula_path = formula.path
+      odie <<~EOS unless non_pypi_resource_names.empty?
+        "#{@formula_name}" contains non-PyPI resources: #{non_pypi_resource_names.sort.join(", ")}
+        Please update the resources manually.
+      EOS
+
+      ohai "Updating resource blocks" unless quiet
+      formula_ast = Utils::AST::FormulaAST.new(formula_path.read)
+      if formula_ast.replace_resource_stanzas(
+        to_s,
+        replace_existing:   formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") },
+        preserve_livecheck: true,
+      ) == :multiple_groups
+        odie "Unable to update resource blocks for \"#{@formula_name}\" automatically. Please update them manually."
+      end
+      formula_path.atomic_write(formula_ast.process)
+
+      ofail "Unable to resolve some dependencies. Please check #{formula_path} for RESOURCE-ERROR comments." if
+        errors.present?
+    end
+
     sig { returns(String) }
     def to_s
       tests = @tests.sort.map { |name| "  #{@blocks[name]}\n\n" }.join
@@ -120,8 +150,6 @@ module PyPI
                                     print_only: false, quiet: false, verbose: false,
                                     ignore_errors: false, ignore_non_pypi_packages: false,
                                     ignore_main_package_cooldown: false)
-    formula_name = formula.name
-    formula_path = formula.path
     pypi_packages_info = formula.pypi_packages_info
     if pypi_packages_info && [package_name, extra_packages, exclude_packages, dependencies].all?(&:blank?)
       package_name = pypi_packages_info.package_name
@@ -130,17 +158,7 @@ module PyPI
       dependencies = pypi_packages_info.dependencies
     end
 
-    missing_dependencies = Array(dependencies).reject do |dependency|
-      Formula[dependency].any_version_installed?
-    rescue FormulaUnavailableError
-      odie "Formula \"#{dependency}\" not found but it is a dependency to update \"#{formula_name}\" resources."
-    end
-    if missing_dependencies.present?
-      missing_msg = "formulae required to update \"#{formula_name}\" resources: #{missing_dependencies.join(", ")}"
-      odie "Missing #{missing_msg}" unless install_dependencies
-      ohai "Installing #{missing_msg}"
-      missing_dependencies.each { |dep| Formula[dep].ensure_installed! }
-    end
+    ensure_dependencies(formula.name, Array(dependencies), install_dependencies:)
 
     main_package = self.main_package(formula, package_name:, version:)
 
@@ -208,33 +226,23 @@ module PyPI
 
     odie "Excluded superfluous packages: #{exclude_packages.join(", ")}" if exclude_packages.any?
 
-    opoo "Patches not kept for resources: #{section.dropped_patches.join(", ")}" if section.dropped_patches.any?
-
-    if print_only
-      puts section.to_s.chomp
-      return true
-    end
-
-    non_pypi_resource_names = section.non_pypi_resource_names
-    odie <<~EOS unless non_pypi_resource_names.empty?
-      "#{formula_name}" contains non-PyPI resources: #{non_pypi_resource_names.sort.join(", ")}
-      Please update the resources manually.
-    EOS
-
-    ohai "Updating resource blocks" unless quiet
-    formula_ast = Utils::AST::FormulaAST.new(formula_path.read)
-    if formula_ast.replace_resource_stanzas(
-      section.to_s,
-      replace_existing:   formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") },
-      preserve_livecheck: true,
-    ) == :multiple_groups
-      odie "Unable to update resource blocks for \"#{formula_name}\" automatically. Please update them manually."
-    end
-    formula_path.atomic_write(formula_ast.process)
-
-    ofail "Unable to resolve some dependencies. Please check #{formula_path} for RESOURCE-ERROR comments." if
-      section.errors.present?
+    section.write(formula, print_only:, quiet:)
 
     true
+  end
+
+  sig { params(formula_name: String, dependencies: T::Array[String], install_dependencies: T::Boolean).void }
+  private_class_method def self.ensure_dependencies(formula_name, dependencies, install_dependencies:)
+    missing_dependencies = dependencies.reject do |dependency|
+      Formula[dependency].any_version_installed?
+    rescue FormulaUnavailableError
+      odie "Formula \"#{dependency}\" not found but it is a dependency to update \"#{formula_name}\" resources."
+    end
+    return if missing_dependencies.empty?
+
+    missing_msg = "formulae required to update \"#{formula_name}\" resources: #{missing_dependencies.join(", ")}"
+    odie "Missing #{missing_msg}" unless install_dependencies
+    ohai "Installing #{missing_msg}"
+    missing_dependencies.each { |dep| Formula[dep].ensure_installed! }
   end
 end
