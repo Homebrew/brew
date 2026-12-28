@@ -43,6 +43,7 @@ In the tap's GitHub repository, open the **Actions** tab, choose the **brew pr-p
 The head SHA is optional but we recommend it for improved security: without it the workflow publishes whatever the pull request's head is when it runs, which may be newer than the commit you reviewed, and with it the workflow fails rather than publishing bottles for a different commit.
 
 The workflow publishes a [build provenance attestation](Bottles.md#attestations-for-third-party-taps) with each bottle.
+`brew` verifies it before installing the bottle and, as the tap's `attestations.json` says that every bottle has one, refuses a bottle that has none.
 Only the workflow can attest, so do not publish such a tap's bottles by running `brew pr-pull` yourself.
 For a private repository, run `brew tap-new --private`: its workflows attest nothing, as `brew` cannot verify the [attestations of a private repository](Bottles.md#attestations-for-third-party-taps).
 

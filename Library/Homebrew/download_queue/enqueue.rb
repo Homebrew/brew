@@ -57,6 +57,10 @@ module Homebrew
         end
         # Reported as the manifest's failure and not the bottle's, whose download is left alone.
         attestation_manifest = attestation_manifest.rescue_on(pool) do |error|
+          # Only a bottle of a tap that attests has to have an attestation, so that of
+          # another tap installs without one when it or its index cannot be fetched.
+          next if error.is_a?(DownloadError) && !Homebrew::Attestation.attesting_tap?(downloadable)
+
           raise(error.is_a?(ChecksumMismatchError) ? Resource::BottleManifest::Error.new(error.message) : error)
         end
         verified_download = download.then_on(pool) do |downloaded_path|
