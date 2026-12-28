@@ -140,43 +140,7 @@ module PyPI
         return [resource_name, url, checksum, new_version.to_s]
       end
 
-      metadata_url = if new_version.present?
-        "https://pypi.org/pypi/#{name}/#{new_version}/json"
-      else
-        "https://pypi.org/pypi/#{name}/json"
-      end
-      result = Utils::Curl.curl_output(metadata_url, "--location", "--fail")
-
-      return unless result.status.success?
-
-      begin
-        json = JSON.parse(result.stdout)
-      rescue JSON::ParserError
-        return
-      end
-
-      dist = json["urls"].find do |url|
-        url["packagetype"] == "sdist"
-      end
-
-      # If there isn't an sdist, we use the first pure Python3 or universal wheel
-      if dist.nil?
-        dist = json["urls"].find do |url|
-          url["filename"].match?("[.-]py3[^-]*-none-any.whl$")
-        end
-      end
-
-      if dist.nil?
-        return ["", "", "", "", "no suitable source distribution on PyPI"] if ignore_errors
-
-        onoe "#{name} exists on PyPI but lacks a suitable source distribution"
-        return
-      end
-
-      @pypi_info = [
-        PyPI.normalize_python_package(json["info"]["name"]), dist["url"],
-        dist["digests"]["sha256"], json["info"]["version"]
-      ]
+      @pypi_info = PyPI.release_info(name.to_s, new_version, ignore_errors:)
     end
 
     private
@@ -231,6 +195,52 @@ module PyPI
         @version ||= version.presence
       end
     end
+  end
+
+  # Get name, URL, SHA-256 checksum and version for a release on PyPI.
+  # Use the latest release if no version is given.
+  sig {
+    params(name: String, version: T.nilable(T.any(String, Version)), ignore_errors: T::Boolean)
+      .returns(T.nilable(T::Array[String]))
+  }
+  def self.release_info(name, version, ignore_errors: false)
+    metadata_url = if version.present?
+      "https://pypi.org/pypi/#{name}/#{version}/json"
+    else
+      "https://pypi.org/pypi/#{name}/json"
+    end
+    result = Utils::Curl.curl_output(metadata_url, "--location", "--fail")
+
+    return unless result.status.success?
+
+    begin
+      json = JSON.parse(result.stdout)
+    rescue JSON::ParserError
+      return
+    end
+
+    dist = json["urls"].find do |url|
+      url["packagetype"] == "sdist"
+    end
+
+    # If there isn't an sdist, we use the first pure Python3 or universal wheel
+    if dist.nil?
+      dist = json["urls"].find do |url|
+        url["filename"].match?("[.-]py3[^-]*-none-any.whl$")
+      end
+    end
+
+    if dist.nil?
+      return ["", "", "", "", "no suitable source distribution on PyPI"] if ignore_errors
+
+      onoe "#{name} exists on PyPI but lacks a suitable source distribution"
+      return
+    end
+
+    [
+      normalize_python_package(json["info"]["name"]), dist["url"],
+      dist["digests"]["sha256"], json["info"]["version"]
+    ]
   end
 
   sig { params(url: String, version: T.any(String, Version)).returns(T.nilable(String)) }

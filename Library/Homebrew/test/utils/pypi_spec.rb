@@ -318,6 +318,14 @@ RSpec.describe PyPI do
     end
   end
 
+  describe ".release_info" do
+    it "gets the source distribution for a version" do
+      stub_pypi_release("5.29.0", pypi_package_url, package_checksum)
+      expect(described_class.release_info("snakemake", "5.29.0"))
+        .to eq ["snakemake", pypi_package_url, package_checksum, "5.29.0"]
+    end
+  end
+
   describe ".pip_report" do
     it "refuses metadata inspection when the sandbox is unavailable" do
       allow(Sandbox).to receive(:available?).and_return(false)
