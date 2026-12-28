@@ -75,7 +75,8 @@ module Homebrew
 
       sig { override.void }
       def run
-        if Homebrew::EnvConfig.no_auto_update? || args.major? || args.minor?
+        major_or_minor = args.major? || args.minor?
+        if Homebrew::EnvConfig.no_auto_update? || major_or_minor
           SystemCommand.safe_system "git", "-C", HOMEBREW_REPOSITORY, "fetch", "origin"
         end
 
@@ -90,7 +91,7 @@ module Homebrew
         end
         latest_version = Version.new latest_release["tag_name"]
 
-        if args.major? || args.minor?
+        if major_or_minor
           one_month_ago = Date.today << 1
           latest_major_minor_release = begin
             GitHub.get_release "Homebrew", "brew", "#{latest_version.major_minor}.0"
@@ -113,29 +114,10 @@ module Homebrew
           Version.new "#{latest_version.major}.#{latest_version.minor}.#{latest_version.patch.to_i.succ}"
         end.to_s
 
-        if args.major? || args.minor?
-          latest_major_minor_version = "#{latest_version.major}.#{latest_version.minor.to_i}.0"
-          ohai "Release notes since #{latest_major_minor_version} for #{new_version} blog post:"
-          # release notes without usernames, new contributors, or extra lines
-          puts GitHub.generate_release_notes("Homebrew", "brew", new_version,
-                                             previous_tag: latest_major_minor_version)["body"]
-                     .scan(/^\* (.*) by @[\w-]+ in (.*)$/)
-                     .map { |title, url| "- [#{title}](#{url})" }
-                     .sort
-
-          release_sponsors = Utils.safe_popen_read(
-            "git", "-C", HOMEBREW_REPOSITORY, "show", "origin/main:README.md"
-          )[
-            %r{<!-- release-sponsors -->\n(.*?)<!-- /release-sponsors -->}m, 1
-          ].to_s.scan(/\[!\[((?:\\.|[^\]\\])+)\]\(/).flatten.uniq
-          if release_sponsors.present?
-            puts "\nThanks to our top sponsors, #{Utils::Text.to_sentence(release_sponsors)}, " \
-                 "for supporting Homebrew."
-          end
-        end
+        print_blog_notes(latest_version, new_version) if major_or_minor
 
         ohai "Generating release notes for #{new_version}"
-        release_notes = if args.major? || args.minor?
+        release_notes = if major_or_minor
           "Release notes for this release can be found on the [Homebrew blog](https://brew.sh/blog/#{new_version}).\n"
         else
           ""
@@ -296,6 +278,28 @@ module Homebrew
 
           "  #{Formatter.url(url)}"
         end
+      end
+
+      sig { params(latest_version: Version, new_version: String).void }
+      def print_blog_notes(latest_version, new_version)
+        latest_major_minor_version = "#{latest_version.major}.#{latest_version.minor.to_i}.0"
+        ohai "Release notes since #{latest_major_minor_version} for #{new_version} blog post:"
+        # release notes without usernames, new contributors, or extra lines
+        puts GitHub.generate_release_notes("Homebrew", "brew", new_version,
+                                           previous_tag: latest_major_minor_version)["body"]
+                   .scan(/^\* (.*) by @[\w-]+ in (.*)$/)
+                   .map { |title, url| "- [#{title}](#{url})" }
+                   .sort
+
+        release_sponsors = Utils.safe_popen_read(
+          "git", "-C", HOMEBREW_REPOSITORY, "show", "origin/main:README.md"
+        )[
+          %r{<!-- release-sponsors -->\n(.*?)<!-- /release-sponsors -->}m, 1
+        ].to_s.scan(/\[!\[((?:\\.|[^\]\\])+)\]\(/).flatten.uniq
+        return if release_sponsors.blank?
+
+        puts "\nThanks to our top sponsors, #{Utils::Text.to_sentence(release_sponsors)}, " \
+             "for supporting Homebrew."
       end
     end
   end

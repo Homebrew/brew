@@ -309,10 +309,7 @@ module InstalledDependents
         stale_names.reject! do |name|
           rack = (HOMEBREW_PREFIX/"opt"/name).realpath.parent
           opt_links_by_rack ||= (HOMEBREW_PREFIX/"opt").children.select(&:directory?).group_by { it.realpath.parent }
-          directories = [HOMEBREW_CELLAR/rack.basename, *opt_links_by_rack.fetch(rack, [])]
-          paths_one_per_line = directories.map { |directory| "#{directory}/" }.join("\n")
-          keg.find.any? { |file| file.symlink? && file.exist? && file.realpath.to_s.start_with?("#{rack}/") } ||
-            keg.files_matching_by_inode(paths_one_per_line).any?
+          references_rack?(keg, rack, opt_links_by_rack.fetch(rack, []))
         end
         next if stale_names.empty?
 
@@ -327,5 +324,13 @@ module InstalledDependents
       end
     end
     Formula.clear_cache if pruned
+  end
+
+  sig { params(keg: Keg, rack: Pathname, opt_links: T::Array[Pathname]).returns(T::Boolean) }
+  def references_rack?(keg, rack, opt_links)
+    directories = [HOMEBREW_CELLAR/rack.basename, *opt_links]
+    paths_one_per_line = directories.map { |directory| "#{directory}/" }.join("\n")
+    keg.find.any? { |file| file.symlink? && file.exist? && file.realpath.to_s.start_with?("#{rack}/") } ||
+      keg.files_matching_by_inode(paths_one_per_line).any?
   end
 end

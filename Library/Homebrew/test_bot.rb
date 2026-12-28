@@ -67,14 +67,15 @@ module Homebrew
         gitconfig = "#{Dir.home}/.gitconfig"
         trust_file = Homebrew::Trust.trust_file
         ENV["HOMEBREW_HOME"] = ENV["HOME"] = home
-        ENV["HOMEBREW_USER_CONFIG_HOME"] = "#{home}/.homebrew"
+        config_home = "#{home}/.homebrew"
+        ENV["HOMEBREW_USER_CONFIG_HOME"] = config_home
         ENV["HOMEBREW_LOGS"] = logs
         FileUtils.mkdir_p home
-        FileUtils.mkdir_p ENV.fetch("HOMEBREW_USER_CONFIG_HOME")
-        FileUtils.chmod 0700, ENV.fetch("HOMEBREW_USER_CONFIG_HOME")
+        FileUtils.mkdir_p config_home
+        FileUtils.chmod 0700, config_home
         FileUtils.mkdir_p logs
         FileUtils.cp gitconfig, home if File.exist?(gitconfig)
-        FileUtils.cp trust_file, ENV.fetch("HOMEBREW_USER_CONFIG_HOME") if trust_file.exist?
+        FileUtils.cp trust_file, config_home if trust_file.exist?
       end
 
       tap = resolve_test_tap(args.tap)
@@ -107,12 +108,13 @@ module Homebrew
       ).strip
       puts Formatter.headline("Using Homebrew/brew #{brew_version} (#{brew_commit_subject})", color: :cyan)
 
-      if tap.to_s != CoreTap.instance.name && CoreTap.instance.installed?
+      core = CoreTap.instance
+      if tap.to_s != core.name && core.installed?
         core_revision = Utils.safe_popen_read(
-          GIT, "-C", CoreTap.instance.path.to_s,
+          GIT, "-C", core.path.to_s,
           "log", "-1", "--format=%h (%s)"
         ).strip
-        puts Formatter.headline("Using #{CoreTap.instance.full_name} #{core_revision}", color: :cyan)
+        puts Formatter.headline("Using #{core.full_name} #{core_revision}", color: :cyan)
       end
 
       if tap

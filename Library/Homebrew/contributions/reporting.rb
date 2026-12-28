@@ -78,20 +78,21 @@ module Homebrew
             qualifying_total = contribution_count(grand_total.slice(*MAINTAINER_CONTRIBUTION_TYPES))
             maintainer_since = maintainer_since_dates.fetch(user)
             maintainer_since_date = Date.iso8601(maintainer_since) if maintainer_since
-            lead_maintainer = lead_maintainers.key?(user.downcase)
+            username = user.downcase
+            lead_maintainer = lead_maintainers.key?(username)
             role = lead_maintainer ? "Lead Maintainer" : "Maintainer"
-            user_activity = activity[user.downcase]
+            user_activity = activity[username]
             potential_role = if user_activity
               potential_maintainer_role(user, role, maintainer_since_date:, period_end:, activity: user_activity,
                                         previous_reports:)
             end
 
-            exempt = exempt_usernames.include?(user.downcase)
+            exempt = exempt_usernames.include?(username)
             if exempt && (potential_role == "None" || (potential_role.nil? && role == "Maintainer"))
               potential_role = "Maintainer"
             end
 
-            capped = capped_users.include?(user.downcase)
+            capped = capped_users.include?(username)
 
             [
               user,
@@ -101,7 +102,7 @@ module Homebrew
               *PRIMARY_REPOS.flat_map do |repository|
                 counts = user_repositories.fetch(repository)
                 [*counts.values_at(*MAINTAINER_CONTRIBUTION_TYPES),
-                 repository_totals.fetch(user.downcase).fetch(repository)]
+                 repository_totals.fetch(username).fetch(repository)]
               end,
               qualifying_total,
               user_activity&.fetch(0),

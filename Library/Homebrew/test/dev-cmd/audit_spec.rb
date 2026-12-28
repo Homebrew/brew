@@ -119,6 +119,18 @@ RSpec.describe Homebrew::DevCmd::Audit do
       allow(Tap).to receive(:installed).and_return([])
     end
 
+    it "reports a cask error without a message at its source location" do
+      ENV["GITHUB_ACTIONS"] = "true"
+      ENV["GITHUB_WORKSPACE"] = tap_path.to_s
+      allow(tap).to receive(:cask_files).and_return([linux_cask_file])
+      error = { message: nil, location: Homebrew::SourceLocation.new(3, 5), corrected: false }
+      allow(Cask::Auditor).to receive(:audit).and_return(Set[error])
+
+      expect { audit.run }.to output(
+        a_string_including("line 3, col 5: No audit message provided", "line=3,col=5::No audit message provided"),
+      ).to_stdout
+    end
+
     it "audits a Linux-only cask on its supported platform" do
       cask = Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
         Cask::CaskLoader.from_path(linux_only_cask_file)

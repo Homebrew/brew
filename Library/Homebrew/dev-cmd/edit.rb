@@ -54,16 +54,7 @@ module Homebrew
             [HOMEBREW_REPOSITORY]
           end
         else
-          args.named.each do |name|
-            if !args.cask? && !CoreTap.instance.installed? &&
-               Homebrew::API.formula_name?(name.delete_prefix("#{CoreTap.instance.name}/"))
-              CoreTap.instance.install(force: true)
-            elsif !args.formula? && !CoreCaskTap.instance.installed? &&
-                  Homebrew::API.cask_token?(name.delete_prefix("#{CoreCaskTap.instance.name}/"))
-              CoreCaskTap.instance.install(force: true)
-            end
-          end
-
+          install_missing_taps
           expanded_paths = args.named.to_paths
           expanded_paths.each do |path|
             next if path.exist?
@@ -136,6 +127,21 @@ module Homebrew
       sig { params(path: Pathname).returns(T::Boolean) }
       def core_cask_tap?(path)
         path == CoreCaskTap.instance.path
+      end
+
+      sig { void }
+      def install_missing_taps
+        core = CoreTap.instance
+        cask = CoreCaskTap.instance
+        args.named.each do |name|
+          if !args.cask? && !core.installed? &&
+             Homebrew::API.formula_name?(name.delete_prefix("#{core.name}/"))
+            core.install(force: true)
+          elsif !args.formula? && !cask.installed? &&
+                Homebrew::API.cask_token?(name.delete_prefix("#{cask.name}/"))
+            cask.install(force: true)
+          end
+        end
       end
     end
   end

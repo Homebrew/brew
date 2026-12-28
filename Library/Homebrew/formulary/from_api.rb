@@ -31,61 +31,7 @@ module Formulary
         version_scheme formula_struct.version_scheme
         compatibility_version formula_struct.compatibility_version
 
-        if formula_struct.stable?
-          stable do
-            url(*formula_struct.stable_url_args)
-            version formula_struct.stable_version
-            formula_struct.stable_checksum&.then { sha256 it }
-
-            formula_struct.stable_patches.each do |patch_hash|
-              patch patch_hash.fetch("strip", patch_hash[:strip]).to_sym do
-                T.bind(self, Resource::Patch)
-
-                if (patch_url = patch_hash.fetch("url", patch_hash[:url]))
-                  url patch_url
-                  patch_sha256 = patch_hash.fetch("sha256", patch_hash[:sha256])
-                  sha256 patch_sha256 if patch_sha256
-                  patch_apply = patch_hash.fetch("apply", patch_hash[:apply])
-                  apply patch_apply if patch_apply
-                  patch_directory = patch_hash.fetch("directory", patch_hash[:directory])
-                  directory patch_directory if patch_directory
-                elsif (patch_file = patch_hash.fetch("file", patch_hash[:file]))
-                  file patch_file
-                end
-
-                if (patch_resolves = patch_hash.fetch("resolves", patch_hash[:resolves]))
-                  resolves(*patch_resolves.map { |resolved| resolved.fetch("id", resolved[:id]) })
-                end
-              end
-            end
-
-            formula_struct.stable_dependencies.each { |dep| depends_on dep }
-
-            formula_struct.stable_uses_from_macos.each { |args| uses_from_macos(*args) }
-          end
-        end
-
-        if formula_struct.head?
-          head do
-            url(*formula_struct.head_url_args)
-
-            formula_struct.head_dependencies.each { |dep| depends_on dep }
-
-            formula_struct.head_uses_from_macos.each { |args| uses_from_macos(*args) }
-          end
-        end
-
-        no_autobump!(**formula_struct.no_autobump_args) if formula_struct.no_autobump?
-
-        if formula_struct.bottle?
-          bottle do
-            root_url Homebrew::EnvConfig.bottle_domain
-            rebuild formula_struct.bottle_rebuild
-            formula_struct.bottle_checksums.each { |args| sha256(**args) }
-          end
-        end
-
-        pour_bottle?(**formula_struct.pour_bottle_args) if formula_struct.pour_bottle?
+        FromAPI.apply_specs(self, formula_struct)
 
         keg_only(*formula_struct.keg_only_args) if formula_struct.keg_only?
 
@@ -131,6 +77,66 @@ module Formulary
 
       api_cache = (platform_cache[:api] ||= {})
       api_cache[name] = klass
+    end
+
+    # Apply source and bottle specifications from the API to the new formula class.
+    sig { params(klass: T.class_of(Formula), formula_struct: Homebrew::API::FormulaStruct).void }
+    def self.apply_specs(klass, formula_struct)
+      if formula_struct.stable?
+        klass.stable do
+          url(*formula_struct.stable_url_args)
+          version formula_struct.stable_version
+          formula_struct.stable_checksum&.then { sha256 it }
+
+          formula_struct.stable_patches.each do |patch_hash|
+            patch patch_hash.fetch("strip", patch_hash[:strip]).to_sym do
+              T.bind(self, Resource::Patch)
+
+              if (patch_url = patch_hash.fetch("url", patch_hash[:url]))
+                url patch_url
+                patch_sha256 = patch_hash.fetch("sha256", patch_hash[:sha256])
+                sha256 patch_sha256 if patch_sha256
+                patch_apply = patch_hash.fetch("apply", patch_hash[:apply])
+                apply patch_apply if patch_apply
+                patch_directory = patch_hash.fetch("directory", patch_hash[:directory])
+                directory patch_directory if patch_directory
+              elsif (patch_file = patch_hash.fetch("file", patch_hash[:file]))
+                file patch_file
+              end
+
+              if (patch_resolves = patch_hash.fetch("resolves", patch_hash[:resolves]))
+                resolves(*patch_resolves.map { |resolved| resolved.fetch("id", resolved[:id]) })
+              end
+            end
+          end
+
+          formula_struct.stable_dependencies.each { |dep| depends_on dep }
+
+          formula_struct.stable_uses_from_macos.each { |args| uses_from_macos(*args) }
+        end
+      end
+
+      if formula_struct.head?
+        klass.head do
+          url(*formula_struct.head_url_args)
+
+          formula_struct.head_dependencies.each { |dep| depends_on dep }
+
+          formula_struct.head_uses_from_macos.each { |args| uses_from_macos(*args) }
+        end
+      end
+
+      klass.no_autobump!(**formula_struct.no_autobump_args) if formula_struct.no_autobump?
+
+      if formula_struct.bottle?
+        klass.bottle do
+          root_url Homebrew::EnvConfig.bottle_domain
+          rebuild formula_struct.bottle_rebuild
+          formula_struct.bottle_checksums.each { |args| sha256(**args) }
+        end
+      end
+
+      klass.pour_bottle?(**formula_struct.pour_bottle_args) if formula_struct.pour_bottle?
     end
   end
 end

@@ -20,24 +20,7 @@ module Homebrew
           path.dirname.mkpath
           FileUtils.touch path
         when "move"
-          source = resolve_step_source(step)
-          target = resolve_step_path(step, "target")
-          target.dirname.mkpath
-          destination = step_destination(source, target)
-          if step.key?("overwrite")
-            overwrite = step["overwrite"] == true || step["force"] == true
-            raise Errno::EEXIST, destination.to_s if destination.exist? && !overwrite
-
-            FileUtils.rm_rf destination if overwrite && destination != source && (source.exist? || source.symlink?)
-            FileUtils.mv source, target
-          else
-            FileUtils.mv source, target, force: step["force"] == true
-          end
-          if (marker = temporary_backup_marker(destination))
-            marker.dirname.mkpath
-            FileUtils.touch marker
-          end
-          FileUtils.rm_f marker if (marker = temporary_backup_marker(source))
+          run_move_step(step)
         when "move_children", "move_contents"
           source = resolve_step_path(step, "source")
           target = resolve_step_path(step, "target")
@@ -112,6 +95,28 @@ module Homebrew
             FileUtils.rm_f path
           end
         end
+      end
+
+      sig { params(step: Step).void }
+      def run_move_step(step)
+        source = resolve_step_source(step)
+        target = resolve_step_path(step, "target")
+        target.dirname.mkpath
+        destination = step_destination(source, target)
+        if step.key?("overwrite")
+          overwrite = step["overwrite"] == true || step["force"] == true
+          raise Errno::EEXIST, destination.to_s if destination.exist? && !overwrite
+
+          FileUtils.rm_rf destination if overwrite && destination != source && (source.exist? || source.symlink?)
+          FileUtils.mv source, target
+        else
+          FileUtils.mv source, target, force: step["force"] == true
+        end
+        if (marker = temporary_backup_marker(destination))
+          marker.dirname.mkpath
+          FileUtils.touch marker
+        end
+        FileUtils.rm_f marker if (marker = temporary_backup_marker(source))
       end
     end
   end

@@ -14,36 +14,7 @@ module Homebrew
           dependency.build? || dependency.optional? || dependency.test?
         end
 
-        new_line = T.let(nil, T.nilable(Integer))
-        line = Utils.safe_popen_read(
-          git, "-C", repository, "diff", "--no-ext-diff", "--unified=0", "origin/HEAD", "HEAD", "--",
-          formula.path.relative_path_from(repository).to_s
-        ).each_line.lazy.filter_map do |diff_line|
-          if (match = diff_line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/))
-            new_line = match[1]&.to_i
-            next
-          end
-
-          number = new_line
-          next if number.nil?
-
-          if diff_line.start_with?("+") && !diff_line.start_with?("+++")
-            dependency_name = diff_line[/^\+\s*depends_on\s+["']([^"']+)["']/, 1]
-            new_line = number + 1
-          elsif !diff_line.start_with?("-") || diff_line.start_with?("---")
-            new_line = number + 1
-            next
-          else
-            next
-          end
-          next if dependency_name.blank?
-
-          next unless direct_runtime_dependencies.any? do |runtime_dependency|
-            dependency_name_match?(runtime_dependency, dependency_name)
-          end
-
-          number
-        end.first
+        line = added_dependency_line(git, formula, direct_runtime_dependencies)
         return unless line
 
         formula_tap = formula.tap!
@@ -117,6 +88,40 @@ module Homebrew
             end
         end
         installed_sizes[formula_name]
+      end
+
+      sig { params(git: String, formula: Formula, dependencies: T::Array[Dependency]).returns(T.nilable(Integer)) }
+      def added_dependency_line(git, formula, dependencies)
+        new_line = T.let(nil, T.nilable(Integer))
+        Utils.safe_popen_read(
+          git, "-C", repository, "diff", "--no-ext-diff", "--unified=0", "origin/HEAD", "HEAD", "--",
+          formula.path.relative_path_from(repository).to_s
+        ).each_line.lazy.filter_map do |diff_line|
+          if (match = diff_line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/))
+            new_line = match[1]&.to_i
+            next
+          end
+
+          number = new_line
+          next if number.nil?
+
+          if diff_line.start_with?("+") && !diff_line.start_with?("+++")
+            dependency_name = diff_line[/^\+\s*depends_on\s+["']([^"']+)["']/, 1]
+            new_line = number + 1
+          elsif !diff_line.start_with?("-") || diff_line.start_with?("---")
+            new_line = number + 1
+            next
+          else
+            next
+          end
+          next if dependency_name.blank?
+
+          next unless dependencies.any? do |runtime_dependency|
+            dependency_name_match?(runtime_dependency, dependency_name)
+          end
+
+          number
+        end.first
       end
     end
   end

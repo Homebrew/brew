@@ -83,23 +83,8 @@ module Homebrew
               ) || "Fetching dependency downloads"
             end
             shared_download_queue.fetch(heading: fetch_heading)
-            # Only redo the slower unprefetched fetch for the kind of package
-            # that actually failed, so e.g. one bad bottle does not also
-            # re-verify every already downloaded cask. The unprefetched fetch
-            # must fetch failed formulae again from scratch, so they cannot
-            # stay marked as already fetched.
-            failed_cask_downloads, failed_formula_downloads =
-              shared_download_queue.failed_downloads.partition { |download| download.is_a?(Cask::Download) }
-            Install.unmark_failed_formulae(failed_formula_downloads)
-            formulae_prefetched = false if failed_formula_downloads.any?
-            prefetched_casks = false if failed_cask_downloads.any?
-            if prefetched_casks
-              Install.fetch_cask_dependencies(prefetched_cask_installers, download_queue: shared_download_queue)
-            end
-            context = @prefetched_formulae_upgrade_context if formulae_prefetched
-            Utils::Analytics.report_installs(
-              formulae: [*context&.formulae_installer, *context&.dependent_formulae_installer],
-              casks:    prefetched_casks ? prefetched_cask_installers : [],
+            formulae_prefetched, prefetched_casks = finish_prefetch(
+              shared_download_queue, prefetched_cask_installers, formulae_prefetched:, prefetched_casks:
             )
           ensure
             shared_download_queue.shutdown
@@ -150,6 +135,36 @@ module Homebrew
 
         Homebrew::Trust.print_incomplete_plan(named)
         ofail e.message
+      end
+
+      private
+
+      sig {
+        params(
+          shared_download_queue: Homebrew::DownloadQueue, prefetched_cask_installers: T::Array[Cask::Installer],
+          formulae_prefetched: T::Boolean, prefetched_casks: T::Boolean
+        ).returns([T::Boolean, T::Boolean])
+      }
+      def finish_prefetch(shared_download_queue, prefetched_cask_installers, formulae_prefetched:, prefetched_casks:)
+        # Only redo the slower unprefetched fetch for the kind of package
+        # that actually failed, so e.g. one bad bottle does not also
+        # re-verify every already downloaded cask. The unprefetched fetch
+        # must fetch failed formulae again from scratch, so they cannot
+        # stay marked as already fetched.
+        failed_cask_downloads, failed_formula_downloads =
+          shared_download_queue.failed_downloads.partition { |download| download.is_a?(Cask::Download) }
+        Install.unmark_failed_formulae(failed_formula_downloads)
+        formulae_prefetched = false if failed_formula_downloads.any?
+        prefetched_casks = false if failed_cask_downloads.any?
+        if prefetched_casks
+          Install.fetch_cask_dependencies(prefetched_cask_installers, download_queue: shared_download_queue)
+        end
+        context = @prefetched_formulae_upgrade_context if formulae_prefetched
+        Utils::Analytics.report_installs(
+          formulae: [*context&.formulae_installer, *context&.dependent_formulae_installer],
+          casks:    prefetched_casks ? prefetched_cask_installers : [],
+        )
+        [formulae_prefetched, prefetched_casks]
       end
     end
   end

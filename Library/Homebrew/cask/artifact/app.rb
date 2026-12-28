@@ -31,47 +31,9 @@ module Cask
         reinstall: false,
         command: SystemCommand
       )
-        # Prepare leading script permissions before App Management protects the installed app.
-        # Keeping this in the normal sandbox avoids giving postflight code inherited TCC access.
         if !adopt && target.extname == ".app" && target.dirname == cask.config.appdir &&
            source.directory? && !source.symlink? && source.realpath.ascend.include?(cask.staged_path.realpath)
-          cask.artifacts.grep(PostflightSteps).flat_map(&:steps).each do |step|
-            permissions = step["permissions"]
-            break if step["type"] != "set_permissions" || step["non_recursive"] != true || step["guards"].present?
-            # 0755 survives the app permission normalisation below without granting group/world writes.
-            break if !permissions.is_a?(String) || !permissions.match?(/\A0?[0-7]{3}\z/) || permissions.oct != 0755
-
-            paths = step["paths"]
-            break if !paths.is_a?(Array) || !paths.first.is_a?(Hash)
-
-            step_app = cask.artifacts.grep(App).find do |app|
-              app.target.dirname == cask.config.appdir && app.target.extname == ".app" &&
-                app.target.basename.to_s == paths.fetch(0).fetch("path").split("/", 2).first
-            end
-            break unless step_app
-
-            staged_paths = paths.filter_map do |spec|
-              next if !spec.is_a?(Hash) || spec["base"] != "appdir" || spec.fetch("path").match?(/[*?\[\]{}]/)
-
-              components = spec.fetch("path").split("/", -1)
-              next if components.length < 2 || components.first != step_app.target.basename.to_s ||
-                      components.intersect?(::Utils::INVALID_PATH_COMPONENTS)
-
-              path = step_app.source.join(*components.drop(1))
-              next if !path.file? || path.symlink? || path.stat.nlink != 1 ||
-                      path.realpath.ascend.exclude?(step_app.source.realpath)
-
-              { "base" => "staged_path", "path" => path.relative_path_from(cask.staged_path).to_s }
-            end
-            break if staged_paths.length != paths.length
-            # Use identity because app artefacts compare equal for installation order.
-            next unless step_app.equal?(self)
-
-            break unless Sandbox.use_for?("preparing cask app permissions", warn_without_sandbox: false)
-
-            PreflightSteps.new(cask, [step.slice("type", "permissions", "non_recursive")
-                                         .merge("paths" => staged_paths)]).install_phase(command:)
-          end
+          prepare_app_permissions(command)
         end
 
         super
@@ -90,6 +52,52 @@ module Cask
         sudo = false unless system_dir
         command.run("chgrp", args: ["-hR", Caskroom.expected_caskroom_group, target],
                              sudo:, must_succeed: system_dir, print_stderr: system_dir)
+      end
+
+      private
+
+      sig { params(command: T.class_of(SystemCommand)).void }
+      def prepare_app_permissions(command)
+        # Prepare leading script permissions before App Management protects the installed app.
+        # Keeping this in the normal sandbox avoids giving postflight code inherited TCC access.
+        cask.artifacts.grep(PostflightSteps).flat_map(&:steps).each do |step|
+          permissions = step["permissions"]
+          break if step["type"] != "set_permissions" || step["non_recursive"] != true || step["guards"].present?
+          # 0755 survives the app permission normalisation below without granting group/world writes.
+          break if !permissions.is_a?(String) || !permissions.match?(/\A0?[0-7]{3}\z/) || permissions.oct != 0755
+
+          paths = step["paths"]
+          break if !paths.is_a?(Array) || !paths.first.is_a?(Hash)
+
+          app_name = paths.fetch(0).fetch("path").split("/", 2).first
+          step_app = cask.artifacts.grep(App).find do |app|
+            app.target.dirname == cask.config.appdir && app.target.extname == ".app" &&
+              app.target.basename.to_s == app_name
+          end
+          break unless step_app
+
+          staged_paths = paths.filter_map do |spec|
+            next if !spec.is_a?(Hash) || spec["base"] != "appdir" || spec.fetch("path").match?(/[*?\[\]{}]/)
+
+            components = spec.fetch("path").split("/", -1)
+            next if components.length < 2 || components.first != app_name ||
+                    components.intersect?(::Utils::INVALID_PATH_COMPONENTS)
+
+            path = step_app.source.join(*components.drop(1))
+            next if !path.file? || path.symlink? || path.stat.nlink != 1 ||
+                    path.realpath.ascend.exclude?(step_app.source.realpath)
+
+            { "base" => "staged_path", "path" => path.relative_path_from(cask.staged_path).to_s }
+          end
+          break if staged_paths.length != paths.length
+          # Use identity because app artefacts compare equal for installation order.
+          next unless step_app.equal?(self)
+
+          break unless Sandbox.use_for?("preparing cask app permissions", warn_without_sandbox: false)
+
+          PreflightSteps.new(cask, [step.slice("type", "permissions", "non_recursive")
+                                       .merge("paths" => staged_paths)]).install_phase(command:)
+        end
       end
     end
   end

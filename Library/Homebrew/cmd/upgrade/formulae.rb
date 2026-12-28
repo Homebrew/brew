@@ -47,16 +47,7 @@ module Homebrew
           dependent_formulae_installer = Upgrade.dependent_formula_installers(
             context.dependants,
             context.formulae_installer.map(&:formula),
-            flags:                      args.flags_only,
-            force_bottle:               args.force_bottle?,
-            build_from_source_formulae: args.build_from_source_formulae,
-            interactive:                args.interactive?,
-            keep_tmp:                   args.keep_tmp?,
-            debug_symbols:              args.debug_symbols?,
-            force:                      args.force?,
-            debug:                      args.debug?,
-            quiet:                      args.quiet?,
-            verbose:                    args.verbose?,
+            **upgrade_options,
           )
           valid_formula_installers = Install.enqueue_formulae((context.formulae_installer +
                                                                dependent_formulae_installer)
@@ -79,14 +70,12 @@ module Homebrew
           return true
         end
 
-        planned_formula_version_changes = formula_version_changes(context.formulae_installer.map(&:formula),
-                                                                  include_sizes: dry_run)
+        planned_formulae = context.formulae_installer.map(&:formula)
+        planned_formula_version_changes = formula_version_changes(planned_formulae, include_sizes: dry_run)
         dependent_formulae = context.dependants.upgradeable.dup
         planned_dependent_version_changes = formula_version_changes(dependent_formulae, include_sizes: dry_run)
         skip_formula_names = if dry_run
-          (context.formulae_installer.map(&:formula) + context.dependants.upgradeable)
-            .uniq(&:full_name)
-            .map(&:full_name)
+          (planned_formulae + dependent_formulae).map(&:full_name).uniq
         else
           []
         end
@@ -106,21 +95,12 @@ module Homebrew
         end
         upgraded_dependent_formulae = Upgrade.upgrade_dependents(
           context.dependants, context.formulae_to_install,
-          flags:                         args.flags_only,
           dry_run:,
-          force_bottle:                  args.force_bottle?,
-          build_from_source_formulae:    args.build_from_source_formulae,
-          interactive:                   args.interactive?,
-          keep_tmp:                      args.keep_tmp?,
-          debug_symbols:                 args.debug_symbols?,
-          force:                         args.force?,
-          debug:                         args.debug?,
-          quiet:                         args.quiet?,
-          verbose:                       args.verbose?,
           cleanup:                       false,
           show_pinned_summary:           false,
           prefetched_formula_installers: prefetched_dependent_formulae_installer,
-          skip_formula_names:
+          skip_formula_names:,
+          **upgrade_options
         )
 
         if dry_run
@@ -133,14 +113,14 @@ module Homebrew
             @ask_prompt_required = true
           end
         else
-          @upgraded_formulae.concat(upgraded_formula_installers.map(&:formula) + upgraded_dependent_formulae)
-                            .uniq!(&:full_name)
+          upgraded = upgraded_formula_installers.map(&:formula) + upgraded_dependent_formulae
+          @upgraded_formulae.concat(upgraded).uniq!(&:full_name)
           upgraded_formulae_by_identity = T.let({}.compare_by_identity, T::Hash[Formula, T::Boolean])
-          (upgraded_formula_installers.map(&:formula) + upgraded_dependent_formulae).each do |formula|
+          upgraded.each do |formula|
             upgraded_formulae_by_identity[formula] = true
           end
           formula_version_changes =
-            context.formulae_installer.map(&:formula).each_with_index.filter_map do |formula, index|
+            planned_formulae.each_with_index.filter_map do |formula, index|
               planned_formula_version_changes.fetch(index) if upgraded_formulae_by_identity.key?(formula)
             end
           dependent_version_changes = dependent_formulae.each_with_index.filter_map do |formula, index|

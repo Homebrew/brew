@@ -21,7 +21,7 @@ module Homebrew
         # Use the user's browser, too.
         ENV["BROWSER"] = Homebrew::EnvConfig.browser
 
-        @tap_retried = T.let(false, T.nilable(T::Boolean))
+        retried = T.let(false, T::Boolean)
         begin
           formula = args.named.to_formulae.first
           raise FormulaUnspecifiedError if formula.blank?
@@ -35,10 +35,10 @@ module Homebrew
           raise ArgumentError, "This formula is not in a tap!" if tap.blank?
           raise ArgumentError, "This formula's tap is not a Git repository!" unless tap.git?
         rescue ArgumentError => e
-          odie e.message if @tap_retried
+          odie e.message if retried
 
           CoreTap.instance.install(force: true)
-          @tap_retried = true
+          retried = true
           retry
         end
 
@@ -48,8 +48,7 @@ module Homebrew
           odie "You have too many PRs open: close or merge some first!"
         end
 
-        formula_spec = formula.stable
-        odie "#{formula}: no stable specification found!" if formula_spec.blank?
+        odie "#{formula}: no stable specification found!" if formula.stable.blank?
 
         # This will be run by `brew audit` later so run it first to not start
         # spamming during normal output.
@@ -82,6 +81,16 @@ module Homebrew
         end
 
         restore_on_audit_failure = false
+        submit_formula_bump(formula, tap, commits)
+      ensure
+        restore_checkout(undo) if undo && (args.write_pr_to || restore_on_audit_failure)
+      end
+
+      private
+
+      sig { params(formula: Formula, tap: Tap, commits: T::Array[PreparedBump]).void }
+      def submit_formula_bump(formula, tap, commits)
+        bump_synced = args.bump_synced
         new_formula_version = commits.fetch(0).new_version
 
         pr_title = if bump_synced.nil?
@@ -142,8 +151,6 @@ module Homebrew
         else
           Utils::Browser.open url
         end
-      ensure
-        restore_checkout(undo) if undo && (args.write_pr_to || restore_on_audit_failure)
       end
     end
   end

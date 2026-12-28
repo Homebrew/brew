@@ -17,9 +17,7 @@ module Homebrew
       }
       def parse_git_log(output, users, github_identities: nil, authored_pull_requests: nil, merged_pull_requests: nil,
                         merger_pull_requests: nil)
-        counts = users.to_h do |user, _|
-          [user, CONTRIBUTION_TYPES.keys.to_h { |type| [type, 0] }]
-        end
+        counts = users.transform_values { CONTRIBUTION_TYPES.transform_values { 0 } }
         identity_users = git_identity_users(users, github_identities)
         merger_identities = args.maintainer_report_csv ? identity_users.dup : identity_users
         records = output.split(GIT_LOG_RECORD_SEPARATOR).filter_map do |record|
@@ -29,17 +27,26 @@ module Homebrew
           GIT_LOG_FIELDS.to_h { |field, index| [field, values.fetch(index)] }
         end
         record_identities = records.to_h do |fields|
-          [fields.fetch(:commit_hash), [fields.fetch(:author_name), fields.fetch(:author_email)]]
+          [fields.fetch(:commit_hash), fields.fetch_values(:author_name, :author_email)]
+        end
+
+        merges = records.filter_map do |fields|
+          parents = fields.fetch(:parent_hashes).split
+          next if parents.length < 2
+
+          match = fields.fetch(:commit_message).match(%r{\AMerge pull request #(\d+) from ([^/\s]+)/})
+          next unless match
+
+          pull_request_id, source_owner = match.captures
+          next if pull_request_id.nil? || source_owner.nil?
+
+          [fields, parents.fetch(1), pull_request_id, source_owner.downcase]
         end
 
         # Resolve identities for each commit based on the author and committer information
-        records.each do |fields|
-          parents = fields.fetch(:parent_hashes).split
-          source_owner = fields.fetch(:commit_message)[%r{\AMerge pull request #\d+ from ([^/\s]+)/}, 1]
-          next if parents.length < 2 || source_owner.nil?
-
-          user = identity_users[source_owner.downcase]
-          source_identity = record_identities[parents.fetch(1)]
+        merges.each do |_, source_commit, _, source_owner|
+          user = identity_users[source_owner]
+          source_identity = record_identities[source_commit]
           next if user.nil? || source_identity.nil?
 
           name, email = source_identity
@@ -59,8 +66,8 @@ module Homebrew
           end
 
           # Coauthor information from amended commit fields
-          if [fields.fetch(:author_name), fields.fetch(:author_email)] !=
-             [fields.fetch(:committer_name), fields.fetch(:committer_email)]
+          if fields.fetch_values(:author_name, :author_email) !=
+             fields.fetch_values(:committer_name, :committer_email)
             coauthor = user_for_git_identity(
               fields.fetch(:committer_name), fields.fetch(:committer_email), identity_users
             )
@@ -77,17 +84,9 @@ module Homebrew
           )]
         end
 
-        records.each do |fields|
-          parents = fields.fetch(:parent_hashes).split
-          pull_request = fields.fetch(:commit_message).match(%r{\AMerge pull request #(\d+) from ([^/\s]+)/})
-          next if parents.length < 2 || pull_request.nil?
-
+        merges.each do |fields, source_commit, pull_request_id, source_owner|
           merger = user_for_git_identity(fields.fetch(:author_name), fields.fetch(:author_email), merger_identities)
-          pull_request_id = pull_request[1]
-          source_owner = pull_request[2]
-          next if pull_request_id.nil? || source_owner.nil?
-
-          author = identity_users[source_owner.downcase] || commit_authors[parents.fetch(1)]
+          author = identity_users[source_owner] || commit_authors[source_commit]
           if author
             increment_contribution_count(counts.fetch(author), :merged_pr_author)
             authored_pull_requests&.fetch(author)&.add(pull_request_id)

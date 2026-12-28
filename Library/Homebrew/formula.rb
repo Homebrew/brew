@@ -3247,22 +3247,7 @@ class Formula # rubocop:disable Metrics/ClassLength
 
     hsh.merge!(dependencies_hash)
 
-    require "sbom"
-
-    hsh["installed"] = kegs.sort_by(&:scheme_and_version).map do |keg|
-      tab = keg.tab
-      sbom_path = keg/SBOM::FILENAME
-      {
-        "sbom"                 => sbom_path.file? ? sbom_path.to_s : nil,
-        "version"              => keg.version.to_s,
-        "used_options"         => tab.used_options.as_flags,
-        "built_as_bottle"      => tab.built_as_bottle,
-        "poured_from_bottle"   => tab.poured_from_bottle,
-        "time"                 => tab.time,
-        "runtime_dependencies" => tab.runtime_dependencies,
-        "installed_on_request" => tab.installed_on_request,
-      }
-    end
+    hsh["installed"] = serialized_kegs(kegs)
 
     if (source_checksum = ruby_source_checksum)
       hsh["ruby_source_checksum"] = {
@@ -5366,6 +5351,26 @@ class Formula # rubocop:disable Metrics/ClassLength
       ensure
         @buildpath = T.let(nil, T.nilable(Pathname))
       end
+    end
+  end
+
+  sig { params(kegs: T::Array[Keg]).returns(T::Array[T::Hash[String, Object]]) }
+  def serialized_kegs(kegs)
+    require "sbom"
+
+    kegs.sort_by(&:scheme_and_version).map do |keg|
+      tab = keg.tab
+      sbom_path = keg/SBOM::FILENAME
+      {
+        "sbom"                 => sbom_path.file? ? sbom_path.to_s : nil,
+        "version"              => keg.version.to_s,
+        "used_options"         => tab.used_options.as_flags,
+        "built_as_bottle"      => tab.built_as_bottle,
+        "poured_from_bottle"   => tab.poured_from_bottle,
+        "time"                 => tab.time,
+        "runtime_dependencies" => tab.runtime_dependencies,
+        "installed_on_request" => tab.installed_on_request,
+      }
     end
   end
 end

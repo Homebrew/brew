@@ -18,8 +18,8 @@ module Homebrew
         odie "update-report should not be called directly!" unless revisions.all?(Reporter::REVISION_REGEX)
         initial_revision, current_revision = revisions
 
-        updated = initial_revision != current_revision
-        old_tag, new_tag = report_brew_update(initial_revision, current_revision) if updated
+        brew_updated = initial_revision != current_revision
+        old_tag, new_tag = report_brew_update(initial_revision, current_revision) if brew_updated
 
         # Check if we can parse the JSON and do any Ruby-side follow-up.
         Homebrew::API.write_names_and_aliases unless Homebrew::EnvConfig.no_install_from_api?
@@ -37,37 +37,20 @@ module Homebrew
           auto_update_header
           tap_count = Utils.pluralize("tap", updated_taps.count, include_count: true)
           puts "Updated #{tap_count} (#{Utils::Text.to_sentence(updated_taps)})."
-          updated = true
         end
 
+        updated = brew_updated || updated_taps.present?
         if updated
           if hub.empty?
             puts no_changes_message unless args.quiet?
           else
-            if ENV.fetch("HOMEBREW_UPDATE_REPORT_ONLY_INSTALLED", false)
-              opoo "HOMEBREW_UPDATE_REPORT_ONLY_INSTALLED is now the default behaviour, " \
-                   "so you can unset it from your environment."
-            end
-
-            hub.dump(auto_update: args.auto_update?) unless args.quiet?
-            hub.reporters.each(&:migrate_tap_migration)
-            hub.migrate_cask_renames
-            hub.reporters.each { |r| r.migrate_formula_rename(force: args.force?, verbose: args.verbose?) }
-
-            CacheStoreDatabase.use(:descriptions) do |db|
-              DescriptionCacheStore.new(T.cast(db, CacheStoreDatabase[String, T.anything]))
-                                   .update_from_report!(hub)
-            end
-            CacheStoreDatabase.use(:cask_descriptions) do |db|
-              CaskDescriptionCacheStore.new(T.cast(db, CacheStoreDatabase[String, T.anything]))
-                                       .update_from_report!(hub)
-            end
+            report_tap_changes(hub)
           end
         elsif !args.auto_update? && !ENV["HOMEBREW_UPDATE_FAILED"]
           puts "Already up-to-date." unless args.quiet?
         end
 
-        if initial_revision != current_revision
+        if brew_updated
           warn_if_branch_not_updated("Homebrew/brew", GitRepository.new(HOMEBREW_REPOSITORY), current_revision)
         end
         warn_if_tap_branches_not_updated
@@ -85,7 +68,7 @@ module Homebrew
         # vendored gem bumps rewrite gem trees this run never loads, while
         # for code-only updates this run has already recompiled most of
         # what the next command needs.
-        if !args.auto_update? && initial_revision != current_revision &&
+        if !args.auto_update? && brew_updated &&
            !SystemCommand.quiet_system("git", "-C", HOMEBREW_REPOSITORY.to_s, "diff", "--quiet", "--end-of-options",
                                        initial_revision, current_revision, "--", "Library/Homebrew/vendor")
           Homebrew::Bootsnap.prewarm!
@@ -154,6 +137,28 @@ module Homebrew
                   tap_current_revision == ENV.fetch("HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}", nil)
 
           warn_if_branch_not_updated(tap.name, tap.git_repository, tap_current_revision)
+        end
+      end
+
+      sig { params(hub: ReporterHub).void }
+      def report_tap_changes(hub)
+        if ENV.fetch("HOMEBREW_UPDATE_REPORT_ONLY_INSTALLED", false)
+          opoo "HOMEBREW_UPDATE_REPORT_ONLY_INSTALLED is now the default behaviour, " \
+               "so you can unset it from your environment."
+        end
+
+        hub.dump(auto_update: args.auto_update?) unless args.quiet?
+        hub.reporters.each(&:migrate_tap_migration)
+        hub.migrate_cask_renames
+        hub.reporters.each { |r| r.migrate_formula_rename(force: args.force?, verbose: args.verbose?) }
+
+        CacheStoreDatabase.use(:descriptions) do |db|
+          DescriptionCacheStore.new(T.cast(db, CacheStoreDatabase[String, T.anything]))
+                               .update_from_report!(hub)
+        end
+        CacheStoreDatabase.use(:cask_descriptions) do |db|
+          CaskDescriptionCacheStore.new(T.cast(db, CacheStoreDatabase[String, T.anything]))
+                                   .update_from_report!(hub)
         end
       end
     end

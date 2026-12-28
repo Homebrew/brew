@@ -82,24 +82,28 @@ class Caveats
       EOS
     end.dup
 
-    if formula.bin.directory? || formula.sbin.directory?
+    has_bin = formula.bin.directory?
+    has_sbin = formula.sbin.directory?
+    if has_bin || has_sbin
       s << <<~EOS
 
         To put #{formula.name} first in your PATH, run:
       EOS
-      s << "  #{Utils::Shell.prepend_path_in_profile(formula.opt_bin.to_s)}\n" if formula.bin.directory?
-      s << "  #{Utils::Shell.prepend_path_in_profile(formula.opt_sbin.to_s)}\n" if formula.sbin.directory?
+      s << "  #{Utils::Shell.prepend_path_in_profile(formula.opt_bin.to_s)}\n" if has_bin
+      s << "  #{Utils::Shell.prepend_path_in_profile(formula.opt_sbin.to_s)}\n" if has_sbin
     end
 
-    if formula.lib.directory? || formula.include.directory?
+    has_lib = formula.lib.directory?
+    has_include = formula.include.directory?
+    if has_lib || has_include
       s << <<~EOS
 
         If compilers cannot find #{formula.name}, set:
       EOS
 
-      s << "  #{Utils::Shell.export_value("LDFLAGS", "-L#{formula.opt_lib}")}\n" if formula.lib.directory?
+      s << "  #{Utils::Shell.export_value("LDFLAGS", "-L#{formula.opt_lib}")}\n" if has_lib
 
-      s << "  #{Utils::Shell.export_value("CPPFLAGS", "-I#{formula.opt_include}")}\n" if formula.include.directory?
+      s << "  #{Utils::Shell.export_value("CPPFLAGS", "-I#{formula.opt_include}")}\n" if has_include
 
       if which("pkgconf", ORIGINAL_PATHS) &&
          ((formula.lib/"pkgconfig").directory? || (formula.share/"pkgconfig").directory?)

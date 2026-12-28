@@ -15,23 +15,7 @@ module Homebrew
         ).void
       }
       def install_dependent(dependent, testable_dependents, args:, build_from_source: false)
-        if @skip_candidates&.include?(dependent.full_name) &&
-           artifact_cache_valid?(dependent, formulae_dependents: true)
-          @tested_dependents_list&.write("#{dependent.full_name}\n", mode: "a")
-          skipped dependent.name, "#{dependent.full_name} has been tested at #{previous_github_sha}"
-          return
-        end
-
-        if (messages = unsatisfied_requirements_messages(dependent))
-          skipped dependent.name, messages
-          return
-        end
-
-        if dependent.deprecated? || dependent.disabled?
-          verb = dependent.disabled? ? :disabled : :deprecated
-          skipped dependent.name, "#{dependent.full_name} has been #{verb}."
-          return
-        end
+        return if skip_dependent?(dependent)
 
         cleanup_during!(@dependent_testing_formulae, args:)
 
@@ -138,6 +122,28 @@ module Homebrew
 
           Dependable::PRUNE
         end
+      end
+
+      sig { params(dependent: Formula).returns(T::Boolean) }
+      def skip_dependent?(dependent)
+        if @skip_candidates&.include?(dependent.full_name) &&
+           artifact_cache_valid?(dependent, formulae_dependents: true)
+          @tested_dependents_list&.write("#{dependent.full_name}\n", mode: "a")
+          skipped dependent.name, "#{dependent.full_name} has been tested at #{previous_github_sha}"
+          return true
+        end
+
+        if (messages = unsatisfied_requirements_messages(dependent))
+          skipped dependent.name, messages
+          return true
+        end
+
+        if dependent.deprecated? || dependent.disabled?
+          verb = dependent.disabled? ? :disabled : :deprecated
+          skipped dependent.name, "#{dependent.full_name} has been #{verb}."
+          return true
+        end
+        false
       end
     end
   end

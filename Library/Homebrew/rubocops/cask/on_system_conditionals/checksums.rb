@@ -22,31 +22,7 @@ module RuboCop
 
           offending_node(linux_block)
           os_blocks_and_sha256 = [macos, linux]
-          stanza_sequences = [
-            toplevel_stanzas,
-            RuboCop::Cask::AST::StanzaBlock.new(macos_block, processed_source.comments).stanzas,
-            RuboCop::Cask::AST::StanzaBlock.new(linux_block, processed_source.comments).stanzas,
-          ]
-          stanzas_need_reordering = stanza_sequences.any? do |stanzas|
-            stanzas.each_cons(2).any? do |previous, current|
-              previous_index = previous&.stanza_index
-              current_index = current&.stanza_index
-              previous_index && current_index && previous_index > current_index
-            end
-          end
-          stanza_grouping_will_edit = os_blocks_and_sha256.any? do |block, node|
-            stanzas, stanza_index = stanzas_and_index(block, node)
-            next false unless stanza_index
-
-            stanza = stanzas.fetch(stanza_index)
-            next_stanza = stanzas[stanza_index + 1]
-            next false unless next_stanza
-
-            stanza.same_group?(next_stanza) == processed_source[stanza.source_range.last_line].empty?
-          end
-          comments_would_be_lost = sha256_comments?(macos_block, macos_sha256) ||
-                                   sha256_comments?(linux_block, linux_sha256)
-          if stanzas_need_reordering || stanza_grouping_will_edit || comments_would_be_lost
+          if conflicting_stanza_edits?(os_blocks_and_sha256)
             problem OS_SHA256_MESSAGE
             return
           end
@@ -124,6 +100,36 @@ module RuboCop
             line_prefix = index.zero? ? prefix : continuation
             "#{line_prefix}#{key_with_padding}#{value}"
           end.join(",\n")
+        end
+
+        sig { params(os_blocks_and_sha256: T::Array[[RuboCop::AST::BlockNode, RuboCop::AST::SendNode]]).returns(T::Boolean) }
+        def conflicting_stanza_edits?(os_blocks_and_sha256)
+          stanza_sequences = [
+            toplevel_stanzas,
+            *os_blocks_and_sha256.map do |block, _|
+              RuboCop::Cask::AST::StanzaBlock.new(block, processed_source.comments).stanzas
+            end,
+          ]
+          return true if stanza_sequences.any? do |stanzas|
+            stanzas.each_cons(2).any? do |previous, current|
+              previous_index = previous&.stanza_index
+              current_index = current&.stanza_index
+              previous_index && current_index && previous_index > current_index
+            end
+          end
+
+          os_blocks_and_sha256.any? do |block, node|
+            next true if sha256_comments?(block, node)
+
+            stanzas, stanza_index = stanzas_and_index(block, node)
+            next false unless stanza_index
+
+            stanza = stanzas.fetch(stanza_index)
+            next_stanza = stanzas[stanza_index + 1]
+            next false unless next_stanza
+
+            stanza.same_group?(next_stanza) == processed_source[stanza.source_range.last_line].empty?
+          end
         end
       end
     end

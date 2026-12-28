@@ -57,39 +57,7 @@ module Homebrew
         groups = update ? Utils::GemSetup.valid_gem_groups : ["typecheck"]
         Utils::GemSetup.install_bundler_gems!(groups:)
 
-        if update
-          HOMEBREW_LIBRARY_PATH.cd do
-            workers = args.debug? ? ["--workers=1"] : []
-            SystemCommand.safe_system "bundle", "exec", "tapioca", "annotations"
-            # Compilers read the signatures of methods, which are discarded unless runtime typechecking is enabled.
-            env = { "HOMEBREW_SORBET_RUNTIME" => "1" }
-            SystemCommand.safe_system("bundle", "exec", "tapioca", "dsl", args: workers, env:)
-            # Prefer adding args here: Library/Homebrew/sorbet/tapioca/config.yml
-            tapioca_args = args.update_all? ? ["--all"] : []
-
-            ohai "Updating Tapioca RBI files..."
-            SystemCommand.safe_system "bundle", "exec", "tapioca", "gem", args: tapioca_args
-
-            ohai "Trimming RuboCop RBI because by default it's massive..."
-            trim_rubocop_rbi
-
-            if args.suggest_typed?
-              ohai "Checking if we can bump Sorbet `typed` sigils..."
-              # --sorbet needed because of https://github.com/Shopify/spoom/issues/488
-              #
-              # Use the native sorbet binary directly to avoid Ruby version conflicts.
-              # spoom's exec uses Bundler.with_unbundled_env which can cause `#!/usr/bin/env ruby`
-              # scripts to use the wrong Ruby version (e.g., system Ruby 2.6 on macOS).
-              sorbet_path = Gem::Specification.find_by_name("sorbet-static").full_gem_path
-              sorbet_bin = File.join(sorbet_path, "libexec", "sorbet")
-              system "bundle", "exec", "spoom", "srb", "bump", "--from", "false", "--to", "true",
-                     "--sorbet", sorbet_bin
-              system "bundle", "exec", "spoom", "srb", "bump", "--from", "true", "--to", "strict",
-                     "--sorbet", sorbet_bin
-            end
-          end
-          return
-        end
+        return update_rbis if update
 
         srb_exec = %w[bundle exec srb tc]
 
@@ -296,6 +264,40 @@ module Homebrew
         return header if output_lines.empty?
 
         output_lines.join
+      end
+
+      sig { void }
+      def update_rbis
+        HOMEBREW_LIBRARY_PATH.cd do
+          workers = args.debug? ? ["--workers=1"] : []
+          SystemCommand.safe_system "bundle", "exec", "tapioca", "annotations"
+          # Compilers read the signatures of methods, which are discarded unless runtime typechecking is enabled.
+          env = { "HOMEBREW_SORBET_RUNTIME" => "1" }
+          SystemCommand.safe_system("bundle", "exec", "tapioca", "dsl", args: workers, env:)
+          # Prefer adding args here: Library/Homebrew/sorbet/tapioca/config.yml
+          tapioca_args = args.update_all? ? ["--all"] : []
+
+          ohai "Updating Tapioca RBI files..."
+          SystemCommand.safe_system "bundle", "exec", "tapioca", "gem", args: tapioca_args
+
+          ohai "Trimming RuboCop RBI because by default it's massive..."
+          trim_rubocop_rbi
+
+          if args.suggest_typed?
+            ohai "Checking if we can bump Sorbet `typed` sigils..."
+            # --sorbet needed because of https://github.com/Shopify/spoom/issues/488
+            #
+            # Use the native sorbet binary directly to avoid Ruby version conflicts.
+            # spoom's exec uses Bundler.with_unbundled_env which can cause `#!/usr/bin/env ruby`
+            # scripts to use the wrong Ruby version (e.g., system Ruby 2.6 on macOS).
+            sorbet_path = Gem::Specification.find_by_name("sorbet-static").full_gem_path
+            sorbet_bin = File.join(sorbet_path, "libexec", "sorbet")
+            system "bundle", "exec", "spoom", "srb", "bump", "--from", "false", "--to", "true",
+                   "--sorbet", sorbet_bin
+            system "bundle", "exec", "spoom", "srb", "bump", "--from", "true", "--to", "strict",
+                   "--sorbet", sorbet_bin
+          end
+        end
       end
     end
   end

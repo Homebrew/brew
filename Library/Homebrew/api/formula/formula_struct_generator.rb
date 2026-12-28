@@ -13,7 +13,7 @@ module Homebrew
 
         sig { params(hash: T::Hash[String, T.untyped], bottle_tag: Utils::Bottles::Tag).returns(FormulaStruct) }
         def generate_formula_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag)
-          hash = Homebrew::API.merge_variations(hash, bottle_tag:).dup.deep_stringify_keys
+          hash = Homebrew::API.merge_variations(hash, bottle_tag:).deep_stringify_keys
 
           hash["bottle_checksums"] = begin
             files = hash.dig("bottle", "stable", "files") || {}
@@ -41,15 +41,8 @@ module Homebrew
             hash[key] = args
           end
 
-          hash["head_url_args"] = begin
-            # Fall back to "" to satisfy the type checker. If the head URL is missing, head_present will be false.
-            url = hash.dig("urls", "head", "url") || ""
-            specs = {
-              branch: hash.dig("urls", "head", "branch"),
-              using:  hash.dig("urls", "head", "using")&.to_sym,
-            }.compact_blank
-            [url, specs]
-          end
+          process_urls(hash)
+          hash["stable_version"] = hash.dig("versions", "stable")
 
           if (keg_only_hash = hash["keg_only_reason"])
             reason = Utils.convert_to_string_or_symbol(keg_only_hash.fetch("reason"))
@@ -89,74 +82,69 @@ module Homebrew
             end
           end
 
-          hash["stable_checksum"] = hash.dig("urls", "stable", "checksum")
-
-          hash["stable_url_args"] = begin
-            url = hash.dig("urls", "stable", "url")
-            specs = {
-              tag:      hash.dig("urls", "stable", "tag"),
-              revision: hash.dig("urls", "stable", "revision"),
-              using:    hash.dig("urls", "stable", "using")&.to_sym,
-            }.compact_blank
-            [url, specs]
-          end
-
-          hash["stable_version"] = hash.dig("versions", "stable")
-
           # Do dependency processing last because it's more involved and depends on other fields
-          hash["requirements_array"] = hash["requirements"]
+          requirements = hash["requirements"]
+          hash["requirements_array"] = requirements
 
-          stable_dependency_hash = {
-            "dependencies"             => hash["dependencies"] || [],
-            "build_dependencies"       => hash["build_dependencies"] || [],
-            "test_dependencies"        => hash["test_dependencies"] || [],
-            "recommended_dependencies" => hash["recommended_dependencies"] || [],
-            "optional_dependencies"    => hash["optional_dependencies"] || [],
-            "no_linkage_dependencies"  => hash["no_linkage_dependencies"] || [],
-            "uses_from_macos"          => hash["uses_from_macos"] || [],
-            "uses_from_macos_bounds"   => hash["uses_from_macos_bounds"] || [],
-          }
-
-          stable_dependencies, stable_uses_from_macos = process_dependencies_and_requirements(
-            stable_dependency_hash,
-            hash["requirements_array"],
-            :stable,
-          )
-
+          stable_dependency_hash = %w[
+            dependencies build_dependencies test_dependencies recommended_dependencies optional_dependencies
+            no_linkage_dependencies uses_from_macos uses_from_macos_bounds
+          ].to_h { |key| [key, hash[key] || []] }
           # hash["head_dependencies"] is always present unless the stable and head deps are identical
           head_dependency_hash = hash["head_dependencies"] || stable_dependency_hash
-          head_dependencies, head_uses_from_macos = process_dependencies_and_requirements(
-            head_dependency_hash,
-            hash["requirements_array"],
-            :head,
-          )
-
-          hash["stable_dependencies"] = stable_dependencies
+          hash["stable_dependencies"], hash["stable_uses_from_macos"] =
+            process_dependencies_and_requirements(stable_dependency_hash, requirements, :stable)
+          hash["head_dependencies"], hash["head_uses_from_macos"] =
+            process_dependencies_and_requirements(head_dependency_hash, requirements, :head)
           hash["stable_patches"] = hash["patches"] || []
-          hash["stable_uses_from_macos"] = stable_uses_from_macos
-          hash["head_dependencies"] = head_dependencies
-          hash["head_uses_from_macos"] = head_uses_from_macos
 
-          # Should match FormulaStruct::PREDICATES
-          hash["bottle_present"] = hash["bottle"].present?
-          hash["deprecate_present"] = hash["deprecate_args"].present?
-          hash["disable_present"] = hash["disable_args"].present?
-          hash["head_present"] = hash.dig("urls", "head").present?
-          hash["keg_only_present"] = hash["keg_only_reason"].present?
-          hash["no_autobump_present"] = hash["no_autobump_message"].present?
-          hash["pour_bottle_present"] = hash["pour_bottle_only_if"].present?
-          hash["service_present"] = hash["service"].present?
-          hash["service_run_present"] = hash.dig("service", "run").present?
-          hash["service_name_present"] = hash.dig("service", "name").present?
-          hash["stable_present"] = hash.dig("urls", "stable").present?
-
+          process_predicates(hash)
           active_spec = hash["stable_present"] ? :stable : :head
-          hash["incompatible"] = process_requirements(hash["requirements_array"] || [], active_spec).any? do |args|
+          hash["incompatible"] = process_requirements(requirements || [], active_spec).any? do |args|
             requirement = DependencyCollector.new.build(args)
             requirement.required? && !requirement.platform_supported?(bottle_tag)
           end
 
           FormulaStruct.from_hash(hash)
+        end
+
+        sig { params(hash: T::Hash[String, Object]).void }
+        def process_urls(hash)
+          urls = hash["urls"]
+          urls = {} unless urls.is_a?(Hash)
+          head = urls["head"] || {}
+          # Fall back to "" to satisfy the type checker. If the head URL is missing, head_present will be false.
+          hash["head_url_args"] = [head["url"] || "", {
+            branch: head["branch"],
+            using:  head["using"]&.to_sym,
+          }.compact_blank]
+
+          stable = urls["stable"] || {}
+          hash["stable_checksum"] = stable["checksum"]
+          hash["stable_url_args"] = [stable["url"], {
+            tag:      stable["tag"],
+            revision: stable["revision"],
+            using:    stable["using"]&.to_sym,
+          }.compact_blank]
+        end
+
+        sig { params(hash: T::Hash[String, Object]).void }
+        def process_predicates(hash)
+          urls = hash["urls"]
+          service = hash["service"]
+          FormulaStruct::PREDICATES.each do |name|
+            value = case name
+            when :deprecate, :disable then hash["#{name}_args"]
+            when :head, :stable then urls[name.to_s] if urls.is_a?(Hash)
+            when :keg_only then hash["keg_only_reason"]
+            when :no_autobump then hash["no_autobump_message"]
+            when :pour_bottle then hash["pour_bottle_only_if"]
+            when :service_run then service["run"] if service.is_a?(Hash)
+            when :service_name then service["name"] if service.is_a?(Hash)
+            else hash[name.to_s]
+            end
+            hash["#{name}_present"] = value.present?
+          end
         end
 
         DependencyHash = T.type_alias do

@@ -4,9 +4,12 @@
 module Homebrew
   module DevCmd
     class Bottle
+      BottleHash = T.type_alias { T::Hash[String, T.untyped] }
+      private_constant :BottleHash
+
       private
 
-      sig { params(formula_name: String, bottle_hash: T::Hash[String, T.untyped]).void }
+      sig { params(formula_name: String, bottle_hash: BottleHash).void }
       def merge_bottle(formula_name, bottle_hash)
         ohai formula_name
         any_cellars = BottleSpecification::RELOCATABLE_CELLARS.map(&:to_s)
@@ -62,42 +65,7 @@ module Homebrew
           identical_bottles?(bottle, old_bottle_spec)
         end
 
-        all_bottle_hash = T.let(nil, T.nilable(T::Hash[String, T.untyped]))
-        bottle_pkg_version = PkgVersion.parse(pkg_version)
-        metadata["tags"].each do |tag, tag_hash|
-          filename = ::Bottle::Filename.new(formula_name, bottle_pkg_version,
-                                            Utils::Bottles::Tag.from_symbol(tag.to_sym), bottle.rebuild)
-
-          if all_bottle && all_bottle_hash.nil?
-            all_bottle_tag_hash = tag_hash.dup
-
-            all_filename = ::Bottle::Filename.new(formula_name, bottle_pkg_version,
-                                                  Utils::Bottles::Tag.from_symbol(:all), bottle.rebuild)
-
-            all_bottle_tag_hash["filename"] = all_filename.url_encode
-            all_bottle_tag_hash["local_filename"] = all_filename.to_s
-            sbom_tags = metadata["tags"].filter_map do |tag, tag_hash|
-              [tag, tag_hash["sbom"]] if tag_hash["sbom"].present?
-            end.to_h
-            all_bottle_tag_hash["sbom"] = { "tags" => sbom_tags } if sbom_tags.present?
-
-            metadata["cellar"] = all_bottle_tag_hash.delete("cellar")
-            metadata["tags"] = { all: all_bottle_tag_hash }
-            all_bottle_hash = { formula_name => bottle_hash }
-
-            puts "Copying #{filename} to #{all_filename}" if args.verbose?
-            FileUtils.rm_f all_filename.to_s
-            File.open(all_filename.to_s, "wx") { |file| IO.copy_stream(filename.to_s, file) }
-
-            write_bottle_json(all_filename.json, JSON.pretty_generate(all_bottle_hash))
-          end
-
-          if all_bottle || no_bottle_changes
-            puts "Removing #{filename} and #{filename.json}" if args.verbose?
-            FileUtils.rm_f [filename.to_s, filename.json]
-          end
-        end
-
+        consolidate_bottle_files(formula_name, bottle_hash, bottle, all_bottle:, no_bottle_changes:)
         return if no_bottle_changes
 
         require "utils/ast"
@@ -137,6 +105,48 @@ module Homebrew
           old_tag_spec = old_bottle_spec.tag_specification_for(tag)
           tag_spec && old_tag_spec && tag_spec.cellar == old_tag_spec.cellar &&
             tag_spec.checksum.hexdigest == old_tag_spec.checksum.hexdigest
+        end
+      end
+
+      sig {
+        params(formula_name: String, bottle_hash: BottleHash, bottle: BottleSpecification,
+               all_bottle: T::Boolean, no_bottle_changes: T.nilable(T::Boolean)).void
+      }
+      def consolidate_bottle_files(formula_name, bottle_hash, bottle, all_bottle:, no_bottle_changes:)
+        metadata = bottle_hash.fetch("bottle")
+        bottle_pkg_version = PkgVersion.parse(bottle_hash.fetch("formula").fetch("pkg_version"))
+        metadata["tags"].each_with_index do |(tag, tag_hash), index|
+          filename = ::Bottle::Filename.new(formula_name, bottle_pkg_version,
+                                            Utils::Bottles::Tag.from_symbol(tag.to_sym), bottle.rebuild)
+
+          if all_bottle && index.zero?
+            all_bottle_tag_hash = tag_hash.dup
+
+            all_filename = ::Bottle::Filename.new(formula_name, bottle_pkg_version,
+                                                  Utils::Bottles::Tag.from_symbol(:all), bottle.rebuild)
+
+            all_bottle_tag_hash["filename"] = all_filename.url_encode
+            all_bottle_tag_hash["local_filename"] = all_filename.to_s
+            sbom_tags = metadata["tags"].filter_map do |tag, tag_hash|
+              [tag, tag_hash["sbom"]] if tag_hash["sbom"].present?
+            end.to_h
+            all_bottle_tag_hash["sbom"] = { "tags" => sbom_tags } if sbom_tags.present?
+
+            metadata["cellar"] = all_bottle_tag_hash.delete("cellar")
+            metadata["tags"] = { all: all_bottle_tag_hash }
+            all_bottle_hash = { formula_name => bottle_hash }
+
+            puts "Copying #{filename} to #{all_filename}" if args.verbose?
+            FileUtils.rm_f all_filename.to_s
+            File.open(all_filename.to_s, "wx") { |file| IO.copy_stream(filename.to_s, file) }
+
+            write_bottle_json(all_filename.json, JSON.pretty_generate(all_bottle_hash))
+          end
+
+          if all_bottle || no_bottle_changes
+            puts "Removing #{filename} and #{filename.json}" if args.verbose?
+            FileUtils.rm_f [filename.to_s, filename.json]
+          end
         end
       end
     end

@@ -82,30 +82,17 @@ module Homebrew
             opoo "New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks."
           end
 
-          unless changed_formulae.empty?
-            ohai "brew audit #{changed_audit_args.join(" ")} --skip-style --formula #{changed_formulae.join(" ")}"
-            Utils::BrewCommand.run! "audit", *changed_audit_args, "--skip-style", "--formula",
-                                    *changed_formulae
-            puts
-          end
+          [
+            [changed_audit_args, "--formula", changed_formulae],
+            [new_audit_args, "--formula", new_formulae],
+            [changed_audit_args, "--cask", changed_casks],
+            [new_audit_args, "--cask", new_casks],
+          ].each do |audit_args, type, names|
+            next if names.empty?
 
-          unless new_formulae.empty?
-            ohai "brew audit #{new_audit_args.join(" ")} --skip-style --formula #{new_formulae.join(" ")}"
-            Utils::BrewCommand.run! "audit", *new_audit_args, "--skip-style", "--formula",
-                                    *new_formulae
-            puts
-          end
-
-          unless changed_casks.empty?
-            ohai "brew audit #{changed_audit_args.join(" ")} --skip-style --cask #{changed_casks.join(" ")}"
-            Utils::BrewCommand.run! "audit", *changed_audit_args, "--skip-style", "--cask",
-                                    *changed_casks
-            puts
-          end
-
-          unless new_casks.empty?
-            ohai "brew audit #{new_audit_args.join(" ")} --skip-style --cask #{new_casks.join(" ")}"
-            Utils::BrewCommand.run! "audit", *new_audit_args, "--skip-style", "--cask", *new_casks
+            command = ["audit", *audit_args, "--skip-style", type, *names]
+            ohai "brew #{command.join(" ")}"
+            Utils::BrewCommand.run!(*command)
             puts
           end
 
