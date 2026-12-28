@@ -72,11 +72,10 @@ module Homebrew
       require "uninstall"
 
       # Dependencies that only an older version needs are removed too, so remove
-      # every version from its tap that is known not to be installed on request.
+      # every version from its tap that is known not to be installed on request,
+      # including those under an old name or an alias.
       kegs = removable_formulae.flat_map do |formula|
-        next [] unless (keg = formula.any_installed_keg)
-
-        formula.installed_kegs([keg.name], from_tap: true).sort_by(&:scheme_and_version)
+        formula.installed_kegs(from_tap: true).sort_by(&:scheme_and_version)
       end
       kegs_by_rack = kegs.select { |keg| keg.tab.installed_as_dependency? }.group_by(&:rack)
       uninstalled_kegs = Uninstall.uninstall_kegs(kegs_by_rack)
