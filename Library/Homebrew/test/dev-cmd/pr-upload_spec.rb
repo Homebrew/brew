@@ -69,6 +69,7 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
       end
     RUBY
   end
+
   sig { returns(Pathname) }
   def formula_path
     CoreTap.instance.path/"Formula/t/transition-test.rb"

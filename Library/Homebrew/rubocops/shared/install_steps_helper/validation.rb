@@ -63,6 +63,7 @@ module RuboCop
         end
         T.cast(invalid_argument_node, T.nilable(RuboCop::AST::Node))
       end
+
       sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
       def allowed_step_argument_node?(node)
         return true if node.boolean_type?

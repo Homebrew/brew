@@ -395,6 +395,7 @@ module Downloadable
 
     cached_download
   end
+
   sig { overridable.returns(T::Boolean) }
   def silence_checksum_missing_error?
     false
