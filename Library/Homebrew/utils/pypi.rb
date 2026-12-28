@@ -24,22 +24,22 @@ module PyPI
   class Package
     include Utils::Output::Mixin
 
-    # The Python formula used to resolve package metadata.
-    sig { params(python_name: String).void }
-    attr_writer :python_name
+    # Whether the package was requested as a URL or local source instead of from PyPI.
+    sig { returns(T::Boolean) }
+    attr_reader :direct
 
     sig {
-      params(package_string: String, is_url: T::Boolean, python_name: String, resource: T.nilable(Resource),
-             reported_archive: T.nilable([String, String])).void
+      params(package_string: String, is_url: T::Boolean, resource: T.nilable(Resource),
+             reported_archive: T.nilable([String, String]), direct: T::Boolean).void
     }
-    def initialize(package_string, is_url: false, python_name: "python", resource: nil, reported_archive: nil)
+    def initialize(package_string, is_url: false, resource: nil, reported_archive: nil, direct: false)
       @pypi_info = T.let(nil, T.nilable(T::Array[String]))
       @package_string = package_string
       @is_url = is_url
       @is_pypi_url = T.let(package_string.start_with?(PYTHONHOSTED_URL_PREFIX), T::Boolean)
-      @python_name = python_name
       @resource = resource
       @reported_archive = reported_archive
+      @direct = direct
     end
 
     sig { returns(T.nilable(String)) }
@@ -158,34 +158,7 @@ module PyPI
         @name ||= T.let(PyPI.normalize_python_package(name), T.nilable(String))
         @extras ||= T.let([], T.nilable(T::Array[String]))
         @version ||= T.let(version, T.nilable(String))
-      elsif @is_url
-        require "formula"
-        Formula[@python_name].ensure_installed!
-
-        # The URL might be a source distribution hosted somewhere;
-        # try and use `pip install -q --no-deps --dry-run --report ...` to get its
-        # name and version.
-        # Note that this is different from the (similar) `pip install --report` we
-        # do below, in that it uses `--no-deps` because we only care about resolving
-        # this specific URL's project metadata.
-        command =
-          [Utils::Path.formula_opt_libexec(@python_name)/"bin/python", "-m", "pip", "install", "-q", "--no-deps",
-           "--dry-run", "--ignore-installed", "--report", "/dev/stdout", requirement]
-        pip_output = begin
-          PyPI.pip_output(command)
-        rescue ErrorDuringExecution
-          raise ArgumentError, <<~EOS
-            Unable to determine metadata for "#{@package_string}" because of a failure when running
-            `#{PyPI.format_pip_command(command)}`.
-          EOS
-        end
-
-        metadata = JSON.parse(pip_output)["install"].first["metadata"]
-
-        @name ||= T.let(PyPI.normalize_python_package(metadata["name"]), T.nilable(String))
-        @extras ||= T.let([], T.nilable(T::Array[String]))
-        @version ||= T.let(metadata["version"], T.nilable(String))
-      else
+      elsif !@is_url
         name, _, version = @package_string.partition("==")
         extras = name[/\[(.+)\]$/, 1]&.split(",") || []
         name = name.sub(/\[.+\]$/, "")
@@ -281,20 +254,20 @@ module PyPI
   end
 
   sig {
-    params(formula: Formula, package_name: T.nilable(String), version: T.nilable(String), python_name: String)
+    params(formula: Formula, package_name: T.nilable(String), version: T.nilable(String))
       .returns(T.nilable(Package))
   }
-  def self.main_package(formula, package_name: nil, version: nil, python_name: "python")
+  def self.main_package(formula, package_name: nil, version: nil)
     stable = formula.stable
     stable_url = stable&.url
     if package_name.present?
       package_string = package_name
       package_string += "==#{formula.version}" if version.blank? && formula.version.present?
-      package = Package.new(package_string, python_name:)
+      package = Package.new(package_string)
       if stable && stable_url && package_string != package_name &&
          !stable_url.start_with?(PYTHONHOSTED_URL_PREFIX) && !stable.downloader.is_a?(VCSDownloadStrategy) &&
          package.pypi_info(ignore_errors: true).nil?
-        Package.new("#{package_name} @ #{stable_url}", is_url: true, python_name:)
+        Package.new("#{package_name} @ #{stable_url}", is_url: true)
       else
         package
       end
@@ -305,8 +278,8 @@ module PyPI
         odie "#{formula.full_name} has no stable URL to determine the main Python package from."
       end
 
-      Package.new(stable_url, is_url: true, python_name:,
-                  resource: (stable.resource if stable.downloader.is_a?(VCSDownloadStrategy)))
+      Package.new(stable_url, is_url:   true,
+                              resource: (stable.resource if stable.downloader.is_a?(VCSDownloadStrategy)))
     end
   end
 end

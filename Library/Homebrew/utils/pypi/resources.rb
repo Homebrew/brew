@@ -176,7 +176,6 @@ module PyPI
     end
 
     python_name, newest_python = python_interpreter(formula)
-    main_package.python_name = python_name if main_package
 
     extra_packages = Array(extra_packages).map { |p| Package.new p }
     exclude_packages = (Array(exclude_packages) + %w[argparse pip wsgiref]).map { |p| Package.new p }
@@ -201,8 +200,11 @@ module PyPI
 
     found_packages = pip_report(input_packages, python_name:, print_stderr:,
                                 ignore_cooldown_package: ignore_main_package_cooldown ? main_package : nil)
+    found_main_package = resolved_main_package(main_package, extra_packages, found_packages,
+                                               ignore_non_pypi_packages:)
+
     # Resolve the dependency tree of excluded packages to prune the above
-    populate_resources(section, found_packages, exclude_packages, extra_packages, main_package,
+    populate_resources(section, found_packages, exclude_packages, extra_packages, found_main_package,
                        python_name:, print_stderr:, show_info:, ignore_errors:)
 
     section.write(formula, print_only:, quiet:)
@@ -237,7 +239,7 @@ module PyPI
     end
     # Keep extra_packages even if they are dependencies of exclude_packages
     exclude_packages -= extra_packages
-    main_package&.name&.then { |name| exclude_packages << Package.new(name) }
+    exclude_packages << main_package if main_package
 
     found_packages.sort.each do |package|
       if exclude_packages.delete(package)
@@ -250,6 +252,20 @@ module PyPI
     odie "Excluded superfluous packages: #{exclude_packages.join(", ")}" if exclude_packages.any?
   end
   private_class_method :populate_resources
+
+  # Get the main package from pip's result if it is not on PyPI, as only pip knows its name and version.
+  sig {
+    params(main_package: T.nilable(Package), extra_packages: T::Array[Package], found_packages: T::Array[Package],
+           ignore_non_pypi_packages: T::Boolean).returns(T.nilable(Package))
+  }
+  private_class_method def self.resolved_main_package(main_package, extra_packages, found_packages,
+                                                      ignore_non_pypi_packages:)
+    return main_package if main_package.nil? || main_package.valid_pypi_package?
+
+    package = found_packages.find(&:direct)
+    input_packages(package, extra_packages, ignore_non_pypi_packages:)
+    package
+  end
 
   sig { params(formula_name: String, dependencies: T::Array[String], install_dependencies: T::Boolean).void }
   private_class_method def self.ensure_dependencies(formula_name, dependencies, install_dependencies:)

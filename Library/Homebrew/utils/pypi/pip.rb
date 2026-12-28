@@ -96,6 +96,8 @@ module PyPI
     pip_output = begin
       PyPI.pip_output(command, print_stderr:)
     rescue ErrorDuringExecution => e
+      check_main_source(packages, python_name:)
+
       pip_errors = if print_stderr
         []
       else
@@ -114,6 +116,28 @@ module PyPI
     pip_report_to_packages(JSON.parse(pip_output)).uniq
   end
 
+  # Check whether a non-PyPI main package fails by itself or conflicts with the extra packages.
+  sig { params(packages: T::Array[Package], python_name: String).void }
+  private_class_method def self.check_main_source(packages, python_name:)
+    main_package, *extra_packages = packages
+    return if main_package.nil? || extra_packages.empty?
+    return if main_package.valid_pypi_package?
+
+    command =
+      [Utils::Path.formula_opt_libexec(python_name)/"bin/python", "-m", "pip", "install", "-q", "--no-deps",
+       "--dry-run", "--ignore-installed", "--report", "/dev/stdout", main_package.requirement]
+    pip_output = begin
+      PyPI.pip_output(command)
+    rescue ErrorDuringExecution
+      raise ArgumentError, <<~EOS
+        Unable to determine metadata for "#{main_package}" because of a failure when running
+        `#{format_pip_command(command)}`.
+      EOS
+    end
+    input_packages(pip_report_to_packages(JSON.parse(pip_output)).first, extra_packages,
+                   ignore_non_pypi_packages: true)
+  end
+
   sig { params(report: T::Hash[String, T.untyped]).returns(T::Array[Package]) }
   def self.pip_report_to_packages(report)
     return [] if report.blank?
@@ -128,7 +152,7 @@ module PyPI
          url&.start_with?(PYTHONHOSTED_URL_PREFIX) && url.end_with?(".tar.gz", ".zip") && checksum.present?
         reported_archive = [url, checksum]
       end
-      Package.new("#{name}==#{version}", reported_archive:)
+      Package.new("#{name}==#{version}", reported_archive:, direct: package.values_at("is_direct", "requested").all?)
     end
   end
 end

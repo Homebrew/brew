@@ -85,17 +85,17 @@ RSpec.describe PyPI do
     end
 
     it "retains the current version when resolving an explicit package name" do
-      expect(described_class.main_package(package_formula, package_name: "example", python_name: "python")&.to_s)
+      expect(described_class.main_package(package_formula, package_name: "example")&.to_s)
         .to eq("example==1.0")
     end
 
     it "does not pin the current version when a new version was requested" do
-      expect(described_class.main_package(package_formula, package_name: "example", version: "2.0",
-                                          python_name: "python")&.to_s).to eq("example")
+      expect(described_class.main_package(package_formula, package_name: "example",
+                                                           version:      "2.0")&.to_s).to eq("example")
     end
 
     it "allows the main package to be omitted" do
-      expect(described_class.main_package(package_formula, package_name: "", python_name: "python")).to be_nil
+      expect(described_class.main_package(package_formula, package_name: "")).to be_nil
     end
 
     it "fails for a formula without a stable URL" do
@@ -119,17 +119,6 @@ RSpec.describe PyPI do
     def package_with_extra_and_version = described_class.new("snakemake[foo]==5.28.0")
     def package_from_pypi_url = described_class.new(pypi_package_url, is_url: true)
     def package_from_non_pypi_url = described_class.new(non_pypi_package_url, is_url: true)
-
-    it "uses the sandboxed resolver for direct distribution URLs" do
-      allow(Formula).to receive(:[]).with("python").and_return(instance_double(Formula, ensure_installed!: nil))
-      allow(Utils).to receive(:popen_read).and_raise("unsandboxed metadata")
-      allow(PyPI).to receive(:pip_output).with([
-        Utils::Path.formula_opt_libexec("python")/"bin/python", "-m", "pip", "install", "-q", "--no-deps",
-        "--dry-run", "--ignore-installed", "--report", "/dev/stdout", non_pypi_package_url
-      ]).and_return('{"install":[{"metadata":{"name":"example","version":"1.0"}}]}')
-
-      expect(package_from_non_pypi_url.name).to eq("example")
-    end
 
     describe "initialize" do
       test_each([
@@ -637,7 +626,7 @@ RSpec.describe PyPI do
         allow(described_class).to receive(:pip_output)
           .with(array_including(Utils::Path.formula_opt_libexec("python@3.14")/"bin/python",
                                 test_formula.resource), any_args)
-          .and_return('{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}')
+          .and_return('{"install":[{"metadata":{"name":"foo","version":"1.0"},"is_direct":true,"requested":true}]}')
       end
 
       it "uses the stable resource and selected Python" do
@@ -710,14 +699,11 @@ RSpec.describe PyPI do
         bar_package = PyPI::Package.new("bar==1.0")
 
         allow(bar_package).to receive(:pypi_info).and_return(["bar", bar_url, bar_sha, "1.0", nil])
-        allow(described_class).to receive(:pip_report).and_return([PyPI::Package.new("foo==1.0"), bar_package])
+        allow(described_class).to receive(:pip_report)
+          .and_return([PyPI::Package.new("foo==1.0", direct: true), bar_package])
       end
 
       it "works on a formula", :aggregate_failures do
-        allow(described_class).to receive(:pip_output)
-          .with(array_including("--no-deps", url), any_args)
-          .and_return('{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}')
-
         expect(described_class.update_python_resources!(test_formula, version: "1.0")).to be true
         expect(path.read).to eq <<~RUBY
           class Foo < Formula
@@ -758,7 +744,7 @@ RSpec.describe PyPI do
     def url = "https://github.com/example/foo/archive/refs/tags/v1.0.tar.gz"
 
     shared_context "with a non-PyPI stable URL and no pypi_packages defined" do
-      def report = '{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}'
+      def report = '{"install":[{"metadata":{"name":"foo","version":"1.0"},"is_direct":true,"requested":true}]}'
 
       before do
         allow(described_class).to receive(:pip_output).and_return(report)
@@ -1011,6 +997,44 @@ RSpec.describe PyPI do
       end
     end
 
+    context "with a non-PyPI main package" do
+      let(:test_formula) do
+        path.write("class Foo < Formula\n  url \"#{non_pypi_package_url}\"\nend\n")
+        Formulary.from_contents("foo", path, path.read)
+      end
+
+      let(:main_package) { PyPI::Package.new("foo==1.0", direct: true) }
+
+      it "rejects conflicting versions of the main package" do
+        allow(described_class).to receive(:pip_report).and_return([main_package])
+
+        expect { described_class.update_python_resources!(test_formula, extra_packages: ["foo[bar]"], quiet: true) }
+          .to raise_error(SystemExit).and output(/Conflicting versions.*foo.*1.0, $/).to_stderr
+      end
+
+      it "rejects conflicting versions of the main package when pip fails" do
+        report = { install: [{ metadata: { name: "foo", version: "1.0" }, is_direct: true, requested: true }] }
+        allow(described_class).to receive(:pip_output).and_raise(ErrorDuringExecution.new(["pip"], status: 1))
+        allow(described_class).to receive(:pip_output).with(array_including("--no-deps"))
+                                                      .and_return(JSON.generate(report))
+
+        expect { described_class.update_python_resources!(test_formula, extra_packages: ["foo==2.0"], quiet: true) }
+          .to raise_error(SystemExit).and output(/Conflicting versions.*foo.*1.0, 2.0/).to_stderr
+      end
+
+      it "keeps dependencies from direct URLs" do
+        report = { install: [
+          { metadata: { name: "foo", version: "1.0" }, is_direct: true, requested: true },
+          { metadata: { name: "snakemake", version: "5.28.0" }, is_direct: true, requested: false },
+        ] }
+        allow(described_class).to receive(:pip_output).and_return(JSON.generate(report))
+        stub_pypi_release("5.28.0", old_pypi_package_url, old_package_checksum)
+
+        expect { described_class.update_python_resources!(test_formula, quiet: true, print_only: true) }
+          .to output(/\A  resource "snakemake" do$/).to_stdout
+      end
+    end
+
     context "when requested" do
       let(:exempted) do
         contents = <<~RUBY
@@ -1258,7 +1282,7 @@ RSpec.describe PyPI do
     end
 
     it "renders resource URLs in failed metadata commands" do
-      expect { package.name }
+      expect { described_class.pip_report([package, PyPI::Package.new("bar")]) }
         .to raise_error(ArgumentError, %r{--report /dev/stdout ssh://git@gitlab\.example/foo\.git`})
     end
 
