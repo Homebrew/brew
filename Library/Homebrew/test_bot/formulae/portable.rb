@@ -97,8 +97,6 @@ module Homebrew
         test "brew", "style" unless OS.not_tier_one_configuration?
         test "brew", "typecheck"
         test "brew", "install-bundler-gems", "--groups=all"
-        test "brew", "vendor-gems", "--non-bundler-gems", "--no-commit",
-             env: no_github_actions_env
         if OS.not_tier_one_configuration?
           test "brew", "tests", "--online", "--coverage", "--only=cask,formula"
         else

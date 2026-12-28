@@ -141,7 +141,6 @@ module Utils
 
         request = {
           host:     URI.parse(Utils::Analytics.influx_host).host,
-          org:      Utils::Analytics::INFLUX_ORG,
           database: Utils::Analytics::INFLUX_BUCKET,
           query:,
         }.to_json

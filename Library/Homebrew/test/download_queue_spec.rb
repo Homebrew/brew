@@ -3,6 +3,7 @@
 
 require "concurrent/atomic/atomic_fixnum"
 require "concurrent/atomic/count_down_latch"
+require "concurrent/promises"
 require "download_queue"
 
 RSpec.describe Homebrew::DownloadQueue do

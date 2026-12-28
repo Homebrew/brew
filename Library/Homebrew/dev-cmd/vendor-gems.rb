@@ -20,9 +20,6 @@ module Homebrew
                     description: "Update the specified list of vendored gems to the latest version."
         switch "--no-commit",
                description: "Do not generate a new commit upon completion."
-        switch "--non-bundler-gems",
-               description: "Update vendored gems that aren't using Bundler.",
-               hidden:      true
 
         named_args :none
       end
@@ -59,11 +56,10 @@ module Homebrew
           run_bundle "clean"
           system "git", "add", "Gemfile.lock" unless args.no_commit?
 
-          unpack_standalone_gem("mechanize") if args.non_bundler_gems?
           return if args.no_commit?
 
-          ohai "git add vendor"
-          system "git", "add", "vendor"
+          ohai "git add vendor/bundle"
+          system "git", "add", "vendor/bundle"
 
           Utils::Git.set_name_email!
           Utils::Git.setup_gpg!
@@ -96,33 +92,6 @@ module Homebrew
           Expected: #{core_gem_names.join(", ")}
           Actual: #{bootsnap_gem_names.join(", ")}
         EOS
-      end
-
-      sig { params(gem: String).void }
-      def unpack_standalone_gem(gem)
-        require "formula"
-        require "rubygems/package"
-
-        version, checksum = File.read("Gemfile.lock")
-                                .match(/^  #{Regexp.escape(gem)} \(([\w.-]+)\) sha256=(\h{64})$/)
-                                &.captures
-        raise "Missing checksum for #{gem} in Gemfile.lock" if version.nil? || checksum.nil?
-
-        name = "#{gem}-#{version}"
-        resource = Resource.new(gem)
-        resource.url "https://rubygems.org/gems/#{name}.gem"
-        resource.sha256 checksum
-        package = Gem::Package.new(resource.fetch.to_s)
-
-        (HOMEBREW_LIBRARY_PATH/"vendor/gems").cd do
-          Pathname.glob("#{gem}-*/").each { |path| FileUtils.rm_r(path) }
-          package.extract_files(name)
-
-          # We cannot use `#ln_sf` here because that has unintended consequences when
-          # the symlink we want to create exists and points to an existing directory.
-          FileUtils.rm_f gem
-          FileUtils.ln_s "#{name}/", gem
-        end
       end
 
       sig { params(args: String).void }

@@ -47,6 +47,8 @@ module Cacheable
     #       necessary to track and clear individual formula caches.
     def self.clear_all_caches
       class_list.each(&:clear_cache)
+      # Dependency caches expansions without extending Cacheable.
+      Dependency.clear_cache
     end
   end
 end

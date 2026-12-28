@@ -14,9 +14,6 @@ class Homebrew::DevCmd::VendorGems::Args < Homebrew::CLI::Args
   sig { returns(T::Boolean) }
   def no_commit?; end
 
-  sig { returns(T::Boolean) }
-  def non_bundler_gems?; end
-
   sig { returns(T.nilable(T::Array[String])) }
   def update; end
 end

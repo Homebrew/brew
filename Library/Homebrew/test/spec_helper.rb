@@ -25,8 +25,6 @@ require "test-prof"
 
 require "rubocop"
 
-require "rspec/github"
-require "rspec/sorbet"
 require "rubocop/rspec/support"
 require "find"
 require "timeout"
@@ -116,9 +114,7 @@ module Test
   end
 end
 
-# Make `instance_double` and `class_double`
-# work when type-checking is active.
-RSpec::Sorbet.allow_doubles!
+require "test/support/sorbet_doubles" if ENV["HOMEBREW_SORBET_RUNTIME"]
 
 # Keep suite-wide configuration and lifecycle hooks together so their ordering remains visible.
 RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
