@@ -20,9 +20,9 @@ RSpec.describe PyPI do
   def package_checksum = "47417307d08ecb0707b3b29effc933bd63d8c8e3ab15509c62b685b7614c6568"
   def old_package_checksum = "2367ce91baf7f8fa7738d33aff9670ffdf5410bbac49aeb209f73b45a3425046"
 
-  def stub_pypi_release(version, url, checksum, path: "snakemake/#{version}/json")
+  def stub_pypi_release(version, url, checksum)
     allow(Utils::Curl).to receive(:curl_output)
-      .with("https://pypi.org/pypi/#{path}", "--location", "--fail")
+      .with("https://pypi.org/pypi/snakemake/#{version}/json", "--location", "--fail")
       .and_return(
         instance_double(SystemCommand::Result,
                         status: instance_double(Process::Status, success?: true),
@@ -166,146 +166,56 @@ RSpec.describe PyPI do
     end
   end
 
-  describe PyPI::Package do
-    let(:package) { described_class.new("snakemake") }
-    let(:other_package) { described_class.new("virtualenv==20.2.0") }
-
-    def package_with_version = described_class.new("snakemake==5.28.0")
-    def package_with_extra = described_class.new("snakemake[foo]")
-    def package_with_extra_and_version = described_class.new("snakemake[foo]==5.28.0")
-
-    describe "initialize" do
-      test_each([
-        ["foo", { name: "foo" }],
-        ["foo[bar]", { name: "foo", extras: ["bar"] }],
-        ["foo[bar,baz]", { extras: ["bar", "baz"] }],
-        ["foo==1.2.3", { name: "foo", version: "1.2.3" }],
-        ["foo[bar]==1.2.3", { extras: ["bar"], version: "1.2.3" }],
-        ["foo[bar,baz]==1.2.3", { extras: ["bar", "baz"], version: "1.2.3" }],
-      ]) do |requirement, attributes|
-        it "parses #{requirement}" do
-          expect(described_class.new(requirement)).to have_attributes(attributes)
-        end
-      end
-    end
-
-    describe ".pypi_info" do
-      it "resolves the same name with and without extras" do
-        stub_pypi_release("5.29.0", pypi_package_url, package_checksum, path: "snakemake/json")
-        expect([package.pypi_info.first, package_with_extra.pypi_info.first]).to all(eq("snakemake"))
-      end
-
-      it "gets release information for a pinned version" do
-        stub_pypi_release("5.28.0", old_pypi_package_url, old_package_checksum)
-        expect(package_with_version.pypi_info).to eq ["snakemake", old_pypi_package_url, old_package_checksum,
-                                                      "5.28.0"]
-      end
-
-      it "gets pypi info from a package name, extras and version" do
-        stub_pypi_release("5.28.0", old_pypi_package_url, old_package_checksum)
-        expect(package_with_extra_and_version.pypi_info)
-          .to eq ["snakemake", old_pypi_package_url, old_package_checksum, "5.28.0"]
-      end
-
-      def stub_pypi_response(stdout)
-        status = instance_double(Process::Status, success?: true)
-        result = instance_double(SystemCommand::Result, status:, stdout:)
-        allow(Utils::Curl).to receive(:curl_output).and_return(result)
-      end
-
-      def stub_pypi_distributions(*urls)
-        stub_pypi_response(JSON.generate(info: { name: "snakemake", version: "5.29.0" }, urls:))
-      end
-
-      def platform_wheel
-        { packagetype: "bdist_wheel", filename: "snakemake-5.29.0-cp313-cp313-macosx_11_0_arm64.whl" }
-      end
-
-      it "returns nil when PyPI does not answer with JSON" do
-        stub_pypi_response("<html></html>")
-
-        expect(package.pypi_info).to be_nil
-      end
-
-      it "uses a pure Python wheel when there is no source distribution" do
-        url = "https://files.pythonhosted.org/packages/snakemake-5.29.0-py3-none-any.whl"
-        pure_wheel = { packagetype: "bdist_wheel", filename: File.basename(url), url:,
-                       digests: { sha256: package_checksum } }
-        stub_pypi_distributions(platform_wheel, pure_wheel)
-
-        expect(package.pypi_info).to eq ["snakemake", url, package_checksum, "5.29.0"]
-      end
-
-      it "reports a package that only has platform-specific wheels", :aggregate_failures do
-        stub_pypi_distributions(platform_wheel)
-        info = T.let(["unset"], T.nilable(T::Array[String]))
-
-        expect { info = package.pypi_info }
-          .to output(/snakemake exists on PyPI but lacks a suitable source distribution/).to_stderr
-        expect(info).to be_nil
-      end
-
-      it "describes the missing distribution instead when ignoring errors" do
-        stub_pypi_distributions(platform_wheel)
-
-        expect(package.pypi_info(ignore_errors: true))
-          .to eq ["", "", "", "", "no suitable source distribution on PyPI"]
-      end
-    end
-
-    describe "==" do
-      it "compares packages by name and never equals anything else", :aggregate_failures do
-        expect(package).to eq(package_with_version)
-        expect(package).not_to eq("snakemake")
-      end
-    end
-
-    describe ".to_s" do
-      test_each(%w[snakemake snakemake==5.28.0 snakemake[foo] snakemake[foo]==5.28.0]) do |requirement|
-        it "preserves #{requirement}" do
-          expect(described_class.new(requirement).to_s).to eq(requirement)
-        end
-      end
-    end
-
-    describe ".same_package?" do
-      it "returns false for different packages" do
-        expect(package.same_package?(other_package)).to be false
-      end
-
-      it "returns true for the same package" do
-        expect(package.same_package?(package_with_version)).to be true
-      end
-
-      it "returns true for the same package with different versions" do
-        expect(package_with_version.same_package?(described_class.new("snakemake==5.29.0"))).to be true
-      end
-
-      it "returns true for the same package with different capitalization" do
-        expect(package.same_package?(described_class.new("SNAKEMAKE"))).to be true
-      end
-    end
-
-    describe "<=>" do
-      it "returns -1" do
-        expect(package <=> other_package).to eq(-1)
-      end
-
-      it "returns 0" do
-        expect(package <=> package_with_version).to eq 0
-      end
-
-      it "returns 1" do
-        expect(other_package <=> package_with_extra_and_version).to eq 1
-      end
-    end
-  end
-
   describe ".release_info" do
     it "gets the source distribution for a version" do
       stub_pypi_release("5.29.0", pypi_package_url, package_checksum)
       expect(described_class.release_info("snakemake", "5.29.0"))
         .to eq ["snakemake", pypi_package_url, package_checksum, "5.29.0"]
+    end
+
+    def stub_pypi_response(stdout)
+      status = instance_double(Process::Status, success?: true)
+      result = instance_double(SystemCommand::Result, status:, stdout:)
+      allow(Utils::Curl).to receive(:curl_output).and_return(result)
+    end
+
+    def stub_pypi_distributions(*urls)
+      stub_pypi_response(JSON.generate(info: { name: "snakemake", version: "5.29.0" }, urls:))
+    end
+
+    def platform_wheel
+      { packagetype: "bdist_wheel", filename: "snakemake-5.29.0-cp313-cp313-macosx_11_0_arm64.whl" }
+    end
+
+    it "returns nil when PyPI does not answer with JSON" do
+      stub_pypi_response("<html></html>")
+
+      expect(described_class.release_info("snakemake", "5.29.0")).to be_nil
+    end
+
+    it "uses a pure Python wheel when there is no source distribution" do
+      url = "https://files.pythonhosted.org/packages/snakemake-5.29.0-py3-none-any.whl"
+      pure_wheel = { packagetype: "bdist_wheel", filename: File.basename(url), url:,
+                     digests: { sha256: package_checksum } }
+      stub_pypi_distributions(platform_wheel, pure_wheel)
+
+      expect(described_class.release_info("snakemake", "5.29.0")).to eq ["snakemake", url, package_checksum, "5.29.0"]
+    end
+
+    it "reports a package that only has platform-specific wheels", :aggregate_failures do
+      stub_pypi_distributions(platform_wheel)
+      info = T.let(["unset"], T.nilable(T::Array[String]))
+
+      expect { info = described_class.release_info("snakemake", "5.29.0") }
+        .to output(/snakemake exists on PyPI but lacks a suitable source distribution/).to_stderr
+      expect(info).to be_nil
+    end
+
+    it "describes the missing distribution instead when ignoring errors" do
+      stub_pypi_distributions(platform_wheel)
+
+      expect(described_class.release_info("snakemake", "5.29.0", ignore_errors: true))
+        .to eq ["", "", "", "", "no suitable source distribution on PyPI"]
     end
   end
 
@@ -522,7 +432,7 @@ RSpec.describe PyPI do
 
     let(:path) { mktmpdir/"foo.rb" }
 
-    def foo_package = PyPI::Package.new("foo==1.0")
+    def foo_package = PyPI::Package.new(name: "foo", version: "1.0")
 
     before do
       allow(Formula).to receive(:[]).with("python").and_return(instance_double(Formula, ensure_installed!: true))
@@ -629,8 +539,8 @@ RSpec.describe PyPI do
         test_formula
 
         bar_sha
-        main_package = PyPI::Package.new("foo==1.0", direct: true)
-        bar_package = PyPI::Package.new("bar==1.0")
+        main_package = PyPI::Package.new(name: "foo", version: "1.0", direct: true)
+        bar_package = PyPI::Package.new(name: "bar", version: "1.0")
 
         allow(bar_package).to receive(:pypi_info).and_return(["bar", bar_url, bar_sha, "1.0", nil])
         allow(described_class).to receive(:pip_report).and_return([main_package, bar_package])
@@ -777,11 +687,11 @@ RSpec.describe PyPI do
         RUBY
       end
 
-      let(:livecheck_package) { PyPI::Package.new("aws-lambda-rie==1.0") }
+      let(:livecheck_package) { PyPI::Package.new(name: "aws-lambda-rie", version: "1.0") }
 
       before do
         path.write(contents)
-        package = PyPI::Package.new("bar==1.0")
+        package = PyPI::Package.new(name: "bar", version: "1.0")
 
         allow(described_class).to receive(:pip_report)
           .and_return([foo_package, package, livecheck_package])
@@ -843,7 +753,7 @@ RSpec.describe PyPI do
           end
         RUBY
         path.write(contents)
-        package = PyPI::Package.new("bar==1.0")
+        package = PyPI::Package.new(name: "bar", version: "1.0")
 
         allow(described_class).to receive(:pip_report).and_return([foo_package, package])
         allow(package).to receive(:pypi_info)
@@ -906,7 +816,7 @@ RSpec.describe PyPI do
       end
 
       let(:formula) { Formulary.from_contents("foo", path, contents) }
-      let(:package) { PyPI::Package.new("bar==1.0") }
+      let(:package) { PyPI::Package.new(name: "bar", version: "1.0") }
 
       before do
         path.write(contents)
@@ -936,7 +846,7 @@ RSpec.describe PyPI do
 
       expect(described_class).to receive(:pip_report)
         .with(["snakemake @ #{pypi_package_url}"], any_args)
-        .and_return([PyPI::Package.new("snakemake==5.29.0")])
+        .and_return([PyPI::Package.new(name: "snakemake", version: "5.29.0")])
       described_class.update_python_resources!(Formulary.from_contents("foo", path, path.read),
                                                quiet: true, print_only: true, ignore_main_package_cooldown: true)
     end
@@ -946,7 +856,7 @@ RSpec.describe PyPI do
 
       expect(described_class).to receive(:pip_report)
         .with(["foo==1.0", "snakemake==5.28.0"], any_args)
-        .and_return([PyPI::Package.new("foo==1.0")])
+        .and_return([PyPI::Package.new(name: "foo", version: "1.0")])
       described_class.update_python_resources!(Formulary.from_contents("foo", path, path.read),
                                                extra_packages: [old_pypi_package_url], quiet: true, print_only: true)
     end
@@ -966,7 +876,7 @@ RSpec.describe PyPI do
         Formulary.from_contents("foo", path, path.read)
       end
 
-      let(:main_package) { PyPI::Package.new("foo==1.0", direct: true) }
+      let(:main_package) { PyPI::Package.new(name: "foo", version: "1.0", direct: true) }
 
       it "rejects conflicting versions of the main package" do
         allow(described_class).to receive(:pip_report).and_return([main_package])
@@ -1012,7 +922,7 @@ RSpec.describe PyPI do
         RUBY
       end
       let(:pypi_formula) { Formulary.from_contents("foo", path, contents) }
-      let(:bar) { PyPI::Package.new("bar==1.0") }
+      let(:bar) { PyPI::Package.new(name: "bar", version: "1.0") }
 
       def bar_url = "https://files.pythonhosted.org/packages/bar-1.0.tar.gz"
 
@@ -1022,7 +932,7 @@ RSpec.describe PyPI do
 
       before do
         path.write(contents)
-        allow(described_class).to receive(:pip_report).and_return([PyPI::Package.new("foo==1.0"), bar])
+        allow(described_class).to receive(:pip_report).and_return([foo_package, bar])
         allow(bar).to receive(:pypi_info).and_return(["bar", bar_url, "d" * 64, "1.0", nil])
       end
 
@@ -1079,7 +989,7 @@ RSpec.describe PyPI do
       it "resolves the requested version of the main package" do
         expect(described_class).to receive(:pip_report)
           .with(["foo==2.0"], any_args)
-          .and_return([PyPI::Package.new("foo==2.0"), bar])
+          .and_return([PyPI::Package.new(name: "foo", version: "2.0"), bar])
 
         update_resources(version: "2.0")
       end
@@ -1134,12 +1044,12 @@ RSpec.describe PyPI do
                                           any_version_installed?: true, ensure_installed!: true)
         allow(pypi_formula.deps.fetch(0)).to receive(:to_formula).and_return(python)
         allow(Formula).to receive(:[]).with("python@3.11").and_return(python)
-        bar = PyPI::Package.new("bar==1.0")
+        bar = PyPI::Package.new(name: "bar", version: "1.0")
         allow(bar).to receive(:pypi_info)
           .and_return(["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil])
-        setuptools = PyPI::Package.new("setuptools==70.0")
+        setuptools = PyPI::Package.new(name: "setuptools", version: "70.0")
         allow(described_class).to receive(:pip_report)
-          .and_return([PyPI::Package.new("foo==1.0"), bar, setuptools], [setuptools])
+          .and_return([foo_package, bar, setuptools], [setuptools])
       end
 
       it "leaves setuptools out of the resources" do
@@ -1177,7 +1087,7 @@ RSpec.describe PyPI do
 
       before do
         path.write(contents)
-        allow(described_class).to receive(:pip_report).and_return([PyPI::Package.new("foo==1.0")])
+        allow(described_class).to receive(:pip_report).and_return([foo_package])
       end
 
       it "fails without changing the formula", :aggregate_failures do
@@ -1210,7 +1120,7 @@ RSpec.describe PyPI do
       let(:requested) { [] }
 
       before do
-        foo, bar, baz = %w[foo bar baz].map { |name| PyPI::Package.new("#{name}==1.0") }
+        foo, bar, baz = %w[foo bar baz].map { |name| PyPI::Package.new(name:, version: "1.0") }
         allow(bar).to receive(:pypi_info).and_return(["bar", "https://example.com/bar-1.0.tar.gz", "b" * 64, "1.0"])
         allow(described_class).to receive(:pip_report) do |requirements, **|
           requested << requirements

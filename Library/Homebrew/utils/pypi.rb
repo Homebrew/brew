@@ -18,87 +18,30 @@ module PyPI
   PYTHONHOSTED_URL_PREFIX = "https://files.pythonhosted.org/packages/"
   private_constant :PYTHONHOSTED_URL_PREFIX
 
-  # Represents a PyPI package by name, extras and version.
-  class Package
-    sig { returns(String) }
-    attr_reader :name
-
-    sig { returns(T::Array[String]) }
-    attr_reader :extras
-
-    sig { returns(T.nilable(String)) }
-    attr_reader :version
-
+  # A Python package and the exact version pip resolved for it.
+  class Package < T::Struct
+    const :name, String
+    const :version, String
+    # URL and SHA-256 checksum of the PyPI source distribution pip selected.
+    const :sdist, T.nilable([String, String])
     # Whether the package was requested as a URL or local source instead of from PyPI.
-    sig { returns(T::Boolean) }
-    attr_reader :direct
-
-    sig {
-      params(package_string: String, reported_archive: T.nilable([String, String]), direct: T::Boolean).void
-    }
-    def initialize(package_string, reported_archive: nil, direct: false)
-      name, _, version = package_string.partition("==")
-      extras = name[/\[(.+)\]$/, 1]&.split(",") || []
-      name = PyPI.normalize_python_package(name.sub(/\[.+\]$/, ""))
-
-      @name = T.let(name, String)
-      @extras = T.let(extras, T::Array[String])
-      @version = T.let(version.presence, T.nilable(String))
-      @pypi_info = T.let(nil, T.nilable(T::Array[String]))
-      @reported_archive = reported_archive
-      @direct = direct
-    end
+    const :direct, T::Boolean, default: false
 
     sig { returns(String) }
-    def to_s
-      out = name
-      out += "[#{extras.join(",")}]" if extras.present?
-      out += "==#{version}" if version.present?
-      out
-    end
+    def to_s = "#{name}==#{version}"
 
-    sig { params(other: Package).returns(T::Boolean) }
-    def same_package?(other)
-      # These names are pre-normalized, so we can compare them directly.
-      name == other.name
-    end
-
-    # Compare only names so we can use .include? and .uniq on a Package array
-    sig { params(other: T.anything).returns(T::Boolean) }
-    def ==(other)
-      case other
-      when Package
-        same_package?(other)
-      else
-        false
-      end
-    end
-    alias eql? ==
-
-    sig { returns(Integer) }
-    def hash
-      name.hash
-    end
-
-    sig { params(other: Package).returns(T.nilable(Integer)) }
-    def <=>(other)
-      name <=> other.name
-    end
-
-    # Get name, URL, SHA-256 checksum and version for a given package.
+    # Avoid querying PyPI if pip already confirmed the existing resource.
     sig {
       params(ignore_errors: T::Boolean, existing_resource: T.nilable(Resource)).returns(T.nilable(T::Array[String]))
     }
     def pypi_info(ignore_errors: false, existing_resource: nil)
-      return @pypi_info if @pypi_info.present?
-
       if (resource_name = existing_resource&.name) && (url = existing_resource.url) &&
          (checksum = existing_resource.checksum&.hexdigest) &&
-         @reported_archive == [url, checksum] && existing_resource.version.to_s == version
-        return [resource_name, url, checksum, existing_resource.version.to_s]
+         sdist == [url, checksum] && existing_resource.version.to_s == version
+        return [resource_name, url, checksum, version]
       end
 
-      @pypi_info = PyPI.release_info(name, version, ignore_errors:)
+      PyPI.release_info(name, version, ignore_errors:)
     end
   end
 
@@ -110,18 +53,12 @@ module PyPI
   end
 
   # Get name, URL, SHA-256 checksum and version for a release on PyPI.
-  # Use the latest release if no version is given.
   sig {
-    params(name: String, version: T.nilable(T.any(String, Version)), ignore_errors: T::Boolean)
+    params(name: String, version: T.any(String, Version), ignore_errors: T::Boolean)
       .returns(T.nilable(T::Array[String]))
   }
   def self.release_info(name, version, ignore_errors: false)
-    metadata_url = if version.present?
-      "https://pypi.org/pypi/#{name}/#{version}/json"
-    else
-      "https://pypi.org/pypi/#{name}/json"
-    end
-    result = Utils::Curl.curl_output(metadata_url, "--location", "--fail")
+    result = Utils::Curl.curl_output("https://pypi.org/pypi/#{name}/#{version}/json", "--location", "--fail")
 
     return unless result.status.success?
 

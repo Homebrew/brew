@@ -121,7 +121,7 @@ module PyPI
   def self.pip_report_to_packages(report)
     return [] if report.blank?
 
-    report["install"].filter_map do |package|
+    report["install"].map do |package|
       name = normalize_python_package(package["metadata"]["name"])
       version = package["metadata"]["version"]
 
@@ -129,9 +129,10 @@ module PyPI
       checksum = package.dig("download_info", "archive_info", "hashes", "sha256")
       if package["is_direct"] == false && package["is_yanked"] == false &&
          url&.start_with?(PYTHONHOSTED_URL_PREFIX) && url.end_with?(".tar.gz", ".zip") && checksum.present?
-        reported_archive = [url, checksum]
+        sdist = [url, checksum]
       end
-      Package.new("#{name}==#{version}", reported_archive:, direct: package.values_at("is_direct", "requested").all?)
+      direct = package.values_at("is_direct", "requested").all?
+      Package.new(name:, version:, sdist:, direct:)
     end
   end
 end
