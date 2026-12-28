@@ -476,6 +476,22 @@ RSpec.describe Homebrew::DevCmd::Audit do
     end
   end
 
+  test_each_hash({
+    []        => 0,
+    ["--fix"] => 1,
+  }) do |flags, style_runs|
+    it "checks the style of a cask #{style_runs} times with #{flags}" do
+      command = described_class.new(["--cask", "--only=token", *flags, "local-caffeine"])
+      allow(command.args.named).to receive_messages(
+        to_formulae_and_casks_with_taps: [Cask::CaskLoader.from_path(cask_path("local-caffeine"))],
+        to_paths:                        [cask_path("local-caffeine")],
+      )
+      expect(Homebrew::Style).to receive(:check_style_json).exactly(style_runs).times
+
+      command.run
+    end
+  end
+
   it "collects installed formulae and casks separately" do
     installed = formula("testball", url: "https://brew.sh/test-1.0.tar.gz")
     cask = Cask::Cask.new("local-caffeine")

@@ -136,7 +136,8 @@ module Homebrew
         strict = new_formula || args.strict?
         online = new_formula || args.online?
         tap_audit = tap_name.present?
-        skip_style = args.skip_style? || args.no_named? || tap_audit
+        # Cask audits don't report style offenses, so only check their style to fix it.
+        skip_style = args.skip_style? || args.no_named? || tap_audit || (args.cask? && !args.fix?)
         no_named_args = args.changed? || ((args.installed? || args.no_named?) && !tap_audit)
 
         gem_groups = ["audit", "ast"]
