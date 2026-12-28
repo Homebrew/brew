@@ -12,11 +12,17 @@ RSpec.describe Homebrew::TestBot do
     end
 
     it "cleans writable paths without sudo" do
-      cleanup = Class.new(Homebrew::TestBot::TestCleanup) { public :delete_or_move }.new
+      cleanup = Class.new(Homebrew::TestBot::CleanupBefore) do
+        sig { void }
+        def cleanup_github_actions_hosted_runner
+          T.bind(self, Homebrew::TestBot::CleanupBefore)
+          delete_or_move([Pathname(Dir.mktmpdir)], sudo: true)
+        end
+      end.new
 
       expect(cleanup).not_to receive(:test)
 
-      cleanup.delete_or_move([mktmpdir], sudo: true)
+      cleanup.cleanup_github_actions_hosted_runner
     end
   end
 

@@ -383,10 +383,14 @@ RSpec.describe GitHubPackages do
 
       let(:directory) { mktmpdir }
 
-      let(:github_packages) do
-        Class.new(GitHubPackages) do
-          public :load_schemas!
-        end.new
+      let(:github_packages) { described_class.new }
+
+      # Downloads the OCI schemas without uploading anything.
+      def upload_no_bottles
+        ENV["HOMEBREW_GITHUB_PACKAGES_USER"] = "brewtest"
+        ENV["HOMEBREW_GITHUB_PACKAGES_TOKEN"] = "ghp_test"
+        allow(Utils::Executable).to receive(:ensure!).with("skopeo", reason: "upload").and_return(Pathname("skopeo"))
+        github_packages.upload_bottles({}, keep_old: false, dry_run: true, warn_on_error: false)
       end
 
       before do
@@ -454,7 +458,7 @@ RSpec.describe GitHubPackages do
                                                  stderr: "curl: (22) The requested URL returned error: 429\n")
         end
 
-        expect { github_packages.load_schemas! }
+        expect { upload_no_bottles }
           .to raise_error(RuntimeError, %r{https://.+/content-descriptor\.json download failed!\n.+ error: 429})
       end
 
@@ -500,14 +504,13 @@ RSpec.describe GitHubPackages do
       include_context "with attestation bundles"
 
       before do
-        require "json_schemer"
         allow(Utils::Curl).to receive(:curl_output).with(
           any_args, %r{/opencontainers/image-spec/170393e57ed656f7f81c3070bfa8c3346eaa0a5a/schema/}
         ) do |*, url|
           instance_double(SystemCommand::Result, success?: true, stdout: fixture("oci/#{File.basename(url)}").read)
         end
         allow(github_packages).to receive(:validate_schema!).and_call_original
-        github_packages.load_schemas!
+        upload_no_bottles
       end
 
       it "generates manifests the OCI schemas accept" do

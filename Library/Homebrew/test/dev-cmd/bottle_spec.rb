@@ -261,26 +261,10 @@ RSpec.describe Homebrew::DevCmd::Bottle do
 
       expect([all_bottle.read, target.read]).to eq(["bottle", "original"])
     end
-  end
 
-  describe "#merge_bottle" do
-    subject(:command) do
-      described_class.new(["--merge", "test.json"]).tap do |cmd|
-        cmd.singleton_class.class_eval do
-          T.bind(self, T.class_of(Homebrew::DevCmd::Bottle))
-          public :merge_bottle
-        end
-        allow(cmd).to receive(:ohai)
-      end
-    end
-
-    it "prints the platform checksum by default" do
-      metadata = JSON.parse(stub_hash(name: "testball", version: "1.0", path: "Formula/testball.rb",
-                                      cellar: "any_skip_relocation", os: "arm64_tahoe", sha256: "a" * 64))
-      allow(Utils::Bottles).to receive(:formula_from_bottle_metadata)
-        .and_return(formula("testball", url: "https://brew.sh/testball-1.0.tar.gz"))
-      expect(command).to receive(:puts).with(/arm64_tahoe:.*#{"a" * 64}/)
-      command.merge_bottle("testball", command.merge_json_files([metadata]).fetch("testball"))
+    it "prints the platform checksum of a single bottle by default" do
+      expect { described_class.new(["--merge", (directory/"testball--1.0.arm64_tahoe.bottle.json").to_s]).run }
+        .to output(/arm64_tahoe:.*#{"a" * 64}/).to_stdout_from_any_process
     end
   end
 

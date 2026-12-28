@@ -177,6 +177,28 @@ RSpec.describe Homebrew::DevCmd::Tests do
       expect(invoked_arguments).to array_including_cons("--runtime-log", "tests/parallel_runtime_rspec.log")
     end
 
+    context "with tests for each operating system" do
+      let(:native_specs) do
+        [("test/os/mac/xcode_spec.rb" if OS.mac?), ("test/os/linux/ld_spec.rb" if OS.linux?)].compact
+      end
+
+      before do
+        allow(Dir).to receive(:glob).with("test/**/*_spec.rb")
+                                    .and_return(%w[test/cask/cask_spec.rb test/cask_spec.rb
+                                                   test/os/mac/xcode_spec.rb test/os/linux/ld_spec.rb])
+      end
+
+      it "includes cask files while excluding files for other systems" do
+        expect(invoked_arguments).to end_with("--", "test/cask/cask_spec.rb", "test/cask_spec.rb", *native_specs)
+      end
+
+      it "only excludes examples for other systems" do
+        excluded_tags = [("~needs_macos" unless OS.mac?), ("~needs_linux" unless OS.linux?)].compact
+
+        expect(invoked_arguments.grep(/\A~needs_(?:macos|linux)\z/)).to eq(excluded_tags)
+      end
+    end
+
     context "with generic and online tests" do
       let(:args) { ["--generic", "--online"] }
 
@@ -258,27 +280,6 @@ RSpec.describe Homebrew::DevCmd::Tests do
 
         expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq("#{log_path}.partial")
       end
-    end
-  end
-
-  describe "non-macOS test selection" do
-    subject(:tests) do
-      described_class.new([]).tap do |command|
-        command.singleton_class.class_eval do
-          T.bind(self, T.class_of(Homebrew::DevCmd::Tests))
-          public :non_macos_files, :non_macos_bundle_args
-        end
-      end
-    end
-
-    it "includes cask files while excluding native macOS files" do
-      expect(tests.non_macos_files(%w[test/cask/cask_spec.rb test/cask_spec.rb test/os/mac/xcode_spec.rb]))
-        .to eq(%w[test/cask/cask_spec.rb test/cask_spec.rb])
-    end
-
-    it "only excludes macOS examples" do
-      ENV["CI"] = "1"
-      expect(tests.non_macos_bundle_args([])).to eq(["--tag", "~needs_macos"])
     end
   end
 

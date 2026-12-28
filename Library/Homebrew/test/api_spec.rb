@@ -568,6 +568,16 @@ RSpec.describe Homebrew::API do
       expect(fetch_target).to eq("foo" => "bar")
     end
 
+    it "accepts an unpadded signature" do
+      target.write envelope_json('{"foo":"bar"}', signature: sign_payload('{"foo":"bar"}').delete("="))
+      expect(fetch_target).to eq("foo" => "bar")
+    end
+
+    it "rejects a signature that is not valid base64" do
+      target.write envelope_json('{"foo":"bar"}', signature: "a")
+      expect { fetch_target }.to raise_error(ArgumentError)
+    end
+
     it "raises when the envelope signature does not verify" do
       target.write envelope_json('{"foo":"bar"}', signature: sign_payload('{"foo":"evil"}'))
       expect { fetch_target }.to raise_error(SystemExit)
@@ -594,16 +604,6 @@ RSpec.describe Homebrew::API do
 
       expect(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([{}, false])
       described_class.fetch_api_files!
-    end
-  end
-
-  describe "::urlsafe_decode64" do
-    it "decodes unpadded URL-safe base64" do
-      expect(described_class.instance_eval { urlsafe_decode64("SGVsbG8") }).to eq("Hello")
-    end
-
-    it "rejects invalid base64" do
-      expect { described_class.instance_eval { urlsafe_decode64("a") } }.to raise_error(ArgumentError)
     end
   end
 
