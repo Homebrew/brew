@@ -1,0 +1,18 @@
+docs/Language-Specific-Formulae.md
+  h_9df9c32c3f321d 413
+Library/Homebrew/test/formula_spec.rb
+  h_9df9c32c3f321d 4921-4924
+Library/Homebrew/formula.rb
+  h_9df9c32c3f321d 2470-2471
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b80ac62ca7238d1d54d1a252fdd181e1a06e28bc",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
