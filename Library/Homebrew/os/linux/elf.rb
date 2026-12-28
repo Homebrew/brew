@@ -58,9 +58,10 @@ module ELFShim
     super
   end
 
-  sig { params(offset: Integer).returns(Integer) }
+  sig { params(offset: Integer).returns(T.nilable(Integer)) }
   def read_uint8(offset)
-    read(1, offset).unpack1("C")
+    # `read` returns `nil` at the end of a truncated file.
+    read(1, offset).to_s.unpack1("C")
   end
 
   sig { params(offset: Integer).returns(Integer) }

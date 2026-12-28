@@ -4,6 +4,14 @@
 require "hardware"
 
 RSpec.describe Hardware do
+  describe ".rustflags_target_cpu" do
+    it "returns the flag for the given arch after a call for another arch" do
+      described_class.rustflags_target_cpu(:core2)
+
+      expect(described_class.rustflags_target_cpu(:nehalem)).to eq("--codegen target-cpu=nehalem")
+    end
+  end
+
   describe ".zig_cpu" do
     it "returns a specific Zig target CPU for known archs" do
       Hardware::CPU.optimization_flags.each_key do |arch|

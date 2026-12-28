@@ -1541,6 +1541,31 @@ RSpec.describe Homebrew::Cleanup do
       expect(source_file).not_to exist
     end
 
+    context "with a cached patch that the formula still uses" do
+      let(:cached_patch) { HOMEBREW_CACHE/"patchball--patch--#{"a" * 64}.diff" }
+      let(:patched_formula) do
+        formula("patchball") do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/patchball-1.0.tar.gz"
+
+          patch do
+            url "https://brew.sh/patchball.diff"
+            sha256 "a" * 64
+          end
+        end
+      end
+
+      it "keeps the patch" do
+        allow(Formulary).to receive(:from_rack).with(HOMEBREW_CELLAR/"patchball", from_cache: true)
+                                               .and_return(patched_formula)
+        FileUtils.touch cached_patch
+
+        cleanup.cleanup_cache([{ path: cached_patch, type: nil }], cleanup_unreferenced: false)
+
+        expect(cached_patch).to exist
+      end
+    end
+
     context "when cleaning old files in HOMEBREW_CACHE" do
       let(:bottle) { HOMEBREW_CACHE/"testball--0.0.1.tag.bottle.tar.gz" }
       let(:testball) { HOMEBREW_CACHE/"testball--0.0.1" }

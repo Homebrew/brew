@@ -1396,7 +1396,7 @@ module Homebrew
           append_indented_list(formula_unavailable_exceptions.map { |s| "#{s}\n" }, <<~EOS),
             Some installed formulae are not readable:
           EOS
-          affects: formula_unavailable_exceptions,
+          affects: formula_unavailable_exceptions.map(&:name),
         )
       end
 

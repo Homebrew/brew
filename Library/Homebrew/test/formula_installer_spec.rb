@@ -1217,6 +1217,20 @@ RSpec.describe FormulaInstaller do
       installer.install_dependency(dependency)
     end
 
+    it "refuses to replace a dependency installed from another tap" do
+      dependency_formula.prefix.mkpath
+      tab = Tab.empty
+      tab.tabfile = dependency_formula.prefix/AbstractTab::FILENAME
+      tab.source["tap"] = "homebrew-other/tap"
+      tab.write
+      allow(dependency_formula).to receive_messages(latest_version_installed?: true, tap: CoreTap.instance)
+
+      expect { installer.install_dependency(dependency) }.to raise_error(SystemExit).and output(<<~EOS).to_stderr
+        Error: outdated-dependency is already installed from homebrew-other/tap!
+        Please `brew uninstall outdated-dependency` first.
+      EOS
+    end
+
     it "keeps the new keg without a backup when post-install is interrupted", :aggregate_failures do
       prefix = dependency_formula.prefix
       (prefix/"old").mkpath
@@ -2375,6 +2389,20 @@ RSpec.describe FormulaInstaller do
       EOS
     end
 
+    it "reports a formula's frozen reason for not pouring its bottle" do
+      unpourable = formula("unpourable", url: "https://brew.sh/unpourable-1.0.tar.gz") do
+        T.bind(self, T.class_of(Formula))
+        pour_bottle? do
+          reason "The bottle needs a frozen reason."
+          satisfy { false }
+        end
+      end
+      allow(Homebrew).to receive(:default_prefix?).and_return(true)
+
+      expect { described_class.new(unpourable, ignore_deps: true).check_install_sanity }
+        .to raise_error(CannotInstallFormulaError, /^unpourable: the bottle needs a frozen reason\.$/)
+    end
+
     context "without a bottle" do
       let!(:installer) { described_class.new(Testball.new, installed_on_request: true, ignore_deps: true) }
 
@@ -2726,6 +2754,18 @@ RSpec.describe FormulaInstaller do
 
         expect { fi.forbidden_tap_check }.to raise_error(CannotInstallFormulaError, /has the tap #{f_tap}/)
       end
+
+      it "explains both restrictions when the tap is also forbidden" do
+        allow(Tap).to receive(:forbidden_taps).and_return([f_tap.name])
+        f = Formulary.factory("#{f_tap}/#{f_name}")
+
+        expect { described_class.new(f).forbidden_tap_check }
+          .to raise_error(CannotInstallFormulaError, <<~EOS.chomp)
+            The installation of #{f_tap}/#{f_name} has the tap #{f_tap}
+            but this tap was not allowed by you in `$HOMEBREW_ALLOWED_TAPS` and
+            was forbidden by you in `$HOMEBREW_FORBIDDEN_TAPS`.
+          EOS
+      end
     end
 
     context "with an allowed tap" do
@@ -2791,6 +2831,16 @@ RSpec.describe FormulaInstaller do
 
         expect { fi.forbidden_tap_check }.to raise_error(CannotInstallFormulaError, /from the #{dep_tap} tap but/)
       end
+
+      it "explains the restriction" do
+        f = Formulary.factory(f_name)
+
+        expect { described_class.new(f).forbidden_tap_check }
+          .to raise_error(CannotInstallFormulaError, <<~EOS.chomp)
+            The installation of #{f_name} has a dependency #{dep_tap}/#{dep_name}
+            from the #{dep_tap} tap but this tap was forbidden by you in `$HOMEBREW_FORBIDDEN_TAPS`.
+          EOS
+      end
     end
   end
 
@@ -2845,6 +2895,40 @@ RSpec.describe FormulaInstaller do
       it "rejects the dependent formula" do
         expect { installer.forbidden_formula_check }
           .to raise_error(CannotInstallFormulaError, /#{dep_name} formula was forbidden/)
+      end
+    end
+
+    context "with a tapped dependency forbidden by its short name" do
+      let(:dep_name) { "homebrew-forbidden-tapped-dependency-formula" }
+      let(:dep_path) { Tap.fetch("homebrew/forbidden").new_formula_path(dep_name) }
+
+      let(:installer) do
+        ENV["HOMEBREW_FORBIDDEN_FORMULAE"] = dep_name
+        dep_path.parent.mkpath
+        dep_path.write <<~RUBY
+          class #{Formulary.class_s(dep_name)} < Formula
+            url "foo"
+            version "0.1"
+          end
+        RUBY
+
+        f_name = "homebrew-forbidden-tapped-dependent-formula"
+        f_path = CoreTap.instance.new_formula_path(f_name)
+        f_path.write <<~RUBY
+          class #{Formulary.class_s(f_name)} < Formula
+            url "foo"
+            version "0.1"
+            depends_on "homebrew/forbidden/#{dep_name}"
+          end
+        RUBY
+        described_class.new(Formulary.factory(f_name))
+      end
+
+      after { FileUtils.rm_r(dep_path.parent.parent) }
+
+      it "rejects the dependent formula" do
+        expect { installer.forbidden_formula_check }
+          .to raise_error(CannotInstallFormulaError, /but the #{dep_name} formula was forbidden/)
       end
     end
   end

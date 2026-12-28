@@ -108,7 +108,7 @@ module Homebrew
           if diff_line.start_with?("+") && !diff_line.start_with?("+++")
             dependency_name = diff_line[/^\+\s*depends_on\s+["']([^"']+)["']/, 1]
             new_line = number + 1
-          elsif !diff_line.start_with?("-") || diff_line.start_with?("---")
+          elsif !diff_line.start_with?("-", "\\ No newline at end of file")
             new_line = number + 1
             next
           else

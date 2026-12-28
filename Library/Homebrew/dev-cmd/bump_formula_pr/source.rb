@@ -34,8 +34,9 @@ module Homebrew
 
       sig { params(old_url: String, old_version: String, new_version: String).returns(String) }
       def update_url(old_url, old_version, new_version)
-        new_url = old_url.gsub(old_version, new_version)
-        new_url.gsub!(old_version.tr(".", "_"), new_version.tr(".", "_")) if old_version.include?(".")
+        # Blocks keep backslash sequences in the new version literal.
+        new_url = old_url.gsub(old_version) { new_version }
+        new_url.gsub!(old_version.tr(".", "_")) { new_version.tr(".", "_") } if old_version.include?(".")
 
         return new_url if (old_version_parts = old_version.split(".")).length < 2
         return new_url if (new_version_parts = new_version.split(".")).length != old_version_parts.length
@@ -44,7 +45,9 @@ module Homebrew
         partial_new_version = new_version_parts[0..-2]&.join(".")
         return new_url if partial_old_version.blank? || partial_new_version.blank?
 
-        new_url.gsub(%r{/(v?)#{Regexp.escape(partial_old_version)}/}, "/\\1#{partial_new_version}/")
+        new_url.gsub(%r{/(v?)#{Regexp.escape(partial_old_version)}/}) do
+          "/#{Regexp.last_match(1)}#{partial_new_version}/"
+        end
       end
 
       sig {

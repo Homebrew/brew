@@ -17,4 +17,23 @@ RSpec.describe Homebrew::Cmd::OptionsCmd do
       .and not_to_output.to_stderr
       .and be_a_success
   end
+
+  context "with `--installed`" do
+    sig { params(formula_name: String, option_name: String).returns(Formula) }
+    def formula_with_option(formula_name, option_name)
+      formula(formula_name) do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/#{formula_name}-1.0"
+        option "with-#{option_name}", "Build with #{option_name}"
+      end
+    end
+
+    it "only prints the options of installed formulae" do
+      installed = formula_with_option("installed", "foo")
+      allow(Formula).to receive_messages(installed: [installed],
+                                         all:       [installed, formula_with_option("uninstalled", "bar")])
+
+      expect { described_class.new(["--installed"]).run }.to output("--with-foo\n\tBuild with foo\n\n").to_stdout
+    end
+  end
 end

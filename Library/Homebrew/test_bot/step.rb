@@ -196,9 +196,10 @@ module Homebrew
           output = []
 
           # Collect up to max_kb worth of the last lines of output.
+          max_bytes = max_kb * 1024
           output_lines.reverse_each do |line|
             # Check output.present? so that we at least have _some_ output.
-            break if line.length + output.join.length > max_kb && output.present?
+            break if line.bytesize + output.join.bytesize > max_bytes && output.present?
 
             output.unshift line
           end

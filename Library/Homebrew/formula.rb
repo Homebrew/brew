@@ -5317,6 +5317,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       nil
     end
     puts "Failed to execute: #{cmd}"
+    $stdout.flush # `exit!` discards output that is still buffered.
     exit! 1 # never gets here unless exec threw or failed
   end
 

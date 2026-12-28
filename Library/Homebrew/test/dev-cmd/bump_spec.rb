@@ -831,6 +831,32 @@ RSpec.describe Homebrew::DevCmd::Bump do
       end
     end
 
+    context "with a formula whose version is synced with another formula" do
+      let(:synced) { formula("synced", tap: CoreTap.instance, url: "https://brew.sh/synced-1.2.3.tgz") }
+      let(:command) { described_class.new(["--no-pull-requests", "test"]) }
+
+      before do
+        stub_formula_loader(synced, "synced")
+        stub_formula_loader(formula("peer", tap: CoreTap.instance, url: "https://brew.sh/peer-1.2.3.tgz"), "peer")
+        allow(CoreTap.instance).to receive(:synced_versions_formulae).and_return([%w[synced peer]])
+        version_info = Homebrew::DevCmd::Bump::VersionBumpInfo.new(
+          type:                    :formula,
+          version_name:            "formula version:",
+          current_version:         Homebrew::BumpVersionParser.new(general: Version.new("1.2.3")),
+          new_version:             Homebrew::BumpVersionParser.new(general: Version.new("1.2.4")),
+          repology_latest:         "not found",
+          duplicate_pull_requests: nil,
+          open_bump_pull_requests: nil,
+        )
+        allow(command).to receive(:retrieve_versions_by_arch).and_return(version_info)
+      end
+
+      it "only names the other formulae to keep in sync" do
+        expect { command.retrieve_and_display_info_and_open_pr(synced, "synced", []) }
+          .to output(/^Version syncing: +synced version should be kept in sync with\n +peer\.$/).to_stdout
+      end
+    end
+
     it "notes when a newer upstream version was skipped due to release cooldown" do
       version_info = Homebrew::DevCmd::Bump::VersionBumpInfo.new(
         type:                      :formula,

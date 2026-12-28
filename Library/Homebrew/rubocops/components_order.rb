@@ -194,8 +194,9 @@ module RuboCop
             corrector.insert_after(node2, "#{line_breaks}#{indentation}#{node1.source}")
           else
             indentation = " " * (start_column(node2) - line_start_column(node2))
-            # No line breaks up to version_scheme, order_idx == 8
-            line_breaks = if order_idx > 8
+            # No line breaks up to `version_scheme`.
+            version_scheme = [{ name: :version_scheme, type: :method_call }]
+            line_breaks = if FORMULA_COMPONENT_PRECEDENCE_LIST.take(order_idx).include?(version_scheme)
               "\n\n"
             else
               "\n"

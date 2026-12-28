@@ -84,9 +84,10 @@ module OS
           checker = ::LinkageChecker.new(keg, formula, cache_db: typed_db)
           next unless checker.broken_library_linkage?
 
+          broken_links = checker.display_test_output(puts_output: false).gsub("\n", "\n  ")
           output = <<~EOS
             #{formula} has broken dynamic library links:
-              #{checker.display_test_output}
+              #{broken_links}
           EOS
 
           tab = keg.tab

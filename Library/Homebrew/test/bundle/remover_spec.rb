@@ -229,6 +229,21 @@ RSpec.describe Homebrew::Bundle::Remover do
       RUBY
     end
 
+    it "keeps the entry after an endless method whose entry is removed" do
+      brewfile.write(<<~RUBY)
+        def tools = brew("foo")
+        brew "bar"
+      RUBY
+      brewfile.rewind
+
+      remover.remove("foo", type: :none, global: false, file: brewfile.path)
+
+      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+        def tools = nil
+        brew "bar"
+      RUBY
+    end
+
     it "only removes entries matching the specified type" do
       brewfile.write(<<~RUBY)
         # cask "foo"

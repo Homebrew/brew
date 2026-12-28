@@ -51,7 +51,7 @@ module InstallRenamed
 
   sig { params(src: Pathname, dst: Pathname).returns(Pathname) }
   def self.destination_for(src, dst)
-    return dst if !dst.file? || FileUtils.identical?(src, dst)
+    return dst if !dst.file? || (src.exist? && FileUtils.identical?(src, dst))
 
     # Bottle installs restore config from `<keg>/.bottle/etc` through this
     # helper. If the live config still matches an older bottled default, replace

@@ -50,6 +50,27 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder, :config do
       RUBY
     end
 
+    it "reports and corrects an offense without adding a blank line when `head` precedes `version_scheme`" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          homepage "https://brew.sh"
+          url "https://brew.sh/foo-1.0.tgz"
+          head "https://github.com/Homebrew/foo.git"
+          version_scheme 1
+          ^^^^^^^^^^^^^^^^ `version_scheme` (line 5) should be put before `head` (line 4)
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        class Foo < Formula
+          homepage "https://brew.sh"
+          url "https://brew.sh/foo-1.0.tgz"
+          version_scheme 1
+          head "https://github.com/Homebrew/foo.git"
+        end
+      RUBY
+    end
+
     it "reports and corrects an offense when `bottle` precedes `livecheck`" do
       expect_offense(<<~RUBY)
         class Foo < Formula

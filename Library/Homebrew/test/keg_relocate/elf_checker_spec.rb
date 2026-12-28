@@ -155,6 +155,12 @@ RSpec.describe Keg do
       expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).size).to eq 1
     end
 
+    it "finds no matches in a file truncated within the ELF identifier" do
+      file.binwrite "\x7fELF\x02\x01\x01"
+
+      expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil)).to be_empty
+    end
+
     it "keeps prefix strings compiled into ordinary sections" do
       patch_rpath "#{Keg::PREFIX_PLACEHOLDER}/lib"
       text_offset = file.open("rb") do |stream|

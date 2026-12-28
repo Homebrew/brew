@@ -128,6 +128,20 @@ RSpec.describe FormulaCellarChecks do
     checks.check_linkage
   end
 
+  it "reports the broken links in the problem instead of printing them", :aggregate_failures, :needs_macos do
+    missing_library = "/nonexistent/libmissing.dylib"
+    CacheStoreDatabase.use(:linkage) do |db|
+      db.set(f.prefix.to_s, { "keg_files_dylibs" => { "#{f.prefix}/bin/tool" => [missing_library] } })
+    end
+
+    expect(checks).to receive(:problem_if_output).with(<<~EOS)
+      #{f} has broken dynamic library links:
+        Missing libraries:
+          #{missing_library}
+    EOS
+    expect { checks.check_linkage }.not_to output.to_stdout
+  end
+
   describe "#binary_program?", :needs_linux do
     def elf(name) = ELFPathname.wrap(TEST_FIXTURE_DIR/"elf"/name)
 

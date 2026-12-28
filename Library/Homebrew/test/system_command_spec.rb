@@ -180,6 +180,14 @@ RSpec.describe SystemCommand do
       end
     end
 
+    context "when given an environment variable which is set to true" do
+      let(:env) { { "A" => "1", "B" => "2", "C" => true } }
+
+      it "passes it as a string" do
+        expect(command.run!.stdout).to eq("12true")
+      end
+    end
+
     context "when given some environment variables and sudo: true, sudo_as_root: false" do
       let(:sudo) { true }
       let(:sudo_as_root) { false }

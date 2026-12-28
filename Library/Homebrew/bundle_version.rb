@@ -18,8 +18,8 @@ module Homebrew
 
     sig { params(plist: T::Hash[String, T.untyped]).returns(T.nilable(T.attached_class)) }
     def self.from_info_plist_content(plist)
-      short_version = plist["CFBundleShortVersionString"].presence
-      version = plist["CFBundleVersion"].presence
+      short_version = plist["CFBundleShortVersionString"].presence&.to_s
+      version = plist["CFBundleVersion"].presence&.to_s
 
       new(short_version, version) if short_version || version
     end

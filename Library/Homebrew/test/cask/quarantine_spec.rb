@@ -4,6 +4,10 @@
 RSpec.describe Cask::Quarantine do
   let(:klass) { described_class }
 
+  it "identifies itself by name" do
+    expect(klass.to_s).to eq("Cask::Quarantine")
+  end
+
   context "when quarantine support is unavailable" do
     let(:file) { mktmpdir/"Test.app" }
 

@@ -127,6 +127,15 @@ RSpec.describe Homebrew::Bump do
         end
         described_class.create_pr(info, no_fork: true)
       end
+
+      it "checks for an SSH remote without printing the Git configuration" do
+        SystemCommand.run!("git", args:  ["remote", "set-url", "origin", "git@github.com:user/homebrew-repo"],
+                                  chdir: tap.path)
+        allow(GitHub).to receive(:create_fork)
+          .and_return({ "ssh_url" => "git@github.com:fork/homebrew-repo", "owner" => { "login" => "fork" } })
+
+        expect { described_class.create_pr(info) }.not_to output(/remote\.origin\.url/).to_stdout_from_any_process
+      end
     end
 
     it "prepares bumps for every formula in the tap" do

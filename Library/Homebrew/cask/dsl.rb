@@ -225,3 +225,5 @@ module Cask
   require_relative "dsl/requirements"
   require_relative "dsl/artifacts"
 end
+
+require "extend/os/cask/dsl"

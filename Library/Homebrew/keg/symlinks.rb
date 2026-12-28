@@ -82,6 +82,8 @@ class Keg
       dst.unlink
       retry
     end
+
+    raise LinkError.new(self, src.relative_path_from(path), dst, e)
   rescue Errno::EACCES => e
     raise DirectoryNotWritableError.new(self, src.relative_path_from(path), dst, e)
   rescue SystemCallError => e

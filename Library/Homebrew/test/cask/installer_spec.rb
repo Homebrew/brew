@@ -693,6 +693,13 @@ RSpec.describe Cask::Installer, :cask do
       expect(Pathname(caffeine.config.appdir).join("Caffeine.app")).not_to be_a_symlink
     end
 
+    it "zap method reports that it would zap during a dry run" do
+      caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
+
+      expect { described_class.new(caffeine).zap(dry_run: true) }
+        .to output("Would zap Cask local-caffeine\n").to_stdout
+    end
+
     it "zap method runs zap directives alongside uninstall ones, removing files last" do
       cask = Cask::CaskLoader.from_path(cask_path("with-uninstall-and-zap"))
       dispatched = []
@@ -875,6 +882,24 @@ RSpec.describe Cask::Installer, :cask do
         .to raise_error(Cask::CaskCannotBeInstalledError, /has the tap #{disallowed_third_party}/)
     end
 
+    context "when the cask's tap is both not allowed and forbidden" do
+      let(:forbidden_taps_set) { [disallowed_third_party.name] }
+
+      it "explains both restrictions", :aggregate_failures do
+        cask = Cask::Cask.new("homebrew-not-allowed-tap", tap: disallowed_third_party) do
+          url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+        end
+        expected_message = <<~EOS.chomp
+          Cask 'homebrew-not-allowed-tap' has been forbidden for installation because it has the tap #{disallowed_third_party}
+          but this tap was not allowed by you in `$HOMEBREW_ALLOWED_TAPS` and
+          was forbidden by you in `$HOMEBREW_FORBIDDEN_TAPS`.
+        EOS
+
+        expect { described_class.new(cask).forbidden_tap_check }
+          .to raise_error(Cask::CaskCannotBeInstalledError) { |error| expect(error.to_s).to eq(expected_message) }
+      end
+    end
+
     it "does not raise on allowed tap on cask" do
       cask = Cask::Cask.new("third-party-allowed-tap", tap: allowed_third_party) do
         url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
@@ -913,6 +938,16 @@ RSpec.describe Cask::Installer, :cask do
       it "raises an error" do
         expect { described_class.new(cask).forbidden_tap_check }
           .to raise_error(Cask::CaskCannotBeInstalledError, /from the #{dep_tap} tap but/)
+      end
+
+      it "explains the restriction", :aggregate_failures do
+        expected_message = <<~EOS.chomp
+          Cask 'homebrew-forbidden-dependent-tap' has been forbidden for installation because it has a dependency #{dep_tap}/#{dep_name}
+          from the #{dep_tap} tap but this tap was forbidden by you in `$HOMEBREW_FORBIDDEN_TAPS`.
+        EOS
+
+        expect { described_class.new(cask).forbidden_tap_check }
+          .to raise_error(Cask::CaskCannotBeInstalledError) { |error| expect(error.to_s).to eq(expected_message) }
       end
     end
   end
@@ -959,6 +994,27 @@ RSpec.describe Cask::Installer, :cask do
         described_class.new(cask).forbidden_cask_and_formula_check
       end.to raise_error(Cask::CaskCannotBeInstalledError, /#{dep_name} formula was forbidden/)
     end
+
+    it "explains a forbidden dependency", :aggregate_failures do
+      ENV["HOMEBREW_FORBIDDEN_FORMULAE"] = dep_name = "homebrew-forbidden-dependency-formula"
+      CoreTap.instance.new_formula_path(dep_name).write <<~RUBY
+        class #{Formulary.class_s(dep_name)} < Formula
+          url "foo"
+          version "0.1"
+        end
+      RUBY
+      cask = Cask::Cask.new("homebrew-forbidden-dependent-cask") do
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+        depends_on formula: dep_name
+      end
+      expected_message = <<~EOS
+        Cask 'homebrew-forbidden-dependent-cask' has been forbidden for installation because it has a dependency #{dep_name} but the
+        #{dep_name} formula was forbidden for installation by you in `HOMEBREW_FORBIDDEN_FORMULAE`.
+      EOS
+
+      expect { described_class.new(cask).forbidden_cask_and_formula_check }
+        .to raise_error(Cask::CaskCannotBeInstalledError) { |error| expect(error.to_s).to eq(expected_message) }
+    end
   end
 
   describe "#forbidden_cask_artifacts_check" do
@@ -977,6 +1033,20 @@ RSpec.describe Cask::Installer, :cask do
       expect do
         described_class.new(cask).forbidden_cask_artifacts_check
       end.to raise_error(Cask::CaskCannotBeInstalledError, /contains a 'pkg' artifact/)
+    end
+
+    it "explains a forbidden artifact", :aggregate_failures do
+      ENV["HOMEBREW_FORBIDDEN_CASK_ARTIFACTS"] = "pkg"
+      cask = Cask::Cask.new("homebrew-pkg-cask") do
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+        pkg "MyInstaller.pkg"
+      end
+      expected_message = <<~EOS
+        Cask 'homebrew-pkg-cask' has been forbidden for installation because it contains a 'pkg' artifact, which is forbidden for installation by you in `HOMEBREW_FORBIDDEN_CASK_ARTIFACTS`.
+      EOS
+
+      expect { described_class.new(cask).forbidden_cask_artifacts_check }
+        .to raise_error(Cask::CaskCannotBeInstalledError) { |error| expect(error.to_s).to eq(expected_message) }
     end
 
     it "raises when cask contains forbidden installer artifact" do

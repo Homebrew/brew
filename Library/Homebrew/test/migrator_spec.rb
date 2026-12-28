@@ -94,6 +94,19 @@ RSpec.describe Migrator do
     end
   end
 
+  it "refuses to merge directories when a conflicting file cannot be removed" do
+    keg.unlink
+    (new_keg_record/"bin").mkpath
+    FileUtils.touch new_keg_record/"bin/inside"
+    (old_keg_record/"bin").chmod 0555
+
+    expect { migrator.move_to_new_directory }
+      .to raise_error(SystemExit)
+      .and output(%r{/bin/inside already exists\.\n.*Remove .* manually}m).to_stderr
+  ensure
+    (old_keg_record/"bin").chmod 0755
+  end
+
   specify "#backup_oldname_cellar", :aggregate_failures do
     FileUtils.rm_r(old_keg_record.parent)
     (new_keg_record/"bin").mkpath

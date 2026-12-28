@@ -173,6 +173,7 @@ rescue Interrupt
   $stderr.puts # seemingly a newline is typical
   exit 130
 rescue BuildError => e
+  require "utils/analytics"
   Utils::Analytics.report_build_error(e)
   e.dump(verbose: args&.verbose? || false)
 

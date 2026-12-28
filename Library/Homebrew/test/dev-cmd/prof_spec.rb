@@ -7,6 +7,15 @@ require "dev-cmd/prof"
 RSpec.describe Homebrew::DevCmd::Prof do
   it_behaves_like "parseable arguments"
 
+  describe "#initialize" do
+    it "suggests `--` for an invalid option that may be meant for the profiled command" do
+      expect { described_class.new(["list", "-r"]) }
+        .to raise_error(OptionParser::InvalidOption)
+        .and output("Try `brew prof -- list -r` instead.\n").to_stdout
+        .and output.to_stderr
+    end
+  end
+
   describe "#run" do
     sig { returns(T::Hash[String, String]) }
     let(:prefix_env) do
@@ -17,6 +26,13 @@ RSpec.describe Homebrew::DevCmd::Prof do
       prefix_env.each { |name, prefix| stub_const(name, prefix) }
       allow(Utils::GemSetup).to receive(:install_bundler_gems!)
       allow(Utils::GemSetup).to receive(:setup_gem_environment!)
+    end
+
+    it "refuses to profile an aliased Bash command that also has a Ruby file" do
+      allow(SystemCommand).to receive(:safe_system)
+      allow($stdout).to receive(:tty?).and_return(false)
+
+      expect { described_class.new(["up"]).run }.to raise_error(UsageError, /`up` is a Bash command!/)
     end
 
     context "without a TTY" do

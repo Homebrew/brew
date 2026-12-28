@@ -21,4 +21,16 @@ RSpec.describe ArchRequirement do
       end
     end
   end
+
+  describe "#==" do
+    it "distinguishes requirements on different architectures" do
+      expect(described_class.new([:arm64])).not_to eq(described_class.new([:x86_64]))
+    end
+  end
+
+  describe "#eql?" do
+    it "distinguishes requirements on different architectures" do
+      expect(described_class.new([:arm64])).not_to eql(described_class.new([:x86_64]))
+    end
+  end
 end

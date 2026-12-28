@@ -430,7 +430,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
        ENV["HOMEBREW_INTEGRATION_TEST"].nil? &&
        !pour_bottle?
       message = if !formula.pour_bottle? && (formula_message = formula.pour_bottle_check_unsatisfied_reason)
-        formula_message[0] = formula_message[0].to_s.downcase
+        formula_message = formula_message.sub(/\A./, &:downcase)
 
         <<~EOS
           #{formula}: #{formula_message}
@@ -1001,7 +1001,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
        dep_formula.tap.to_s != tab_tap.to_s
       odie <<~EOS
         #{dep_formula} is already installed from #{tab_tap}!
-        Please `brew uninstall #{dep_formula}` first."
+        Please `brew uninstall #{dep_formula}` first.
       EOS
     end
 
@@ -1888,13 +1888,13 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       formula_tap = formula.tap
       if formula_tap.present? && (!formula_tap.allowed_by_env? || formula_tap.forbidden_by_env?)
         formula_error_message = "The installation of #{formula.full_name} has the tap #{formula_tap}\n" \
-                                "but #{owner} "
+                                "but this tap "
         unless formula_tap.allowed_by_env?
-          formula_error_message << "has not allowed this tap in `$HOMEBREW_ALLOWED_TAPS`"
+          formula_error_message << "was not allowed by #{owner} in `$HOMEBREW_ALLOWED_TAPS`"
         end
         formula_error_message << " and\n" if !formula_tap.allowed_by_env? && formula_tap.forbidden_by_env?
         if formula_tap.forbidden_by_env?
-          formula_error_message << "has forbidden this tap in `$HOMEBREW_FORBIDDEN_TAPS`"
+          formula_error_message << "was forbidden by #{owner} in `$HOMEBREW_FORBIDDEN_TAPS`"
         end
         formula_error_message << ".#{owner_contact}"
 
@@ -1910,10 +1910,10 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       next if dep_tap.blank? || (dep_tap.allowed_by_env? && !dep_tap.forbidden_by_env?)
 
       error_message = "The installation of #{formula.name} has a dependency #{dep.name}\n" \
-                      "from the #{dep_tap} tap but #{owner} "
-      error_message << "has not allowed this tap in `$HOMEBREW_ALLOWED_TAPS`" unless dep_tap.allowed_by_env?
+                      "from the #{dep_tap} tap but this tap "
+      error_message << "was not allowed by #{owner} in `$HOMEBREW_ALLOWED_TAPS`" unless dep_tap.allowed_by_env?
       error_message << " and\n" if !dep_tap.allowed_by_env? && dep_tap.forbidden_by_env?
-      error_message << "has forbidden this tap in `$HOMEBREW_FORBIDDEN_TAPS`" if dep_tap.forbidden_by_env?
+      error_message << "was forbidden by #{owner} in `$HOMEBREW_FORBIDDEN_TAPS`" if dep_tap.forbidden_by_env?
       error_message << ".#{owner_contact}"
 
       raise CannotInstallFormulaError, error_message
@@ -1952,9 +1952,9 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       dep_name = if forbidden_formulae.include?(dep.name)
         dep.name
       elsif dep.tap.present? &&
-            (dep_full_name = "#{dep.tap}/#{dep.name}") &&
-            forbidden_formulae.include?(dep_full_name)
-        dep_full_name
+            (dep_short_name = Utils.name_from_full_name(dep.name)) &&
+            forbidden_formulae.include?(dep_short_name)
+        dep_short_name
       else
         next
       end

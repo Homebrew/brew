@@ -20,6 +20,14 @@ RSpec.describe RuboCop::Cop::Cask::HomepageUrlStyling, :config do
     RUBY
   end
 
+  it "accepts a homepage URL with a path and a URL in its query" do
+    expect_no_offenses <<~RUBY
+      cask 'foo' do
+        homepage 'https://foo.brew.sh/path?u=https://bar.brew.sh'
+      end
+    RUBY
+  end
+
   it "reports an offense when the homepage URL does not end with a slash and has no path" do
     expect_offense <<~RUBY
       cask 'foo' do
@@ -33,5 +41,16 @@ RSpec.describe RuboCop::Cop::Cask::HomepageUrlStyling, :config do
         homepage 'https://foo.brew.sh/'
       end
     RUBY
+  end
+
+  it "reports an offense but does not correct a homepage URL with an interpolated domain and no path" do
+    expect_offense <<~'RUBY'
+      cask 'foo' do
+        homepage "https://#{token}.brew.sh"
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^ 'https://#{token}.brew.sh' must have a slash after the domain.
+      end
+    RUBY
+
+    expect_no_corrections
   end
 end

@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "utils/curl"
+require "utils/shared_audits"
 
 RSpec.describe "Utils::Curl" do
   include Utils::Curl
@@ -1185,6 +1186,15 @@ RSpec.describe "Utils::Curl" do
       record_head_only(response.merge(status_code: nil, exit_status: 28))
       expect(curl_check_http_content("https://brew.sh/", "homepage URL"))
         .to include("is not reachable")
+    end
+
+    it "reports a missing GitHub homepage that the API cannot find either" do
+      record_head_only(response.merge(status_code: "404"))
+      ENV["HOMEBREW_GITHUB_API_TOKEN"] = "test-token"
+      allow(SharedAudits).to receive(:github_repo_data).with("Homebrew", "missing").and_return(nil)
+
+      expect(curl_check_http_content("https://github.com/Homebrew/missing", SharedAudits::URL_TYPE_HOMEPAGE))
+        .to eq("Unable to find homepage")
     end
 
     test_each([nil, ""]) do |body|

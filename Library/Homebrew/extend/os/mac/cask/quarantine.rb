@@ -13,9 +13,9 @@ module OS
 
         module ClassMethods
           extend T::Helpers
-          include Kernel
           include ::Utils::Output::Mixin
 
+          requires_ancestor { Kernel }
           requires_ancestor { ::Cask::Quarantine }
 
           sig { returns([Symbol, T.nilable(String)]) }

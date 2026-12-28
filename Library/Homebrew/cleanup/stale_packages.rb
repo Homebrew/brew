@@ -78,7 +78,7 @@ module Homebrew
         stable = formula.stable
         if resource_name == "patch"
           patch_hashes = stable&.patches&.filter_map { T.cast(it, ExternalPatch).resource.version if it.external? }
-          return true unless patch_hashes&.include?(Checksum.new(version.to_s))
+          return true unless patch_hashes&.include?(version)
         elsif resource_name && stable && (resource_version = stable.resources[resource_name]&.version)
           return true if resource_version != version
         elsif excluded_versions_from_cleanup(formula).include?(version.to_s)

@@ -85,6 +85,13 @@ RSpec.describe GitHub::API do
     expect(described_class.open_rest("https://api.github.com/example", authenticated: false)).to eq({})
   end
 
+  it "reports request data that cannot be generated as JSON" do
+    allow(described_class).to receive(:credentials).and_return(nil)
+
+    expect { described_class.open_rest("https://api.github.com/example", data: { ratio: Float::NAN }) }
+      .to raise_error(GitHub::API::Error, /\AFailed to parse JSON request:/)
+  end
+
   it "recognises secondary limits and honours Retry-After on primary limits" do
     allow(Time).to receive(:now).and_return(Time.at(1000))
     limits = [

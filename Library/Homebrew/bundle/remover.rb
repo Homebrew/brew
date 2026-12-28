@@ -56,15 +56,16 @@ module Homebrew
 
       sig {
         params(
-          node:        Prism::Node,
-          entry_types: T::Array[Symbol],
-          names:       T::Array[String],
-          comments:    T::Hash[Integer, Prism::Location],
-          edits:       T::Hash[Prism::Location, T.nilable(String)],
-          statement:   T::Boolean,
+          node:           Prism::Node,
+          entry_types:    T::Array[Symbol],
+          names:          T::Array[String],
+          comments:       T::Hash[Integer, Prism::Location],
+          edits:          T::Hash[Prism::Location, T.nilable(String)],
+          statement:      T::Boolean,
+          endless_method: T::Boolean,
         ).void
       }
-      def self.record_entries(node, entry_types, names, comments, edits, statement: false)
+      def self.record_entries(node, entry_types, names, comments, edits, statement: false, endless_method: false)
         name = entry_name(node, entry_types)
         if name && names.include?(name)
           removal = node.location
@@ -76,7 +77,10 @@ module Homebrew
         end
 
         node.compact_child_nodes.each do |child|
-          record_entries(child, entry_types, names, comments, edits, statement: node.is_a?(Prism::StatementsNode))
+          # An endless method needs a body, so an entry there is replaced rather than removed.
+          record_entries(child, entry_types, names, comments, edits,
+                         statement:      node.is_a?(Prism::StatementsNode) && !endless_method,
+                         endless_method: node.is_a?(Prism::DefNode) && !node.equal_loc.nil?)
         end
       end
 

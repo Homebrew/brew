@@ -124,6 +124,21 @@ RSpec.describe Homebrew::Style do
 
       expect(style_result).to be true
     end
+
+    it "annotates an offense with its line and column on GitHub Actions" do
+      ENV["GITHUB_ACTIONS"] = "true"
+      dir = mktmpdir
+      ENV["GITHUB_WORKSPACE"] = dir.to_s
+      file = write_test_file(dir/"foo.rb", "")
+      offenses = [{ "path"     => file.to_s,
+                    "offenses" => [{ "message" => "Trailing whitespace detected.", "corrected" => false,
+                                     "location" => { "line" => 3, "column" => 7 } }] }]
+      allow(described_class).to receive(:run_rubocop).with([file], :print, any_args).and_return(false)
+      allow(described_class).to receive(:run_rubocop).with([file], :json, any_args).and_return(offenses)
+
+      expect { described_class.check_style_and_print([file]) }
+        .to output("::error file=foo.rb,line=3,col=7::Trailing whitespace detected.\n").to_stdout
+    end
   end
 
   describe "extensionless shell scripts" do

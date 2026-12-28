@@ -1,11 +1,9 @@
-# typed: true
+# typed: strict
 # frozen_string_literal: true
 
 require "rubocops/no_autobump"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::NoAutobump do
-  subject(:cop) { RuboCop::Cop::FormulaAudit::NoAutobump.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::NoAutobump, :config do
   it "reports no offenses if `reason` is acceptable" do
     expect_no_offenses(<<~RUBY)
       class Foo < Formula
@@ -29,17 +27,17 @@ RSpec.describe RuboCop::Cop::FormulaAudit::NoAutobump do
       class Foo < Formula
         url 'https://brew.sh/foo-1.0.tgz'
         no_autobump!
-        ^^^^^^^^^^^^ FormulaAudit/NoAutobumpReason: Add a reason for exclusion from autobump: `no_autobump! because: "..."`
+        ^^^^^^^^^^^^ Add a reason for exclusion from autobump: `no_autobump! because: "..."`
       end
     RUBY
   end
 
-  it "reports an offense is `reason` should not be set manually" do
+  it "reports an offense if `reason` should not be set manually" do
     expect_offense(<<~RUBY)
       class Foo < Formula
         url 'https://brew.sh/foo-1.0.tgz'
         no_autobump! because: :extract_plist
-                              ^^^^^^^^^^^^^^ FormulaAudit/NoAutobumpReason: `:extract_plist` reason should not be used directly
+                              ^^^^^^^^^^^^^^ `:extract_plist` reason should not be used
       end
     RUBY
   end
@@ -49,7 +47,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::NoAutobump do
       class Foo < Formula
         url 'https://brew.sh/foo-1.0.tgz'
         no_autobump! because: "it does something"
-                              ^^^^^^^^^^^^^^^^^^^ FormulaAudit/NoAutobumpReason: Do not start the reason with `it`
+                              ^^^^^^^^^^^^^^^^^^^ Do not start the reason with `it`
       end
     RUBY
 
@@ -66,7 +64,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::NoAutobump do
       class Foo < Formula
         url 'https://brew.sh/foo-1.0.tgz'
         no_autobump! because: "does something."
-                              ^^^^^^^^^^^^^^^^^ FormulaAudit/NoAutobumpReason: Do not end the reason with a punctuation mark
+                              ^^^^^^^^^^^^^^^^^ Do not end the reason with a punctuation mark
       end
     RUBY
 
@@ -83,7 +81,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::NoAutobump do
       class Foo < Formula
         url 'https://brew.sh/foo-1.0.tgz'
         no_autobump! because: "does something!"
-                              ^^^^^^^^^^^^^^^^^ FormulaAudit/NoAutobumpReason: Do not end the reason with a punctuation mark
+                              ^^^^^^^^^^^^^^^^^ Do not end the reason with a punctuation mark
       end
     RUBY
 
@@ -100,7 +98,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::NoAutobump do
       class Foo < Formula
         url 'https://brew.sh/foo-1.0.tgz'
         no_autobump! because: "does something?"
-                              ^^^^^^^^^^^^^^^^^ FormulaAudit/NoAutobumpReason: Do not end the reason with a punctuation mark
+                              ^^^^^^^^^^^^^^^^^ Do not end the reason with a punctuation mark
       end
     RUBY
 

@@ -189,6 +189,13 @@ RSpec.describe Keg do
       expect { keg.link }.to raise_error(Keg::ConflictError)
     end
 
+    it "fails when the target's directory is a broken symlink" do
+      rmdir dst.dirname
+      dst.dirname.make_symlink(nonexistent)
+
+      expect { keg.link }.to raise_error(Keg::LinkError)
+    end
+
     it "ignores broken symlinks at target" do
       src = keg/"bin"/"helloworld"
       dst.make_symlink(nonexistent)
@@ -823,6 +830,16 @@ RSpec.describe Keg do
       keg.delete_node_gyp_debris!
 
       expect(fixture).to exist
+    end
+  end
+
+  describe "#keepme_refs" do
+    it "lists the references that still exist without their line endings" do
+      dependent = mktmpdir/"dependent"
+      touch dependent
+      (keg/Keg::KEEPME_FILE).write "#{dependent}\n#{nonexistent}\n"
+
+      expect(keg.keepme_refs).to eq([dependent.to_s])
     end
   end
 

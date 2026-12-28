@@ -66,6 +66,17 @@ RSpec.describe GitHub do
   end
 
   describe "::members_by_team" do
+    it "uses the login of a member without a name" do
+      allow(GitHub::API).to receive(:open_graphql).and_return({
+        "organization" => {
+          "teams" => { "nodes" => [{ "name" => "maintainers" }] },
+          "team"  => { "members" => { "nodes" => [{ "login" => "alice", "name" => nil }] } },
+        },
+      })
+
+      expect(described_class.members_by_team("Homebrew", "maintainers")).to eq("alice" => "alice")
+    end
+
     it "reports an inaccessible team without assuming the token scope is missing" do
       allow(GitHub::API).to receive(:open_graphql).and_return({
         "organization" => {
@@ -80,6 +91,82 @@ RSpec.describe GitHub do
           "Could not access the team Homebrew/maintainers. Please check that your GitHub account has access to the " \
           "team and that your token has the required permissions.",
         )
+    end
+  end
+
+  describe "::fork_exists?" do
+    it "returns false when the fork is not found" do
+      allow(GitHub::API).to receive(:open_rest)
+        .with(described_class.url_to("repos", "my-org", "brew"))
+        .and_raise(GitHub::API::HTTPNotFoundError, "Not Found")
+
+      expect(described_class.fork_exists?("Homebrew/brew", org: "my-org")).to be(false)
+    end
+  end
+
+  describe "::fetch_open_pull_requests" do
+    def open_pull_requests(title, has_next_page: false)
+      {
+        "repository" => {
+          "pullRequests" => {
+            "nodes"    => [{ "number" => 1, "title" => title, "url" => "https://github.com/Homebrew/brew/pull/1" }],
+            "pageInfo" => { "hasNextPage" => has_next_page },
+          },
+        },
+      }
+    end
+
+    it "returns the URL of a cached pull request on every lookup" do
+      allow(GitHub::API).to receive(:open_graphql).and_return(open_pull_requests("foo 1.0"))
+
+      pull_requests = Array.new(2) { described_class.fetch_open_pull_requests("foo", "Homebrew/cached-lookups") }
+
+      expect(pull_requests.flatten.map { |pull_request| pull_request["html_url"] })
+        .to eq(["https://github.com/Homebrew/brew/pull/1"] * 2)
+    end
+
+    context "when the rate limit is exceeded after the first page" do
+      before do
+        allow(GitHub::API).to receive(:credentials).and_return(nil)
+        rate_limit_exceeded = GitHub::API::RateLimitExceededError.new("API rate limit exceeded", reset:    0,
+                                                                                                 resource: "graphql",
+                                                                                                 limit:    5000)
+        first_page = open_pull_requests("foo 1.0", has_next_page: true)
+        allow(GitHub::API).to receive(:open_graphql)
+          .and_invoke(->(*, **) { first_page }, ->(*, **) { raise rate_limit_exceeded })
+        allow($stderr).to receive(:puts)
+      end
+
+      it "returns the matching pull requests from the first page" do
+        expect(described_class.fetch_open_pull_requests("foo", "Homebrew/rate-limited-match"))
+          .to eq([{ "number" => 1, "title" => "foo 1.0", "html_url" => "https://github.com/Homebrew/brew/pull/1" }])
+      end
+
+      it "does not return unrelated pull requests" do
+        expect(described_class.fetch_open_pull_requests("bar", "Homebrew/rate-limited-mismatch")).to eq([])
+      end
+    end
+  end
+
+  describe "::fetch_pull_requests" do
+    it "returns the usual keys for pull requests found before the rate limit is exceeded while paginating" do
+      allow(GitHub::API).to receive_messages(credentials: nil, credentials_type: :env_token)
+      rate_limit_exceeded = GitHub::API::RateLimitExceededError.new("API rate limit exceeded", reset:    0,
+                                                                                               resource: "graphql",
+                                                                                               limit:    5000)
+      url = "https://github.com/Homebrew/brew/pull/1"
+      first_page = {
+        "search" => {
+          "nodes"    => [{ "number" => 1, "title" => "foo 1.0", "url" => url, "state" => "OPEN" }],
+          "pageInfo" => { "hasNextPage" => true },
+        },
+      }
+      allow(GitHub::API).to receive(:open_graphql)
+        .and_invoke(->(*, **) { first_page }, ->(*, **) { raise rate_limit_exceeded })
+      allow($stderr).to receive(:puts)
+
+      expect(described_class.fetch_pull_requests("foo", "Homebrew/brew"))
+        .to eq([{ "number" => 1, "title" => "foo 1.0", "html_url" => url, "state" => "open" }])
     end
   end
 

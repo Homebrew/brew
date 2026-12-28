@@ -42,7 +42,7 @@ module OS
       def remove_macosxsdk(version = nil)
         # Clear all `lib` and `include` dirs from `CFLAGS`, `CPPFLAGS`, `LDFLAGS` that were
         # previously added by `macosxsdk`.
-        remove_from_cflags(/ ?-mmacosx-version-min=\d+\.\d+/)
+        remove_from_cflags(/ ?-mmacosx-version-min=[\d.]+/)
         delete("CPATH")
         remove "LDFLAGS", "-L#{HOMEBREW_PREFIX}/lib"
 

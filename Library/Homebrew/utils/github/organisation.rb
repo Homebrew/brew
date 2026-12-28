@@ -29,7 +29,9 @@ module GitHub
                         "required permissions."
     end
 
-    result["organization"]["team"]["members"]["nodes"].to_h { |member| [member["login"], member["name"]] }
+    result["organization"]["team"]["members"]["nodes"].to_h do |member|
+      [member["login"], member["name"].presence || member["login"]]
+    end
   end
 
   # Return published tiers with one-time prices expressed as monthly amounts.

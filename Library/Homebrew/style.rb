@@ -44,7 +44,7 @@ module Homebrew
         ).each do |path, offenses|
           offenses.each do |o|
             line = o.location.line
-            column = o.location.line
+            column = o.location.column
 
             annotation = GitHub::Actions::Annotation.new(:error, o.message, file: path, line:, column:)
             puts annotation if annotation.relevant?

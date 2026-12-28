@@ -49,7 +49,7 @@ module Homebrew
           bottle_revision = bottle_hash&.dig(formula_name, "formula", "tap_git_revision")
           bottle_header = "Bottle cache hit"
           bottle_commit_details = if @fetched_refs&.include?(bottle_revision)
-            Utils.safe_popen_read(git, "-C", repository, "show", "--format=reference", bottle_revision)
+            Utils.safe_popen_read(git, "-C", repository, "show", "--no-patch", "--format=reference", bottle_revision)
           else
             bottle_revision
           end

@@ -65,13 +65,11 @@ module Homebrew
             formula_ast.replace_resource_stanza_hash_value(resource_name, :url, :revision, new_revision)
           end
 
-          if forced_version
-            if formula_ast.resource_stanza?(resource_name, :version)
-              formula_ast.replace_resource_stanza_value(resource_name, :version, new_version)
-            else
-              formula_ast.add_stanzas_after(:url, [[:version, "version #{new_version.inspect}"]],
-                                            parent: formula_ast.resource(resource_name))
-            end
+          if formula_ast.resource_stanza?(resource_name, :version)
+            formula_ast.replace_resource_stanza_value(resource_name, :version, new_version)
+          elsif forced_version
+            formula_ast.add_stanzas_after(:url, [[:version, "version #{new_version.inspect}"]],
+                                          parent: formula_ast.resource(resource_name))
           end
 
           formula.path.atomic_write(formula_ast.process)
@@ -112,13 +110,11 @@ module Homebrew
           formula_ast.replace_resource_stanza_value(resource_name, :sha256, new_hash, old_value: old_checksum)
         end
 
-        if forced_version
-          if formula_ast.resource_stanza?(resource_name, :version)
-            formula_ast.replace_resource_stanza_value(resource_name, :version, new_version)
-          else
-            formula_ast.add_stanzas_after(:sha256, [[:version, "version #{new_version.inspect}"]],
-                                          parent: formula_ast.resource(resource_name))
-          end
+        if formula_ast.resource_stanza?(resource_name, :version)
+          formula_ast.replace_resource_stanza_value(resource_name, :version, new_version)
+        elsif forced_version
+          formula_ast.add_stanzas_after(:sha256, [[:version, "version #{new_version.inspect}"]],
+                                        parent: formula_ast.resource(resource_name))
         end
 
         formula.path.atomic_write(formula_ast.process)

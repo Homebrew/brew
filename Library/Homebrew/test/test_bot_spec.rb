@@ -80,4 +80,12 @@ RSpec.describe Homebrew::TestBot do
       end
     end
   end
+
+  describe "::resolve_test_tap" do
+    it "does not resolve a multi-line `GITHUB_REPOSITORY` to a tap" do
+      ENV["GITHUB_REPOSITORY"] = "thirdparty/homebrew-foo\nbar"
+
+      expect(described_class.resolve_test_tap).to be_nil
+    end
+  end
 end

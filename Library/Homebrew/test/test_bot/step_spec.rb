@@ -25,4 +25,12 @@ RSpec.describe Homebrew::TestBot::Step do
       step.run
     end
   end
+
+  describe "#truncate_output" do
+    it "keeps all the output without an error that fits the limit in kilobytes" do
+      output = "first line\nsecond line\n"
+
+      expect(step.truncate_output(output, max_kb: 4, context_lines: 5)).to eq(output)
+    end
+  end
 end

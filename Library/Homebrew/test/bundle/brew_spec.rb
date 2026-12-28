@@ -626,14 +626,16 @@ RSpec.describe Homebrew::Bundle::Brew do
         allow_any_instance_of(described_class).to receive(:linked?).and_return(true)
       end
 
+      after { Homebrew::Bundle.reset! }
+
       let(:version_file) { "version.txt" }
       let(:version) { "1.0" }
 
       it "writes the version to the file when formula versions are changed and specified by the environment" do
         allow_any_instance_of(described_class).to receive(:changed?).and_return(false)
-        ENV["HOMEBREW_BUNDLE_EXEC_FORMULA_VERSION_#{formula_name.upcase}"] = version
+        ENV["HOMEBREW_BUNDLE_FORMULA_VERSION_#{formula_name.upcase}"] = "2.0"
 
-        expect(File).to receive(:write).with(version_file, "#{version}\n")
+        expect(File).to receive(:write).with(version_file, "2.0\n")
         described_class.preinstall!(formula_name, version_file:)
         described_class.install!(formula_name, version_file:)
       end

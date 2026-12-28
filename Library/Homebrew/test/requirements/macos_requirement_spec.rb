@@ -26,6 +26,13 @@ RSpec.describe MacOSRequirement do
     )
   end
 
+  it "keeps its other tags after dropping a deprecated version from a list" do
+    Homebrew.raise_deprecation_exceptions = false
+    stub_const("MacOSRequirement::DEPRECATED_MACOS_VERSIONS", [:yosemite])
+
+    expect(described_class.new([[:yosemite, :tahoe], :build], comparator: "==").tags).to eq([:build])
+  end
+
   describe "#satisfied?" do
     context "when running on macOS", :needs_macos do
       it "returns true" do

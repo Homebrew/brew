@@ -3,6 +3,7 @@
 
 require "test/support/fixtures/testball"
 require "formula"
+require "system_config"
 
 PHASES = [:build, :postinstall, :test].freeze
 
@@ -5005,6 +5006,17 @@ RSpec.describe Formula do
         PIP_CONFIG_FILE:       File::NULL,
         XDG_CONFIG_HOME:       (home/".config").to_s,
       )
+    end
+  end
+
+  describe "#system" do
+    let(:f) { formula(url: "foo-1.0") }
+
+    it "logs that a command could not be executed", :aggregate_failures do
+      allow(SystemConfig).to receive(:dump_verbose_config)
+
+      expect { expect { f.system("no-such-tool") }.to raise_error(BuildError) }
+        .to output(/^Failed to execute: no-such-tool$/).to_stdout_from_any_process
     end
   end
 

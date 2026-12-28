@@ -69,7 +69,7 @@ class Mktemp
   }
   def run(chdir: true, &_block)
     @tmpdir = @path || begin
-      prefix_name = @prefix.tr "@", "AT"
+      prefix_name = @prefix.gsub "@", "AT"
       tmpdir = if retain_in_cache?
         tmp_dir = HOMEBREW_CACHE/"Sources/#{prefix_name}"
         chmod_rm_rf(tmp_dir) # clear out previous staging directory
