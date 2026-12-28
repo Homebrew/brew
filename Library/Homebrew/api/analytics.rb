@@ -55,6 +55,8 @@ module Homebrew
 
         sig { params(endpoint: String).returns(T::Hash[String, T.untyped]) }
         def fetch_json(endpoint)
+          require "utils/curl"
+
           api_url = "#{Homebrew::EnvConfig.api_domain}/#{endpoint}"
           output = Utils::Curl.curl_output("--fail", api_url)
           if !output.success? && Homebrew::EnvConfig.api_domain != HOMEBREW_API_DEFAULT_DOMAIN

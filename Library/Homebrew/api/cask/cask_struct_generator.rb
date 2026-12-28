@@ -3,6 +3,7 @@
 
 require "autobump"
 require "cask/url"
+require "deprecate_disable"
 require "utils/output"
 
 module Homebrew

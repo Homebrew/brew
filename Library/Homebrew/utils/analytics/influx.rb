@@ -135,6 +135,7 @@ module Utils
       def each_influx_record(query, &_block)
         require "json"
         require "tempfile"
+        require "uri"
         require "utils/analytics"
         require "utils/popen"
 

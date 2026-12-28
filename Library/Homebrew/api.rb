@@ -3,6 +3,7 @@
 
 require "api/analytics"
 require "api/env"
+require "simulate_system"
 require "utils/output"
 
 require "api/fetch"
@@ -19,11 +20,12 @@ module Homebrew
   module API
     DownloadQueueType = T.type_alias { T.nilable(Homebrew::DownloadQueue) }
 
-    require "api/cask"
-    require "api/formula"
+    autoload :Cask, "api/cask"
+    autoload :CaskStruct, "api/cask_struct"
+    autoload :Formula, "api/formula"
+    autoload :FormulaStruct, "api/formula_struct"
+
     require "api/internal"
-    require "api/formula_struct"
-    require "api/cask_struct"
     require "api/packages_index"
 
     extend Utils::Output::Mixin

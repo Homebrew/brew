@@ -495,6 +495,8 @@ class Tap # rubocop:disable Metrics/ClassLength
   def private?
     return @private unless @private.nil?
 
+    require "utils/github"
+
     private_repo = begin
       if core_tap? || core_cask_tap?
         false
