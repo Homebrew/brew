@@ -5,7 +5,7 @@ require "utils/ruby"
 
 require "abstract_command"
 require "env_config"
-require "cask/config"
+require "cask/autoload"
 require "cli/args"
 require "cli/error"
 require "commands"

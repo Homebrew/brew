@@ -1,7 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "cask/caskroom"
+require "cask/autoload"
 require "cli/args"
 require "utils"
 require "utils/output"
