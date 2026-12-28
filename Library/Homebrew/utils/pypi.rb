@@ -18,6 +18,15 @@ module PyPI
   PYTHONHOSTED_URL_PREFIX = "https://files.pythonhosted.org/packages/"
   private_constant :PYTHONHOSTED_URL_PREFIX
 
+  # A release on PyPI and the distribution to use for its resource.
+  class Release < T::Struct
+    const :name, String
+    const :version, String
+    const :url, T.nilable(String)
+    const :checksum, T.nilable(String)
+    const :error, T.nilable(String)
+  end
+
   # A Python package and the exact version pip resolved for it.
   class Package < T::Struct
     const :name, String
@@ -31,14 +40,12 @@ module PyPI
     def to_s = "#{name}==#{version}"
 
     # Avoid querying PyPI if pip already confirmed the existing resource.
-    sig {
-      params(ignore_errors: T::Boolean, existing_resource: T.nilable(Resource)).returns(T.nilable(T::Array[String]))
-    }
+    sig { params(ignore_errors: T::Boolean, existing_resource: T.nilable(Resource)).returns(T.nilable(Release)) }
     def pypi_info(ignore_errors: false, existing_resource: nil)
       if (resource_name = existing_resource&.name) && (url = existing_resource.url) &&
          (checksum = existing_resource.checksum&.hexdigest) &&
          sdist == [url, checksum] && existing_resource.version.to_s == version
-        return [resource_name, url, checksum, version]
+        return Release.new(name: resource_name, version:, url:, checksum:)
       end
 
       PyPI.release_info(name, version, ignore_errors:)
@@ -52,10 +59,10 @@ module PyPI
     normalize_python_package(requirement[/\A[\w.-]+/].to_s)
   end
 
-  # Get name, URL, SHA-256 checksum and version for a release on PyPI.
+  # Get the source distribution or universal wheel for a release on PyPI.
   sig {
     params(name: String, version: T.any(String, Version), ignore_errors: T::Boolean)
-      .returns(T.nilable(T::Array[String]))
+      .returns(T.nilable(Release))
   }
   def self.release_info(name, version, ignore_errors: false)
     result = Utils::Curl.curl_output("https://pypi.org/pypi/#{name}/#{version}/json", "--location", "--fail")
@@ -80,16 +87,20 @@ module PyPI
     end
 
     if dist.nil?
-      return ["", "", "", "", "no suitable source distribution on PyPI"] if ignore_errors
+      if ignore_errors
+        return Release.new(name:, version: version.to_s, error: "no suitable source distribution on PyPI")
+      end
 
       onoe "#{name} exists on PyPI but lacks a suitable source distribution"
       return
     end
 
-    [
-      normalize_python_package(json["info"]["name"]), dist["url"],
-      dist["digests"]["sha256"], json["info"]["version"]
-    ]
+    Release.new(
+      name:     normalize_python_package(json["info"]["name"]),
+      version:  json["info"]["version"],
+      url:      dist["url"],
+      checksum: dist["digests"]["sha256"],
+    )
   end
 
   sig { params(url: String).returns([String, String]) }
@@ -113,7 +124,7 @@ module PyPI
     return unless url.start_with?(PYTHONHOSTED_URL_PREFIX)
 
     name, = name_and_version_from_url(url)
-    release_info(name, version)&.fetch(1)
+    release_info(name, version)&.url
   rescue ArgumentError
     nil
   end
@@ -178,7 +189,7 @@ module PyPI
       # A cooldown-exempt main package (third-party taps only) is passed by its direct
       # sdist URL so pip's index upload-time filter cannot hide a just-published release;
       # its dependencies stay index-resolved and cooled.
-      source_url = release_info(requirement_name, pinned_version)&.fetch(1)
+      source_url = release_info(requirement_name, pinned_version)&.url
     end
 
     source_url.present? ? "#{package_name} @ #{source_url}" : "#{package_name}==#{pinned_version}"

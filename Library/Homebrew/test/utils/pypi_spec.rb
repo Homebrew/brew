@@ -170,7 +170,7 @@ RSpec.describe PyPI do
     it "gets the source distribution for a version" do
       stub_pypi_release("5.29.0", pypi_package_url, package_checksum)
       expect(described_class.release_info("snakemake", "5.29.0"))
-        .to eq ["snakemake", pypi_package_url, package_checksum, "5.29.0"]
+        .to have_attributes(name: "snakemake", version: "5.29.0", url: pypi_package_url, checksum: package_checksum)
     end
 
     def stub_pypi_response(stdout)
@@ -199,12 +199,13 @@ RSpec.describe PyPI do
                      digests: { sha256: package_checksum } }
       stub_pypi_distributions(platform_wheel, pure_wheel)
 
-      expect(described_class.release_info("snakemake", "5.29.0")).to eq ["snakemake", url, package_checksum, "5.29.0"]
+      expect(described_class.release_info("snakemake", "5.29.0"))
+        .to have_attributes(name: "snakemake", version: "5.29.0", url:, checksum: package_checksum)
     end
 
     it "reports a package that only has platform-specific wheels", :aggregate_failures do
       stub_pypi_distributions(platform_wheel)
-      info = T.let(["unset"], T.nilable(T::Array[String]))
+      info = T.let(PyPI::Release.new(name: "unset", version: "0"), T.nilable(PyPI::Release))
 
       expect { info = described_class.release_info("snakemake", "5.29.0") }
         .to output(/snakemake exists on PyPI but lacks a suitable source distribution/).to_stderr
@@ -215,7 +216,7 @@ RSpec.describe PyPI do
       stub_pypi_distributions(platform_wheel)
 
       expect(described_class.release_info("snakemake", "5.29.0", ignore_errors: true))
-        .to eq ["", "", "", "", "no suitable source distribution on PyPI"]
+        .to have_attributes(url: nil, error: "no suitable source distribution on PyPI")
     end
   end
 
@@ -282,7 +283,7 @@ RSpec.describe PyPI do
         package = described_class.pip_report(["snakemake"]).fetch(0)
 
         expect(package.pypi_info(existing_resource: resource))
-          .to eq(["snakemake", pypi_package_url, old_package_checksum, "5.29.0"])
+          .to have_attributes(url: pypi_package_url, checksum: old_package_checksum)
       end
     end
   end
@@ -434,6 +435,10 @@ RSpec.describe PyPI do
 
     def foo_package = PyPI::Package.new(name: "foo", version: "1.0")
 
+    def bar_release(url: "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", checksum: "d" * 64)
+      PyPI::Release.new(name: "bar", version: "1.0", url:, checksum:)
+    end
+
     before do
       allow(Formula).to receive(:[]).with("python").and_return(instance_double(Formula, ensure_installed!: true))
     end
@@ -542,7 +547,7 @@ RSpec.describe PyPI do
         main_package = PyPI::Package.new(name: "foo", version: "1.0", direct: true)
         bar_package = PyPI::Package.new(name: "bar", version: "1.0")
 
-        allow(bar_package).to receive(:pypi_info).and_return(["bar", bar_url, bar_sha, "1.0", nil])
+        allow(bar_package).to receive(:pypi_info).and_return(bar_release(url: bar_url, checksum: bar_sha))
         allow(described_class).to receive(:pip_report).and_return([main_package, bar_package])
       end
 
@@ -695,8 +700,7 @@ RSpec.describe PyPI do
 
         allow(described_class).to receive(:pip_report)
           .and_return([foo_package, package, livecheck_package])
-        allow(package).to receive(:pypi_info)
-          .and_return(["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil])
+        allow(package).to receive(:pypi_info).and_return(bar_release)
       end
 
       it "keeps resources", :aggregate_failures do
@@ -756,8 +760,7 @@ RSpec.describe PyPI do
         package = PyPI::Package.new(name: "bar", version: "1.0")
 
         allow(described_class).to receive(:pip_report).and_return([foo_package, package])
-        allow(package).to receive(:pypi_info)
-          .and_return(["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil])
+        allow(package).to receive(:pypi_info).and_return(bar_release)
 
         described_class.update_python_resources!(Formulary.from_contents("foo", path, contents),
                                                  package_name: "foo", quiet: true)
@@ -821,8 +824,7 @@ RSpec.describe PyPI do
       before do
         path.write(contents)
         allow(described_class).to receive(:pip_report).and_return([foo_package, package])
-        allow(package).to receive(:pypi_info)
-          .and_return(["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil])
+        allow(package).to receive(:pypi_info).and_return(bar_release)
       end
 
       it "keeps patches when the version changes", :aggregate_failures do
@@ -933,7 +935,7 @@ RSpec.describe PyPI do
       before do
         path.write(contents)
         allow(described_class).to receive(:pip_report).and_return([foo_package, bar])
-        allow(bar).to receive(:pypi_info).and_return(["bar", bar_url, "d" * 64, "1.0", nil])
+        allow(bar).to receive(:pypi_info).and_return(bar_release(url: bar_url))
       end
 
       it "prints the resource blocks without changing the formula when asked to", :aggregate_failures do
@@ -958,7 +960,7 @@ RSpec.describe PyPI do
       end
 
       it "fails when PyPI has no URL or checksum for a package" do
-        allow(bar).to receive(:pypi_info).and_return(["bar", "", "", "1.0", nil])
+        allow(bar).to receive(:pypi_info).and_return(bar_release(url: nil, checksum: nil))
 
         expect { update_resources }
           .to raise_error(SystemExit)
@@ -973,7 +975,7 @@ RSpec.describe PyPI do
       end
 
       it "leaves a note about a package that PyPI has no URL or checksum for when ignoring errors" do
-        allow(bar).to receive(:pypi_info).and_return(["bar", "", "", "1.0", nil])
+        allow(bar).to receive(:pypi_info).and_return(bar_release(url: nil, checksum: nil))
 
         expect { update_resources(print_only: true, ignore_errors: true) }
           .to output("  # RESOURCE-ERROR: Unable to resolve \"bar==1.0\" (unable to find URL and/or sha256)\n")
@@ -1045,8 +1047,7 @@ RSpec.describe PyPI do
         allow(pypi_formula.deps.fetch(0)).to receive(:to_formula).and_return(python)
         allow(Formula).to receive(:[]).with("python@3.11").and_return(python)
         bar = PyPI::Package.new(name: "bar", version: "1.0")
-        allow(bar).to receive(:pypi_info)
-          .and_return(["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil])
+        allow(bar).to receive(:pypi_info).and_return(bar_release)
         setuptools = PyPI::Package.new(name: "setuptools", version: "70.0")
         allow(described_class).to receive(:pip_report)
           .and_return([foo_package, bar, setuptools], [setuptools])
@@ -1121,7 +1122,7 @@ RSpec.describe PyPI do
 
       before do
         foo, bar, baz = %w[foo bar baz].map { |name| PyPI::Package.new(name:, version: "1.0") }
-        allow(bar).to receive(:pypi_info).and_return(["bar", "https://example.com/bar-1.0.tar.gz", "b" * 64, "1.0"])
+        allow(bar).to receive(:pypi_info).and_return(bar_release)
         allow(described_class).to receive(:pip_report) do |requirements, **|
           requested << requirements
           requirements.include?("foo==1.0") ? [foo, bar, baz] : [bar, baz]

@@ -42,31 +42,33 @@ module PyPI
       return if existing_resource&.livecheck_defined?
 
       ohai "Getting PyPI info for \"#{package}\"" if show_info
-      name, url, checksum, version, package_error = package.pypi_info(ignore_errors:, existing_resource:)
+      release = package.pypi_info(ignore_errors:, existing_resource:)
+      package_error = release&.error
       if package_error.blank?
         # Fail if unable to find name, url or checksum for any resource
-        if name.blank?
+        if release.nil?
           unless ignore_errors
             odie "Unable to resolve some dependencies. Please update the resources for \"#{@formula_name}\" manually."
           end
 
           package_error = "unknown failure"
-        elsif url.blank? || checksum.blank?
+        elsif (url = release.url).blank? || (checksum = release.checksum).blank?
           unless ignore_errors
             odie <<~EOS
-              Unable to find the URL and/or sha256 for the "#{name}" resource.
+              Unable to find the URL and/or sha256 for the "#{release.name}" resource.
               Please update the resources for "#{@formula_name}" manually.
             EOS
           end
 
           package_error = "unable to find URL and/or sha256"
         else
+          name = release.name
           existing_is_non_pypi = !@non_pypi_resource_names.delete?(name).nil?
 
           if (existing_resource = @resources[name]) &&
              (existing_block = @blocks[name]) &&
              ((existing_resource.url == url && existing_resource.checksum&.hexdigest == checksum) ||
-              (existing_is_non_pypi && existing_resource.version.to_s == version) ||
+              (existing_is_non_pypi && existing_resource.version.to_s == release.version) ||
               (existing_block = Utils::AST.update_resource_block(name, existing_block, url:, checksum:)))
             @dropped_patches.delete(name)
             @stanzas << "  #{existing_block}\n\n"
