@@ -146,35 +146,25 @@ RSpec.describe Keg do
       expect(oldname_opt_record).not_to be_a_symlink
     end
 
-    context "with multiple opt records" do
-      let!(:related_records) do
-        [
-          oldname_opt_record,
-          HOMEBREW_PREFIX/"opt/oldfoo@1",
-          HOMEBREW_PREFIX/"opt/related",
-        ]
-      end
+    it "handles multiple opt records correctly", :aggregate_failures do
+      related_records = [
+        oldname_opt_record,
+        HOMEBREW_PREFIX/"opt/oldfoo@1",
+        HOMEBREW_PREFIX/"opt/related",
+      ]
+      unrelated_records = [
+        HOMEBREW_PREFIX/"opt/oldfoo2",
+        HOMEBREW_PREFIX/"opt/oldfoo@2",
+        HOMEBREW_PREFIX/"opt/unrelated",
+      ]
+      related_records.each { |record| record.make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0") }
+      unrelated_records.each { |record| record.make_relative_symlink(HOMEBREW_CELLAR/"foo/2.0") }
+      allow(keg).to receive(:oldname_opt_records).and_return(unrelated_records + related_records)
 
-      let!(:unrelated_records) do
-        [
-          HOMEBREW_PREFIX/"opt/oldfoo2",
-          HOMEBREW_PREFIX/"opt/oldfoo@2",
-          HOMEBREW_PREFIX/"opt/unrelated",
-        ]
-      end
+      keg.remove_oldname_opt_records
 
-      before do
-        related_records.each { |record| record.make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0") }
-        unrelated_records.each { |record| record.make_relative_symlink(HOMEBREW_CELLAR/"foo/2.0") }
-        allow(keg).to receive(:oldname_opt_records).and_return(unrelated_records + related_records)
-
-        keg.remove_oldname_opt_records
-      end
-
-      it "handles each record", :aggregate_failures do
-        expect(related_records).not_to include(be_a_symlink)
-        expect(unrelated_records).to all be_a_symlink
-      end
+      expect(related_records).not_to include(be_a_symlink)
+      expect(unrelated_records).to all be_a_symlink
     end
   end
 
@@ -500,24 +490,18 @@ RSpec.describe Keg do
       expect(dst).to be_a_symlink
     end
 
-    context "for a dry run" do
-      let(:link) { HOMEBREW_PREFIX/"bin/linked_dir" }
+    it "prunes symlinked directories during a dry run", :aggregate_failures do
+      src = keg/"bin/linked_dir"
+      src.mkpath
+      link = HOMEBREW_PREFIX/"bin/linked_dir"
+      link.make_relative_symlink(src)
 
-      before do
-        src = keg/"bin/linked_dir"
-        src.mkpath
+      expect(Find).to receive(:prune).at_least(:once).and_call_original
+      expect do
+        keg.unlink(dry_run: true)
+      end.to output("#{link}\n").to_stdout
 
-        link.make_relative_symlink(src)
-      end
-
-      it "prunes symlinked directories", :aggregate_failures do
-        expect(Find).to receive(:prune).at_least(:once).and_call_original
-        expect do
-          keg.unlink(dry_run: true)
-        end.to output("#{link}\n").to_stdout
-
-        expect(link).to be_a_symlink
-      end
+      expect(link).to be_a_symlink
     end
 
     it "prunes empty top-level directories" do
@@ -530,20 +514,16 @@ RSpec.describe Keg do
       expect(HOMEBREW_PREFIX/"lib/foo").not_to be_a_directory
     end
 
-    context "when pruning empty directories" do
-      before do
-        mkpath HOMEBREW_PREFIX/"lib/foo/bar"
-        touch HOMEBREW_PREFIX/"lib/foo/.DS_Store"
-        mkpath keg/"lib/foo/bar"
-        touch keg/"lib/foo/bar/file1"
+    it "ignores .DS_Store when pruning empty directories", :aggregate_failures do
+      mkpath HOMEBREW_PREFIX/"lib/foo/bar"
+      touch HOMEBREW_PREFIX/"lib/foo/.DS_Store"
+      mkpath keg/"lib/foo/bar"
+      touch keg/"lib/foo/bar/file1"
 
-        keg.unlink
-      end
+      keg.unlink
 
-      it "ignores .DS_Store", :aggregate_failures do
-        expect(HOMEBREW_PREFIX/"lib/foo").not_to be_a_directory
-        expect(HOMEBREW_PREFIX/"lib/foo/.DS_Store").not_to exist
-      end
+      expect(HOMEBREW_PREFIX/"lib/foo").not_to be_a_directory
+      expect(HOMEBREW_PREFIX/"lib/foo/.DS_Store").not_to exist
     end
 
     it "doesn't remove opt link" do
@@ -730,24 +710,16 @@ RSpec.describe Keg do
       expect(versioned_keg).to be_optlinked
     end
 
-    describe "opt linking" do
-      let(:oldname_opt_record) { HOMEBREW_PREFIX/"opt/oldfoo" }
-
-      let(:keg_record) { HOMEBREW_CELLAR/"foo"/"2.0" }
-
-      before do
-        oldname_opt_record.make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0")
-
-        (keg_record/"bin").mkpath
-      end
-
-      it "creates an opt link", :aggregate_failures do
-        keg = described_class.new(keg_record)
-        keg.optlink
-        expect(keg_record).to eq(Utils::Path.resolved_path(oldname_opt_record))
-        keg.uninstall
-        expect(oldname_opt_record).not_to be_a_symlink
-      end
+    it "creates an opt link", :aggregate_failures do
+      oldname_opt_record = HOMEBREW_PREFIX/"opt/oldfoo"
+      oldname_opt_record.make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0")
+      keg_record = HOMEBREW_CELLAR/"foo"/"2.0"
+      (keg_record/"bin").mkpath
+      keg = described_class.new(keg_record)
+      keg.optlink
+      expect(keg_record).to eq(Utils::Path.resolved_path(oldname_opt_record))
+      keg.uninstall
+      expect(oldname_opt_record).not_to be_a_symlink
     end
 
     it "doesn't fail if already opt-linked" do
@@ -773,22 +745,18 @@ RSpec.describe Keg do
   describe "#relativize_prefix_symlinks!" do
     let(:keg_path) { HOMEBREW_CELLAR/"foo/1.0" }
 
-    context "with absolute symlinks into the prefix and cellar" do
-      before do
-        (HOMEBREW_PREFIX/"opt/bar/lib").mkpath
-        touch keg_path/"bin/hiworld"
-        ln_s keg_path/"bin/hiworld", keg_path/"bin/self"
-        ln_s HOMEBREW_PREFIX/"opt/bar/lib", keg_path/"bin/other"
-        ln_s "/usr/bin/true", keg_path/"bin/system"
+    it "rewrites absolute symlinks into the prefix and cellar as relative ones", :aggregate_failures do
+      (HOMEBREW_PREFIX/"opt/bar/lib").mkpath
+      touch keg_path/"bin/hiworld"
+      ln_s keg_path/"bin/hiworld", keg_path/"bin/self"
+      ln_s HOMEBREW_PREFIX/"opt/bar/lib", keg_path/"bin/other"
+      ln_s "/usr/bin/true", keg_path/"bin/system"
 
-        keg.relativize_prefix_symlinks!
-      end
+      keg.relativize_prefix_symlinks!
 
-      it "rewrites the symlinks as relative links", :aggregate_failures do
-        expect((keg_path/"bin/self").readlink).to eq Pathname("hiworld")
-        expect((keg_path/"bin/other").readlink).to eq Pathname("../../../../opt/bar/lib")
-        expect((keg_path/"bin/system").readlink).to eq Pathname("/usr/bin/true")
-      end
+      expect((keg_path/"bin/self").readlink).to eq Pathname("hiworld")
+      expect((keg_path/"bin/other").readlink).to eq Pathname("../../../../opt/bar/lib")
+      expect((keg_path/"bin/system").readlink).to eq Pathname("/usr/bin/true")
     end
 
     it "retargets symlinks from the prefix a bottle was built for" do
@@ -835,13 +803,15 @@ RSpec.describe Keg do
 
       it "deletes intermediate node-gyp objects but keeps addons and other objects", :aggregate_failures do
         keg.delete_node_gyp_debris!
-        expect([build_dir/"obj.target", build_dir/"binding.d", build_dir/"leveldb.a"]).to all(satisfy { |path|
-          !path.exist?
-        })
-        expect([
-          build_dir/"addon.node", module_dir/"lib/shipped.a", module_dir/"lib/shipped.o",
-          module_dir/"test/obj.target", keg_path/"lib/crt1.o"
-        ]).to all(exist)
+
+        expect(build_dir/"obj.target").not_to exist
+        expect(build_dir/"binding.d").not_to exist
+        expect(build_dir/"leveldb.a").not_to exist
+        expect(build_dir/"addon.node").to exist
+        expect(module_dir/"lib/shipped.a").to exist
+        expect(module_dir/"lib/shipped.o").to exist
+        expect(module_dir/"test/obj.target").to exist
+        expect(keg_path/"lib/crt1.o").to exist
       end
     end
 
@@ -865,19 +835,15 @@ RSpec.describe Keg do
       allow(keg).to receive(:which).with("strip").and_return(Pathname("/usr/bin/strip"))
     end
 
-    context "when strip succeeds" do
-      before do
-        allow(SystemCommand).to receive(:quiet_system) do |*command|
-          File.write(command.fetch(3), "stripped")
-          true
-        end
-
-        keg.strip_node_gyp_addons!
+    it "replaces addons under node_modules when strip succeeds" do
+      allow(SystemCommand).to receive(:quiet_system) do |*command|
+        File.write(command.fetch(3), "stripped")
+        true
       end
 
-      it "replaces addons under node_modules" do
-        expect(addon.read).to eq "stripped"
-      end
+      keg.strip_node_gyp_addons!
+
+      expect(addon.read).to eq "stripped"
     end
 
     it "leaves addons untouched when strip fails" do
@@ -888,19 +854,15 @@ RSpec.describe Keg do
       expect(addon.read).to eq "unstripped"
     end
 
-    context "with stripped addons" do
-      before do
-        allow(SystemCommand).to receive(:quiet_system) do |*command|
-          File.write(command.fetch(3), "stripped")
-          true
-        end
+    it "re-signs addons that were stripped" do
+      allow(SystemCommand).to receive(:quiet_system) do |*command|
+        File.write(command.fetch(3), "stripped")
+        true
       end
 
-      it "re-signs the addons" do
-        expect(keg).to receive(:codesign_patched_binaries).with([addon])
+      expect(keg).to receive(:codesign_patched_binaries).with([addon])
 
-        keg.strip_node_gyp_addons!
-      end
+      keg.strip_node_gyp_addons!
     end
 
     it "does not re-sign addons when strip fails" do

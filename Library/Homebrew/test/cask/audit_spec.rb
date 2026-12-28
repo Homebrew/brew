@@ -946,17 +946,15 @@ RSpec.describe Cask::Audit, :cask do
       expect(run).to error_with(/Bad\.app:\nScan completed, but failed/)
     end
 
-    def bundle = suite/".install4j/Messages.bundle"
-
-    def setup_resource_bundle
-      (bundle/"Contents/Resources/en.lproj").mkpath
-      (bundle/"Contents/Resources/en.lproj/Localizable.strings").write('"hello" = "Hello";')
-      allow(BinaryPathname).to receive(:wrap) { it }
-      stub_check("gktool", "scan", bundle)
-    end
-
     context "when the suite contains a .bundle directory" do
-      before { setup_resource_bundle }
+      def bundle = suite/".install4j/Messages.bundle"
+
+      before do
+        (bundle/"Contents/Resources/en.lproj").mkpath
+        (bundle/"Contents/Resources/en.lproj/Localizable.strings").write('"hello" = "Hello";')
+        allow(BinaryPathname).to receive(:wrap) { it }
+        stub_check("gktool", "scan", bundle)
+      end
 
       it "skips resource-only bundles" do
         expect(run).to pass
@@ -978,21 +976,15 @@ RSpec.describe Cask::Audit, :cask do
           expect(run).to error_with(/Signature verification failed/)
         end
       end
-    end
 
-    test_each(%w[app bundle plugin]) do |extension|
-      context "with .#{extension} code nested inside resource-only bundles" do
-        before do
-          setup_resource_bundle
+      test_each(%w[app bundle plugin]) do |extension|
+        it "checks .#{extension} bundles with code nested inside resource-only bundles" do
           nested = bundle/"Nested.#{extension}"
           (nested/"Contents/MacOS").mkpath
           FileUtils.install TEST_FIXTURE_DIR/"mach/a.out", nested/"Contents/MacOS/nested", mode: 0755
           allow(BinaryPathname).to receive(:wrap).with(nested/"Contents/MacOS/nested")
                                                  .and_return(instance_double(Pathname, binary_executable?: true))
           stub_check("gktool", "scan", nested)
-        end
-
-        it "checks the nested bundles" do
           expect(run).to error_with(/Signature verification failed for .*Nested\.#{extension}:/)
         end
       end
@@ -1119,23 +1111,18 @@ RSpec.describe Cask::Audit, :cask do
       end
     end
 
-    context "when quarantine support is unavailable" do
-      before do
-        downloaded_path = Pathname("/tmp/artifact-extraction.tar.gz")
-        container = instance_double(UnpackStrategy, dependencies: [], extract_nestedly: nil)
-        allow(audit.download).to receive(:fetch).with(timeout: 600).and_return(downloaded_path)
-        allow(UnpackStrategy).to receive(:detect).and_return(container)
-        allow(ObjectSpace).to receive(:define_finalizer)
-        allow(Cask::Installer).to receive(:new)
-          .and_return(instance_double(Cask::Installer, process_rename_operations: nil))
-        allow(Cask::Quarantine).to receive(:available?).and_return(false)
-      end
+    it "does not read quarantine metadata when quarantine support is unavailable" do
+      downloaded_path = Pathname("/tmp/artifact-extraction.tar.gz")
+      container = instance_double(UnpackStrategy, dependencies: [], extract_nestedly: nil)
+      allow(audit.download).to receive(:fetch).with(timeout: 600).and_return(downloaded_path)
+      allow(UnpackStrategy).to receive(:detect).and_return(container)
+      allow(ObjectSpace).to receive(:define_finalizer)
+      allow(Cask::Installer).to receive(:new)
+        .and_return(instance_double(Cask::Installer, process_rename_operations: nil))
+      allow(Cask::Quarantine).to receive(:available?).and_return(false)
+      expect(Cask::Quarantine).not_to receive(:system_command)
 
-      it "does not read quarantine metadata" do
-        expect(Cask::Quarantine).not_to receive(:system_command)
-
-        audit.extract_artifacts
-      end
+      audit.extract_artifacts
     end
   end
 
@@ -2402,7 +2389,9 @@ RSpec.describe Cask::Audit, :cask do
 
     it "restores the cask when the rewrite no longer loads" do
       allow(Utils::AST::CaskAST).to receive(:new).and_return(
-        instance_double(Utils::AST::CaskAST, update_depends_on_macos_minimum!: true, process: "this is not a cask("),
+        instance_double(Utils::AST::CaskAST,
+                        update_depends_on_macos_minimum!: true,
+                        process:                          "this is not a cask("),
       )
       old_contents = cask.sourcefile_path.read
 

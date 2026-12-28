@@ -530,49 +530,40 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.active_service_name).to eq("homebrew.mysql")
     end
 
-    context "when its timer is inactive" do
-      before do
-        allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
-        allow(service).to receive_messages(timed?: true, loaded_service_names: [])
-        allow(Homebrew::Services::System::Systemctl).to receive(:popen_read).with("status", "sh.brew.mysql.service")
-                                                                            .and_return("Active: inactive (dead)")
-      end
+    it "finds a running compatible systemd service when its timer is inactive" do
+      allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
+      allow(service).to receive_messages(timed?: true, loaded_service_names: [])
+      allow(Homebrew::Services::System::Systemctl).to receive(:popen_read)
+        .with("status", "sh.brew.mysql.service")
+        .and_return("Active: inactive (dead)")
+      allow(Homebrew::Services::System::Systemctl).to receive(:popen_read)
+        .with("status", "homebrew.mysql.service")
+        .and_return("Main PID: 123 (mysqld)")
 
-      it "finds a running compatible systemd service" do
-        allow(Homebrew::Services::System::Systemctl).to receive(:popen_read).with("status", "homebrew.mysql.service")
-                                                                            .and_return("Main PID: 123 (mysqld)")
-
-        expect(service.active_service_name).to eq("homebrew.mysql")
-      end
+      expect(service.active_service_name).to eq("homebrew.mysql")
     end
 
-    context "when the canonical unit is absent" do
-      let!(:output) do
-        <<~EOS
-          ● homebrew.mysql.service - Homebrew MySQL service
-               Loaded: loaded (/tmp/homebrew.mysql.service; enabled)
-               Active: failed (Result: exit-code)
-              Process: 123 ExecStart=/bin/false (code=exited, status=1)
-        EOS
-      end
+    it "reports a failed legacy systemd service when the canonical unit is absent", :aggregate_failures do
+      output = <<~EOS
+        ● homebrew.mysql.service - Homebrew MySQL service
+             Loaded: loaded (/tmp/homebrew.mysql.service; enabled)
+             Active: failed (Result: exit-code)
+            Process: 123 ExecStart=/bin/false (code=exited, status=1)
+      EOS
+      allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
+      allow(service).to receive(:loaded_service_names).and_return([])
+      expect(Homebrew::Services::System::Systemctl).to receive(:popen_read)
+        .with("status", "sh.brew.mysql.service")
+        .and_return("")
+      expect(Homebrew::Services::System::Systemctl).to receive(:popen_read)
+        .with("status", "homebrew.mysql.service")
+        .and_return(output)
 
-      before do
-        allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
-        allow(service).to receive(:loaded_service_names).and_return([])
-      end
-
-      it "reports a failed legacy systemd service", :aggregate_failures do
-        expect(Homebrew::Services::System::Systemctl).to receive(:popen_read).with("status", "sh.brew.mysql.service")
-                                                                             .and_return("")
-        expect(Homebrew::Services::System::Systemctl).to receive(:popen_read).with("status", "homebrew.mysql.service")
-                                                                             .and_return(output)
-
-        expect([
-          service.active_service_name,
-          service.exit_code,
-          service.loaded_file,
-        ]).to eq(["homebrew.mysql", 1, "/tmp/homebrew.mysql.service"])
-      end
+      expect([
+        service.active_service_name,
+        service.exit_code,
+        service.loaded_file,
+      ]).to eq(["homebrew.mysql", 1, "/tmp/homebrew.mysql.service"])
     end
 
     it "Other - raises an error" do
@@ -941,66 +932,56 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.to_hash).to eq(expected)
     end
 
-    context "with running non-service values" do
-      before do
-        ENV["HOME"] = "/tmp_home"
-        allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
-      end
-
-      it "represents running non-service values", :aggregate_failures do
-        expect(service).to receive(:service?).twice.and_return(false)
-        expect(service).to receive(:service_file_present?).twice.and_return(true)
-        expected = {
-          exit_code:    nil,
-          file:         Pathname.new("/tmp_home/Library/LaunchAgents/sh.brew.mysql.plist"),
-          loaded:       false,
-          loaded_file:  nil,
-          name:         "mysql",
-          pid:          nil,
-          registered:   true,
-          running:      false,
-          schedulable:  false,
-          service_name: "sh.brew.mysql",
-          status:       :none,
-          user:         nil,
-        }
-        expect(service.to_hash).to eq(expected)
-      end
+    it "represents running non-service values", :aggregate_failures do
+      ENV["HOME"] = "/tmp_home"
+      allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
+      expect(service).to receive(:service?).twice.and_return(false)
+      expect(service).to receive(:service_file_present?).twice.and_return(true)
+      expected = {
+        exit_code:    nil,
+        file:         Pathname.new("/tmp_home/Library/LaunchAgents/sh.brew.mysql.plist"),
+        loaded:       false,
+        loaded_file:  nil,
+        name:         "mysql",
+        pid:          nil,
+        registered:   true,
+        running:      false,
+        schedulable:  false,
+        service_name: "sh.brew.mysql",
+        status:       :none,
+        user:         nil,
+      }
+      expect(service.to_hash).to eq(expected)
     end
 
-    context "with service values" do
-      before do
-        ENV["HOME"] = "/tmp_home"
-        allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
-      end
-
-      it "represents service values", :aggregate_failures do
-        expect(service).to receive(:service?).twice.and_return(true)
-        expect(service).to receive(:service_file_present?).twice.and_return(true)
-        expect(service).to receive(:load_service).twice.and_return(service_object)
-        expected = {
-          command:        "/bin/cmd",
-          cron:           nil,
-          error_log_path: nil,
-          exit_code:      nil,
-          file:           Pathname.new("/tmp_home/Library/LaunchAgents/sh.brew.mysql.plist"),
-          interval:       nil,
-          loaded:         false,
-          loaded_file:    nil,
-          log_path:       nil,
-          name:           "mysql",
-          pid:            nil,
-          registered:     true,
-          root_dir:       nil,
-          running:        false,
-          schedulable:    false,
-          service_name:   "sh.brew.mysql",
-          status:         :none,
-          user:           nil,
-          working_dir:    nil,
-        }
-        expect(service.to_hash).to eq(expected)
-      end
+    it "represents service values", :aggregate_failures do
+      ENV["HOME"] = "/tmp_home"
+      allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
+      expect(service).to receive(:service?).twice.and_return(true)
+      expect(service).to receive(:service_file_present?).twice.and_return(true)
+      expect(service).to receive(:load_service).twice.and_return(service_object)
+      expected = {
+        command:        "/bin/cmd",
+        cron:           nil,
+        error_log_path: nil,
+        exit_code:      nil,
+        file:           Pathname.new("/tmp_home/Library/LaunchAgents/sh.brew.mysql.plist"),
+        interval:       nil,
+        loaded:         false,
+        loaded_file:    nil,
+        log_path:       nil,
+        name:           "mysql",
+        pid:            nil,
+        registered:     true,
+        root_dir:       nil,
+        running:        false,
+        schedulable:    false,
+        service_name:   "sh.brew.mysql",
+        status:         :none,
+        user:           nil,
+        working_dir:    nil,
+      }
+      expect(service.to_hash).to eq(expected)
     end
   end
 end

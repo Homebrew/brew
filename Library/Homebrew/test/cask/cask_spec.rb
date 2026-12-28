@@ -22,27 +22,31 @@ RSpec.describe Cask::Cask, :cask do
     Cask::CaskLoader.from_path(path)
   end
 
+  describe ".compare_numeric_prefixes" do
+    it "orders versions by the first different numeric segment" do
+      expect(described_class.compare_numeric_prefixes(["2", "10", "beta"], ["2", "9", "rc"])).to eq(1)
+    end
+
+    it "stops at the first non-numeric segment" do
+      expect(described_class.compare_numeric_prefixes(["2", "beta", "1"], ["2", "rc", "2"])).to be_nil
+    end
+  end
+
   describe ".all" do
-    context "when trust is enabled" do
-      let(:cask_path) do
-        tap = Tap.fetch("thirdparty", "foo")
-        cask_path = write_test_file(tap.cask_dir/"untrusted.rb", <<~RUBY)
-          raise "untrusted cask evaluated"
-        RUBY
+    it "skips untrusted tap casks when trust is enabled", :aggregate_failures do
+      tap = Tap.fetch("thirdparty", "foo")
+      cask_path = write_test_file(tap.cask_dir/"untrusted.rb", <<~RUBY)
+        raise "untrusted cask evaluated"
+      RUBY
 
-        allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return([])
-        allow(Tap).to receive(:reject).and_return([tap])
-        cask_path
-      end
+      allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return([])
+      allow(Tap).to receive(:reject).and_return([tap])
+      expect(Cask::CaskLoader).not_to receive(:load).with(cask_path)
 
-      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
-
-      it "skips untrusted tap casks", :aggregate_failures do
-        expect(Cask::CaskLoader).not_to receive(:load).with(cask_path)
-
-        expect { expect(described_class.all).to eq([]) }
-          .to output(%r{Skipping thirdparty/foo because it is not trusted}).to_stderr
-      end
+      expect { expect(described_class.all).to eq([]) }
+        .to output(%r{Skipping thirdparty/foo because it is not trusted}).to_stderr
+    ensure
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
     it "allows all casks when trust is disabled" do
@@ -53,29 +57,26 @@ RSpec.describe Cask::Cask, :cask do
       expect(described_class.all).to eq([])
     end
 
-    context "with invalid casks" do
-      before do
-        tap = Tap.fetch("thirdparty", "foo")
-        write_test_file(tap.cask_dir/"mismatch.rb", <<~RUBY)
-          cask "not-mismatch" do
-            version "1.0"
-            sha256 :no_check
-            url "https://example.com/foo.zip"
-            name "Foo"
-            app "Foo.app"
-          end
-        RUBY
+    it "skips invalid casks instead of aborting", :aggregate_failures do
+      tap = Tap.fetch("thirdparty", "foo")
+      write_test_file(tap.cask_dir/"mismatch.rb", <<~RUBY)
+        cask "not-mismatch" do
+          version "1.0"
+          sha256 :no_check
+          url "https://example.com/foo.zip"
+          name "Foo"
+          app "Foo.app"
+        end
+      RUBY
 
-        allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return([])
-        allow(Tap).to receive(:reject).and_return([tap])
-        allow(Homebrew::EnvConfig).to receive(:no_require_tap_trust?).and_return(true)
-      end
+      allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return([])
+      allow(Tap).to receive(:reject).and_return([tap])
+      allow(Homebrew::EnvConfig).to receive(:no_require_tap_trust?).and_return(true)
 
-      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
-
-      it "skips them instead of aborting", :aggregate_failures do
-        expect { expect(described_class.all).to eq([]) }.to output(/Cask 'mismatch' definition is invalid/).to_stderr
-      end
+      expect { expect(described_class.all).to eq([]) }
+        .to output(/Cask 'mismatch' definition is invalid/).to_stderr
+    ensure
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
     it "does not load cask source from core cask tokens", :aggregate_failures do
@@ -128,63 +129,51 @@ RSpec.describe Cask::Cask, :cask do
 
   context "when multiple versions are installed" do
     describe "#installed_version" do
-      before do
-        dir = mktmpdir.to_s
-        allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
-        [
-          ["1.2.2", "0999"],
-          ["1.2.3", "1000"],
-          ["1.2.2", "1001"],
-        ].each do |version, timestamp|
-          casks_dir = Pathname(dir)/"versioned-cask/.metadata/#{version}/#{timestamp}/Casks"
-          casks_dir.mkpath
-          # Installed caskfile must exist to count as installed.
-          (casks_dir/"versioned-cask.rb").write("cask \"versioned-cask\"\n")
-        end
-      end
-
       it "uses the last unique version when there are duplicate versions" do
-        expect(cask.installed_version).to eq("1.2.2")
+        Dir.mktmpdir do |dir|
+          allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
+          [
+            ["1.2.2", "0999"],
+            ["1.2.3", "1000"],
+            ["1.2.2", "1001"],
+          ].each do |version, timestamp|
+            casks_dir = Pathname(dir)/"versioned-cask/.metadata/#{version}/#{timestamp}/Casks"
+            casks_dir.mkpath
+            # Installed caskfile must exist to count as installed.
+            (casks_dir/"versioned-cask.rb").write("cask \"versioned-cask\"\n")
+          end
+
+          expect(cask.installed_version).to eq("1.2.2")
+        end
       end
     end
   end
 
   describe "#pinned?" do
-    context "with a dangling pin" do
-      before do
-        HOMEBREW_PINNED_CASKS.mkpath
-        cask.pin_path.make_relative_symlink(cask.caskroom_path/"missing")
-      end
+    it "ignores and replaces a dangling pin", :aggregate_failures do
+      HOMEBREW_PINNED_CASKS.mkpath
+      cask.pin_path.make_relative_symlink(cask.caskroom_path/"missing")
 
-      it "ignores it", :aggregate_failures do
-        expect(cask).not_to be_pinned
-        expect(cask.pinned_version).to be_nil
-      end
+      expect(cask).not_to be_pinned
+      expect(cask.pinned_version).to be_nil
 
-      it "replaces it", :aggregate_failures do
-        allow(cask).to receive(:installed_version).and_return("1.0")
-        (cask.caskroom_path/"1.0").mkpath
-        cask.pin
+      allow(cask).to receive(:installed_version).and_return("1.0")
+      (cask.caskroom_path/"1.0").mkpath
+      cask.pin
 
-        expect(cask).to be_pinned
-        expect(cask.pinned_version).to eq("1.0")
-      end
+      expect(cask).to be_pinned
+      expect(cask.pinned_version).to eq("1.0")
     end
 
-    context "with a regular file as the pin record" do
-      before do
-        HOMEBREW_PINNED_CASKS.mkpath
-        cask.pin_path.write("not a symlink")
-        allow(cask).to receive(:installed_version).and_return("1.0")
-      end
+    it "replaces a regular file pin record" do
+      HOMEBREW_PINNED_CASKS.mkpath
+      cask.pin_path.write("not a symlink")
+      allow(cask).to receive(:installed_version).and_return("1.0")
+      (cask.caskroom_path/"1.0").mkpath
 
-      it "replaces the file" do
-        (cask.caskroom_path/"1.0").mkpath
+      cask.pin
 
-        cask.pin
-
-        expect(cask).to be_pinned.and have_attributes(pin_path: be_a_symlink)
-      end
+      expect(cask).to be_pinned.and have_attributes(pin_path: be_a_symlink)
     end
   end
 
@@ -910,9 +899,9 @@ RSpec.describe Cask::Cask, :cask do
     end
 
     context "when loaded from cask file" do
-      before { Homebrew::SimulateSystem.os = :sonoma }
-
       it "returns expected hash", :aggregate_failures do
+        Homebrew::SimulateSystem.os = :sonoma
+
         cask = Cask::CaskLoader.load("everything")
 
         expect(cask.tap).to receive(:git_head).and_return("abcdef1234567890abcdef1234567890abcdef12")
@@ -936,23 +925,18 @@ RSpec.describe Cask::Cask, :cask do
   end
 
   describe "#refresh_copy" do
-    context "when changing platforms" do
-      let(:original) do
-        Homebrew::SimulateSystem.with(os: :macos, arch: :arm) do
-          described_class.new("platform-languages") do
-            on_arm { language("en", default: true) { "en" } }
-            on_intel { language("fr", default: true) { "fr" } }
-          end
+    it "does not carry cached languages or downloads into another platform" do
+      original = Homebrew::SimulateSystem.with(os: :macos, arch: :arm) do
+        described_class.new("platform-languages") do
+          on_arm { language("en", default: true) { "en" } }
+          on_intel { language("fr", default: true) { "fr" } }
         end
       end
+      original.languages
+      original.download = Pathname("/downloaded/archive.zip")
+      copy = Homebrew::SimulateSystem.with(os: :macos, arch: :intel) { original.refresh_copy }
 
-      it "does not carry over cached languages or downloads" do
-        original.languages
-        original.download = Pathname("/downloaded/archive.zip")
-        copy = Homebrew::SimulateSystem.with(os: :macos, arch: :intel) { original.refresh_copy }
-
-        expect([copy.languages, copy.download, original.languages]).to eq([["fr"], nil, ["en"]])
-      end
+      expect([copy.languages, copy.download, original.languages]).to eq([["fr"], nil, ["en"]])
     end
 
     it "honours the requested language over the installed configuration" do
@@ -1597,11 +1581,6 @@ RSpec.describe Cask::Cask, :cask do
     end
 
     context "when loaded from json file" do
-      subject(:test_cask) do
-        Cask::CaskLoader::FromAPILoader.new("everything-with-variations", from_json: JSON.parse(expected_json))
-                                       .load(config: nil)
-      end
-
       let(:expected_json) do
         (TEST_FIXTURE_DIR/"cask/everything-with-variations.json").read
           .strip
@@ -1609,10 +1588,13 @@ RSpec.describe Cask::Cask, :cask do
       end
 
       it "returns expected hash with variations", :aggregate_failures do
-        hash = test_cask.to_hash_with_variations
+        cask = Cask::CaskLoader::FromAPILoader.new("everything-with-variations", from_json: JSON.parse(expected_json))
+                                              .load(config: nil)
 
-        expect(test_cask.loaded_from_api?).to be true
-        expect(test_cask.loaded_from_internal_api?).to be false
+        hash = cask.to_hash_with_variations
+
+        expect(cask.loaded_from_api?).to be true
+        expect(cask.loaded_from_internal_api?).to be false
         expect(hash).to be_a(Hash)
         expect(JSON.pretty_generate(hash)).to eq(expected_json)
       end

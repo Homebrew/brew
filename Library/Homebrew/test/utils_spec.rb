@@ -253,17 +253,14 @@ RSpec.describe Utils do
   end
 
   describe ".safe_filename?" do
-    test_each_hash({
-      "formula-1.2.3.tar.gz" => true,
-      ""                     => true,
-      "etc/passwd"           => false,
-      "with\nnewline"        => false,
-      "with\0null"           => false,
-      "with\ttab"            => false,
-    }) do |filename, safe|
-      it "checks the safety of #{filename.inspect}" do
-        expect(described_class.safe_filename?(filename)).to be(safe)
-      end
+    specify(:aggregate_failures) do
+      expect(described_class.safe_filename?("formula-1.2.3.tar.gz")).to be(true)
+      expect(described_class.safe_filename?("")).to be(true)
+
+      expect(described_class.safe_filename?("etc/passwd")).to be(false)
+      expect(described_class.safe_filename?("with\nnewline")).to be(false)
+      expect(described_class.safe_filename?("with\0null")).to be(false)
+      expect(described_class.safe_filename?("with\ttab")).to be(false)
     end
 
     # A basename is only unsafe here if it can escape its directory or smuggle a

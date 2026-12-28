@@ -3,6 +3,24 @@
 
 module Homebrew
   module Livecheck
+    # Collect the resource results for a formula, including skips and errors.
+    sig {
+      params(formula: Formula, formula_latest: String, json: T::Boolean, full_name: T::Boolean,
+             debug: T::Boolean, quiet: T::Boolean, verbose: T::Boolean)
+        .returns(T::Array[T::Hash[Symbol, T.anything]])
+    }
+    def self.resource_versions(formula, formula_latest, json: false, full_name: false, debug: false,
+                               quiet: false, verbose: false)
+      formula.resources.map do |resource|
+        info = SkipConditions.skip_information(resource) ||
+               resource_version(resource, formula_latest, json:, full_name:, debug:, quiet:, verbose:).presence ||
+               status_hash(resource, "error", [NO_VERSIONS_MSG])
+        Homebrew.failed = true if info[:status] == "error"
+        info.delete(:meta) if json && !verbose
+        info
+      end
+    end
+
     # Identifies the latest version of a resource and returns a Hash containing the
     # version information. Returns nil if a latest version couldn't be found.
     sig {

@@ -902,7 +902,9 @@ RSpec.describe Homebrew::DevCmd::Contributions do
         current_quarter_gap = "| alice | 15 | 15 | 0 | 30 | 10 more for Maintainer activity; " \
                               "Lead: reach 20 in 2 more repositories (brew: 5 more, core: 5 more, cask: 20 more) |"
 
-        expect(summary).to include(completed_quarter).and include(current_quarter).and include(current_quarter_gap)
+        expect(summary).to include(completed_quarter)
+          .and include(current_quarter)
+          .and include(current_quarter_gap)
       end
 
       it "marks numerical gaps as lower bounds when any report in the quarter is capped" do

@@ -12,8 +12,6 @@ module Homebrew
 
       requires_ancestor { T.class_of(Livecheck) }
 
-      PYPI_UNSTABLE_VERSION_REGEX = /^(?:\d+!)?\d+(?:\.\d+)*(?:a|b|rc)\d+|\.dev\d+$/i
-
       # Returns the eligible version and any newer release skipped due to cooldown.
       # A missing result means livecheck found no version. A nil first element
       # means no release at or above the current version passed both checks.
@@ -40,11 +38,9 @@ module Homebrew
         strategy = version_info.dig(:meta, :strategy)
         latest_str = latest.to_s
         current_str = current.to_s
-        return [latest, nil] unless compare_versions_for_strategy(strategy, latest_str, current_str)&.positive?
+        return [latest, nil] unless version_newer?(strategy, latest_str, current_str)
 
-        reference = referenced_formula_or_cask&.livecheck
-        regex = livecheck.regex || reference&.regex
-        block = livecheck.strategy_block || reference&.strategy_block
+        regex, block = matching_options(livecheck, referenced_formula_or_cask&.livecheck)
         registry_latest = version_info[:registry_latest] || latest_str
         url = version_info.dig(:meta, :url, :strategy)
         original_url = version_info.dig(:meta, :url, :original)
@@ -70,50 +66,20 @@ module Homebrew
             [version_str, date_str, data]
           end
         when "Pypi"
-          suffix = Strategy::Pypi::URL_MATCH_REGEX.match(original_url.to_s)&.[](:suffix)
+          suffix = original_url.to_s[Strategy::Pypi::URL_MATCH_REGEX, :suffix]
           return [latest, nil] unless suffix
           return [latest, nil] if (content = cooldown_content(url, version_info[:content])).blank?
 
-          current_is_prerelease = current_str.match?(PYPI_UNSTABLE_VERSION_REGEX)
-          json = Strategy::Json.parse_json(content)
-          history = json["releases"].to_h
-          registry_latest = json.dig("info", "version")
-          if block && registry_latest != latest_str
-            # The block may have selected a release key or transformed info.version.
-            # Check both possible sources before trying older releases.
-            history = history.slice(latest_str, registry_latest).merge(history)
-            registry_latest = nil
-          end
+          history, registry_latest = pypi_releases(content, suffix, current: current_str, latest: latest_str,
+                                                   custom_block: !block.nil?, regex:)
           block ||= Strategy::Pypi::DEFAULT_BLOCK if regex
-          history.flat_map do |version_str, assets|
-            next [] if !current_is_prerelease && version_str.match?(PYPI_UNSTABLE_VERSION_REGEX)
-
-            if block
-              data = json.merge("info"     => json["info"].to_h.merge("version" => version_str),
-                                "releases" => { version_str => assets }, "urls" => assets)
-            end
-            assets.filter_map do |asset|
-              next if asset["yanked"] || !asset["url"]&.end_with?(suffix)
-
-              [version_str, asset["upload_time_iso_8601"], data]
-            end
-          end
+          history
         when "RubyGems"
           match = Strategy::RubyGems::URL_MATCH_REGEX.match(original_url.to_s)
           return [latest, nil] unless match
           return [latest, nil] if (content = cooldown_content(url&.sub(%r{/latest\.json\z}, ".json"))).blank?
 
-          json = Strategy::Json.parse_json(content)
-          return [latest, nil] unless json.is_a?(Array)
-
-          current_is_prerelease = Gem::Version.correct?(current_str) && Gem::Version.new(current_str).prerelease?
-          json.filter_map do |release|
-            next if release["platform"] != (match[:platform] || "ruby")
-            next if release["prerelease"] && !current_is_prerelease
-
-            data = release.merge("version" => release["number"]) if block
-            [release["number"], release["created_at"], data]
-          end
+          rubygems_releases(content, match[:platform] || "ruby", current: current_str, custom_block: !block.nil?)
         end
         return [latest, nil] unless releases
 
@@ -145,7 +111,7 @@ module Homebrew
         cooldown_version = eligible.max { |left, right| compare_versions_for_strategy(strategy, left, right) || 0 }
         return [nil, latest] unless cooldown_version
 
-        skipped = latest if compare_versions_for_strategy(strategy, cooldown_version, latest_str)&.negative?
+        skipped = latest if version_newer?(strategy, latest_str, cooldown_version)
         [Version.new(cooldown_version), skipped]
       end
     end

@@ -32,6 +32,12 @@ module Utils
       @warnings_mutex.synchronize { super }
     end
 
+    # Keep progress messages off parsed stdout (e.g. `brew info --json | jq`).
+    sig { params(tty: T::Boolean).returns(T.any(IO, StringIO)) }
+    def self.progress_stream(tty: $stdout.tty?)
+      tty ? $stdout : $stderr
+    end
+
     sig {
       type_parameters(:U)
         .params(file: T.any(IO, Pathname, String), _block: T.proc.returns(T.type_parameter(:U)))

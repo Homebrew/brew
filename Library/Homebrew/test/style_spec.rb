@@ -317,20 +317,17 @@ RSpec.describe Homebrew::Style do
 
   describe ".run_shfmt!" do
     test_each_hash({ false => "--diff", true => "--write" }) do |fix, flag|
-      context "with #{flag}" do
-        let(:file) { Pathname.new("test.sh") }
+      it "runs shfmt directly with #{flag}" do
+        file = Pathname.new("test.sh")
+        expect(described_class).to receive(:system_command).with(
+          Pathname.new("/usr/bin/shfmt"),
+          args:         [flag, "--language-dialect", "bash", "--indent", "2",
+                         "--case-indent", "--block-next-line", "--", file],
+          print_stderr: false,
+          timeout:      60,
+        ).and_return(instance_double(SystemCommand::Result, stdout: "", stderr: "", success?: true))
 
-        it "runs shfmt directly" do
-          expect(described_class).to receive(:system_command).with(
-            Pathname.new("/usr/bin/shfmt"),
-            args:         [flag, "--language-dialect", "bash", "--indent", "2",
-                           "--case-indent", "--block-next-line", "--", file],
-            print_stderr: false,
-            timeout:      60,
-          ).and_return(instance_double(SystemCommand::Result, stdout: "", stderr: "", success?: true))
-
-          described_class.run_shfmt!([file], fix:, shfmt_path: Pathname.new("/usr/bin/shfmt"))
-        end
+        described_class.run_shfmt!([file], fix:, shfmt_path: Pathname.new("/usr/bin/shfmt"))
       end
     end
 

@@ -62,7 +62,7 @@ module Homebrew
             contents = replace_cask_stanza_value(contents, :sha256, old_hash.to_s, :no_check,
                                                  within: checksum_scope)
           end
-        elsif old_hash == :no_check && new_hash != :no_check
+        elsif old_hash == :no_check
           if new_hash.is_a?(String) && (!arch_specific_version_bump?(new_version) || checksum_scope)
             contents = replace_cask_stanza_value(contents, :sha256, :no_check, new_hash, within: checksum_scope)
           end
@@ -70,15 +70,10 @@ module Homebrew
               (!cask.on_system_blocks_exist? || checksum_scope || arch_specific_version_bump?(new_version))
           contents = replace_cask_stanza_value(contents, :sha256, old_hash.to_s, new_hash.to_s,
                                                within: checksum_scope)
-        elsif old_hash != :no_check
+        else
           opoo "Multiple checksum replacements required; ignoring specified `--sha256` argument." if new_hash
-          languages = if cask.languages.empty?
-            [nil]
-          else
-            cask.languages
-          end
-          languages.each do |language|
-            new_cask        = Cask::CaskLoader.from_content(contents)
+          (cask.languages.presence || [nil]).each do |language|
+            new_cask = Cask::CaskLoader.from_content(contents)
             next unless new_cask.url
 
             new_cask.config = if language.blank?

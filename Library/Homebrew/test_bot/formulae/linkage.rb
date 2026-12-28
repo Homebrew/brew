@@ -33,15 +33,11 @@ module Homebrew
         test "brew", "install", "--formula", "--only-dependencies", "--include-test", formula_name
 
         if formula.test_defined?
-          env = {}
-          env["HOMEBREW_GIT_PATH"] = nil if deps.any? do |d|
-            d.name == "git" && (!d.build? || d.test?)
-          end
-
           # Intentionally not passing --retry here to avoid papering over
           # flaky tests when a formula isn't being pulled in as a dependent.
           test(
-            "brew", "test", "--verbose", named_args: formula_name, env:, ignore_failures:, report_analytics: true
+            "brew", "test", "--verbose", named_args: formula_name, env: git_dependency_env(deps, testing: true),
+            ignore_failures:, report_analytics: true
           )
           failed_linkage_or_test_messages << "test failed" unless steps.fetch(-1).passed?
         end

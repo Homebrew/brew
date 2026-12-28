@@ -524,7 +524,9 @@ RSpec.describe Homebrew::Vulns::History do
         expect(Formulary).to receive(:from_contents).exactly(6).times.and_call_original
         reused = reconciled_platforms(reuse: true)
 
-        expect([full, reused]).to eq Array.new(2) { [:range, [{ introduced: "1.0" }, { fixed: "3.0" }], []] }
+        expect([full, reused]).to eq Array.new(2) {
+          [:range, [{ introduced: "1.0" }, { fixed: "3.0" }], []]
+        }
       end
 
       it "reloads the dependent old revision without rereading its source", :aggregate_failures do
@@ -555,7 +557,9 @@ RSpec.describe Homebrew::Vulns::History do
         expect(Formulary).to receive(:from_contents).exactly(6).times.and_call_original
         reused = reconciled_platforms(reuse: true)
 
-        expect([full, reused]).to eq Array.new(2) { [:range, [{ introduced: "1.0" }, { fixed: "3.0" }], []] }
+        expect([full, reused]).to eq Array.new(2) {
+          [:range, [{ introduced: "1.0" }, { fixed: "3.0" }], []]
+        }
       end
 
       it "retains the old macOS resource while reusing only the independent revision", :aggregate_failures do

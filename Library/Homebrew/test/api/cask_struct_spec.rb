@@ -66,7 +66,9 @@ RSpec.describe Homebrew::API::CaskStruct do
     end
 
     it "returns true when the corresponding _present field is set" do
-      present_fields = Homebrew::API::CaskStruct::PREDICATES.to_h { |predicate| [:"#{predicate}_present", true] }
+      present_fields = Homebrew::API::CaskStruct::PREDICATES.to_h do |predicate|
+        [:"#{predicate}_present", true]
+      end
 
       struct = described_class.new(
         sha256:               "abc123",
@@ -76,7 +78,8 @@ RSpec.describe Homebrew::API::CaskStruct do
       )
 
       Homebrew::API::CaskStruct::PREDICATES.each do |predicate|
-        expect(struct.public_send(:"#{predicate}?")).to be(true), "expected #{predicate}? to be true"
+        expect(struct.public_send(:"#{predicate}?")).to be(true),
+                                                        "expected #{predicate}? to be true"
       end
     end
   end

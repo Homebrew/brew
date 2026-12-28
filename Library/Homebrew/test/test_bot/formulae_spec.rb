@@ -158,24 +158,25 @@ RSpec.describe Homebrew::TestBot::Formulae do
   end
 
   describe "#dependency_name_match?" do
-    let(:formulae) do
-      tmpdir = mktmpdir.to_s
-      output_paths = {
-        bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-        linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-        skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-      }
-      described_class.new(
-        tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
-        output_paths:
-      )
-    end
-
     it "requires exact matches when either name is tap-qualified", :aggregate_failures do
-      expect(formulae.dependency_name_match?(Dependency.new("foo"), "foo")).to be(true)
-      expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "homebrew/core/foo")).to be(true)
-      expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "foo")).to be(false)
-      expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "user/tap/foo")).to be(false)
+      Dir.mktmpdir do |tmpdir|
+        output_paths = {
+          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+        }
+        formulae = described_class.new(
+          tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
+          output_paths:
+        )
+
+        expect(formulae.dependency_name_match?(Dependency.new("foo"), "foo")).to be(true)
+        expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "homebrew/core/foo"))
+          .to be(true)
+        expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "foo")).to be(false)
+        expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "user/tap/foo"))
+          .to be(false)
+      end
     end
   end
 
@@ -721,19 +722,20 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "returns false (not nil) when tap is nil" do
       # Regression test: without `!!`, tap&.core_tap? returns nil when tap is nil,
       # and `nil && ...` evaluates to nil, violating the T::Boolean return type.
-      tmpdir = mktmpdir.to_s
-      output_paths = {
-        bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-        linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-        skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-      }
-      formulae = described_class.new(
-        tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
-        output_paths:
-      )
+      Dir.mktmpdir do |tmpdir|
+        output_paths = {
+          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+        }
+        formulae = described_class.new(
+          tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
+          output_paths:
+        )
 
-      result = formulae.testing_portable_ruby?
-      expect(result).to be(false)
+        result = formulae.testing_portable_ruby?
+        expect(result).to be(false)
+      end
     end
   end
 
@@ -764,26 +766,24 @@ RSpec.describe Homebrew::TestBot::Formulae do
   end
 
   describe "#verify_local_bottles" do
-    let(:formulae) do
+    it "returns false (not nil) when testing portable ruby" do
       # Regression test: the early return for portable ruby must be `return false`,
       # not bare `return` (which returns nil), to satisfy the T::Boolean return type.
-      tmpdir = mktmpdir.to_s
-      output_paths = {
-        bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-        linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-        skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-      }
-      described_class.new(
-        tap: CoreTap.instance, git: "git", dry_run: true, fail_fast: false, verbose: false,
-        output_paths:
-      )
-    end
+      Dir.mktmpdir do |tmpdir|
+        output_paths = {
+          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+        }
+        formulae = described_class.new(
+          tap: CoreTap.instance, git: "git", dry_run: true, fail_fast: false, verbose: false,
+          output_paths:
+        )
+        formulae.testing_formulae = ["portable-ruby"]
 
-    it "returns false (not nil) when testing portable ruby" do
-      formulae.testing_formulae = ["portable-ruby"]
-
-      result = formulae.verify_local_bottles
-      expect(result).to be(false)
+        result = formulae.verify_local_bottles
+        expect(result).to be(false)
+      end
     end
   end
 

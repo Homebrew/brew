@@ -60,17 +60,8 @@ module Homebrew
 
         check_pull_requests(formula, tap_remote_repo, state: "open") unless args.write_only?
 
-        all_formulae = []
-        if args.bump_synced.present?
-          Array(args.bump_synced).each do |formula_name|
-            all_formulae << formula_name
-          end
-        else
-          all_formulae << args.named.first.to_s
-        end
-
-        return if all_formulae.empty?
-
+        bump_synced = args.bump_synced
+        all_formulae = bump_synced.presence || [args.named.first.to_s]
         added_release_info = Set.new
         patch_inclusion = GitHub::PatchInclusion.new
 
@@ -85,7 +76,7 @@ module Homebrew
           commit_formula = Formula[commit.formula_name]
           # For each formula, run `brew audit` to check for any issues.
           next unless run_audit(commit_formula, commit.additional_files, undo:,
-                                skip_synced_versions: args.bump_synced.present?)
+                                skip_synced_versions: bump_synced.present?)
 
           odie "`brew audit` failed for #{commit.formula_name}!"
         end
@@ -93,12 +84,12 @@ module Homebrew
         restore_on_audit_failure = false
         new_formula_version = commits.fetch(0).new_version
 
-        pr_title = if args.bump_synced.nil?
+        pr_title = if bump_synced.nil?
           "#{formula.name} #{new_formula_version}"
         else
           maximum_characters_in_title = 72
           max = maximum_characters_in_title - new_formula_version.to_s.length - 1
-          synced_formulae = Formatter.truncate(Array(args.bump_synced).join(" "), max:)
+          synced_formulae = Formatter.truncate(bump_synced.join(" "), max:)
           "#{synced_formulae} #{new_formula_version}"
         end
 

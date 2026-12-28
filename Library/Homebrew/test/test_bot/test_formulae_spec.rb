@@ -77,18 +77,14 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
   end
 
   describe "#downloads_using_homebrew_curl?" do
-    context "with Homebrew curl" do
-      let(:f) do
-        formula("headcurl") do
-          T.bind(self, T.class_of(Formula))
-          url "headcurl-1.0"
-          head "https://brew.sh/headcurl.tar.gz", using: :homebrew_curl
-        end
+    it "detects a head spec that downloads with Homebrew curl" do
+      f = formula("headcurl") do
+        T.bind(self, T.class_of(Formula))
+        url "headcurl-1.0"
+        head "https://brew.sh/headcurl.tar.gz", using: :homebrew_curl
       end
 
-      it "detects a head spec that downloads" do
-        expect(test_formulae.downloads_using_homebrew_curl?(f)).to be(true)
-      end
+      expect(test_formulae.downloads_using_homebrew_curl?(f)).to be(true)
     end
 
     it "ignores a missing head spec" do
@@ -99,16 +95,14 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
   end
 
   describe "#cleanup_package_manager_caches" do
-    before do
+    it "removes caches that do not verify their contents but keeps content-addressed ones" do
       read_only = HOMEBREW_CACHE/"go_mod_cache/read-only"
       read_only.mkpath
       read_only.chmod(0555)
-    end
-
-    it "removes caches that do not verify their contents but keeps content-addressed ones" do
       (HOMEBREW_CACHE/"npm_cache").mkpath
 
-      with_env(HOMEBREW_GITHUB_ACTIONS: "1") { test_formulae.cleanup_package_manager_caches }
+      ENV["HOMEBREW_GITHUB_ACTIONS"] = "1"
+      test_formulae.cleanup_package_manager_caches
 
       expect([HOMEBREW_CACHE/"go_mod_cache", HOMEBREW_CACHE/"npm_cache"]).to match([not_to_exist, exist])
     end

@@ -164,20 +164,16 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
       allow(Tap).to receive(:fetch).with(tap_name).and_return(tap)
     end
 
-    def expect_extract_and_install
+    it "extracts into a new tap when needed", :aggregate_failures do
+      expect(SystemCommand).to receive(:safe_system)
+        .with(HOMEBREW_BREW_FILE, args: ["tap-new", "--no-git", tap_name])
+        .ordered
       expect(SystemCommand).to receive(:safe_system)
         .with(HOMEBREW_BREW_FILE, args: ["extract", formula, tap_name, "--version=#{version}"])
         .ordered
       expect(SystemCommand).to receive(:safe_system)
         .with(HOMEBREW_BREW_FILE, args: ["install", "#{tap_name}/#{versioned_name}"])
         .ordered
-    end
-
-    it "extracts into a new tap when needed", :aggregate_failures do
-      expect(SystemCommand).to receive(:safe_system)
-        .with(HOMEBREW_BREW_FILE, args: ["tap-new", "--no-git", tap_name])
-        .ordered
-      expect_extract_and_install
 
       version_install.run
     end
@@ -186,7 +182,12 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
       let(:tap_installed) { true }
 
       it "skips tap creation", :aggregate_failures do
-        expect_extract_and_install
+        expect(SystemCommand).to receive(:safe_system)
+          .with(HOMEBREW_BREW_FILE, args: ["extract", formula, tap_name, "--version=#{version}"])
+          .ordered
+        expect(SystemCommand).to receive(:safe_system)
+          .with(HOMEBREW_BREW_FILE, args: ["install", "#{tap_name}/#{versioned_name}"])
+          .ordered
 
         version_install.run
       end

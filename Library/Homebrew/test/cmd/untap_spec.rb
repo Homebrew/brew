@@ -263,8 +263,6 @@ RSpec.describe Homebrew::Cmd::Untap do
 
     let(:cmd) { described_class.new(["homebrew/foo", "homebrew/bar"]) }
 
-    let(:preview) { %r{Would untap homebrew/foo after uninstalling the following formulae.*testball}m }
-
     before do
       allow(cmd.args.named).to receive(:to_installed_taps).and_return([occupied_tap, empty_tap])
 
@@ -273,16 +271,19 @@ RSpec.describe Homebrew::Cmd::Untap do
       allow(cmd).to receive(:installed_formulae_for).with(tap: empty_tap).and_return({})
       allow(cmd).to receive(:installed_casks_for).with(tap: occupied_tap).and_return([])
       allow(cmd).to receive(:installed_casks_for).with(tap: empty_tap).and_return([])
-
-      allow(Homebrew::Ask).to receive(:confirm?).with(action: "changes").and_raise(SystemExit)
     end
 
     it "continues untapping remaining taps when uninstallation is declined", :aggregate_failures do
       expect(occupied_tap).not_to receive(:uninstall)
+      allow(Homebrew::Ask).to receive(:confirm?).with(action: "changes").and_raise(SystemExit)
       expect(empty_tap).to receive(:uninstall).with(manual: true)
-      expect { cmd.run }.to output(/Refusing to untap.*following installed formulae:/m).to_stderr
-                                                                                       .and output(preview).to_stdout
+
+      expect { cmd.run }
+        .to output(/Refusing to untap.*following installed formulae:/m).to_stderr
+        .and output(%r{Would untap homebrew/foo after uninstalling the following formulae.*testball}m).to_stdout
       expect(Homebrew).to have_failed
+    ensure
+      Homebrew.failed = false
     end
   end
 
@@ -438,33 +439,27 @@ RSpec.describe Homebrew::Cmd::Untap do
           .to eq([currently_installed_formula.full_name])
       end
 
-      context "with invalid specs" do
-        let(:path) { Formulary.find_formula_in_tap("invalid-spec", subject) }
+      it "includes installed formulae with invalid specs" do
+        path = Formulary.find_formula_in_tap("invalid-spec", subject)
+        path.dirname.mkpath
+        path.write <<~RUBY
+          class InvalidSpec < Formula
+          end
+        RUBY
+        keg_path = HOMEBREW_CELLAR/"invalid-spec"/"1.2.3"
+        keg_path.mkpath
 
-        before do
-          path.dirname.mkpath
-          path.write <<~RUBY
-            class InvalidSpec < Formula
-            end
-          RUBY
-          keg_path = HOMEBREW_CELLAR/"invalid-spec"/"1.2.3"
-          keg_path.mkpath
-
-          (keg_path/AbstractTab::FILENAME).write <<~JSON
-            {
-              "source": {
-                "tap": "#{subject}"
-              }
+        (keg_path/AbstractTab::FILENAME).write <<~JSON
+          {
+            "source": {
+              "tap": "#{subject}"
             }
-          JSON
-        end
+          }
+        JSON
+        subject.clear_cache
 
-        it "includes installed formulae" do
-          subject.clear_cache
-
-          expect(described_class.new(%w[arg1]).installed_formulae_for(tap: subject).keys)
-            .to contain_exactly(currently_installed_formula.full_name, subject.formula_file_to_name(path))
-        end
+        expect(described_class.new(%w[arg1]).installed_formulae_for(tap: subject).keys)
+          .to contain_exactly(currently_installed_formula.full_name, subject.formula_file_to_name(path))
       end
     end
 

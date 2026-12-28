@@ -453,26 +453,22 @@ RSpec.describe Homebrew::McpServer do
   describe "#run" do
     def sleep_time = 0.001
 
-    context "without arguments before a ping" do
-      before do
-        allow(Open3).to receive(:popen2e).and_yield(StringIO.new, StringIO.new("commands output"), command_waiter)
-        stdin.puts({ jsonrpc:, id:, method: "tools/call", params: { name: "commands" } }.to_json)
-        stdin.puts({ jsonrpc:, id: id + 1, method: "ping" }.to_json)
-      end
+    it "handles a tool call without arguments before a ping" do
+      allow(Open3).to receive(:popen2e)
+        .and_yield(StringIO.new, StringIO.new("commands output"), command_waiter)
+      stdin.puts({ jsonrpc:, id:, method: "tools/call", params: { name: "commands" } }.to_json)
+      stdin.puts({ jsonrpc:, id: id + 1, method: "ping" }.to_json)
+      stdin.rewind
 
-      it "handles a tool call" do
-        stdin.rewind
+      server.run
 
-        server.run
-
-        expect(stdout.string.lines.map { |line| JSON.parse(line) }).to match([
-          a_hash_including(
-            "id"     => id,
-            "result" => a_hash_including("content" => [{ "type" => "text", "text" => "commands output" }]),
-          ),
-          { "jsonrpc" => jsonrpc, "id" => id + 1, "result" => {} },
-        ])
-      end
+      expect(stdout.string.lines.map { |line| JSON.parse(line) }).to match([
+        a_hash_including(
+          "id"     => id,
+          "result" => a_hash_including("content" => [{ "type" => "text", "text" => "commands output" }]),
+        ),
+        { "jsonrpc" => jsonrpc, "id" => id + 1, "result" => {} },
+      ])
     end
 
     it "answers malformed JSON with a parse error and keeps serving" do

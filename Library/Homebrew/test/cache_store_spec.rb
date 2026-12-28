@@ -18,17 +18,16 @@ RSpec.describe CacheStoreDatabase do
       end
     end
 
-    context "when the block breaks" do
-      let(:cache_store) { instance_double(described_class, "cache_store", write_if_dirty!: nil) }
+    it "releases the refcount when the block breaks" do
+      cache_store = instance_double(described_class, "cache_store", write_if_dirty!: nil)
+      allow(described_class).to receive(:new).with(type).and_return(cache_store)
+      expect(cache_store).to receive(:write_if_dirty!).twice
 
-      it "releases the refcount" do
-        allow(described_class).to receive(:new).with(type).and_return(cache_store)
-        expect(cache_store).to receive(:write_if_dirty!).twice
-
-        described_class.use(type) { |_db| break }
-        described_class.use(type) do |_db|
-          # do nothing
-        end
+      described_class.use(type) do |_db|
+        break
+      end
+      described_class.use(type) do |_db|
+        # do nothing
       end
     end
 
@@ -38,10 +37,7 @@ RSpec.describe CacheStoreDatabase do
 
     context "with a write in progress" do
       let(:events) { Queue.new }
-
       let(:finish_write) { Queue.new }
-
-      let(:first_event) { events.pop }
 
       before do
         first_cache_store = instance_double(described_class, "first_cache_store")
@@ -52,9 +48,11 @@ RSpec.describe CacheStoreDatabase do
           events << :write_finished
         end
         allow(described_class).to receive(:new).with(type).and_return(first_cache_store, second_cache_store)
+      end
 
+      it "finishes writing before opening a replacement database" do
         first_use = Thread.new { described_class.use(type) { nil } }
-        first_event
+        first_event = events.pop
         second_use = Thread.new do
           events << :second_use_started
           described_class.use(type) { events << :second_database_opened }
@@ -62,9 +60,7 @@ RSpec.describe CacheStoreDatabase do
         Thread.pass while second_use.status == "run"
         finish_write << true
         [first_use, second_use].each(&:value)
-      end
 
-      it "finishes writing before opening a replacement database" do
         expect([first_event, *Array.new(3) { events.pop }]).to eq([
           :write_started,
           :second_use_started,

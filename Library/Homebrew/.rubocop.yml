@@ -90,7 +90,20 @@ Lint/HeredocMethodCallPosition:
 Lint/UnusedPrivateMethod:
   Enabled: true
 
-# TODO: Restore the upstream ABC size, complexity and method length limits.
+# RuboCop surveyed projects that set each Max explicitly. Their median
+# overrides were 22 lines per method, 28 for ABC size, 10 for cyclomatic
+# complexity and 12 for perceived complexity.
+# https://github.com/rubocop/rubocop/issues/15363
+#
+# TODO: Work towards 20 lines per method, ABC size 30, cyclomatic
+# complexity 10 and perceived complexity 12.
+# Start with the most complex methods. Simplify control flow and remove
+# duplication before lowering each Max. Avoid extracting single-use helpers
+# just to meet a limit.
+# For each metric, track the highest score and the sum of the amounts by
+# which methods exceed the target. Splitting a method can increase the
+# offence count even when both measures improve.
+# Reassess whether perceived complexity catches issues the other checks miss.
 Metrics:
   Enabled: true
   Exclude:
@@ -98,8 +111,10 @@ Metrics:
     - "test/support/fixtures/**/*"
 
 Metrics/AbcSize:
-  Max: 195
+  Max: 170
 
+# Keep blocks at 25 lines, close to the method target despite a median
+# override of 50. The DSL exceptions cover declarations and shared setup.
 Metrics/BlockLength:
   CountAsOne: [array, hash, heredoc]
   AllowedMethods:
@@ -112,27 +127,34 @@ Metrics/BlockLength:
     - shared_examples_for
     - shared_context
 
+# Stay close to the median overrides of 300 lines for classes and 240 for
+# modules. RuboCop counts each reopening separately, so moving methods to
+# another file can hide the size of a class or module. Keep related methods
+# together and split by responsibility.
 Metrics/ClassLength:
+  Max: 300
   CountAsOne: [array, hash, heredoc]
 
 Metrics/CollectionLiteralLength:
   Max: 100
 
 Metrics/CyclomaticComplexity:
-  Max: 75
+  Max: 50
 
 Metrics/MethodLength:
-  Max: 140
+  Max: 100
   CountAsOne: [array, hash, heredoc]
 
 Metrics/ModuleLength:
+  Max: 250
   CountAsOne: [array, hash, heredoc]
 
+# Keep the five-parameter limit as keyword arguments are already excluded.
 Metrics/ParameterLists:
   CountKeywordArgs: false
 
 Metrics/PerceivedComplexity:
-  Max: 80
+  Max: 50
 
 Naming/InclusiveLanguage:
   Enabled: true
@@ -164,8 +186,12 @@ Performance/IoReadlines:
 Performance/OpenStruct:
   Enabled: true
 
+# Allow ten lines so example-specific setup can stay next to its expectation.
+# Keep the defaults of one expectation, five memoised helpers and three
+# levels of nesting to limit how much context a reader has to follow.
 RSpec/ExampleLength:
   Enabled: true
+  Max: 10
   CountAsOne: [array, hash, heredoc]
 
 RSpec/MultipleExpectations:
@@ -219,12 +245,10 @@ Style/Documentation:
     - cask/dsl/metadata.rb
     - cask/dsl/requirements.rb
     - cask/dsl/source.rb
-    - cask/dsl/version/components.rb
+    - cask/dsl/version.rb
     - cask/url.rb
     - dependency.rb
-    - dependency/installation.rb
     - development_tools.rb
-    - development_tools/compilers.rb
     - download_strategy/abstract_download_strategy.rb
     - download_strategy/abstract_file_download_strategy.rb
     - download_strategy/bazaar_download_strategy.rb
@@ -246,9 +270,6 @@ Style/Documentation:
     - extend/ENV/super.rb
     - extend/kernel.rb
     - extend/pathname.rb
-    - extend/pathname/files.rb
-    - extend/pathname/installation.rb
-    - extend/pathname/scripts.rb
     - formula.rb
     - formula_assertions.rb
     - formula_free_port.rb
@@ -276,14 +297,13 @@ Style/Documentation:
     - livecheck/strategy/pypi.rb
     - livecheck/strategy/ruby_gems.rb
     - livecheck/strategy/sourceforge.rb
-    - livecheck/strategy/sparkle/items.rb
+    - livecheck/strategy/sparkle.rb
     - livecheck/strategy/xml.rb
     - livecheck/strategy/xorg.rb
     - livecheck/strategy/yaml.rb
     - os.rb
-    - os/mac/sdks.rb
+    - os/mac.rb
     - resource.rb
-    - resource/staging.rb
     - service/command.rb
     - service/environment.rb
     - service/lifecycle.rb
@@ -295,11 +315,9 @@ Style/Documentation:
     - utils/output.rb
     - utils/output/errors.rb
     - utils/path.rb
-    - utils/path/packages.rb
     - utils/shebang.rb
     - utils/string_inreplace_extension.rb
     - version.rb
-    - version/components.rb
     - tap.rb
 
 Style/OneClassPerFile:

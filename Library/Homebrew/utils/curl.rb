@@ -43,11 +43,15 @@ module Utils
     # that the receiving of data failed.
     CURL_RECV_ERROR_EXIT_CODE = 56
 
+    CURL_RETRYABLE_EXIT_CODES = T.let([
+      CURL_GOT_NOTHING_EXIT_CODE,
+      CURL_RECV_ERROR_EXIT_CODE,
+    ].freeze, T::Array[Integer])
+
     # Failures that can occur after the request has been sent.
     CURL_REQUEST_SENT_EXIT_CODES = T.let([
       CURL_OPERATION_TIMEOUT_EXIT_CODE,
-      CURL_GOT_NOTHING_EXIT_CODE,
-      CURL_RECV_ERROR_EXIT_CODE,
+      *CURL_RETRYABLE_EXIT_CODES,
     ].freeze, T::Array[Integer])
 
     # This regex is used to extract the part of an ETag within quotation marks,
@@ -75,7 +79,7 @@ module Utils
                      :CURL_RECV_ERROR_EXIT_CODE,
                      :CURL_OPERATION_TIMEOUT_EXIT_CODE,
                      :CURL_GOT_NOTHING_EXIT_CODE,
-                     :CURL_REQUEST_SENT_EXIT_CODES,
+                     :CURL_RETRYABLE_EXIT_CODES, :CURL_REQUEST_SENT_EXIT_CODES,
                      :ETAG_VALUE_REGEX, :HTTP_RESPONSE_BODY_SEPARATOR,
                      :HTTP_STATUS_LINE_REGEX,
                      :HTTPS_REDIRECT_CURL_ARGS, :PROGRESS_BAR_REGEX

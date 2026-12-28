@@ -106,14 +106,19 @@ module Homebrew
         # A renamed cask can be installed under another token.
         installed_token = installed_caskfile ? Cask::CaskLoader.token_from_path(installed_caskfile) : token
         installed_tap = Cask::Cask.new(installed_token).tab.tap
-        if requested_tap && installed_tap && installed_tap != requested_tap
-          raise Cask::TapCaskUnavailableError.new(requested_tap, token)
-        end
+        check_cask_tap(requested_tap, token, installed_tap) if requested_tap
 
         cask_version = Cask::Caskroom.cask_installed_version(installed_token)
         Cask::Cask.new(installed_token, tap: installed_tap || requested_tap, config:) do
           version cask_version if cask_version
         end
+      end
+
+      sig { params(requested_tap: Tap, token: String, installed_tap: T.nilable(Tap)).void }
+      def check_cask_tap(requested_tap, token, installed_tap)
+        return if !installed_tap || installed_tap == requested_tap
+
+        raise Cask::TapCaskUnavailableError.new(requested_tap, token)
       end
 
       sig { params(name: String).returns(Formula) }

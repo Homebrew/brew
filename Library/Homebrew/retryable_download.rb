@@ -58,6 +58,7 @@ module Homebrew
     }
     def fetch(verify_download_integrity: true, timeout: nil, quiet: false)
       @try += 1
+      output = Utils::Output.progress_stream unless quiet
 
       downloadable.downloading!
 
@@ -73,9 +74,9 @@ module Homebrew
 
       return download unless download.file?
 
-      unless quiet
-        puts "Downloaded to: #{download}" unless already_downloaded
-        puts "SHA-256: #{Downloadable.verification_cache.sha256(download)}"
+      if output
+        output.puts "Downloaded to: #{download}" unless already_downloaded
+        output.puts "SHA-256: #{Downloadable.verification_cache.sha256(download)}"
       end
 
       json_download = downloadable.is_a?(API::JSONDownload)
@@ -89,10 +90,10 @@ module Homebrew
       raise if tries_remaining.zero?
 
       Utils.exponential_backoff_sleep(@try) do |wait|
-        next if quiet
+        next unless output
 
         what = Utils.pluralize("try", tries_remaining)
-        ohai "Retrying download in #{wait}s... (#{tries_remaining} #{what} left)"
+        output.puts ohai_title("Retrying download in #{wait}s... (#{tries_remaining} #{what} left)")
       end
 
       # Preserve the partial `.incomplete` file on network errors so the next

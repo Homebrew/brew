@@ -27,25 +27,22 @@ RSpec.describe Homebrew::DevCmd::Ruby do
     }
 
     expect { brew_sh "ruby", "--", "-e", ruby, env }
-      .to be_a_success.and not_to_output.to_stdout.and not_to_output.to_stderr
+      .to be_a_success
+      .and not_to_output.to_stdout
+      .and not_to_output.to_stderr
   end
 
   # Keep the richer expression path in-process as `brew ruby` subprocesses are slow.
-  context "with an inline expression" do
-    sig { returns(T::Array[T.any(String, Pathname)]) }
-    let(:args) do
-      [
-        *HOMEBREW_RUBY_EXEC_ARGS,
-        "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
-        "-rglobal", "-rbrew_irb_helpers",
-        "-e puts 'testball'.f.path"
-      ]
-    end
+  it "passes Homebrew libraries and code to Ruby" do
+    cmd = described_class.new(["-e", "puts 'testball'.f.path"])
 
-    it "passes Homebrew libraries and code to Ruby" do
-      cmd = described_class.new(["-e", "puts 'testball'.f.path"])
-      expect(cmd).to receive(:exec).with(*args)
-      cmd.run
-    end
+    expect(cmd).to receive(:exec).with(
+      *HOMEBREW_RUBY_EXEC_ARGS,
+      "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
+      "-rglobal", "-rbrew_irb_helpers",
+      "-e puts 'testball'.f.path"
+    )
+
+    cmd.run
   end
 end

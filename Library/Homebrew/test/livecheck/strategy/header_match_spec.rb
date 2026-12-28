@@ -132,35 +132,31 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
     end
 
     it "accepts a block returning a version from all headers using a regex" do
-      versions = header_match.versions_from_content([headers[:location]], regexes[:latest]) do |all_headers, regex|
-        location = all_headers[0]&.[]("location")
-        location ? location[regex, 1] : nil
-      end
-
-      expect(versions).to eq(matches[:location])
+      expect(
+        header_match.versions_from_content([headers[:location]], regexes[:latest]) do |all_headers, regex|
+          location = all_headers[0]&.[]("location")
+          location ? location[regex, 1] : nil
+        end,
+      ).to eq(matches[:location])
     end
 
-    context "with a block returning an array of version strings" do
-      let(:versions) do
-        # Returning an array of strings from block.
-        #
-        # NOTE: Strategies runs `#compact` on an array from a block, so nil values
-        #       are filtered out without needing to use `#compact` in the block.
+    it "accepts a block returning an array of version strings" do
+      # Returning an array of strings from block.
+      #
+      # NOTE: Strategies runs `#compact` on an array from a block, so nil values
+      #       are filtered out without needing to use `#compact` in the block.
+      expect(
         header_match.versions_from_content(
           [headers[:content_disposition_and_location]],
           regexes[:loose],
         ) do |headers, regex|
           headers.transform_values { |header| header[regex, 1] }.values
-        end
-      end
-
-      it "accepts the array" do
-        expect(versions).to eq(matches[:content_disposition_and_location])
-      end
+        end,
+      ).to eq(matches[:content_disposition_and_location])
     end
 
-    context "with a block returning versions from all headers" do
-      let(:matched_versions) do
+    it "accepts a block returning an array of versions from all headers" do
+      expect(
         header_match.versions_from_content(
           [headers[:content_disposition_and_location]],
           regexes[:loose],
@@ -168,12 +164,8 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
           all_headers.map do |headers|
             headers.transform_values { |header| header[regex, 1] }.values
           end.flatten
-        end
-      end
-
-      it "accepts the array" do
-        expect(matched_versions).to eq(matches[:content_disposition_and_location])
-      end
+        end,
+      ).to eq(matches[:content_disposition_and_location])
     end
 
     it "allows a nil return from a block" do
@@ -206,11 +198,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
   end
 
   describe "::find_versions" do
-    subject(:content) do
+    let(:content) do
       require "json"
       JSON.generate([headers[:location]])
     end
-
     let(:match_data) do
       base = {
         matches: matches[:location].to_h { |v| [v, Version.new(v)] },
@@ -236,10 +227,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
         .to eq(match_data[:cached])
     end
 
-    context "with a strategy block" do
-      let(:matched_versions) do
-        # This `strategy` block is unnecessary but it's intended to test using a
-        # regex in a `strategy` block.
+    it "finds versions in provided content with a strategy block" do
+      # This `strategy` block is unnecessary but it's intended to test using a
+      # regex in a `strategy` block.
+      expect(
         header_match.find_versions(
           url:     http_url,
           regex:   regexes[:latest],
@@ -249,12 +240,8 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
           next if match.blank?
 
           match[1]
-        end
-      end
-
-      it "finds versions in provided content" do
-        expect(matched_versions).to eq(match_data[:cached].merge({ regex: regexes[:latest] }))
-      end
+        end,
+      ).to eq(match_data[:cached].merge({ regex: regexes[:latest] }))
     end
 
     it "returns default match_data when url is blank" do

@@ -62,8 +62,6 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
       (tap.cask_dir/"new.rb").write("# new")
       write_test_file(tap.path/"Formula/new.rb", "# formula")
       commit_tap(tap, "Change both packages")
-
-      github_event(tap, "pull_request", "refs/pull/1/merge")
     end
 
     after do
@@ -71,6 +69,8 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     end
 
     it "reports changed formulae and casks with separate lists for additions and deletions", :aggregate_failures do
+      github_event(tap, "pull_request", "refs/pull/1/merge")
+
       mktmpdir.cd do
         expect { expect(Homebrew::TestBot::TestRunner.run!(tap, git: "git", args:)).to be(true) }
           .to output(%r{deleted_casks +thirdparty/mixed/removed}).to_stdout

@@ -191,20 +191,16 @@ RSpec.describe Keg do
       keg.relocate_dynamic_linkage(relocation)
     end
 
-    context "when relocating a later file fails" do
-      before do
-        failed_file = MachOPathname.wrap(keg_path/"bin/failed")
-        allow(Utils::Path).to receive(:ensure_writable).with(failed_file.to_path).and_yield
-        allow(failed_file).to receive_messages(dylib?: true, dylib_id: "#{HOMEBREW_PREFIX}/lib/foo")
-        allow(keg).to receive(:mach_o_files).and_return([file, failed_file])
-        allow(keg).to receive(:change_dylib_id).with(anything, failed_file, write: false)
-                                               .and_raise(MachO::HeaderPadError.new(failed_file.to_s))
-      end
+    it "codesigns saved files when relocating a later file fails", :aggregate_failures do
+      failed_file = MachOPathname.wrap(keg_path/"bin/failed")
+      allow(Utils::Path).to receive(:ensure_writable).with(failed_file.to_path).and_yield
+      allow(failed_file).to receive_messages(dylib?: true, dylib_id: "#{HOMEBREW_PREFIX}/lib/foo")
+      allow(keg).to receive(:mach_o_files).and_return([file, failed_file])
+      allow(keg).to receive(:change_dylib_id).with(anything, failed_file, write: false)
+                                             .and_raise(MachO::HeaderPadError.new(failed_file.to_s))
 
-      it "codesigns saved files", :aggregate_failures do
-        expect(keg).to receive(:codesign_patched_binaries).with([keg_path/"bin/test"])
-        expect { keg.relocate_dynamic_linkage(relocation) }.to raise_error(MachO::HeaderPadError)
-      end
+      expect(keg).to receive(:codesign_patched_binaries).with([keg_path/"bin/test"])
+      expect { keg.relocate_dynamic_linkage(relocation) }.to raise_error(MachO::HeaderPadError)
     end
 
     it "relocates only recorded linkage files without walking the keg", :aggregate_failures do
@@ -239,20 +235,16 @@ RSpec.describe Keg do
       keg.fix_dynamic_linkage
     end
 
-    context "when fixing a later file fails" do
-      before do
-        failed_file = MachOPathname.wrap(keg_path/"bin/failed")
-        allow(Utils::Path).to receive(:ensure_writable).with(failed_file.to_path).and_yield
-        allow(failed_file).to receive_messages(dylib?: true, dylib_id: "@rpath/foo")
-        allow(keg).to receive(:mach_o_files).and_return([file, failed_file])
-        allow(keg).to receive(:change_dylib_id).with(anything, failed_file, write: false)
-                                               .and_raise(MachO::HeaderPadError.new(failed_file.to_s))
-      end
+    it "codesigns saved files when fixing a later file fails", :aggregate_failures do
+      failed_file = MachOPathname.wrap(keg_path/"bin/failed")
+      allow(Utils::Path).to receive(:ensure_writable).with(failed_file.to_path).and_yield
+      allow(failed_file).to receive_messages(dylib?: true, dylib_id: "@rpath/foo")
+      allow(keg).to receive(:mach_o_files).and_return([file, failed_file])
+      allow(keg).to receive(:change_dylib_id).with(anything, failed_file, write: false)
+                                             .and_raise(MachO::HeaderPadError.new(failed_file.to_s))
 
-      it "codesigns saved files", :aggregate_failures do
-        expect(keg).to receive(:codesign_patched_binaries).with([file])
-        expect { keg.fix_dynamic_linkage }.to raise_error(MachO::HeaderPadError)
-      end
+      expect(keg).to receive(:codesign_patched_binaries).with([file])
+      expect { keg.fix_dynamic_linkage }.to raise_error(MachO::HeaderPadError)
     end
   end
 

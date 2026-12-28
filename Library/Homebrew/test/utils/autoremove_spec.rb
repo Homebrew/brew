@@ -37,7 +37,7 @@ RSpec.describe Utils::Autoremove do
 
     def formulae = [formula_with_deps, first_formula_dep, second_formula_dep, formula_is_build_dep]
 
-    let(:tab_from_keg) { instance_double(Tab) }
+    let(:tab_from_keg) { Tab.empty }
 
     before do
       allow(tab_from_keg).to receive(:runtime_dependencies).and_return(nil)
@@ -149,16 +149,15 @@ RSpec.describe Utils::Autoremove do
     end
 
     context "when a build dependency is in multiple taps" do
-      before do
+      it "matches it by the names it resolves to" do
         allow(tab_from_keg).to receive(:poured_from_bottle).and_return(false)
         allow(formula_with_deps).to receive(:deps).and_return([Dependency.new("old-three", [:build])])
         loader = Formulary::FormulaLoader.new("three", Pathname("three.rb"))
         allow(Formulary).to receive(:factory).with("old-three", { warn: false })
                                              .and_raise(TapFormulaAmbiguityError.new("old-three", [loader]))
-      end
 
-      it "matches it by the names it resolves to" do
-        expect(described_class.formulae_with_no_formula_dependents(formulae)).to eq([formula_with_deps])
+        expect(described_class.formulae_with_no_formula_dependents(formulae))
+          .to eq([formula_with_deps])
       end
     end
   end

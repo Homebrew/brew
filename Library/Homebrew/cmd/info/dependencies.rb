@@ -43,12 +43,7 @@ module Homebrew
           kegs.max_by(&:scheme_and_version)&.scheme_and_version || other.pkg_version
         end.reverse
         with_kegs = ordered.flat_map do |other, kegs|
-          heads, versioned = kegs.partition { |keg| keg.version.head? }
-          ordered_kegs = [
-            *heads.sort_by { |keg| -keg.tab.time.to_i },
-            *versioned.sort_by(&:scheme_and_version).reverse,
-          ]
-          ordered_kegs.each_with_index.map { |keg, index| [other, keg, index.zero?] }
+          ordered_kegs(kegs, newest_first: true).each_with_index.map { |keg, index| [other, keg, index.zero?] }
         end
         with_kegs = with_kegs.select { |_other, keg, newest| newest || keg.linked? } unless verbose
         with_kegs.map do |other, keg, newest|

@@ -87,22 +87,16 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
       expect(described_class.query_batch([])).to eq []
     end
 
-    context "with requests larger than BATCH_SIZE" do
-      let(:curl_request) do
-        receive(:curl_output).twice.and_return(
-          curl_result(stdout: { results: [{ vulns: [{ id: "A" }] }, { vulns: [{ id: "B" }] }] }.to_json),
-          curl_result(stdout: { results: [{ vulns: [{ id: "C" }] }] }.to_json),
-        )
-      end
+    it "splits requests larger than BATCH_SIZE and reassembles results in order", :aggregate_failures do
+      stub_const("#{described_class}::BATCH_SIZE", 2)
+      expect(Utils::Curl).to receive(:curl_output).twice.and_return(
+        curl_result(stdout: { results: [{ vulns: [{ id: "A" }] }, { vulns: [{ id: "B" }] }] }.to_json),
+        curl_result(stdout: { results: [{ vulns: [{ id: "C" }] }] }.to_json),
+      )
 
-      it "splits requests and reassembles results in order", :aggregate_failures do
-        stub_const("#{described_class}::BATCH_SIZE", 2)
-        expect(Utils::Curl).to curl_request
+      results = described_class.query_batch(packages)
 
-        results = described_class.query_batch(packages)
-
-        expect(results.map { |r| r.fetch(0)["id"] }).to eq %w[A B C]
-      end
+      expect(results.map { |r| r.fetch(0)["id"] }).to eq %w[A B C]
     end
 
     it "raises ApiError when the results key is missing" do
@@ -247,11 +241,15 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
     end
 
     it "URL-encodes the id in the request path", :aggregate_failures do
-      expect(Utils::Curl).to receive(:curl_output) do |*args, **|
-        expect(args.fetch(-1)).to eq "https://api.osv.dev/v1/vulns/GO-2024-1%2F2"
+      requested = T.let("", String)
+      expect(Utils::Curl).to receive(:curl_output) do |*args, **_options|
+        requested = args.fetch(-1)
         curl_result(stdout: { id: "GO-2024-1/2" }.to_json)
       end
+
       described_class.vulnerability("GO-2024-1/2")
+
+      expect(requested).to eq "https://api.osv.dev/v1/vulns/GO-2024-1%2F2"
     end
 
     it "raises ApiError when curl reports failure" do

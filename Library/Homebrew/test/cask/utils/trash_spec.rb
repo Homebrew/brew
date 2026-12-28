@@ -34,15 +34,17 @@ RSpec.describe Cask::Utils::Trash do
 
     before do
       ENV["XDG_DATA_HOME"] = xdg_data_home.to_s
-
-      write_test_file(path, "example")
-      allow(Time).to receive(:now).and_return(Time.local(2026, 4, 25, 13, 14, 15))
     end
 
     it "moves files into the XDG trash and writes a trashinfo file", :aggregate_failures do
+      write_test_file(path, "example")
+      allow(Time).to receive(:now).and_return(Time.local(2026, 4, 25, 13, 14, 15))
+
       trashed, untrashable = described_class.freedesktop_trash(path)
+
       expect(path).not_to exist
-      expect([trashed, untrashable]).to eq([[path.to_s], []])
+      expect(trashed).to eq([path.to_s])
+      expect(untrashable).to be_empty
       expect((files_path/"example file.txt").read).to eq("example")
       expect((info_path/"example file.txt.trashinfo").read).to eq(<<~EOS)
         [Trash Info]

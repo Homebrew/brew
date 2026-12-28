@@ -5,14 +5,9 @@ module Homebrew
   class DownloadQueue
     sig { params(heading: String).void }
     def print_heading(heading)
-      if tty
-        oh1 heading, truncate: false
-        $stdout.flush
-      else
-        # Keep the heading off parsed stdout (e.g. `brew info --json | jq`)
-        # and on the same stream as the non-TTY report lines below.
-        $stderr.puts oh1_title(heading, truncate: false)
-      end
+      # Keep the heading on the same stream as the non-TTY report lines below.
+      Utils::Output.progress_stream(tty:).puts oh1_title(heading, truncate: false)
+      $stdout.flush if tty
     end
 
     sig { params(message: String).void }

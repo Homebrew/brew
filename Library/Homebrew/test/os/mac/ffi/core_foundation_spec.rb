@@ -27,46 +27,47 @@ RSpec.describe MacOS::FFI::CoreFoundation, :needs_macos do
   end
 
   describe ".with_release_pool" do
-    sig { returns(T::Array[Fiddle::Pointer]) }
-    subject(:released) { [] }
-
-    sig { returns(T::Array[Fiddle::Pointer]) }
-    let(:pointers) { [Fiddle::Pointer.new(1), Fiddle::Pointer.new(2)] }
-
-    before { allow(described_class).to receive(:release) { |ptr| released << ptr } }
-
     it "returns the result of the block" do
       expect(described_class.with_release_pool { |_pool| "result" }).to eq("result")
     end
 
     it "releases tracked objects in reverse order once the block finishes", :aggregate_failures do
+      released = []
+      allow(described_class).to receive(:release) { |ptr| released << ptr }
+
+      first = Fiddle::Pointer.new(1)
+      second = Fiddle::Pointer.new(2)
       described_class.with_release_pool do |pool|
-        expect(pointers.map { |pointer| pool.track(pointer) }).to eq(pointers)
+        expect(pool.track(first)).to eq(first)
+        expect(pool.track(second)).to eq(second)
         expect(released).to be_empty
       end
-      expect(released).to eq(pointers.reverse)
+
+      expect(released).to eq([second, first])
     end
 
-    context "with a failing release pool block" do
-      sig { returns(NilClass) }
-      subject(:run_pool) do
+    it "releases tracked objects when the block raises", :aggregate_failures do
+      released = []
+      allow(described_class).to receive(:release) { |ptr| released << ptr }
+
+      pointer = Fiddle::Pointer.new(1)
+      expect do
         described_class.with_release_pool do |pool|
           pool.track(pointer)
           raise "release pool test error"
         end
-      end
+      end.to raise_error("release pool test error")
 
-      sig { returns(Fiddle::Pointer) }
-      let(:pointer) { Fiddle::Pointer.new(1) }
-
-      it "releases tracked objects when the block raises", :aggregate_failures do
-        expect { run_pool }.to raise_error("release pool test error")
-        expect(released).to eq([pointer])
-      end
+      expect(released).to eq([pointer])
     end
 
     it "does not track NULL pointers", :aggregate_failures do
-      described_class.with_release_pool { |pool| expect(pool.track(Fiddle::Pointer.new(0)).null?).to be(true) }
+      released = []
+      allow(described_class).to receive(:release) { |ptr| released << ptr }
+
+      described_class.with_release_pool do |pool|
+        expect(pool.track(Fiddle::Pointer.new(0)).null?).to be(true)
+      end
 
       expect(released).to be_empty
     end

@@ -114,14 +114,16 @@ RSpec.describe Homebrew::TestBot do
     end
 
     describe "#untap_untrusted_taps" do
-      sig { returns(Tap) }
-      let!(:current_tap) do
-        instance_double(Tap, name: "current/tap", path: HOMEBREW_TAP_DIRECTORY/"current/homebrew-tap")
-      end
-
       it "does not untap the tap being tested" do
+        current_tap = instance_double(Tap, name: "current/tap", path: HOMEBREW_TAP_DIRECTORY/"current/homebrew-tap")
         other_tap = instance_double(Tap, name: "other/tap")
-        cleanup = described_class.new(tap: current_tap, git: "git", dry_run: true, fail_fast: false, verbose: false)
+        cleanup = described_class.new(
+          tap:       current_tap,
+          git:       "git",
+          dry_run:   true,
+          fail_fast: false,
+          verbose:   false,
+        )
         allow(Homebrew::Trust).to receive(:untrusted_taps).and_return([current_tap, other_tap])
 
         expect(cleanup).to receive(:test).with("brew", "untap", "--force", "other/tap")

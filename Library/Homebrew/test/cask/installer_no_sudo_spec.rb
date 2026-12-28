@@ -76,7 +76,9 @@ RSpec.describe Cask::Installer, :cask do
 
     test_each([Cask::Artifact::PreflightSteps, Cask::Artifact::PostflightSteps]) do |artifact_class|
       it "rejects privileged #{artifact_class.dsl_key} during requirements checks" do
-        steps = Homebrew::InstallSteps::DSL.build { run "/usr/bin/true", sudo: true }
+        steps = Homebrew::InstallSteps::DSL.build do
+          run "/usr/bin/true", sudo: true
+        end
         allow(cask).to receive(:artifacts).and_return(Set[artifact_class.new(cask, steps)])
 
         expect { described_class.new(cask).check_requirements }
@@ -85,27 +87,25 @@ RSpec.describe Cask::Installer, :cask do
     end
 
     it "rejects steps with implicit sudo requirements" do
-      steps = Homebrew::InstallSteps::DSL.build { delete_keychain_certificates "Example" }
+      steps = Homebrew::InstallSteps::DSL.build do
+        delete_keychain_certificates "Example"
+      end
       allow(cask).to receive(:artifacts).and_return(Set[Cask::Artifact::PostflightSteps.new(cask, steps)])
 
       expect { described_class.new(cask).check_requirements }
         .to raise_error(Cask::CaskError, /postflight_steps artifact requires sudo/)
     end
 
-    context "without elevation" do
-      before do
-        steps = Homebrew::InstallSteps::DSL.build do
-          run "/usr/bin/true"
-          set_ownership "/Applications/Example.app"
-          remove "/Applications/Example.app", sudo: :if_needed
-          symlink "/Applications/Example.app", "/tmp/example", sudo: :if_needed
-        end
-        allow(cask).to receive(:artifacts).and_return(Set[Cask::Artifact::PostflightSteps.new(cask, steps)])
+    it "allows install steps that can run without elevation" do
+      steps = Homebrew::InstallSteps::DSL.build do
+        run "/usr/bin/true"
+        set_ownership "/Applications/Example.app"
+        remove "/Applications/Example.app", sudo: :if_needed
+        symlink "/Applications/Example.app", "/tmp/example", sudo: :if_needed
       end
+      allow(cask).to receive(:artifacts).and_return(Set[Cask::Artifact::PostflightSteps.new(cask, steps)])
 
-      it "allows install steps that can run" do
-        expect { described_class.new(cask).check_requirements }.not_to raise_error
-      end
+      expect { described_class.new(cask).check_requirements }.not_to raise_error
     end
 
     test_each([Cask::Artifact::UninstallPreflightSteps, Cask::Artifact::UninstallPostflightSteps]) do |artifact_class|

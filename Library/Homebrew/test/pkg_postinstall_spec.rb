@@ -738,15 +738,13 @@ RSpec.describe "package postinstall", type: :system do
     end
 
     context "when the user is also an administrator" do
-      before do
+      it "retains group write access and removes world write access on reinstall" do
         prefix.chmod(0777)
         (prefix/"bin").chmod(0777)
         (test_root/"Library/Caches/Homebrew").mkpath
         (test_root/"Library/Caches/Homebrew").chmod(0777)
         result(install_groups: "staff admin")
-      end
 
-      it "retains group write access and removes world write access on reinstall" do
         expect([(prefix/"bin").stat.mode & 0777, (test_root/"Library/Caches/Homebrew").stat.mode & 0777])
           .to eq([0775, 0775])
       end

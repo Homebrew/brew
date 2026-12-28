@@ -8,7 +8,10 @@ RSpec.describe Utils::TopologicalHash do
     it "returns a topologically sorted array" do
       a, b, c, d = Array.new(4) { instance_double(Formula) }
       hash = described_class.new
-      hash.merge!({ a => [b, c], b => [c], c => [], d => [] })
+      hash[a] = [b, c]
+      hash[b] = [c]
+      hash[c] = []
+      hash[d] = []
       expect(hash.tsort).to eq [c, b, a, d]
     end
   end
@@ -17,7 +20,10 @@ RSpec.describe Utils::TopologicalHash do
     it "returns an array of arrays" do
       a, b, c, d = Array.new(4) { instance_double(Formula) }
       hash = described_class.new
-      hash.merge!({ a => [b], b => [c, d], c => [b], d => [] })
+      hash[a] = [b]
+      hash[b] = [c, d]
+      hash[c] = [b]
+      hash[d] = []
       expect(hash.strongly_connected_components).to eq [[d], [b, c], [a]]
     end
   end

@@ -3,6 +3,25 @@
 
 module Homebrew
   module Livecheck
+    # Check an explicitly requested strategy against the URL and its available strategies.
+    sig {
+      params(strategy: T.nilable(T::Class[Strategic]), strategies: T::Array[T::Class[Strategic]],
+             requested: T.nilable(Symbol), url_spec: T.nilable(T.any(Symbol, String))).returns(T::Boolean)
+    }
+    def self.strategy_applicable?(strategy, strategies, requested, url_spec:)
+      return true unless requested
+      return false unless strategy
+
+      if url_spec.blank? && strategy.method(:find_versions).parameters.include?([:keyreq, :url])
+        odebug "#{livecheck_strategy_names(strategy)} strategy requires a URL"
+        return false
+      end
+      return true if requested == :page_match || strategies.include?(strategy)
+
+      odebug "#{livecheck_strategy_names(strategy)} strategy does not apply to this URL"
+      false
+    end
+
     # Packages use the first matching URL. Resources can try further URLs after an error.
     sig {
       params(package: T.any(Formula, Cask::Cask, Resource), reference_package: T.nilable(T.any(Formula, Cask::Cask)),
@@ -17,31 +36,26 @@ module Homebrew
       livecheck = package.livecheck
       reference = reference_package&.livecheck
       source = reference_package || package
-      options = reference&.options&.merge(livecheck.options) || livecheck.options.deep_dup
+      options = reference ? reference.options.merge(livecheck.options) : livecheck.options.deep_dup
       url_options = options.url_options.compact
       url_spec = livecheck.url || reference&.url
-      regex = livecheck.regex || reference&.regex
-      livecheck_strategy = livecheck.strategy || reference&.strategy
-      strategy_block = livecheck.strategy_block || reference&.strategy_block
-      parent = package.is_a?(Resource) && livecheck.formula == :parent
-      url_string = livecheck_url_to_string(url_spec, source) if url_spec
-      urls = [url_string] if url_string
-      urls = ["None"] if parent
-      urls ||= checkable_urls(source)
+      regex, strategy_block, livecheck_strategy = matching_options(livecheck, reference)
+      resource = package if package.is_a?(Resource)
+      parent = resource && livecheck.formula == :parent
+      remaining_urls = [livecheck_url_to_string(url_spec, source)] if url_spec
+      remaining_urls = ["None"] if parent
+      remaining_urls ||= checkable_urls(source).dup
       checked_urls = []
       cask = package if package.is_a?(Cask::Cask)
-      url_symbol = url_spec if url_spec.is_a?(Symbol) && url_string
-      strategy_options = {
-        livecheck_strategy:, regex_provided: regex.present?, block_provided: strategy_block.present?
-      }
+      url_symbol = url_spec if url_spec.is_a?(Symbol)
 
-      remaining_urls = urls.dup
       while (original_url = remaining_urls.shift)
         begin
           url = formula_latest ? original_url.gsub(Constants::LATEST_VERSION, formula_latest) : original_url
           next if checked_urls.include?(url)
 
-          strategies = Strategy.from_url(url, **strategy_options)
+          strategies = Strategy.from_url(url, livecheck_strategy:, regex_provided: regex.present?,
+                                         block_provided: strategy_block.present?)
           strategy = Strategy.from_symbol(livecheck_strategy) || strategies.first
           next if !strategy && !parent
 
@@ -55,24 +69,16 @@ module Homebrew
             print_strategy_info(original_url:, url:, url_spec:, url_options:, strategies:, strategy:, regex:,
                                 verbose:)
           end
-          if parent && package.is_a?(Resource)
-            owner = package.owner || raise("Resource owner is nil")
+          if parent
+            owner = resource.owner || raise("Resource owner is nil")
 
             formula = owner.is_a?(Formula) ? formula_name(owner, full_name:) : owner.name
             puts "Formula Ref:      #{formula} (parent)" if debug
           end
 
-          if livecheck_strategy.present? && url_spec.blank? &&
-             strategy.method(:find_versions).parameters.include?([:keyreq, :url])
-            odebug "#{strategy_name} strategy requires a URL"
-            next
-          elsif livecheck_strategy && livecheck_strategy != :page_match && strategies.exclude?(strategy)
-            odebug "#{strategy_name} strategy does not apply to this URL"
-            next
-          end
+          next unless strategy_applicable?(strategy, strategies, livecheck_strategy, url_spec:)
 
-          if !source.is_a?(Resource) && options.homebrew_curl.nil? &&
-             %w[PageMatch HeaderMatch].include?(strategy_name) && use_homebrew_curl?(source, url)
+          if options.homebrew_curl.nil? && use_homebrew_curl?(source, url, strategy: strategy_name)
             options.homebrew_curl = true
           end
           puts "Homebrew curl?:   Yes" if debug && options.homebrew_curl
@@ -90,7 +96,7 @@ module Homebrew
             puts messages unless json
             next if remaining_urls.present?
 
-            return status_hash(package, "error", messages, full_name: full_name && !package.is_a?(Resource))
+            return status_hash(package, "error", messages, full_name:)
           end
 
           if debug
@@ -104,19 +110,14 @@ module Homebrew
 
           meta = {}
           registry = {}
-          if package.is_a?(Resource) || (json && verbose)
+          if resource || (json && verbose)
             meta = strategy_metadata(data, strategy_name:, strategies:, original_url:, url:,
                                      url_symbol:, url_options:, formula:)
-            if %w[Crate Pypi].include?(strategy_name)
-              registry = data.slice(:content)
-              registry[:releases] = data[:releases].select { |_, _, match| matches.key?(match) } if data[:releases]
-            elsif strategy_block && data[:content] && %w[Npm RubyGems].include?(strategy_name)
-              registry[:registry_latest] = Strategy::Json.parse_json(data[:content])["version"]
-            end
+            registry = registry_metadata(strategy_name, data, matches, custom_block: !strategy_block.nil?)
           end
           yield matches, meta, registry
         rescue => e
-          raise unless package.is_a?(Resource)
+          raise unless resource
 
           Homebrew.failed = true
           error = report_error(package, e, json:, quiet: quiet && !json, debug:)

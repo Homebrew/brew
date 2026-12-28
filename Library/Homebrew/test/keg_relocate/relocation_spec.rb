@@ -4,8 +4,7 @@
 require "keg_relocate"
 
 RSpec.describe Keg::Relocation do
-  subject(:prefix) { HOMEBREW_PREFIX.to_s }
-
+  let(:prefix) { HOMEBREW_PREFIX.to_s }
   let(:cellar) { HOMEBREW_CELLAR.to_s }
   let(:repository) { HOMEBREW_REPOSITORY.to_s }
   let(:library) { HOMEBREW_LIBRARY.to_s }
@@ -31,34 +30,30 @@ RSpec.describe Keg::Relocation do
     expect(relocation.replacement_pair_for(:library_placeholder)).to eq ["@@HOMEBREW_LIBRARY@@", library]
   end
 
-  describe "#replace_text!" do
-    let(:relocation) { setup_relocation }
+  specify "#replace_text!", :aggregate_failures do
+    relocation = setup_relocation
 
-    it "leaves text without placeholders unchanged" do
-      text = +"foo"
-      relocation.replace_text!(text)
-      expect(text).to eq "foo"
-    end
+    text = +"foo"
+    relocation.replace_text!(text)
+    expect(text).to eq "foo"
 
-    it "replaces the prefix and cellar placeholders" do
-      text = <<~TEXT
-        #{prefix}/foo
-        #{cellar}/foo
-        foo#{prefix}/bar
-        foo#{cellar}/bar
-        @@HOMEBREW_REPOSITORY@@/foo
-        foo@@HOMEBREW_LIBRARY@@/bar
-      TEXT
-      relocation.replace_text!(text)
-      expect(text).to eq <<~REPLACED
-        @@HOMEBREW_PREFIX@@/foo
-        @@HOMEBREW_CELLAR@@/foo
-        foo#{prefix}/bar
-        foo#{cellar}/bar
-        #{repository}/foo
-        foo#{library}/bar
-      REPLACED
-    end
+    text = <<~TEXT
+      #{prefix}/foo
+      #{cellar}/foo
+      foo#{prefix}/bar
+      foo#{cellar}/bar
+      @@HOMEBREW_REPOSITORY@@/foo
+      foo@@HOMEBREW_LIBRARY@@/bar
+    TEXT
+    relocation.replace_text!(text)
+    expect(text).to eq <<~REPLACED
+      @@HOMEBREW_PREFIX@@/foo
+      @@HOMEBREW_CELLAR@@/foo
+      foo#{prefix}/bar
+      foo#{cellar}/bar
+      #{repository}/foo
+      foo#{library}/bar
+    REPLACED
   end
 
   specify "::path_to_regex", :aggregate_failures do

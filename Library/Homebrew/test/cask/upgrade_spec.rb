@@ -209,6 +209,8 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(auto_updates.installed_version).to eq("2.57")
       expect(auto_updates.tab.version).to eq("2.57")
       expect((auto_updates.config.binarydir/"fancy").realpath).to eq((old_cask.staged_path/"bin/fancy").realpath)
+    ensure
+      Homebrew.failed = false
     end
   end
 
@@ -855,19 +857,19 @@ RSpec.describe Cask::Upgrade, :cask do
       described_class.upgrade_casks!(local_caffeine, args:)
     end
 
-    context "when quarantine approval cannot be inherited" do
-      before do
-        identity = Cask::Quarantine::SigningIdentity.new(requirement: 'identifier "sh.brew.local-caffeine"')
-        allow(Cask::Quarantine)
-          .to receive_messages(user_approved?: true, signing_identity: identity, signing_identity_match: true)
-        allow(Cask::Quarantine).to receive(:inherit_user_approval!)
-          .and_raise(Cask::CaskQuarantineReleaseError.new(local_caffeine_path, "Operation not permitted"))
-      end
+    it "continues the upgrade when quarantine approval cannot be inherited" do
+      identity = Cask::Quarantine::SigningIdentity.new(requirement: 'identifier "sh.brew.local-caffeine"')
+      allow(Cask::Quarantine).to receive_messages(
+        user_approved?:         true,
+        signing_identity:       identity,
+        signing_identity_match: true,
+      )
+      allow(Cask::Quarantine).to receive(:inherit_user_approval!)
+        .and_raise(Cask::CaskQuarantineReleaseError.new(local_caffeine_path, "Operation not permitted"))
 
-      it "continues the upgrade" do
-        expect { described_class.upgrade_casks!(local_caffeine, args:) }
-          .to output(/couldn't inherit local-caffeine's quarantine approval so macOS may prompt/).to_stderr
-      end
+      expect do
+        described_class.upgrade_casks!(local_caffeine, args:)
+      end.to output(/couldn't inherit local-caffeine's quarantine approval so macOS may prompt/).to_stderr
     end
 
     it "reports the skipped quarantine release under --verbose when approval is missing" do
@@ -985,24 +987,20 @@ RSpec.describe Cask::Upgrade, :cask do
       described_class.upgrade_casks!(local_caffeine, args:)
     end
 
-    describe ".upgrade_casks!" do
-      before do
-        download_attempts = 0
-        allow_any_instance_of(Cask::Installer).to receive(:download).and_wrap_original do |original, *args, **kwargs|
-          download_attempts += 1
-          raise Cask::CaskError, "download failed" if download_attempts == 1
+    it "reports a cask whose fallback download only succeeds on retry" do
+      download_attempts = 0
+      allow_any_instance_of(Cask::Installer).to receive(:download).and_wrap_original do |original, *args, **kwargs|
+        download_attempts += 1
+        raise Cask::CaskError, "download failed" if download_attempts == 1
 
-          original.call(*args, **kwargs)
-        end
+        original.call(*args, **kwargs)
       end
 
-      it "reports a cask whose fallback download only succeeds on retry" do
-        expect(Utils::Analytics).to receive(:deferred_curl)
-          .with(anything, array_including(a_string_including("cask_install,", 'package="local-caffeine"')))
-          .once
+      expect(Utils::Analytics).to receive(:deferred_curl)
+        .with(anything, array_including(a_string_including("cask_install,", 'package="local-caffeine"')))
+        .once
 
-        described_class.upgrade_casks!(local_caffeine, args:, skip_prefetch: true)
-      end
+      described_class.upgrade_casks!(local_caffeine, args:, skip_prefetch: true)
     end
   end
 
@@ -1108,17 +1106,20 @@ RSpec.describe Cask::Upgrade, :cask do
   context "when an upgrade fails after installing artifacts" do
     before do
       Cask::Installer.new(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))).install
+    end
+
+    it "keeps the old cask receipt", :aggregate_failures do
+      receipt_path = local_caffeine.metadata_main_container_path/AbstractTab::FILENAME
+
+      expect(JSON.parse(receipt_path.read).dig("source", "version")).to eq("1.2.2")
 
       allow_any_instance_of(Cask::Installer).to receive(:finalize_upgrade)
         .and_raise(Cask::CaskError, "finalize failed")
-    end
 
-    let(:receipt_path) { local_caffeine.metadata_main_container_path/AbstractTab::FILENAME }
+      expect do
+        described_class.upgrade_casks!(local_caffeine, args:)
+      end.to output(/local-caffeine: finalize failed/).to_stderr
 
-    it "keeps the old cask receipt", :aggregate_failures do
-      expect(JSON.parse(receipt_path.read).dig("source", "version")).to eq("1.2.2")
-      expect { described_class.upgrade_casks!(local_caffeine, args:) }
-        .to output(/local-caffeine: finalize failed/).to_stderr
       expect(JSON.parse(receipt_path.read).dig("source", "version")).to eq("1.2.2")
     end
   end

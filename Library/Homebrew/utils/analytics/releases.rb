@@ -62,8 +62,7 @@ module Utils
             seen.merge(identities)
           end
           boundaries = data.fetch("releases").select { |row| row.fetch("version").end_with?(".0") }
-          boundaries.sort_by! { |row| Version.new(row.fetch("version")) }
-          boundaries.reverse!
+          boundaries.sort_by! { |row| Version.new(row.fetch("version")) }.reverse!
           data["aggregates"] = boundaries.filter_map do |row|
             version = Version.new(row.fetch("version"))
             kind = version.minor.to_i.zero? ? "major" : "minor"
@@ -78,11 +77,12 @@ module Utils
             end
             next saved if saved
 
+            previous_revision = previous.fetch("revision")
             aggregate = row.slice("version", "revision", "date").merge(
               "kind" => kind, "previous_version" => previous.fetch("version"),
-              "previous_revision" => previous.fetch("revision")
-            ).merge(statistics("#{previous.fetch("revision")}..#{row.fetch("revision")}"))
-            earlier = git("log", "--no-merges", "--format=%aE", previous.fetch("revision"))
+              "previous_revision" => previous_revision
+            ).merge(statistics("#{previous_revision}..#{row.fetch("revision")}"))
+            earlier = git("log", "--no-merges", "--format=%aE", previous_revision)
                       .b
                       .lines(chomp: true)
                       .map { |email| email.unpack1("H*") }

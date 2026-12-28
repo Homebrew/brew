@@ -231,15 +231,11 @@ RSpec.describe InstalledDependents do
     end
 
     context "with two untrusted taps providing the same dependency" do
-      subject(:dependent_formula) { setup_test_keg("bar", "1.0").to_formula }
+      let(:dependent_formula) { setup_test_keg("bar", "1.0").to_formula }
 
-      def first_tap = Tap.fetch("untrusted/first")
+      let(:first_tap) { Tap.fetch("untrusted/first") }
 
-      def second_tap = Tap.fetch("untrusted/second")
-
-      let(:first_keg) { setup_test_keg("dependency-first", "1.0") }
-
-      let(:second_keg) { setup_test_keg("dependency-second", "1.0") }
+      let(:second_tap) { Tap.fetch("untrusted/second") }
 
       before do
         allow(dependent_formula).to receive(:missing_dependencies).and_return([Dependency.new("dependency")])
@@ -251,17 +247,17 @@ RSpec.describe InstalledDependents do
         allow(Formulary).to receive(:loader_for).and_call_original
         allow(Formulary).to receive(:loader_for).with("dependency", any_args)
                                                 .and_raise(TapFormulaAmbiguityError.new("dependency", loaders))
+      end
 
-        first_keg
-
+      specify "ambiguous unqualified untrusted dependencies match all possible kegs" do
+        first_keg = setup_test_keg("dependency-first", "1.0")
+        second_keg = setup_test_keg("dependency-second", "1.0")
         [first_keg, second_keg].zip([first_tap, second_tap]).each do |candidate, tap|
           allow(candidate).to receive_messages(name: "dependency", optlinked?: true)
           allow(candidate).to receive(:to_formula).and_raise(Homebrew::UntrustedTapError)
           alter_tab(candidate) { |tab| tab.tap = tap }
         end
-      end
 
-      specify "ambiguous unqualified untrusted dependencies match all possible kegs" do
         result = described_class.find_some_installed_dependents([first_keg, second_keg],
                                                                 formulae: [dependent_formula])
         expect(result).to eq([[first_keg, second_keg], ["bar"]])
@@ -386,18 +382,13 @@ RSpec.describe InstalledDependents do
       expect(described_class.find_some_installed_dependents([keg])).to eq([[keg], ["bar"]])
     end
 
-    context "with an old tab version" do
-      before do
-        dependent = setup_test_keg("bar", "1.0") do
-          T.bind(self, T.class_of(Formula))
-          depends_on "foo"
-        end
-        unreliable_tab_dependencies dependent, [{ "full_name" => "baz", "version" => "1.0" }]
+    specify "old tab version falls back to formula definitions" do
+      dependent = setup_test_keg("bar", "1.0") do
+        T.bind(self, T.class_of(Formula))
+        depends_on "foo"
       end
-
-      specify "falls back to formula definitions" do
-        expect(described_class.find_some_installed_dependents([keg])).to eq([[keg], ["bar"]])
-      end
+      unreliable_tab_dependencies dependent, [{ "full_name" => "baz", "version" => "1.0" }]
+      expect(described_class.find_some_installed_dependents([keg])).to eq([[keg], ["bar"]])
     end
 
     specify "non-opt-linked" do
@@ -444,37 +435,27 @@ RSpec.describe InstalledDependents do
       c
     end
 
-    context "without dependency does not block uninstall" do
-      before do
-        # Formula definition says bar depends on foo, but the tab only
-        # records baz — foo should not block uninstall because we trust
-        # the tab over the formula definition.
-        stub_formula("baz")
-        dependent = setup_test_keg("bar", "1.0") do
-          T.bind(self, T.class_of(Formula))
-          depends_on "foo"
-        end
-        tab_dependencies dependent, [{ "full_name" => "baz", "version" => "1.0" }]
+    specify "stale tab without dependency does not block uninstall" do
+      # Formula definition says bar depends on foo, but the tab only
+      # records baz — foo should not block uninstall because we trust
+      # the tab over the formula definition.
+      stub_formula("baz")
+      dependent = setup_test_keg("bar", "1.0") do
+        T.bind(self, T.class_of(Formula))
+        depends_on "foo"
       end
-
-      specify "stale tab" do
-        expect(described_class.find_some_installed_dependents([keg])).to be_nil
-      end
+      tab_dependencies dependent, [{ "full_name" => "baz", "version" => "1.0" }]
+      expect(described_class.find_some_installed_dependents([keg])).to be_nil
     end
 
-    context "with a dependency in the tab" do
-      before do
-        # Tab records that bar depends on foo — foo should block uninstall.
-        dependent = setup_test_keg("bar", "1.0") do
-          T.bind(self, T.class_of(Formula))
-          depends_on "foo"
-        end
-        tab_dependencies dependent, [{ "full_name" => "foo", "version" => "1.0" }]
+    specify "tab with dependency blocks uninstall" do
+      # Tab records that bar depends on foo — foo should block uninstall.
+      dependent = setup_test_keg("bar", "1.0") do
+        T.bind(self, T.class_of(Formula))
+        depends_on "foo"
       end
-
-      specify "blocks uninstall" do
-        expect(described_class.find_some_installed_dependents([keg])).to eq([[keg], ["bar"]])
-      end
+      tab_dependencies dependent, [{ "full_name" => "foo", "version" => "1.0" }]
+      expect(described_class.find_some_installed_dependents([keg])).to eq([[keg], ["bar"]])
     end
 
     specify "identify dependent casks" do
@@ -590,21 +571,16 @@ RSpec.describe InstalledDependents do
       expect(described_class.build_dependents_by_name(installed, installed)).to eq("foo" => ["bar"])
     end
 
-    context "for all the formulae that need it" do
-      before do
-        setup_test_keg("baz", "1.0") do
-          T.bind(self, T.class_of(Formula))
-          depends_on "foo" => :build
-        end
+    it "looks up a build dependency once for all the formulae that need it" do
+      setup_test_keg("baz", "1.0") do
+        T.bind(self, T.class_of(Formula))
+        depends_on "foo" => :build
       end
+      formulae = installed
+      allow(Formulary).to receive(:factory).and_call_original
+      expect(Formulary).to receive(:factory).with("foo", warn: false).once.and_call_original
 
-      it "looks up a build dependency once" do
-        formulae = installed
-        allow(Formulary).to receive(:factory).and_call_original
-        expect(Formulary).to receive(:factory).with("foo", warn: false).once.and_call_original
-
-        described_class.build_dependents_by_name(formulae, formulae)
-      end
+      described_class.build_dependents_by_name(formulae, formulae)
     end
 
     it "keeps a build dependency whose tap is untrusted" do
@@ -808,13 +784,12 @@ RSpec.describe InstalledDependents do
   end
 
   describe "::prune_stale_dependencies" do
-    subject(:dependent_keg) do
+    let(:dependent_keg) do
       setup_test_keg("bar", "1.0") do
         T.bind(self, T.class_of(Formula))
         depends_on "baz"
       end
     end
-
     let(:dependent) { Formulary.factory("bar") }
     let(:receipt_dependencies) do
       JSON.parse((dependent_keg/AbstractTab::FILENAME).read).fetch("runtime_dependencies").map { it["full_name"] }
@@ -854,37 +829,27 @@ RSpec.describe InstalledDependents do
       expect(described_class.find_some_installed_dependents([keg])).to be_nil
     end
 
-    context "when one of the dependent's dependencies declares the dependency" do
-      before do
-        setup_test_keg("baz", "1.0") do
-          T.bind(self, T.class_of(Formula))
-          depends_on "foo"
-        end
+    it "skips the dependency tree when one of the dependent's dependencies declares the dependency" do
+      setup_test_keg("baz", "1.0") do
+        T.bind(self, T.class_of(Formula))
+        depends_on "foo"
       end
+      expect(dependent).not_to receive(:recursive_dependencies)
 
-      it "skips the dependency tree" do
-        expect(dependent).not_to receive(:recursive_dependencies)
-
-        described_class.prune_stale_dependencies([dependent, Formulary.factory("baz")])
-      end
+      described_class.prune_stale_dependencies([dependent, Formulary.factory("baz")])
     end
 
-    context "with a receipt listing a dependency by its old name" do
-      before do
-        setup_test_keg("baz", "1.0") do
-          T.bind(self, T.class_of(Formula))
-          depends_on "foo"
-        end
-        allow(Formulary.factory("foo")).to receive(:possible_names).and_return(%w[foo foo-old])
-        (HOMEBREW_PREFIX/"opt/foo-old").make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0")
+    it "keeps a dependency that the receipt lists under the name it had before it was renamed" do
+      setup_test_keg("baz", "1.0") do
+        T.bind(self, T.class_of(Formula))
+        depends_on "foo"
       end
+      allow(Formulary.factory("foo")).to receive(:possible_names).and_return(%w[foo foo-old])
+      (HOMEBREW_PREFIX/"opt/foo-old").make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0")
+      write_receipt(dependent_keg, "baz", "foo-old")
+      described_class.prune_stale_dependencies(Formula.installed)
 
-      it "keeps the renamed dependency" do
-        write_receipt(dependent_keg, "baz", "foo-old")
-        described_class.prune_stale_dependencies(Formula.installed)
-
-        expect(receipt_dependencies).to eq(["baz", "foo-old"])
-      end
+      expect(receipt_dependencies).to eq(["baz", "foo-old"])
     end
 
     it "keeps a dependency that the dependent's keg links to" do
@@ -933,18 +898,14 @@ RSpec.describe InstalledDependents do
       expect(receipt_dependencies).to eq(["baz"])
     end
 
-    context "when another process removes the link during the check" do
-      before do
-        allow(dependent).to receive(:runtime_dependencies) do
-          (HOMEBREW_PREFIX/"opt/foo").unlink
-          []
-        end
-        described_class.prune_stale_dependencies([dependent])
+    it "keeps a dependency whose link another process removes during the check" do
+      allow(dependent).to receive(:runtime_dependencies) do
+        (HOMEBREW_PREFIX/"opt/foo").unlink
+        []
       end
+      described_class.prune_stale_dependencies([dependent])
 
-      it "keeps the dependency" do
-        expect(receipt_dependencies).to eq(["baz", "foo"])
-      end
+      expect(receipt_dependencies).to eq(["baz", "foo"])
     end
 
     it "keeps a dependency that is not installed" do
@@ -954,20 +915,15 @@ RSpec.describe InstalledDependents do
       expect(receipt_dependencies).to eq(["baz", "foo"])
     end
 
-    context "when another installed formula still declares the dependency" do
-      let(:other_keg) do
-        setup_test_keg("qux", "1.0") do
-          T.bind(self, T.class_of(Formula))
-          depends_on "foo"
-        end
+    it "keeps a dependency that another installed formula still declares" do
+      other_keg = setup_test_keg("qux", "1.0") do
+        T.bind(self, T.class_of(Formula))
+        depends_on "foo"
       end
+      write_receipt(other_keg, "foo")
+      described_class.prune_stale_dependencies(Formula.installed)
 
-      it "keeps the dependency" do
-        write_receipt(other_keg, "foo")
-        described_class.prune_stale_dependencies(Formula.installed)
-
-        expect(receipt_dependencies).to eq(["baz", "foo"])
-      end
+      expect(receipt_dependencies).to eq(["baz", "foo"])
     end
 
     it "keeps the receipt of a dependent that is not the latest version" do
@@ -977,19 +933,15 @@ RSpec.describe InstalledDependents do
       expect(receipt_dependencies).to eq(["baz", "foo"])
     end
 
-    context "with a dependency declared through an alias" do
-      before do
-        stub_formula_loader Formulary.factory("baz"), "baz-alias"
-        setup_test_keg("bar", "1.0") do
-          T.bind(self, T.class_of(Formula))
-          depends_on "baz-alias"
-        end
-        described_class.prune_stale_dependencies(Formula.installed)
+    it "keeps the receipt of a dependent that declares a dependency through an alias" do
+      stub_formula_loader Formulary.factory("baz"), "baz-alias"
+      setup_test_keg("bar", "1.0") do
+        T.bind(self, T.class_of(Formula))
+        depends_on "baz-alias"
       end
+      described_class.prune_stale_dependencies(Formula.installed)
 
-      it "keeps the dependent's receipt" do
-        expect(receipt_dependencies).to eq(["baz", "foo"])
-      end
+      expect(receipt_dependencies).to eq(["baz", "foo"])
     end
 
     it "keeps the receipt of a dependent whose dependency tree cannot be loaded" do

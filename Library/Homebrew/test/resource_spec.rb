@@ -273,20 +273,15 @@ RSpec.describe Resource do
       expect { resource.stage(mktmpdir) }.not_to raise_error
     end
 
-    context "without a checksum" do
-      before do
-        ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
-        f = formula(url: "foo-1.0.tar.gz")
-        allow(f).to receive(:tap).and_return(CoreTap.instance)
-        resource.owner = f
-      end
+    it "rejects a cached official formula resource without a checksum" do
+      ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
+      f = formula(url: "foo-1.0.tar.gz")
+      allow(f).to receive(:tap).and_return(CoreTap.instance)
+      resource.owner = f
+      resource.checksum = nil
+      resource.downloader.fetch
 
-      it "rejects a cached official formula resource" do
-        resource.checksum = nil
-        resource.downloader.fetch
-
-        expect { resource.stage(mktmpdir) }.to raise_error(ChecksumMissingError)
-      end
+      expect { resource.stage(mktmpdir) }.to raise_error(ChecksumMissingError)
     end
 
     it "keeps the recorded modification time out of a staged git checkout's status" do
@@ -299,11 +294,10 @@ RSpec.describe Resource do
       expect(exclude).to include(".source_modified_time")
     end
 
-    context "when reusing an existing staging directory" do
-      before { resource.downloader.fetch }
+    it "does not verify the cached download when reusing an existing staging directory" do
+      resource.downloader.fetch
 
-      it "does not verify the cached download" do
-        staging_path = mktmpdir
+      mktmpdir do |staging_path|
         (staging_path/"source").mkpath
         (staging_path/".source_modified_time").write(last_modified.to_i.to_s)
         expect(resource).not_to receive(:verify_download_integrity)
@@ -334,17 +328,14 @@ RSpec.describe Resource do
       expect(resource.owner).to eq(owner)
     end
 
-    context "with patches" do
-      before do
-        resource.patch(:p1) do
-          T.bind(self, Resource::Patch)
-          url "file:///my.patch"
-        end
-        resource.owner = owner
+    it "sets its owner to be the patches' owner" do
+      resource.patch(:p1) do
+        T.bind(self, Resource::Patch)
+        url "file:///my.patch"
       end
-
-      it "sets the resource owner as the patches' owner" do
-        resource.patches.each { |p| expect(p.resource.owner).to eq(owner) }
+      resource.owner = owner
+      resource.patches.each do |p|
+        expect(p.resource.owner).to eq(owner)
       end
     end
   end

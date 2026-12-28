@@ -73,14 +73,12 @@ RSpec.describe Cask::Utils do
   end
 
   describe "::gain_permissions_rmdir" do
-    before do
+    it "changes the permissions of the symlink, not the directory it points to", :aggregate_failures do
       path.mkpath
       (path/"sub").mkpath
       path.chmod(0500)
       FileUtils.ln_s path, link
-    end
 
-    it "changes the permissions of the symlink, not the directory it points to", :aggregate_failures do
       expect { described_class.gain_permissions_rmdir(link, command:) }.to raise_error(Errno::ENOTDIR)
 
       expect(path.stat.mode & 0777).to eq 0500
@@ -152,19 +150,14 @@ RSpec.describe Cask::Utils do
         .to raise_error(Errno::EACCES)
     end
 
-    context "with a trailing slash" do
-      before do
-        link.make_symlink(path.tap(&:mkpath))
-        allow(command).to receive(:run)
-      end
+    it "does not follow a symlink given with a trailing slash", :aggregate_failures do
+      link.make_symlink(path.tap(&:mkpath))
+      allow(command).to receive(:run)
+      expect(command).to receive(:run).with("chmod", hash_including(args: ["-h", "--", "u+rwx", link]))
 
-      it "does not follow a symlink given", :aggregate_failures do
-        expect(command).to receive(:run).with("chmod", hash_including(args: ["-h", "--", "u+rwx", link]))
-
-        expect do
-          described_class.gain_permissions(Pathname("#{link}/"), ["-R"], command) { raise Errno::EACCES, link.to_s }
-        end.to raise_error(Errno::EACCES)
-      end
+      expect do
+        described_class.gain_permissions(Pathname("#{link}/"), ["-R"], command) { raise Errno::EACCES, link.to_s }
+      end.to raise_error(Errno::EACCES)
     end
   end
 end

@@ -312,9 +312,10 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
       end
 
       it "falls back to `mas get` when `mas install` fails", :aggregate_failures do
-        mas = Pathname("mas")
-        expect(Homebrew::Bundle).to receive(:system).with(mas, "install", "123", verbose: false).and_return(false)
-        expect(Homebrew::Bundle).to receive(:system).with(mas, "get", "123", verbose: false).and_return(true)
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "install", "123", verbose: false)
+                                                    .and_return(false)
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "get", "123", verbose: false)
+                                                    .and_return(true)
         expect(described_class.preinstall!("foo", 123)).to be(true)
         expect(described_class.install!("foo", 123)).to be(true)
       end

@@ -218,13 +218,6 @@ RSpec.describe Homebrew::Bundle::VscodeExtension do
         allow(described_class).to receive(:installed_extensions).and_return([])
       end
 
-      let(:entries) do
-        [
-          Homebrew::Bundle::Dsl::Entry.new(:vscode, "example.foo"),
-          Homebrew::Bundle::Dsl::Entry.new(:vscode, "example.bar"),
-        ]
-      end
-
       it "installs extension", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with(Pathname("code"), "--install-extension", "foo", verbose: false).and_return(true)
@@ -233,9 +226,15 @@ RSpec.describe Homebrew::Bundle::VscodeExtension do
       end
 
       it "installs multiple extensions in one native batch", :aggregate_failures do
+        entries = [
+          Homebrew::Bundle::Dsl::Entry.new(:vscode, "example.foo"),
+          Homebrew::Bundle::Dsl::Entry.new(:vscode, "example.bar"),
+        ]
         expect(described_class.batch_installable?("example.foo")).to be(true)
-        flags = ["--install-extension", "example.foo", "--install-extension", "example.bar"]
-        expect(Homebrew::Bundle).to receive(:system).with(Pathname("code"), *flags, verbose: false).and_return(true)
+        expect(Homebrew::Bundle).to receive(:system)
+          .with(Pathname("code"), "--install-extension", "example.foo",
+                "--install-extension", "example.bar", verbose: false)
+          .and_return(true)
 
         expect(described_class.install_batch!(entries, verbose: false)).to be(true)
       end

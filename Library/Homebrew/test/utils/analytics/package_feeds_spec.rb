@@ -124,18 +124,13 @@ RSpec.describe Utils::Analytics::PackageFeeds do
       [added, released, revised]
     end
 
-    it "reports the revised versions and date", :aggregate_failures do
-      revisions
-      updated = feeds.fetch("updated")
-      expect(updated.map { |entry| entry.fetch("versions") }).to eq([["1.2_1"], ["1.2"]])
-      expect(updated.first.fetch("date")).to eq((Time.utc(2026, 1, 1) + (4 * 60)).iso8601)
-    end
-
     it "uses merged changes once and excludes bottles, resources, aliases and renames", :aggregate_failures do
       added, released, revised = revisions
       result = feeds
       expect(result.fetch("new").map { |entry| entry.fetch("commit") }).to eq([added])
       expect(result.fetch("updated").map { |entry| entry.fetch("commit") }).to eq([revised, released])
+      expect(result.fetch("updated").map { |entry| entry.fetch("versions") }).to eq([["1.2_1"], ["1.2"]])
+      expect(result.fetch("updated").first.fetch("date")).to eq((Time.utc(2026, 1, 1) + (4 * 60)).iso8601)
       expect(feeds).to eq(result)
     end
   end
@@ -418,22 +413,19 @@ RSpec.describe Utils::Analytics::PackageFeeds do
       expect(feeds).to include("new" => [include("versions" => ["latest"])], "updated" => [])
     end
 
-    context "with a change in cask directory layout" do
-      before do
-        path = cask
-        historical = repository/"Cask/example.rb"
-        historical.dirname.mkpath
-        FileUtils.mv(path, historical)
-        commit
-        cask(version: "2.0")
-        historical.unlink
-        commit
-      end
+    it "tracks updates from historical to current cask directories" do
+      path = cask
+      historical = repository/"Cask/example.rb"
+      historical.dirname.mkpath
+      FileUtils.mv(path, historical)
+      commit
+      cask(version: "2.0")
+      historical.unlink
+      commit
 
-      it "tracks updates from historical to current directories" do
-        expect(feeds)
-          .to include("new" => [include("versions" => ["1.0"])], "updated" => [include("versions" => ["2.0"])])
-      end
+      expect(feeds).to include(
+        "new" => [include("versions" => ["1.0"])], "updated" => [include("versions" => ["2.0"])],
+      )
     end
   end
 end

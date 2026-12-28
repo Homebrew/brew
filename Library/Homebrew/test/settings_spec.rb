@@ -37,21 +37,15 @@ RSpec.describe Homebrew::Settings do
       expect { described_class.read("foo", repo: HOMEBREW_REPOSITORY/"bar") }.not_to raise_error
     end
 
-    context "with a single git invocation per repository" do
-      let(:command_output) do
-        receive(:popen_read)
-          .with("git", "-C", HOMEBREW_REPOSITORY.to_s, "config", "--null", "--get-regexp", "^homebrew\\.")
-          .once
-          .and_call_original
-      end
+    it "reads all settings with a single git invocation per repository" do
+      setup_setting
+      expect(Utils).to receive(:popen_read)
+        .with("git", "-C", HOMEBREW_REPOSITORY.to_s, "config", "--null", "--get-regexp", "^homebrew\\.")
+        .once
+        .and_call_original
 
-      it "reads all settings" do
-        setup_setting
-        expect(Utils).to command_output
-
-        described_class.read(:foo)
-        described_class.read(:bar)
-      end
+      described_class.read(:foo)
+      described_class.read(:bar)
     end
   end
 

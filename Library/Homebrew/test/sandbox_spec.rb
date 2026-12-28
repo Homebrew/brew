@@ -28,36 +28,26 @@ RSpec.describe Sandbox, :needs_macos do
       end.new
     end
 
-    context "with a writable temporary directory" do
-      before { sandbox.allow_write_system_temp }
-
-      let(:writable_paths) do
-        sandbox.profile
-               .rules
-               .select { |rule| rule.allow && rule.operation == "file-write*" }
-               .map { |rule| [rule.filter&.path, rule.filter&.type] }
-      end
-
-      it "keeps the per-user system temporary directories writable without the download cache" do
-        expect(writable_paths).to contain_exactly(["/private/tmp", :subpath], ["/private/var/tmp", :subpath],
-                                                  ["^/private/var/folders/[^/]+/[^/]+/[C,T]/", :regex],
-                                                  [HOMEBREW_TEMP.to_s, :subpath])
-      end
+    it "keeps the per-user system temporary directories writable without the download cache" do
+      sandbox.allow_write_system_temp
+      expect(sandbox.profile
+        .rules
+        .select { |rule| rule.allow && rule.operation == "file-write*" }
+        .map { |rule| [rule.filter&.path, rule.filter&.type] }).to contain_exactly(
+          ["/private/tmp", :subpath],
+          ["/private/var/tmp", :subpath],
+          ["^/private/var/folders/[^/]+/[^/]+/[C,T]/", :regex],
+          [HOMEBREW_TEMP.to_s, :subpath],
+        )
     end
 
-    context "with network access enabled" do
-      let(:restrictions) do
-        [
-          "(deny mach-lookup)", "(deny lsopen)", "(deny appleevent-send)",
-          "(deny network-outbound (to unix-socket))",
-          '(allow network-outbound (to unix-socket (path-literal "/private/var/run/mDNSResponder")))',
-          '(global-name "com.apple.TrustEvaluationAgent")', '(global-name "com.apple.trustd")'
-        ]
-      end
-
-      it "restricts macOS services even when network access is allowed" do
-        expect(sandbox.seatbelt_profile).to include(*restrictions)
-      end
+    it "restricts macOS services even when network access is allowed" do
+      expect(sandbox.seatbelt_profile).to include(
+        "(deny mach-lookup)", "(deny lsopen)", "(deny appleevent-send)",
+        "(deny network-outbound (to unix-socket))",
+        '(allow network-outbound (to unix-socket (path-literal "/private/var/run/mDNSResponder")))',
+        '(global-name "com.apple.TrustEvaluationAgent")', '(global-name "com.apple.trustd")'
+      )
     end
 
     it "does not allow Keychain or system trust evaluation when network access is denied" do
@@ -695,24 +685,20 @@ RSpec.describe Sandbox, :needs_macos do
       end
     end
 
-    context "with a spurious Python error" do
-      before do
-        ENV["HOMEBREW_VERBOSE"] = "1"
+    it "ignores bogus Python error" do
+      ENV["HOMEBREW_VERBOSE"] = "1"
 
-        with_bogus_error = <<~EOS
-          foo
-          Mar 17 02:55:06 sandboxd[342]: Python(49765) deny file-write-unlink /System/Library/Frameworks/Python.framework/Versions/2.7/lib/python2.7/distutils/errors.pyc
-          bar
-        EOS
-        allow(Utils).to receive(:popen_read).and_call_original
-        allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(with_bogus_error)
-      end
+      with_bogus_error = <<~EOS
+        foo
+        Mar 17 02:55:06 sandboxd[342]: Python(49765) deny file-write-unlink /System/Library/Frameworks/Python.framework/Versions/2.7/lib/python2.7/distutils/errors.pyc
+        bar
+      EOS
+      allow(Utils).to receive(:popen_read).and_call_original
+      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(with_bogus_error)
 
-      it "ignores the error" do
-        expect { sandbox.run "false" }
-          .to raise_error(ErrorDuringExecution)
-          .and output(a_string_matching(/foo/).and(matching(/bar/).and(not_matching(/Python/)))).to_stdout
-      end
+      expect { sandbox.run "false" }
+        .to raise_error(ErrorDuringExecution)
+        .and output(a_string_matching(/foo/).and(matching(/bar/).and(not_matching(/Python/)))).to_stdout
     end
   end
 
@@ -747,23 +733,17 @@ RSpec.describe Sandbox, :needs_macos do
   describe "#allow_write_xcode" do
     let(:home) { mktmpdir }
 
-    let(:developer) { (home/"Library/Developer").mkpath }
-
-    let(:swiftpm) { (home/"Library/Caches/org.swift.swiftpm").mkpath }
-
-    let(:allow_rules) { sandbox.profile.rules.select { |rule| rule.operation == "file-write*" } }
-
     before do
       allow(Dir).to receive(:home).with(ENV.fetch("USER")).and_return(home)
-
-      developer
-
-      swiftpm
-
-      sandbox.allow_write_xcode
     end
 
     it "allows writing to directories used by Xcode", :aggregate_failures do
+      developer = (home/"Library/Developer").mkpath
+      swiftpm = (home/"Library/Caches/org.swift.swiftpm").mkpath
+
+      sandbox.allow_write_xcode
+
+      allow_rules = sandbox.profile.rules.select { |rule| rule.operation == "file-write*" }
       allow_paths = allow_rules.map { |rule| rule.filter&.path }
       expect(allow_paths).to eq [
         developer.to_s,

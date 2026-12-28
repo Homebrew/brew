@@ -292,7 +292,7 @@ Lint/ParenthesesAsGroupedExpression:
 Lint/UnusedMethodArgument:
   AllowUnusedKeywordArguments: true
 
-# Homebrew's own code enables these with fixed limits in Homebrew/.rubocop.yml.
+# See Homebrew/.rubocop.yml for brew's metrics, targets and rationale.
 Metrics:
   Enabled: false
 
@@ -365,7 +365,7 @@ RSpec/StubbedMock:
   Enabled: false
 RSpec/SubjectStub:
   Enabled: false
-# Homebrew's own tests enable these with fixed limits in Homebrew/.rubocop.yml.
+# See Homebrew/.rubocop.yml for the limits used by brew's own tests.
 RSpec/ExampleLength:
   Enabled: false
 RSpec/MultipleExpectations:

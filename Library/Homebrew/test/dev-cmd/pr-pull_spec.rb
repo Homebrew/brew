@@ -387,23 +387,25 @@ RSpec.describe Homebrew::DevCmd::PrPull do
         allow(Utils::Git).to receive(:cherry_pick!).and_raise(
           ErrorDuringExecution.new(["git", "cherry-pick"], status: 1),
         )
-
-        allow(pr_pull).to receive(:system).and_call_original
       end
 
       it "aborts the cherry-pick when cherry_picked is true", :aggregate_failures do
         cd(tap.path) do
+          allow(pr_pull).to receive(:system).and_call_original
           expect(pr_pull).to receive(:system).with("git", "-C", tap.path.to_s, "cherry-pick", "--abort")
-          expect { pr_pull.autosquash!(original_hash, tap:, cherry_picked: true) }
-            .to raise_error(ErrorDuringExecution)
+          expect do
+            pr_pull.autosquash!(original_hash, tap:, cherry_picked: true)
+          end.to raise_error(ErrorDuringExecution)
         end
       end
 
       it "does not abort the cherry-pick when cherry_picked is false", :aggregate_failures do
         cd(tap.path) do
+          allow(pr_pull).to receive(:system).and_call_original
           expect(pr_pull).not_to receive(:system).with("git", "-C", tap.path.to_s, "cherry-pick", "--abort")
-          expect { pr_pull.autosquash!(original_hash, tap:, cherry_picked: false) }
-            .to raise_error(ErrorDuringExecution)
+          expect do
+            pr_pull.autosquash!(original_hash, tap:, cherry_picked: false)
+          end.to raise_error(ErrorDuringExecution)
         end
       end
     end

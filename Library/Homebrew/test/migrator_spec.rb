@@ -65,19 +65,17 @@ RSpec.describe Migrator do
       end.to raise_error(Migrator::MigratorNoOldpathError)
     end
 
-    context "if the Taps differ" do
-      before do
-        keg = HOMEBREW_CELLAR/"oldname/0.1"
-        keg.mkpath
-        tab = Tab.empty
-        tab.tabfile = HOMEBREW_CELLAR/"oldname/0.1/INSTALL_RECEIPT.json"
-        tab.source["tap"] = "homebrew/core"
-        tab.write
-      end
+    it "raises an error if the Taps differ" do
+      keg = HOMEBREW_CELLAR/"oldname/0.1"
+      keg.mkpath
+      tab = Tab.empty
+      tab.tabfile = HOMEBREW_CELLAR/"oldname/0.1/INSTALL_RECEIPT.json"
+      tab.source["tap"] = "homebrew/core"
+      tab.write
 
-      it "raises an error" do
-        expect { described_class.new(new_formula, "oldname") }.to raise_error(Migrator::MigratorDifferentTapsError)
-      end
+      expect do
+        described_class.new(new_formula, "oldname")
+      end.to raise_error(Migrator::MigratorDifferentTapsError)
     end
   end
 
@@ -269,7 +267,13 @@ RSpec.describe Migrator do
 
     context "when cellar exists" do
       it "backs up the old name", :aggregate_failures do
-        expect_oldname_backup
+        migrator.backup_oldname
+        expect(old_keg_record.parent).to be_a_directory
+        expect(old_keg_record.parent.subdirs).not_to be_empty
+        expect(HOMEBREW_LINKED_KEGS/"oldname").to exist
+        expect(HOMEBREW_PREFIX/"opt/oldname").to exist
+        expect(HOMEBREW_PINNED_KEGS/"oldname").to be_a_symlink
+        expect(keg).to be_linked
       end
     end
 
@@ -278,7 +282,13 @@ RSpec.describe Migrator do
         (new_keg_record/"bin").mkpath
         keg.unlink
         keg.uninstall
-        expect_oldname_backup
+        migrator.backup_oldname
+        expect(old_keg_record.parent).to be_a_directory
+        expect(old_keg_record.parent.subdirs).not_to be_empty
+        expect(HOMEBREW_LINKED_KEGS/"oldname").to exist
+        expect(HOMEBREW_PREFIX/"opt/oldname").to exist
+        expect(HOMEBREW_PINNED_KEGS/"oldname").to be_a_symlink
+        expect(keg).to be_linked
       end
     end
 
