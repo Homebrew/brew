@@ -136,8 +136,7 @@ module Homebrew
         strict = new_formula || args.strict?
         online = new_formula || args.online?
         tap_audit = tap_name.present?
-        # Cask audits don't report style offenses, so only check their style to fix it.
-        skip_style = args.skip_style? || args.no_named? || tap_audit || (args.cask? && !args.fix?)
+        skip_style = skip_style?(tap_audit:)
         no_named_args = args.changed? || ((args.installed? || args.no_named?) && !tap_audit)
 
         gem_groups = ["audit", "ast"]
@@ -157,7 +156,10 @@ module Homebrew
 
         # Run tap audits first
         named_packages = [*audit_formulae, *audit_casks] if !tap_name && !no_named_args
-        tap_problems = audit_taps(named_packages)
+        tap_problems = taps_to_audit(named_packages).each_with_object({}) do |tap, problems|
+          errors = TapAuditor.new(tap, strict: args.strict?).tap(&:audit).problems
+          problems[[tap.name, tap.path]] = errors if errors.any?
+        end
 
         style_offenses = check_style(style_files, new_formula:, strict:)
 
@@ -331,6 +333,14 @@ module Homebrew
 
       private
 
+      sig { params(tap_audit: T::Boolean).returns(T::Boolean) }
+      def skip_style?(tap_audit:)
+        return true if args.skip_style? || args.no_named? || tap_audit
+
+        # Cask audits don't report style offenses, so only check their style to fix it.
+        args.cask? && !args.fix?
+      end
+
       # Check style in a single batch run up front for performance.
       sig {
         params(style_files: T.nilable(T::Array[Pathname]), new_formula: T::Boolean, strict: T::Boolean)
@@ -346,17 +356,6 @@ module Homebrew
 
         Style.check_style_json(style_files, fix: args.fix?, except_cops:, only_cops:, debug: args.debug?,
                                verbose: args.verbose?)
-      end
-
-      sig {
-        params(packages: T.nilable(T::Array[T.any(Formula, Cask::Cask)]))
-          .returns(T::Hash[[String, Pathname], T::Array[T::Hash[Symbol, Object]]])
-      }
-      def audit_taps(packages)
-        taps_to_audit(packages).each_with_object({}) do |tap, problems|
-          errors = TapAuditor.new(tap, strict: args.strict?).tap(&:audit).problems
-          problems[[tap.name, tap.path]] = errors if errors.any?
-        end
       end
 
       sig {
