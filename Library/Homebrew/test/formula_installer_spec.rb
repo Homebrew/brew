@@ -178,21 +178,28 @@ RSpec.describe FormulaInstaller do
         )
         allow(test_formula).to receive_messages(post_install_steps_defined?: true, post_install_defined?: false,
                                                 runtime_dependencies: [])
-      end
-
-      it "runs structured post-install work through the post-install subprocess", :aggregate_failures do
         allow(CacheStoreDatabase).to receive(:use).with(:linkage)
         allow(Homebrew::EnvConfig).to receive(:sbom?).and_return(false)
         allow(Homebrew::Install).to receive(:global_post_install)
         allow(Tab).to receive_messages(clear_cache: nil, runtime_deps_hash: [])
         allow(tab).to receive(:runtime_dependencies=)
         allow(tab).to receive(:write)
+      end
 
+      it "runs structured post-install work through the post-install subprocess", :aggregate_failures do
         expect(test_formula).to receive(:install_etc_var).ordered
         expect(test_formula).not_to receive(:run_post_install_steps)
         expect(installer).to receive(:post_install).ordered
 
         installer.finish
+      end
+
+      it "finishes the installation before stopping for an interrupted post-install", :aggregate_failures do
+        allow(installer).to receive(:post_install).and_raise(Interrupt)
+        expect(tab).to receive(:write)
+
+        expect { installer.finish }.to raise_error(Interrupt)
+        expect(described_class.installed).to include(test_formula)
       end
     end
   end
@@ -400,6 +407,26 @@ RSpec.describe FormulaInstaller do
         expect(brew_file).to be_a_symlink
         expect(brew_file.readlink).to eq(original_target)
         expect(brew_file.dirname.stat.mode & 07777).to eq(original_directory_mode)
+      end
+    end
+
+    context "when the step does not complete" do
+      let(:installer) { described_class.new(Testball.new) }
+
+      before { allow(Sandbox).to receive(:with_preserved_brew_file).and_yield }
+
+      it "stops after showing how to run it again when interrupted", :aggregate_failures do
+        allow(Sandbox).to receive(:run_or_fork).and_raise(Interrupt)
+        expect { installer.post_install }.to raise_error(Interrupt)
+          .and output(/brew postinstall testball/).to_stdout
+          .and output(/did not complete successfully/).to_stderr
+      end
+
+      it "only warns when it fails", :aggregate_failures do
+        allow(Sandbox).to receive(:run_or_fork).and_raise(RuntimeError, "boom")
+        expect { installer.post_install }
+          .to output(/brew postinstall testball/).to_stdout
+          .and output(/did not complete successfully/).to_stderr
       end
     end
   end
@@ -1145,6 +1172,20 @@ RSpec.describe FormulaInstaller do
         .with("Installing testball dependency: #{Formatter.identifier(dependency_formula.name)} (1.0)")
 
       installer.install_dependency(dependency)
+    end
+
+    it "keeps the new keg without a backup when post-install is interrupted", :aggregate_failures do
+      prefix = dependency_formula.prefix
+      (prefix/"old").mkpath
+      child = described_class.new(dependency_formula)
+      allow(dependency_formula).to receive_messages(latest_version_installed?: true, post_install_defined?: true)
+      allow(child).to receive(:install) { (prefix/"new").mkpath }
+      allow(child).to receive(:finish).and_call_original
+      allow(child).to receive(:post_install).and_raise(Interrupt)
+      allow(installer).to receive(:prepare_dependency).and_return([child, nil, nil])
+
+      expect { installer.install_dependency(dependency) }.to raise_error(Interrupt)
+      expect(dependency_formula.rack.glob("*/{old,new}")).to eq([prefix/"new"])
     end
   end
 

@@ -93,7 +93,7 @@ module Homebrew
 
         backup keg if keg
         formula_installer.install
-        formula_installer.finish
+        formula_installer.finish(defer_signal: true)
       rescue FormulaInstallationAlreadyAttemptedError
         nil
         # Any other exceptions we want to restore the previous keg and report the error.
@@ -112,6 +112,7 @@ module Homebrew
             EOS
           end
         end
+        formula_installer.raise_deferred_signal
       end
 
       sig { params(dry_run: T::Boolean).void }
