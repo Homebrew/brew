@@ -29,6 +29,7 @@ module OS
             0x48 => { # HiSilicon
               armv8_2_a: [0xd01],
             },
+            0x4e => {}, # NVIDIA
             0x51 => { # Qualcomm
               armv8_0_a: [0x800, 0x801, 0xc00],
               armv8_2_a: [0x802, 0x803, 0x804, 0x805],

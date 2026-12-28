@@ -146,7 +146,8 @@ RSpec.describe Hardware::CPU do
         "Apple M3"                               => ["CPU implementer : 0x61\nCPU part : 0x049", :arm_ibiza],
         "HiSilicon Kunpeng 920"                  => ["CPU implementer : 0x48\nCPU part : 0xd01", :armv8_2_a],
         "an unknown part of a known implementer" => ["CPU implementer : 0x41\nCPU part : 0xfff", :unknown_0x41_0xfff],
-        "an unknown implementer"                 => ["CPU implementer : 0x4e\nCPU part : 0x004", :unknown_0x4e],
+        "an NVIDIA part"                         => ["CPU implementer : 0x4e\nCPU part : 0x004", :unknown_0x4e_0x4],
+        "an unknown implementer"                 => ["CPU implementer : 0xff\nCPU part : 0x004", :unknown_0xff],
       }) do |cpu, (cpuinfo, family)|
         it "returns :#{family} for #{cpu}" do
           # RSpec can't stub the private `cpuinfo` ahead of the prepended Linux
