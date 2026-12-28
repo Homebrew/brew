@@ -4918,6 +4918,10 @@ RSpec.describe Formula do
       expect(f.std_swift_args.join(" ")).to include("--jobs 5")
     end
 
+    it "uses the native build system" do
+      expect(f.std_swift_args.each_cons(2)).to include(["--build-system", "native"])
+    end
+
     it "disables non-writable sandbox path on macOS", :needs_macos do
       expect(f.std_swift_args).to include("--disable-sandbox")
     end
