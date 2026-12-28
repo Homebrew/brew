@@ -68,7 +68,8 @@ module Homebrew
             download_artifacts!(user, repo, pr, head_sha:)
           end
         ensure
-          if args.retain_bottle_dir? && GitHub::Actions.env_set?
+          # A pull request whose formulae need no bottles, such as one for casks only, has none to keep.
+          if args.retain_bottle_dir? && GitHub::Actions.env_set? && Pathname(dir).glob("*.bottle.json").any?
             ohai "Bottle files retained at:", dir
             File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |f|
               f.puts "bottle_path=#{dir}"
