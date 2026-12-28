@@ -137,6 +137,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     @build_from_source_formulae = build_from_source_formulae
     @build_bottle = build_bottle
     @skip_post_install = skip_post_install
+    @deferred_signal = T.let(nil, T.nilable(SignalException))
     @skip_link = skip_link
     @bottle_arch = bottle_arch
     @formula.force_bottle ||= force_bottle
@@ -1052,7 +1053,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     fi.prelude
     Utils::Analytics.report_installs(formulae: [fi]) if report_analytics && verified_dependency?(fi)
     fi.install
-    fi.finish
+    fi.finish(defer_signal: true)
   # Handle all possible exceptions installing deps.
   rescue Exception => e # rubocop:disable Lint/RescueException
     Utils::Interrupts.ignore do
@@ -1066,6 +1067,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     nil
   else
     Utils::Interrupts.ignore { FileUtils.rm_r(tmp_keg) if tmp_keg&.directory? }
+    fi.raise_deferred_signal
   end
 
   sig { void }
@@ -1104,8 +1106,9 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     EOS
   end
 
-  sig { void }
-  def finish
+  # Callers that roll back on errors must defer the signal until their backup is gone.
+  sig { params(defer_signal: T::Boolean).void }
+  def finish(defer_signal: false)
     return if only_deps?
 
     ohai "Finishing up" if verbose?
@@ -1134,7 +1137,12 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       end
     else
       formula.install_etc_var
-      post_install if formula.post_install_steps_defined? || formula.post_install_defined?
+      begin
+        post_install if formula.post_install_steps_defined? || formula.post_install_defined?
+      # The keg is already installed and linked, so finish it before stopping.
+      rescue SignalException => e
+        @deferred_signal = e
+      end
     end
 
     keg.prepare_debug_symbols if debug_symbols?
@@ -1194,6 +1202,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     puts summary
 
     self.class.installed << formula
+    raise_deferred_signal unless defer_signal
   ensure
     unlock
   end
@@ -1626,6 +1635,14 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     Homebrew.failed = true
     @show_summary_heading = true
+
+    raise if e.is_a?(SignalException)
+  end
+
+  # Stop `brew` for a signal received while {#finish} ran the post-install step.
+  sig { void }
+  def raise_deferred_signal
+    raise @deferred_signal if @deferred_signal
   end
 
   sig { void }

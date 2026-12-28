@@ -92,6 +92,20 @@ RSpec.describe Homebrew::Reinstall do
       end
     end
 
+    it "keeps the new keg without a backup when post-install is interrupted", :aggregate_failures do
+      test_formula = Testball.new
+      prefix = test_formula.prefix
+      (prefix/"old").mkpath
+      Keg.new(prefix).link
+      context = described_class.build_install_context(test_formula, flags: [])
+      allow(test_formula).to receive(:post_install_defined?).and_return(true)
+      allow(context.formula_installer).to receive(:install) { (prefix/"new").mkpath }
+      allow(context.formula_installer).to receive(:post_install).and_raise(Interrupt)
+
+      expect { described_class.reinstall_formula(context) }.to raise_error(Interrupt)
+      expect(test_formula.rack.glob("*/{old,new}")).to eq([prefix/"new"])
+    end
+
     context "when reinstall was already attempted" do
       sig { returns(Formula) }
       subject(:test_formula) { Formula["testball"] }
