@@ -428,6 +428,13 @@ RSpec.describe Homebrew::DevCmd::Tests do
       require "api"
 
       allow(Homebrew::API).to receive(:fetch_api_files!)
+      allow(Homebrew::API::Internal).to receive(:fetch_packages_api!)
+    end
+
+    it "prepares the package index for generic tests" do
+      expect(Homebrew::API::Internal).to receive(:fetch_packages_api!)
+
+      described_class.new(["--generic"]).setup_environment!
     end
 
     it "keeps generic cache files out of the sandboxed test home", :aggregate_failures do

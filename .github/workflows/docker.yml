@@ -192,6 +192,25 @@ jobs:
       - name: Run brew test-bot --only-setup
         run: docker run --env HOMEBREW_DEVELOPER=1 --env HOMEBREW_GLIBC_TESTING --rm brew brew test-bot --only-setup
 
+      - name: Build runner Docker image
+        id: runner_build
+        if: matrix.version == '24.04' && !fromJSON(steps.attributes.outputs.push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          # The daemon already has the native brew image we just tested.
+          builder: default
+          context: .
+          file: .github/scripts/Dockerfile.long_runner
+          platforms: ${{ case(matrix.arch == 'arm64', 'linux/arm64', 'linux/amd64') }}
+          build-args: HOMEBREW_BREW_IMAGE=brew
+          tags: runner:build
+
+      - name: Check runner image digest
+        if: steps.runner_build.outcome == 'success'
+        run: test -n "${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.runner_build.outputs.digest }}
+
       - name: Deploy the Docker image by digest
         id: digest
         if: fromJSON(steps.attributes.outputs.push)
@@ -224,7 +243,7 @@ jobs:
           path: ${{ runner.temp }}/digests/*
 
       - name: Export base image for long runner
-        if: matrix.version == '24.04'
+        if: matrix.version == '24.04' && fromJSON(steps.attributes.outputs.push)
         run: |
           mkdir -p "${RUNNER_TEMP}/long-runner-base"
           image_name="long-runner-base:${VERSION}-${ARCH}"
@@ -236,7 +255,7 @@ jobs:
           DIGEST: ${{ steps.digest.outputs.digest }}
 
       - name: Upload base image artifact for long runner
-        if: matrix.version == '24.04'
+        if: matrix.version == '24.04' && fromJSON(steps.attributes.outputs.push)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: long-runner-base-24.04-${{ matrix.arch }}
@@ -315,8 +334,7 @@ jobs:
     needs: [generate-tags, build, deploy]
     # The `main` push for the tagged commit already publishes this image.
     if: >-
-      !cancelled() && github.event_name != 'release' &&
-      (needs.build.result == 'success' || needs.deploy.result == 'success')
+      !cancelled() && github.event_name == 'push' && needs.deploy.result == 'success'
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
