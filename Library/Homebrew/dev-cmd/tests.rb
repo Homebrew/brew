@@ -210,6 +210,8 @@ module Homebrew
         # Fetch JSON API files if needed.
         require "api"
         Homebrew::API.fetch_api_files!
+        # Build the verified index once, before switching to the generic OS.
+        Homebrew::API::Internal.fetch_packages_api! unless args.load_only?
 
         # Codespaces HOMEBREW_PREFIX and /tmp are mounted 755 which makes Ruby warn constantly.
         if (ENV["HOMEBREW_CODESPACES"] == "true") && (HOMEBREW_TEMP.to_s == "/tmp")

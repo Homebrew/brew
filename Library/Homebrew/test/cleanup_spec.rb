@@ -1307,10 +1307,12 @@ RSpec.describe Homebrew::Cleanup do
     end
 
     context "when pruning internal API files" do
+      let(:cache) { mktmpdir/"cache" }
+
       let(:api_package_files) do
         [
-          HOMEBREW_CACHE/"api/internal/packages.arm64_golden_gate.jws.json",
-          HOMEBREW_CACHE/"api/internal/packages.arm64_tahoe.jws.json",
+          cache/"api/internal/packages.arm64_golden_gate.jws.json",
+          cache/"api/internal/packages.arm64_tahoe.jws.json",
         ]
       end
 
@@ -1320,7 +1322,7 @@ RSpec.describe Homebrew::Cleanup do
           FileUtils.touch api_package_file
         end
 
-        described_class.new(days: 0).cleanup_cache
+        described_class.new(days: 0, cache:).cleanup_cache
       end
 
       it "keeps internal package API files without scrubbing" do
