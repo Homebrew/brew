@@ -95,14 +95,16 @@ RSpec.describe Homebrew::Upgrade do
 
       it "groups dependencies across upgrades" do
         allow(Homebrew::Cleanup).to receive(:install_cleanup_formulae).and_return([])
+        dependency_summary = { install: [], upgrade: [] }
+        described_class.upgrade_formulae(formula_installers, dry_run: true, dependency_summary:)
 
         expect do
-          described_class.upgrade_formulae(formula_installers, dry_run: true)
+          Homebrew::Install.print_dry_run_dependency_summary(dependency_summary)
         end.to output(<<~EOS).to_stdout
           ==> Would install 1 dependency:
-          fresh-dependency 2.0
+          fresh-dependency      2.0
           ==> Would upgrade 1 dependency:
-          installed-dependency 1.0 -> 2.0
+          installed-dependency  1.0 -> 2.0
         EOS
       end
     end

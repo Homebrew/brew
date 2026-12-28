@@ -50,17 +50,16 @@ module Homebrew
 
     sig {
       params(formula_installers: T::Array[FormulaInstaller], dry_run: T::Boolean, verbose: T::Boolean,
-             fetch: T::Boolean, cleanup: T::Boolean,
-             skip_formula_names: T::Array[String]).returns(T::Array[FormulaInstaller])
+             fetch: T::Boolean, cleanup: T::Boolean, skip_formula_names: T::Array[String],
+             dependency_summary: T.nilable(Install::DependencySummary)).returns(T::Array[FormulaInstaller])
     }
     def self.upgrade_formulae(formula_installers, dry_run: false, verbose: false, fetch: true, cleanup: true,
-                              skip_formula_names: [])
+                              skip_formula_names: [], dependency_summary: nil)
       valid_formula_installers = if dry_run || !fetch
         formula_installers
       else
         Install.fetch_formulae(formula_installers)
       end
-      dependency_summary = { install: [], upgrade: [] } if dry_run
 
       upgraded_formula_installers = valid_formula_installers.select do |fi|
         upgraded = upgrade_formula(fi, dry_run:, verbose:, skip_formula_names:, dependency_summary:)
@@ -69,7 +68,6 @@ module Homebrew
       end
       return upgraded_formula_installers unless dry_run
 
-      Install.print_dry_run_dependency_summary(dependency_summary) if dependency_summary
       formulae_to_clean = Cleanup.install_cleanup_formulae(upgraded_formula_installers.map(&:formula))
       if formulae_to_clean.present? &&
          Cleanup.printed_dry_run_output?(Cleanup.dry_run_output(formulae: formulae_to_clean), ohai: true)

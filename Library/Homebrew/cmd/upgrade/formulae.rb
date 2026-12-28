@@ -98,6 +98,7 @@ module Homebrew
           fetch:              !use_prefetched_context,
           cleanup:            false,
           skip_formula_names:,
+          dependency_summary: final_upgrade_summary.dependencies,
         )
 
         prefetched_dependent_formulae_installer = if use_prefetched_context

@@ -10,13 +10,14 @@ module Homebrew
              debug_symbols: T::Boolean, force: T::Boolean, debug: T::Boolean, quiet: T::Boolean,
              verbose: T::Boolean, skip_formula_names: T::Array[String], cleanup: T::Boolean,
              show_pinned_summary: T::Boolean,
-             prefetched_formula_installers: T.nilable(T::Array[FormulaInstaller])).returns(T::Array[Formula])
+             prefetched_formula_installers: T.nilable(T::Array[FormulaInstaller]),
+             planned_version_changes: T::Array[VersionChange]).returns(T::Array[Formula])
     }
     def self.upgrade_dependents(deps, formulae, flags:, dry_run: false, installed_on_request: false,
                                 force_bottle: false, build_from_source_formulae: [], interactive: false,
                                 keep_tmp: false, debug_symbols: false, force: false, debug: false, quiet: false,
                                 verbose: false, skip_formula_names: [], cleanup: true, show_pinned_summary: true,
-                                prefetched_formula_installers: nil)
+                                prefetched_formula_installers: nil, planned_version_changes: [])
       return [] if deps.blank?
 
       upgradeable = deps.upgradeable.dup
@@ -75,7 +76,8 @@ module Homebrew
                                           include_count: true)
         ohai "#{upgrade_verb} #{dependent_count} of upgraded #{formula_plural}:"
         puts_no_installed_dependents_check_disable_message_if_not_already!
-        puts Formatter.version_changes(upgradeable.map { |f| formula_version_change(f) }).join("\n")
+        puts Formatter.version_changes(upgradeable.map { |f| formula_version_change(f) },
+                                       aligned_with: planned_version_changes).join("\n")
       end
 
       if !dry_run && dependent_installers.present?

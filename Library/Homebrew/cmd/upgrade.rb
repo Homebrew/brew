@@ -13,6 +13,7 @@ module Homebrew
       class FinalUpgradeSummary < T::Struct
         prop :version_changes, T::Array[VersionChange], default: []
         prop :dependent_version_changes, T::Array[VersionChange], default: []
+        prop :dependencies, T::Hash[Symbol, T::Array[VersionChange]], default: { install: [], upgrade: [] }
         prop :pinned_formulae, T::Array[VersionChange], default: []
         prop :pinned_casks, T::Array[VersionChange], default: []
         prop :deprecated, T::Array[String], default: []
@@ -176,7 +177,7 @@ module Homebrew
         @ask_prompt_required = T.let(false, T::Boolean)
         @upgraded_formulae = T.let([], T::Array[Formula])
         @upgraded_casks = T.let([], T::Array[Cask::Cask])
-        @displayed_upgrade_summary_sections = T.let({}, T::Hash[String, T::Array[String]])
+        @displayed_upgrade_summary_sections = T.let({}, T::Hash[String, T::Array[T.any(String, VersionChange)]])
         @initial_package_count = T.let(Homebrew.messages.package_count, Integer)
       end
 

@@ -58,35 +58,44 @@ module Homebrew
         named = args.named.present?
         version_changes = named ? summary.version_changes : summary.all_version_changes
         action = dry_run ? "Would upgrade" : "Upgraded"
+        sections = T.let([], T::Array[[String, T::Array[VersionChange]]])
         if show_upgrade_summary && version_changes.present?
           version_change_count = version_changes.uniq.count
           requested_prefix = named ? "requested " : ""
-          show_final_upgrade_summary_section(
+          sections << [
             "#{action} #{version_change_count} " \
             "#{requested_prefix}outdated #{Utils.pluralize("package", version_change_count)}",
-            Formatter.version_changes(version_changes),
-          )
+            version_changes.uniq,
+          ]
         end
         if show_upgrade_summary && named && summary.dependent_version_changes.present?
           dependent_count = summary.dependent_version_changes.uniq.count
-          show_final_upgrade_summary_section(
+          sections << [
             "#{action} #{dependent_count} #{Utils.pluralize("dependent", dependent_count)}",
-            Formatter.version_changes(summary.dependent_version_changes),
-          )
+            summary.dependent_version_changes.uniq,
+          ]
         end
         if summary.pinned_formulae.present?
           pinned_count = summary.pinned_formulae.uniq.count
-          show_final_upgrade_summary_section(
+          sections << [
             "#{pinned_count} Pinned #{Utils.pluralize("formula", pinned_count)}",
-            Formatter.version_changes(summary.pinned_formulae.uniq),
-          )
+            summary.pinned_formulae.uniq,
+          ]
         end
         if summary.pinned_casks.present?
           pinned_count = summary.pinned_casks.uniq.count
-          show_final_upgrade_summary_section(
+          sections << [
             "#{pinned_count} Pinned #{Utils.pluralize("cask", pinned_count)}",
-            Formatter.version_changes(summary.pinned_casks.uniq),
-          )
+            summary.pinned_casks.uniq,
+          ]
+        end
+        sections.reject! { |title, changes| @displayed_upgrade_summary_sections[title] == changes }
+        aligned_with = summary.dependencies.values.flatten + sections.flat_map(&:last)
+        Install.print_dry_run_dependency_summary(summary.dependencies, aligned_with:)
+        sections.each do |title, changes|
+          oh1 title
+          puts Formatter.version_changes(changes, aligned_with:)
+          @displayed_upgrade_summary_sections[title] = changes
         end
         deprecate_disable_summary = summary.deprecated.map { |item| "#{item} (deprecated)" } +
                                     summary.disabled.map { |item| "#{item} (disabled)" }
