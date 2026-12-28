@@ -66,18 +66,14 @@ RSpec.describe CurlGitHubPackagesDownloadStrategy do
     context "with GitHub Packages authentication defined" do
       let(:authorization) { "Bearer dead-beef-cafe" }
 
-      let(:command_call) do
-        receive(:system_command)
+      it "calls curl with the provided header value" do
+        expect(strategy).to receive(:system_command)
           .with(
             /curl/,
             hash_including(input: "Authorization: #{authorization}\n"),
           )
           .at_least(:once)
           .and_return(instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil))
-      end
-
-      it "calls curl with the provided header value" do
-        expect(strategy).to command_call
 
         strategy.fetch
       end

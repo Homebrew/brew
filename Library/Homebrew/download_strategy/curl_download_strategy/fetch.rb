@@ -22,38 +22,7 @@ class CurlDownloadStrategy
 
       @defer_filename = use_download_headers? && @cached_location.nil? && @resolved_info_cache.exclude?(url) &&
                         cache_empty? && !temporary_path.exist?
-      urls = [url, *mirrors]
-
-      if (domain = Homebrew::EnvConfig.artifact_domain)
-        domain = domain.chomp("/")
-        # If the artifact domain already contains the Docker Registry API's
-        # `/v2/` path (e.g. an OCI registry proxying ghcr.io under a repository
-        # prefix: https://mirror.example.com/v2/ghcr-io), skip the `v2/` from
-        # the original URL rather than producing a duplicate `/v2/`.
-        # Keep this in sync with the portable-ruby URL handling in
-        # Library/Homebrew/cmd/vendor-install.sh.
-        domain_contains_v2 = %r{\Ahttps?://[^/]+/v2(?:/|\z)}.match?(domain)
-
-        artifact_urls = urls.map do |u|
-          if domain_contains_v2
-            u.sub(%r{^https?://#{GitHubPackages::URL_DOMAIN}/v2/}o, "#{domain}/")
-          else
-            u.sub(%r{^https?://#{GitHubPackages::URL_DOMAIN}/}o, "#{domain}/")
-          end
-        end
-
-        urls = if Homebrew::EnvConfig.artifact_domain_no_fallback?
-          artifact_urls
-        else
-          # Interleave: try artifact domain first, then original for each URL that was rewritten.
-          combined = []
-          artifact_urls.zip(urls).each do |artifact_url, original_url|
-            combined << artifact_url
-            combined << original_url if original_url != artifact_url
-          end
-          combined
-        end
-      end
+      urls = download_urls
 
       begin
         url = urls.shift
@@ -130,5 +99,44 @@ class CurlDownloadStrategy
     @resolved_info_cache.delete(self.url) if @defer_filename && !@cached_location&.exist?
     @fetch_end_time = nil
     @defer_filename = false
+  end
+
+  private
+
+  sig { returns(T::Array[String]) }
+  def download_urls
+    urls = [url, *mirrors]
+
+    domain = Homebrew::EnvConfig.artifact_domain
+    return urls unless domain
+
+    domain = domain.chomp("/")
+    # If the artifact domain already contains the Docker Registry API's
+    # `/v2/` path (e.g. an OCI registry proxying ghcr.io under a repository
+    # prefix: https://mirror.example.com/v2/ghcr-io), skip the `v2/` from
+    # the original URL rather than producing a duplicate `/v2/`.
+    # Keep this in sync with the portable-ruby URL handling in
+    # Library/Homebrew/cmd/vendor-install.sh.
+    domain_contains_v2 = %r{\Ahttps?://[^/]+/v2(?:/|\z)}.match?(domain)
+
+    artifact_urls = urls.map do |u|
+      if domain_contains_v2
+        u.sub(%r{^https?://#{GitHubPackages::URL_DOMAIN}/v2/}o, "#{domain}/")
+      else
+        u.sub(%r{^https?://#{GitHubPackages::URL_DOMAIN}/}o, "#{domain}/")
+      end
+    end
+
+    if Homebrew::EnvConfig.artifact_domain_no_fallback?
+      artifact_urls
+    else
+      # Interleave: try artifact domain first, then original for each URL that was rewritten.
+      combined = []
+      artifact_urls.zip(urls).each do |artifact_url, original_url|
+        combined << artifact_url
+        combined << original_url if original_url != artifact_url
+      end
+      combined
+    end
   end
 end

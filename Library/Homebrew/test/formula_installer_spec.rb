@@ -178,7 +178,6 @@ RSpec.describe FormulaInstaller do
         )
         allow(test_formula).to receive_messages(post_install_steps_defined?: true, post_install_defined?: false,
                                                 runtime_dependencies: [])
-
         allow(CacheStoreDatabase).to receive(:use).with(:linkage)
         allow(Homebrew::EnvConfig).to receive(:sbom?).and_return(false)
         allow(Homebrew::Install).to receive(:global_post_install)
@@ -193,6 +192,14 @@ RSpec.describe FormulaInstaller do
         expect(installer).to receive(:post_install).ordered
 
         installer.finish
+      end
+
+      it "finishes the installation before stopping for an interrupted post-install", :aggregate_failures do
+        allow(installer).to receive(:post_install).and_raise(Interrupt)
+        expect(tab).to receive(:write)
+
+        expect { installer.finish }.to raise_error(Interrupt)
+        expect(described_class.installed).to include(test_formula)
       end
     end
   end
@@ -402,26 +409,39 @@ RSpec.describe FormulaInstaller do
         expect(brew_file.dirname.stat.mode & 07777).to eq(original_directory_mode)
       end
     end
+
+    context "when the step does not complete" do
+      let(:installer) { described_class.new(Testball.new) }
+
+      before { allow(Sandbox).to receive(:with_preserved_brew_file).and_yield }
+
+      it "stops after showing how to run it again when interrupted", :aggregate_failures do
+        allow(Sandbox).to receive(:run_or_fork).and_raise(Interrupt)
+        expect { installer.post_install }.to raise_error(Interrupt)
+          .and output(/brew postinstall testball/).to_stdout
+          .and output(/did not complete successfully/).to_stderr
+      end
+
+      it "only warns when it fails", :aggregate_failures do
+        allow(Sandbox).to receive(:run_or_fork).and_raise(RuntimeError, "boom")
+        expect { installer.post_install }
+          .to output(/brew postinstall testball/).to_stdout
+          .and output(/did not complete successfully/).to_stderr
+      end
+    end
   end
 
   describe "#post_install_formula_path" do
-    context "without evaluating installed recipes" do
-      let(:test_formula) { formula("installed-version", url: "foo-1.0") }
+    it "compares installed versions without evaluating installed recipes" do
+      formula = formula("installed-version", url: "foo-1.0")
+      installer = described_class.new(formula)
+      (formula.prefix/".brew").mkpath
+      formula.path.dirname.mkpath
+      formula.path.write("# current recipe")
+      allow(formula).to receive(:any_installed_prefix).and_return(formula.prefix)
+      allow(Formulary).to receive(:factory).and_raise("Recipe evaluation is not permitted")
 
-      let!(:installer) { described_class.new(test_formula) }
-
-      before do
-        (test_formula.prefix/".brew").mkpath
-        test_formula.path.dirname.mkpath
-        test_formula.path.write("# current recipe")
-      end
-
-      it "compares installed versions" do
-        allow(test_formula).to receive(:any_installed_prefix).and_return(test_formula.prefix)
-        allow(Formulary).to receive(:factory).and_raise("Recipe evaluation is not permitted")
-
-        expect(installer.post_install_formula_path).to eq(test_formula.path)
-      end
+      expect(installer.post_install_formula_path).to eq(formula.path)
     end
 
     it "uses the API formula for structured-only post-installs" do
@@ -660,11 +680,11 @@ RSpec.describe FormulaInstaller do
       def built_prefix = "/#{"p" * 63}"
       def padded_prefix? = true
 
-      subject(:relocated_files) { [Pathname("bin/test")] }
-
       it "patches the recorded build prefix without the legacy opt-in", :aggregate_failures do
-        expect(keg).to receive(:relocate_build_prefix).with(keg, built_prefix, HOMEBREW_PREFIX, files: nil)
-                                                      .and_return(relocated_files)
+        relocated_files = [Pathname("bin/test")]
+        expect(keg).to receive(:relocate_build_prefix)
+          .with(keg, built_prefix, HOMEBREW_PREFIX, files: nil)
+          .and_return(relocated_files)
         expect(tab).to receive(:relocated_build_prefix=).with(built_prefix)
         expect(tab).to receive(:relocated_files=).with(relocated_files)
 
@@ -699,9 +719,8 @@ RSpec.describe FormulaInstaller do
       Class.new(described_class).new(f)
     end
 
-    let!(:installer) { installer_for_cellar("/short/Cellar") }
-
     it "states when the prefix is too long to relocate the bottle" do
+      installer = installer_for_cellar("/short/Cellar")
       prefix = HOMEBREW_PREFIX.to_s
       message = "Your prefix `#{prefix}` is #{prefix.length} characters long, but this bottle can only be " \
                 "relocated to a prefix with a maximum length of 6 characters."
@@ -758,22 +777,18 @@ RSpec.describe FormulaInstaller do
   end
 
   describe "#verify_deps_exist" do
-    let(:test_formula) { Testball.new }
-
-    let!(:installer) { described_class.new(test_formula) }
-
-    let(:test_tap) { instance_double(Tap, user: "user", repository: "repo", to_s: "user/repo", installed?: false) }
-
-    before do
-      allow(installer).to receive(:compute_dependencies).and_raise(TapFormulaUnavailableError.new(test_tap, "foo"))
-    end
-
     it "does not install an untapped dependency tap", :aggregate_failures do
-      expect(test_tap).not_to receive(:ensure_installed!)
+      formula = Testball.new
+      installer = described_class.new(formula)
+      tap = instance_double(Tap, user: "user", repository: "repo", to_s: "user/repo", installed?: false)
+
+      allow(installer).to receive(:compute_dependencies).and_raise(TapFormulaUnavailableError.new(tap, "foo"))
+
+      expect(tap).not_to receive(:ensure_installed!)
 
       expect { installer.verify_deps_exist }
         .to raise_error(TapFormulaUnavailableError, /If you trust this tap/) { |error|
-          expect(error.dependent).to eq(test_formula.full_name)
+          expect(error.dependent).to eq(formula.full_name)
         }
     end
   end
@@ -1129,34 +1144,25 @@ RSpec.describe FormulaInstaller do
       installer.install_dependency(dependency)
     end
 
-    context "with an outdated dependency" do
-      before do
-        old_keg = HOMEBREW_CELLAR/"outdated-dependency/0.9"
-        old_keg.mkpath
-        allow(dependency_formula).to receive_messages(optlinked?: true, opt_prefix: old_keg)
-      end
+    it "reports the version an outdated dependency is upgraded from" do
+      old_keg = HOMEBREW_CELLAR/"outdated-dependency/0.9"
+      old_keg.mkpath
+      allow(dependency_formula).to receive_messages(optlinked?: true, opt_prefix: old_keg)
 
-      it "reports the previous version" do
-        expect(installer).to receive(:oh1)
-          .with("Upgrading testball dependency: #{Formatter.identifier(dependency_formula.name)} (0.9 -> 1.0)")
+      expect(installer).to receive(:oh1)
+        .with("Upgrading testball dependency: #{Formatter.identifier(dependency_formula.name)} (0.9 -> 1.0)")
 
-        installer.install_dependency(dependency)
-      end
+      installer.install_dependency(dependency)
     end
 
-    context "with an installed latest keg" do
-      before do
-        dependency_formula.prefix.mkpath
-        dependency_formula.opt_prefix.parent.mkpath
-        dependency_formula.opt_prefix.make_symlink(dependency_formula.prefix)
-      end
+    it "reads the old version before moving the installed latest keg aside" do
+      dependency_formula.prefix.mkpath
+      dependency_formula.opt_prefix.parent.mkpath
+      dependency_formula.opt_prefix.make_symlink(dependency_formula.prefix)
+      allow(dependency_formula).to receive(:latest_version_installed?).and_return(true)
+      allow(installer).to receive(:oh1)
 
-      it "reads the old version before moving the keg aside" do
-        allow(dependency_formula).to receive(:latest_version_installed?).and_return(true)
-        allow(installer).to receive(:oh1)
-
-        expect { installer.install_dependency(dependency) }.not_to raise_error
-      end
+      expect { installer.install_dependency(dependency) }.not_to raise_error
     end
 
     it "reports the version a new dependency is installed at" do
@@ -1166,6 +1172,20 @@ RSpec.describe FormulaInstaller do
         .with("Installing testball dependency: #{Formatter.identifier(dependency_formula.name)} (1.0)")
 
       installer.install_dependency(dependency)
+    end
+
+    it "keeps the new keg without a backup when post-install is interrupted", :aggregate_failures do
+      prefix = dependency_formula.prefix
+      (prefix/"old").mkpath
+      child = described_class.new(dependency_formula)
+      allow(dependency_formula).to receive_messages(latest_version_installed?: true, post_install_defined?: true)
+      allow(child).to receive(:install) { (prefix/"new").mkpath }
+      allow(child).to receive(:finish).and_call_original
+      allow(child).to receive(:post_install).and_raise(Interrupt)
+      allow(installer).to receive(:prepare_dependency).and_return([child, nil, nil])
+
+      expect { installer.install_dependency(dependency) }.to raise_error(Interrupt)
+      expect(dependency_formula.rack.glob("*/{old,new}")).to eq([prefix/"new"])
     end
   end
 
@@ -1199,20 +1219,15 @@ RSpec.describe FormulaInstaller do
   describe "#check_conflicts" do
     include_context "with conflicting formulae"
 
-    context "for the current source build to Discussions" do
-      before do
-        allow(Formulary).to receive(:factory).with("other").and_raise(FormulaUnavailableError, "other")
-        allow(Homebrew::EnvConfig).to receive(:developer?).and_return(false)
-        allow(Homebrew::Diagnostic::Checks).to receive(:new)
-          .and_return(instance_double(Homebrew::Diagnostic::Checks, build_error_checks: []))
-      end
+    it "routes a missing conflict for the current source build to Discussions" do
+      allow(Formulary).to receive(:factory).with("other").and_raise(FormulaUnavailableError, "other")
+      allow(Homebrew::EnvConfig).to receive(:developer?).and_return(false)
+      allow(Homebrew::Diagnostic::Checks).to receive(:new)
+        .and_return(instance_double(Homebrew::Diagnostic::Checks, build_error_checks: []))
+      allow(OS).to receive(:third_party_homebrew).and_return(nil)
+      installer = described_class.new(test_formula, build_from_source_formulae: [test_formula.full_name])
 
-      it "routes a missing conflict" do
-        allow(OS).to receive(:third_party_homebrew).and_return(nil)
-        installer = described_class.new(test_formula, build_from_source_formulae: [test_formula.full_name])
-
-        expect { installer.check_conflicts }.to output(/problems specific to Tier 3/).to_stderr
-      end
+      expect { installer.check_conflicts }.to output(/problems specific to Tier 3/).to_stderr
     end
 
     context "when conflicting formula is installed but not linked" do
@@ -1332,19 +1347,15 @@ RSpec.describe FormulaInstaller do
       end
     end
 
-    context "with an opt alias pointing to another linked formula" do
-      before do
-        other_prefix = HOMEBREW_CELLAR/"other/1.0"
-        other_prefix.mkpath
-        HOMEBREW_LINKED_KEGS.mkpath
-        (HOMEBREW_LINKED_KEGS/"other").make_symlink(other_prefix)
-        (HOMEBREW_PREFIX/"opt").mkpath
-        (HOMEBREW_PREFIX/"opt/conflicting").make_symlink(other_prefix)
-      end
+    it "ignores an opt alias pointing to another linked formula" do
+      other_prefix = HOMEBREW_CELLAR/"other/1.0"
+      other_prefix.mkpath
+      HOMEBREW_LINKED_KEGS.mkpath
+      (HOMEBREW_LINKED_KEGS/"other").make_symlink(other_prefix)
+      (HOMEBREW_PREFIX/"opt").mkpath
+      (HOMEBREW_PREFIX/"opt/conflicting").make_symlink(other_prefix)
 
-      it "ignores the alias" do
-        expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
-      end
+      expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
     end
 
     it "ignores an unlinked conflict with a non-keg opt directory" do
@@ -1353,20 +1364,15 @@ RSpec.describe FormulaInstaller do
       expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
     end
 
-    context "when opt points to a different version" do
-      before do
-        conflicting_prefix.mkpath
-        (HOMEBREW_CELLAR/"conflicting/2.0").mkpath
-        HOMEBREW_LINKED_KEGS.mkpath
-        (HOMEBREW_LINKED_KEGS/"conflicting").make_symlink(conflicting_prefix)
-      end
+    it "rejects a linked conflict when opt points to a different version" do
+      conflicting_prefix.mkpath
+      (HOMEBREW_CELLAR/"conflicting/2.0").mkpath
+      HOMEBREW_LINKED_KEGS.mkpath
+      (HOMEBREW_LINKED_KEGS/"conflicting").make_symlink(conflicting_prefix)
+      (HOMEBREW_PREFIX/"opt").mkpath
+      (HOMEBREW_PREFIX/"opt/conflicting").make_symlink(HOMEBREW_CELLAR/"conflicting/2.0")
 
-      it "rejects a linked conflict" do
-        (HOMEBREW_PREFIX/"opt").mkpath
-        (HOMEBREW_PREFIX/"opt/conflicting").make_symlink(HOMEBREW_CELLAR/"conflicting/2.0")
-
-        expect { described_class.new(test_formula).check_conflicts }.to raise_error(FormulaConflictError)
-      end
+      expect { described_class.new(test_formula).check_conflicts }.to raise_error(FormulaConflictError)
     end
 
     context "when the conflicting formula was renamed" do
@@ -1998,15 +2004,13 @@ RSpec.describe FormulaInstaller do
   describe "#install_dependencies after the build dependency in front of a pinned dependency was upgraded" do
     include_context "with an ABI-compatible outdated build dependency"
 
-    before do
+    it "requires unpinning the pinned dependency" do
       allow(runtime_dep_formula).to receive(:pinned?).and_return(true)
       allow(f).to receive(:deps).and_return([build_dep])
       allow(installer).to receive(:install_dependency)
       installer.check_install_sanity
       allow(build_dep).to receive(:satisfied?).and_return(true)
-    end
 
-    it "requires unpinning the pinned dependency" do
       expect { installer.install_dependencies(installer.compute_dependencies(use_cache: false)) }
         .to raise_error(CannotInstallFormulaError, /brew unpin #{runtime_dep_formula.name}/)
     end
@@ -2204,7 +2208,7 @@ RSpec.describe FormulaInstaller do
       end
     end
 
-    before do
+    it "explains why a versioned formula was installed but not linked" do
       unversioned_formula = formula base_name do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
@@ -2212,9 +2216,7 @@ RSpec.describe FormulaInstaller do
       allow(unversioned_formula).to receive_messages(any_version_installed?: true, linked?: true)
       allow(keg_only_formula).to receive_messages(any_version_installed?: false, linked?: false,
                                                   link_overwrite_formulae: [unversioned_formula])
-    end
 
-    it "explains why a versioned formula was installed but not linked" do
       installer = described_class.new(keg_only_formula, installed_on_request: true)
 
       expect(installer.link_manual_command_warning).to eq <<~EOS
@@ -2226,27 +2228,15 @@ RSpec.describe FormulaInstaller do
   end
 
   describe "#check_installation_already_attempted" do
-    let(:stable_formula) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/testball-1.0.tar.gz"
-        head "https://brew.sh/testball.git"
-      end
-    end
+    it "rejects a queued formula already attempted through a different formula class" do
+      formula = Testball.new
+      installer = described_class.new(formula)
+      described_class.fetched << Class.new(Testball).new
+      installer.enqueue_fetch
+      described_class.attempted << described_class.new(formula).formula
 
-    context "with a queued formula already attempted through a different formula class" do
-      let(:test_formula) { Testball.new }
-
-      let!(:installer) { described_class.new(test_formula) }
-
-      it "rejects the formula" do
-        described_class.fetched << Class.new(Testball).new
-        installer.enqueue_fetch
-        described_class.attempted << described_class.new(test_formula).formula
-
-        expect { installer.check_installation_already_attempted }
-          .to raise_error(FormulaInstallationAlreadyAttemptedError)
-      end
+      expect { installer.check_installation_already_attempted }
+        .to raise_error(FormulaInstallationAlreadyAttemptedError)
     end
 
     it "rejects an already attempted formula of the same class" do
@@ -2264,6 +2254,11 @@ RSpec.describe FormulaInstaller do
     end
 
     it "allows a different spec of an already attempted formula" do
+      stable_formula = formula do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/testball-1.0.tar.gz"
+        head "https://brew.sh/testball.git"
+      end
       described_class.attempted << stable_formula
       installer = described_class.new(stable_formula.class.new(stable_formula.name, stable_formula.path, :head))
 
@@ -3100,9 +3095,8 @@ RSpec.describe FormulaInstaller do
   end
 
   describe "#fix_dynamic_linkage" do
-    let!(:installer) { described_class.new(Testball.new) }
-
     it "skips kegs with nothing to fix" do
+      installer = described_class.new(Testball.new)
       keg = instance_double(Keg)
       allow(installer).to receive(:fix_dynamic_linkage?).with(keg).and_return(false)
       allow(Sandbox).to receive(:isolate_operation?).and_return(false)

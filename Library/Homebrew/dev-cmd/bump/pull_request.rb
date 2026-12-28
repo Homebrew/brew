@@ -40,41 +40,18 @@ module Homebrew
 
         # Display resource version info for formulae
         resource_versions = version_info.resource_versions
-        puts "Resources with livecheck:" unless resource_versions.empty?
-        resource_versions.each do |rv|
-          status = if rv.latest_version.nil?
-            "#{Tty.red}unable to get versions#{Tty.reset}"
-          elsif rv.newer_than_upstream
-            "#{Tty.red}#{rv.current_version}#{Tty.reset} -> #{rv.latest_version}#{NEWER_THAN_UPSTREAM_MSG}"
-          elsif rv.outdated
-            "#{rv.current_version} -> #{Tty.green}#{rv.latest_version}#{Tty.reset}"
-          else
-            "#{rv.current_version} -> #{rv.latest_version}"
-          end
-          puts "  #{rv.name}: #{status}"
-          next unless (error = rv.error)
-
-          GitHub::Actions.without_workflow_commands do
-            puts Tty.strip_ansi(error).gsub(/^/, "    ")
-          end
-        end
+        display_resource_versions(resource_versions)
 
         if !args.no_pull_requests? &&
            !message?(new_version.general) &&
            !versions_equal &&
            !all_newer_than_upstream
-          if duplicate_pull_requests
-            duplicate_pull_requests_text = duplicate_pull_requests
-          elsif open_bump_pull_requests
-            duplicate_pull_requests_text = "none"
-            open_bump_pull_requests_text = open_bump_pull_requests
-          else
-            duplicate_pull_requests_text = "none"
-            open_bump_pull_requests_text = "none"
+          duplicates = duplicate_pull_requests || "none"
+          puts "Duplicate pull requests:  #{duplicates}"
+          unless duplicate_pull_requests
+            open_bumps = open_bump_pull_requests || "none"
+            puts "Open bump pull requests:  #{open_bumps}"
           end
-
-          puts "Duplicate pull requests:  #{duplicate_pull_requests_text}"
-          puts "Open bump pull requests:  #{open_bump_pull_requests_text}" if open_bump_pull_requests_text
         end
 
         if (!args.open_pr? && !args.write_pr_to) ||
@@ -132,6 +109,30 @@ module Homebrew
 
         result = system HOMEBREW_BREW_FILE, *bump_pr_args
         Homebrew.failed = true unless result
+      end
+
+      private
+
+      sig { params(resource_versions: T::Array[ResourceVersionInfo]).void }
+      def display_resource_versions(resource_versions)
+        puts "Resources with livecheck:" unless resource_versions.empty?
+        resource_versions.each do |rv|
+          status = if rv.latest_version.nil?
+            "#{Tty.red}unable to get versions#{Tty.reset}"
+          elsif rv.newer_than_upstream
+            "#{Tty.red}#{rv.current_version}#{Tty.reset} -> #{rv.latest_version}#{NEWER_THAN_UPSTREAM_MSG}"
+          elsif rv.outdated
+            "#{rv.current_version} -> #{Tty.green}#{rv.latest_version}#{Tty.reset}"
+          else
+            "#{rv.current_version} -> #{rv.latest_version}"
+          end
+          puts "  #{rv.name}: #{status}"
+          next unless (error = rv.error)
+
+          GitHub::Actions.without_workflow_commands do
+            puts Tty.strip_ansi(error).gsub(/^/, "    ")
+          end
+        end
       end
     end
   end

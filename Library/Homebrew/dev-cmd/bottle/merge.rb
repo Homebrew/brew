@@ -11,12 +11,12 @@ module Homebrew
         ohai formula_name
         any_cellars = BottleSpecification::RELOCATABLE_CELLARS.map(&:to_s)
 
+        metadata, formula_metadata = bottle_hash.fetch_values("bottle", "formula")
         bottle = BottleSpecification.new
-        bottle.root_url bottle_hash["bottle"]["root_url"]
-        bottle.rebuild bottle_hash["bottle"]["rebuild"]
+        bottle.root_url metadata["root_url"]
+        bottle.rebuild metadata["rebuild"]
 
-        formula = Utils::Bottles.formula_from_bottle_metadata(formula_name,
-                                                              bottle_hash.fetch("formula").fetch("path"))
+        formula = Utils::Bottles.formula_from_bottle_metadata(formula_name, formula_metadata.fetch("path"))
         path = formula.path
 
         old_bottle_spec = formula.bottle_specification
@@ -25,13 +25,14 @@ module Homebrew
         end
         old_pkg_version ||= formula.pkg_version
 
-        old_bottle_spec_matches = bottle_hash["formula"]["pkg_version"] == old_pkg_version.to_s &&
+        pkg_version = formula_metadata["pkg_version"]
+        old_bottle_spec_matches = pkg_version == old_pkg_version.to_s &&
                                   bottle.root_url == old_bottle_spec.root_url &&
                                   old_bottle_spec.collector.tags.present?
 
         # if all the cellars and checksums are the same: we can create an
         # `all: $SHA256` bottle.
-        tag_hashes = bottle_hash["bottle"]["tags"].values
+        tag_hashes = metadata["tags"].values
         all_bottle = !args.no_all_checks? &&
                      (!old_bottle_spec_matches || bottle.rebuild != old_bottle_spec.rebuild) &&
                      tag_hashes.count > 1 &&
@@ -42,7 +43,7 @@ module Homebrew
           warn_missing_all_bottle(formula.to_s, tag_hashes)
         end
 
-        bottle_hash["bottle"]["tags"].each do |tag, tag_hash|
+        metadata["tags"].each do |tag, tag_hash|
           cellar = tag_hash["cellar"]
           cellar = cellar.to_sym if any_cellars.include?(cellar)
 
@@ -58,17 +59,12 @@ module Homebrew
 
         no_bottle_changes = if !args.no_all_checks? && old_bottle_spec_matches &&
                                bottle.rebuild != old_bottle_spec.rebuild
-          bottle.collector.tags.all? do |tag|
-            tag_spec = bottle.tag_specification_for(tag)
-            old_tag_spec = old_bottle_spec.tag_specification_for(tag)
-            tag_spec && old_tag_spec && tag_spec.cellar == old_tag_spec.cellar &&
-              tag_spec.checksum.hexdigest == old_tag_spec.checksum.hexdigest
-          end
+          identical_bottles?(bottle, old_bottle_spec)
         end
 
         all_bottle_hash = T.let(nil, T.nilable(T::Hash[String, T.untyped]))
-        bottle_pkg_version = PkgVersion.parse(bottle_hash["formula"]["pkg_version"])
-        bottle_hash["bottle"]["tags"].each do |tag, tag_hash|
+        bottle_pkg_version = PkgVersion.parse(pkg_version)
+        metadata["tags"].each do |tag, tag_hash|
           filename = ::Bottle::Filename.new(formula_name, bottle_pkg_version,
                                             Utils::Bottles::Tag.from_symbol(tag.to_sym), bottle.rebuild)
 
@@ -80,13 +76,13 @@ module Homebrew
 
             all_bottle_tag_hash["filename"] = all_filename.url_encode
             all_bottle_tag_hash["local_filename"] = all_filename.to_s
-            sbom_tags = bottle_hash["bottle"]["tags"].filter_map do |tag, tag_hash|
+            sbom_tags = metadata["tags"].filter_map do |tag, tag_hash|
               [tag, tag_hash["sbom"]] if tag_hash["sbom"].present?
             end.to_h
             all_bottle_tag_hash["sbom"] = { "tags" => sbom_tags } if sbom_tags.present?
 
-            bottle_hash["bottle"]["cellar"] = all_bottle_tag_hash.delete("cellar")
-            bottle_hash["bottle"]["tags"] = { all: all_bottle_tag_hash }
+            metadata["cellar"] = all_bottle_tag_hash.delete("cellar")
+            metadata["tags"] = { all: all_bottle_tag_hash }
             all_bottle_hash = { formula_name => bottle_hash }
 
             puts "Copying #{filename} to #{all_filename}" if args.verbose?
@@ -125,13 +121,22 @@ module Homebrew
         Utils::Git.setup_gpg!
 
         short_name = Utils.name_from_full_name(formula_name)
-        pkg_version = bottle_hash["formula"]["pkg_version"]
 
         path.parent.cd do
           action = checksums ? "update" : "add"
           SystemCommand.safe_system "git", "commit", "--no-edit", "--verbose",
                                     "--message=#{short_name}: #{action} #{pkg_version} bottle.",
                                     "--", path
+        end
+      end
+
+      sig { params(bottle: BottleSpecification, old_bottle_spec: BottleSpecification).returns(T::Boolean) }
+      def identical_bottles?(bottle, old_bottle_spec)
+        bottle.collector.tags.all? do |tag|
+          tag_spec = bottle.tag_specification_for(tag)
+          old_tag_spec = old_bottle_spec.tag_specification_for(tag)
+          tag_spec && old_tag_spec && tag_spec.cellar == old_tag_spec.cellar &&
+            tag_spec.checksum.hexdigest == old_tag_spec.checksum.hexdigest
         end
       end
     end

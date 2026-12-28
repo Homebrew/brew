@@ -19,27 +19,20 @@ RSpec.describe Homebrew::Bootsnap do
   end
 
   describe "::key" do
-    sig { returns(Pathname) }
-    subject(:gem_home) { mktmpdir }
-
-    sig { returns(Pathname) }
-    def gems = gem_home/"gems"
-
-    sig { returns(String) }
-    let!(:original_key) do
+    it "changes when an optional or core gem changes" do
+      gem_home = mktmpdir
+      gems = gem_home/"gems"
       (gems/"sorbet-runtime-1.0").mkpath
-      bootsnap_key(gem_home)
-    end
+      original_key = bootsnap_key(gem_home)
 
-    it "changes when an optional gem is added" do
       (gems/"json-3.0.2").mkpath
-      expect(bootsnap_key(gem_home)).not_to eq(original_key)
-    end
+      optional_gem_key = bootsnap_key(gem_home)
 
-    it "changes when a core gem is upgraded" do
       (gems/"sorbet-runtime-1.0").rmdir
       (gems/"sorbet-runtime-2.0").mkpath
-      expect(bootsnap_key(gem_home)).not_to eq(original_key)
+      core_gem_key = bootsnap_key(gem_home)
+
+      expect([optional_gem_key == original_key, core_gem_key == optional_gem_key]).to eq([false, false])
     end
   end
 
@@ -137,42 +130,43 @@ RSpec.describe Homebrew::Bootsnap do
   end
 
   describe "::prewarm!" do
-    before do
-      ENV["HOMEBREW_BOOTSNAP_GEM_PATH"] = "gem/path"
-      ENV.delete("HOMEBREW_NO_BOOTSNAP")
-      ENV.delete("HOMEBREW_TESTS")
-    end
-
     it "compiles caches for common command load graphs in a detached background process", :aggregate_failures do
-      args = [
-        *HOMEBREW_RUBY_EXEC_ARGS, "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
-        "-rglobal", "-rcmd/install", "-rcmd/fetch", "-rcmd/upgrade", "-e", ""
-      ]
-      expect(Process).to receive(:spawn).with(*args, hash_including(pgroup: true)).and_return(12345)
-      expect(Process).to receive(:detach).with(12345)
+      with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: nil, HOMEBREW_TESTS: nil) do
+        expect(Process).to receive(:spawn).with(
+          *HOMEBREW_RUBY_EXEC_ARGS, "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
+          "-rglobal", "-rcmd/install", "-rcmd/fetch", "-rcmd/upgrade", "-e", "",
+          hash_including(pgroup: true)
+        ).and_return(12345)
+        expect(Process).to receive(:detach).with(12345)
 
-      described_class.prewarm!
+        described_class.prewarm!
+      end
     end
 
     it "does nothing when Bootsnap is disabled" do
-      ENV["HOMEBREW_NO_BOOTSNAP"] = "1"
-      expect(Process).not_to receive(:spawn)
+      with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: "1", HOMEBREW_TESTS: nil) do
+        expect(Process).not_to receive(:spawn)
 
-      described_class.prewarm!
+        described_class.prewarm!
+      end
     end
 
     it "does not error when starting the prewarm process fails", :aggregate_failures do
-      expect(Process).to receive(:spawn).and_raise(Errno::EAGAIN)
-      expect(Process).not_to receive(:detach)
+      with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: nil, HOMEBREW_TESTS: nil) do
+        expect(Process).to receive(:spawn).and_raise(Errno::EAGAIN)
+        expect(Process).not_to receive(:detach)
 
-      expect { described_class.prewarm! }.not_to raise_error
+        expect { described_class.prewarm! }.not_to raise_error
+      end
     end
 
     it "does not error when detaching the prewarm process fails", :aggregate_failures do
-      expect(Process).to receive(:spawn).and_return(12345)
-      expect(Process).to receive(:detach).with(12345).and_raise(Errno::ECHILD)
+      with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: nil, HOMEBREW_TESTS: nil) do
+        expect(Process).to receive(:spawn).and_return(12345)
+        expect(Process).to receive(:detach).with(12345).and_raise(Errno::ECHILD)
 
-      expect { described_class.prewarm! }.not_to raise_error
+        expect { described_class.prewarm! }.not_to raise_error
+      end
     end
 
     it "does nothing in tests" do

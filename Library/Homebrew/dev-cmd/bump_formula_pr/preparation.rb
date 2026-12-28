@@ -29,7 +29,7 @@ module Homebrew
         end
 
         old_mirrors = commit_formula_spec.mirrors
-        new_mirrors ||= args.mirror
+        new_mirrors = args.mirror
         if new_url.present? && (new_mirror = URL.automatic_mirror(new_url))
           new_mirrors ||= [new_mirror]
           check_for_mirrors(commit_formula.name, old_mirrors, new_mirrors)
@@ -72,29 +72,8 @@ module Homebrew
             odie "#{commit_formula}: the current URL requires specifying a `--revision=` argument."
           end
           false
-        elsif new_url.blank? && new_version.blank?
-          raise UsageError, "#{commit_formula}: no `--url` or `--version` argument specified!"
         else
-          new_url ||= PyPI.update_pypi_url(old_url, new_version) if new_version.present?
-
-          if new_url.blank? && new_version.present?
-            new_url = update_url(old_url, old_version, new_version)
-            if new_mirrors.blank? && old_mirrors.present?
-              new_mirrors = old_mirrors.map do |old_mirror|
-                update_url(old_mirror, old_version, new_version)
-              end
-            end
-          end
-          if new_url == old_url
-            odie <<~EOS
-              You need to bump this formula manually since the new URL
-              and old URL are both:
-                #{new_url}
-            EOS
-          end
-          if new_url.blank?
-            odie "There was an issue generating the updated url, you may need to create the PR manually"
-          end
+          new_url, new_mirrors = updated_urls(commit_formula, old_url, old_version, old_mirrors, new_mirrors)
           check_new_version(commit_formula, tap_remote_repo, url: new_url) if new_version.blank?
           resource_path, forced_version = fetch_resource_and_forced_version(commit_formula, new_version, new_url)
           Utils::Tar.validate_file(resource_path)
@@ -141,6 +120,44 @@ module Homebrew
           formula_name:       commit_formula.full_name,
           new_version:        new_formula_version,
         )
+      end
+
+      private
+
+      sig {
+        params(commit_formula: Formula, old_url: String, old_version: String,
+               old_mirrors: T::Array[String], new_mirrors: T.nilable(T::Array[String]))
+          .returns([String, T.nilable(T::Array[String])])
+      }
+      def updated_urls(commit_formula, old_url, old_version, old_mirrors, new_mirrors)
+        new_url = args.url
+        new_version = args.version
+        if new_url.blank? && new_version.blank?
+          raise UsageError, "#{commit_formula}: no `--url` or `--version` argument specified!"
+        end
+
+        new_url ||= PyPI.update_pypi_url(old_url, new_version) if new_version.present?
+
+        if new_url.blank? && new_version.present?
+          new_url = update_url(old_url, old_version, new_version)
+          if new_mirrors.blank? && old_mirrors.present?
+            new_mirrors = old_mirrors.map do |old_mirror|
+              update_url(old_mirror, old_version, new_version)
+            end
+          end
+        end
+        if new_url == old_url
+          odie <<~EOS
+            You need to bump this formula manually since the new URL
+            and old URL are both:
+              #{new_url}
+          EOS
+        end
+        if new_url.blank?
+          odie "There was an issue generating the updated url, you may need to create the PR manually"
+        end
+
+        [new_url, new_mirrors]
       end
     end
   end

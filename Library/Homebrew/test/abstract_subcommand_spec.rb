@@ -30,16 +30,16 @@ RSpec.describe Homebrew::AbstractSubcommand do
       stub_const("SubcommandTestCmd", Class.new(Homebrew::AbstractCommand))
     end
 
-    context "with subcommand arguments" do
-      let(:parser) { Homebrew::CLI::Parser.new(SubcommandTestCmd) { TestSubcommand.define(self) } }
-
-      it "defines parser metadata", :aggregate_failures do
-        subcommand = parser.subcommands.fetch(0)
-        expect(subcommand.name).to eq("test")
-        expect(subcommand.aliases).to eq(["ts"])
-        expect(subcommand.default).to be(true)
-        expect(parser.processed_options_for_subcommand("test").map(&:second)).to include("--foo")
+    it "defines parser metadata from subcommand_args", :aggregate_failures do
+      parser = Homebrew::CLI::Parser.new(SubcommandTestCmd) do
+        TestSubcommand.define(self)
       end
+
+      subcommand = parser.subcommands.fetch(0)
+      expect(subcommand.name).to eq("test")
+      expect(subcommand.aliases).to eq(["ts"])
+      expect(subcommand.default).to be(true)
+      expect(parser.processed_options_for_subcommand("test").map(&:second)).to include("--foo")
     end
 
     it "allows access to args" do

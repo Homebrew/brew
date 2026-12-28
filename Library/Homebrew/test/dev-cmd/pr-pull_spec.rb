@@ -168,7 +168,9 @@ RSpec.describe Homebrew::DevCmd::PrPull do
     end
   end
 
-  describe "#cherry_pick_pr!" do
+  describe "#pull_request! when cherry-picking" do
+    subject(:pr_pull) { described_class.new(["--branch-okay", "--clean", "1"]) }
+
     def widget_file = tap.path/"Formula/widget.rb"
 
     def install_block
@@ -206,10 +208,9 @@ RSpec.describe Homebrew::DevCmd::PrPull do
     end
 
     before do
-      pr_pull.singleton_class.class_eval do
-        T.bind(self, T.class_of(Homebrew::DevCmd::PrPull))
-        public :cherry_pick_pr!
-      end
+      ENV.delete("GITHUB_SHA")
+      allow(GitHub).to receive_messages(pull_request_labels: ["CI-no-bottles"], issues: [])
+      allow(SystemCommand).to receive(:run).and_call_original
       init_tap(widget_file => widget("1.0", install_block, livecheck_block), tap.path/"README.md" => "original")
       git("remote", "add", "origin", ".")
       commit("widget 1.1", widget_file => widget("1.1", livecheck_block, install_block))
@@ -217,9 +218,10 @@ RSpec.describe Homebrew::DevCmd::PrPull do
     end
 
     def cherry_pick
-      commits = git("rev-list", "--reverse", "main..pr").lines(chomp: true)
+      allow(GitHub).to receive(:pull_request_commits)
+        .and_return(git("rev-list", "--reverse", "main..pr").lines(chomp: true))
       git("switch", "-q", "main")
-      pr_pull.cherry_pick_pr!("Homebrew", "foo", "1", path: tap.path, head_sha: commits.fetch(-1), commits:)
+      pr_pull.pull_request!("1", tap)
     end
 
     def expect_rejected_pick(message)
@@ -387,23 +389,25 @@ RSpec.describe Homebrew::DevCmd::PrPull do
         allow(Utils::Git).to receive(:cherry_pick!).and_raise(
           ErrorDuringExecution.new(["git", "cherry-pick"], status: 1),
         )
-
-        allow(pr_pull).to receive(:system).and_call_original
       end
 
       it "aborts the cherry-pick when cherry_picked is true", :aggregate_failures do
         cd(tap.path) do
+          allow(pr_pull).to receive(:system).and_call_original
           expect(pr_pull).to receive(:system).with("git", "-C", tap.path.to_s, "cherry-pick", "--abort")
-          expect { pr_pull.autosquash!(original_hash, tap:, cherry_picked: true) }
-            .to raise_error(ErrorDuringExecution)
+          expect do
+            pr_pull.autosquash!(original_hash, tap:, cherry_picked: true)
+          end.to raise_error(ErrorDuringExecution)
         end
       end
 
       it "does not abort the cherry-pick when cherry_picked is false", :aggregate_failures do
         cd(tap.path) do
+          allow(pr_pull).to receive(:system).and_call_original
           expect(pr_pull).not_to receive(:system).with("git", "-C", tap.path.to_s, "cherry-pick", "--abort")
-          expect { pr_pull.autosquash!(original_hash, tap:, cherry_picked: false) }
-            .to raise_error(ErrorDuringExecution)
+          expect do
+            pr_pull.autosquash!(original_hash, tap:, cherry_picked: false)
+          end.to raise_error(ErrorDuringExecution)
         end
       end
     end

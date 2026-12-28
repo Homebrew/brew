@@ -58,17 +58,7 @@ module Homebrew
             replacement = "{#{replacement_method_name}}"
           end
 
-          if method && method.index('#{').nil?
-            description = "Calling #{method} is #{type}"
-            description += ", use #{replacement} instead" if replacement && replacement.index('#{').nil?
-            description += "."
-          elsif replacement && replacement.index('#{').nil?
-            description = "Use #{replacement} instead."
-          else
-            description = ""
-          end
-
-          tags << create_tag("deprecated", description)
+          tags << create_tag("deprecated", deprecation_description(type, method, replacement))
         end
 
         api = tags.find { |tag| tag.tag_name == "api" }&.text
@@ -96,6 +86,26 @@ module Homebrew
         end
 
         content
+      end
+
+      private
+
+      sig {
+        params(type: T.nilable(String), method: T.nilable(String), replacement: T.nilable(String))
+          .returns(String)
+      }
+      def deprecation_description(type, method, replacement)
+        method = nil if method&.include?('#{')
+        replacement = nil if replacement&.include?('#{')
+        if method
+          description = "Calling #{method} is #{type}"
+          description += ", use #{replacement} instead" if replacement
+          "#{description}."
+        elsif replacement
+          "Use #{replacement} instead."
+        else
+          ""
+        end
       end
     end
   end

@@ -39,20 +39,6 @@ RSpec.describe Cask::List, :cask do
         third-party-cask
       EOS
     end
-  end
-
-  context "with installed casks" do
-    before do
-      ENV["HOMEBREW_USER_CONFIG_HOME"] = mktmpdir.to_s
-      Homebrew::Trust.trust!(:tap, "third-party/tap")
-      casks = %w[
-        local-caffeine
-        third-party/tap/third-party-cask
-        local-transmission
-      ].map { |c| Cask::CaskLoader.load(c) }
-
-      casks.each { |c| InstallHelper.install_with_caskfile(c) }
-    end
 
     it "lists full names" do
       expect do

@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - Library/Homebrew/dev-cmd/typecheck.rb
-      - Library/Homebrew/dev-cmd/typecheck/**
       - Library/Homebrew/sorbet/**
       - "!Library/Homebrew/sorbet/rbi/**"
   push:

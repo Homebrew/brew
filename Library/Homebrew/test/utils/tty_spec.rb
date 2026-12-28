@@ -118,19 +118,14 @@ RSpec.describe Tty do
       expect(described_class.size).to be_nil
     end
 
-    context "with closed stdin" do
-      around do |example|
-        original_stdin = $stdin
-        $stdin = $stdin.dup
-        $stdin.close
-        example.run
-      ensure
-        $stdin = original_stdin
-      end
+    it "returns nil when stdin is closed" do
+      original_stdin = $stdin
+      $stdin = $stdin.dup
+      $stdin.close
 
-      it "returns nil" do
-        expect(described_class.size).to be_nil
-      end
+      expect(described_class.size).to be_nil
+    ensure
+      $stdin = original_stdin
     end
 
     it "retries a failed terminal size probe" do

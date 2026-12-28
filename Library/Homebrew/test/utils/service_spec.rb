@@ -5,9 +5,6 @@ require "utils/service"
 
 RSpec.describe Utils::Service do
   describe "::running?" do
-    sig { returns(Formula) }
-    let(:f) { formula(url: "foo-1.0") }
-
     it "returns false when neither launchctl nor systemctl is available" do
       f = formula(url: "foo-1.0")
       allow(described_class).to receive_messages(launchctl: nil, systemctl?: false)
@@ -21,45 +18,41 @@ RSpec.describe Utils::Service do
       expect(described_class.running?(f)).to be true
     end
 
-    context "when the current macOS label is not running" do
-      before { allow(described_class).to receive(:launchctl?).and_return(true) }
+    it "checks the compatible macOS label when the current label is not running", :aggregate_failures do
+      f = formula(url: "foo-1.0")
+      allow(described_class).to receive(:launchctl?).and_return(true)
+      expect(Homebrew::Services::System).to receive(:launchctl_service_running?)
+        .with("sh.brew.formula_name")
+        .and_return(false)
+      expect(Homebrew::Services::System).to receive(:launchctl_service_running?)
+        .with("homebrew.mxcl.formula_name")
+        .and_return(true)
 
-      it "checks the compatible macOS label", :aggregate_failures do
-        expect(Homebrew::Services::System).to receive(:launchctl_service_running?).with("sh.brew.formula_name")
-                                                                                  .and_return(false)
-        expect(Homebrew::Services::System).to receive(:launchctl_service_running?).with("homebrew.mxcl.formula_name")
-                                                                                  .and_return(true)
-
-        expect(described_class.running?(f)).to be true
-      end
+      expect(described_class.running?(f)).to be true
     end
 
-    context "when systemctl is available" do
-      sig { returns(Formula) }
-      let!(:test_f) { formula(url: "foo-1.0") }
-
-      it "uses systemctl is-active", :aggregate_failures do
-        allow(described_class).to receive_messages(launchctl: nil, systemctl?: true,
-                                                   systemctl: Pathname("/bin/systemctl"))
-        expect(SystemCommand).to receive(:quiet_system)
-          .with(instance_of(Pathname), "is-active", "--quiet", test_f.service_name)
-          .and_return(true)
-        expect(described_class.running?(test_f)).to be true
-      end
+    it "uses systemctl is-active when systemctl is available", :aggregate_failures do
+      f = formula(url: "foo-1.0")
+      allow(described_class).to receive_messages(launchctl: nil, systemctl?: true,
+                                                 systemctl: Pathname("/bin/systemctl"))
+      expect(SystemCommand).to receive(:quiet_system)
+        .with(instance_of(Pathname), "is-active", "--quiet", f.service_name)
+        .and_return(true)
+      expect(described_class.running?(f)).to be true
     end
 
-    context "when the current systemd label is not running" do
-      sig { returns(Pathname) }
-      let(:systemctl) { Pathname("/bin/systemctl") }
+    it "checks the compatible systemd label when the current label is not running", :aggregate_failures do
+      f = formula(url: "foo-1.0")
+      systemctl = Pathname("/bin/systemctl")
+      allow(described_class).to receive_messages(launchctl: nil, systemctl?: true, systemctl:)
+      expect(SystemCommand).to receive(:quiet_system)
+        .with(systemctl, "is-active", "--quiet", "sh.brew.formula_name")
+        .and_return(false)
+      expect(SystemCommand).to receive(:quiet_system)
+        .with(systemctl, "is-active", "--quiet", "homebrew.formula_name")
+        .and_return(true)
 
-      before { allow(described_class).to receive_messages(launchctl: nil, systemctl?: true, systemctl:) }
-
-      it "checks the compatible systemd label", :aggregate_failures do
-        args = [systemctl, "is-active", "--quiet"]
-        expect(SystemCommand).to receive(:quiet_system).with(*args, "sh.brew.formula_name").and_return(false)
-        expect(SystemCommand).to receive(:quiet_system).with(*args, "homebrew.formula_name").and_return(true)
-        expect(described_class.running?(f)).to be true
-      end
+      expect(described_class.running?(f)).to be true
     end
   end
 

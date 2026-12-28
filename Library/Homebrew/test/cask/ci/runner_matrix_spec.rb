@@ -99,9 +99,8 @@ RSpec.describe Cask::CI::RunnerMatrix do
     context "with a macOS variant and labels skipping install, livecheck and homepage audits" do
       let(:labels) { %w[ci-skip-install ci-skip-homepage ci-skip-livecheck] }
 
-      def homepage = "homepage_https_availability,homepage_domain_age"
-
       it "merges the label's exceptions on every runner", :aggregate_failures do
+        homepage = "homepage_https_availability,homepage_domain_age"
         exceptions = "#{homepage},#{Cask::CI::RunnerMatrix::LIVECHECK_AUDITS.join(",")}"
         expect(audit_args_by_runner).to eq(
           "macos-15" => ["--online", "--except", "#{exceptions},signing"],
@@ -109,8 +108,9 @@ RSpec.describe Cask::CI::RunnerMatrix do
           "xcode-27" => ["--online", "--except", exceptions],
         )
         sequoia = jobs.find { |row| row.fetch(:runner) == "macos-15" } || raise("missing macos-15 runner")
-        expect(sequoia.fetch(:test_bot_args))
-          .to contain_exactly("--only-casks", "--skip-install", "--skip-livecheck", "--except=#{homepage},signing")
+        expect(sequoia.fetch(:test_bot_args)).to contain_exactly(
+          "--only-casks", "--skip-install", "--skip-livecheck", "--except=#{homepage},signing"
+        )
       end
     end
 
@@ -292,31 +292,26 @@ RSpec.describe Cask::CI::RunnerMatrix do
     end
 
     context "when cask has a macOS version requirement" do
-      it "filters by the minimum macOS version" do
+      it "filters macOS runners by the minimum and maximum macOS requirements", :aggregate_failures do
         c_minimum_macos = macos_cask("test-minimum-macos", minimum: :tahoe)
+        c_minimum_and_maximum_macos = macos_cask("test-minimum-and-maximum-macos", minimum: :sequoia, maximum: :tahoe)
+        c_maximum_macos_below_all_runners = macos_cask("test-maximum-macos-below-all-runners", maximum: :ventura)
+
         expect(described_class.filter_runners(c_minimum_macos))
           .to eq({
             { arch: :arm, name: "macos-26", symbol: :tahoe }       => 0.0,
             { arch: :arm, name: "xcode-27", symbol: :golden_gate } => 1.0,
           })
-      end
 
-      it "filters by the maximum macOS version" do
         expect(described_class.filter_runners(c_maximum_macos))
           .to eq({ { arch: :arm, name: "macos-15", symbol: :sequoia } => 0.0 })
-      end
 
-      it "filters by both macOS version bounds" do
-        c_minimum_and_maximum_macos = macos_cask("test-minimum-and-maximum-macos", minimum: :sequoia, maximum: :tahoe)
         expect(described_class.filter_runners(c_minimum_and_maximum_macos))
           .to eq({
             { arch: :arm, name: "macos-15", symbol: :sequoia } => 0.0,
             { arch: :arm, name: "macos-26", symbol: :tahoe }   => 0.0,
           })
-      end
 
-      it "returns no runners below the supported macOS versions" do
-        c_maximum_macos_below_all_runners = macos_cask("test-maximum-macos-below-all-runners", maximum: :ventura)
         # A requirement excluding all runners must skip macOS, not test them all.
         expect(described_class.filter_runners(c_maximum_macos_below_all_runners)).to eq({})
       end

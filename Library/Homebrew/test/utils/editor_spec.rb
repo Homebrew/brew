@@ -14,16 +14,14 @@ RSpec.describe Utils::Editor do
   end
 
   describe ".open" do
-    context "with a terminal" do
-      before { ENV["HOMEBREW_EDITOR"] = "sh -c 'test -t 0 && test -t 1'" }
+    it "runs the editor attached to the terminal" do
+      ENV["HOMEBREW_EDITOR"] = "sh -c 'test -t 0 && test -t 1'"
 
-      it "runs the editor attached to the terminal" do
-        PTY.open do |_control, terminal|
-          $stdin.reopen(terminal)
-          $stdout.reopen(terminal)
+      PTY.open do |_control, terminal|
+        $stdin.reopen(terminal)
+        $stdout.reopen(terminal)
 
-          expect { described_class.open("#{TEST_TMPDIR}/testball.rb") }.not_to raise_error
-        end
+        expect { described_class.open("#{TEST_TMPDIR}/testball.rb") }.not_to raise_error
       end
     end
 

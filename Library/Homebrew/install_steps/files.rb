@@ -61,27 +61,7 @@ module Homebrew
             FileUtils.cp source, target
           end
         when "remove"
-          paths = step_paths(step, "paths").flat_map { |path| expand_path_glob(path) }
-          if step.key?("symlink_target_contains")
-            paths.select! do |path|
-              path.symlink? && read_symlink(path, step).to_s.include?(step_string(step, "symlink_target_contains"))
-            end
-          end
-          if step.key?("content_contains")
-            paths.select! do |path|
-              path.file? && path.readable? && path.read.include?(step_string(step, "content_contains"))
-            end
-          end
-          paths.each do |path|
-            if step["sudo"] == true || (step["sudo"] == "if_needed" && !path.dirname.writable?)
-              require "cask/utils"
-              ::Cask::Utils.gain_permissions_remove(path, command: @command)
-            elsif step["recursive"] == true
-              FileUtils.rm_rf path
-            else
-              FileUtils.rm_f path
-            end
-          end
+          run_remove_step(step)
         when "inreplace"
           require "utils/inreplace"
 
@@ -106,6 +86,31 @@ module Homebrew
           end
         else
           raise ArgumentError, "unknown file step: #{step.fetch("type")}"
+        end
+      end
+
+      sig { params(step: Step).void }
+      def run_remove_step(step)
+        paths = step_paths(step, "paths").flat_map { |path| expand_path_glob(path) }
+        if step.key?("symlink_target_contains")
+          paths.select! do |path|
+            path.symlink? && read_symlink(path, step).to_s.include?(step_string(step, "symlink_target_contains"))
+          end
+        end
+        if step.key?("content_contains")
+          paths.select! do |path|
+            path.file? && path.readable? && path.read.include?(step_string(step, "content_contains"))
+          end
+        end
+        paths.each do |path|
+          if step["sudo"] == true || (step["sudo"] == "if_needed" && !path.dirname.writable?)
+            require "cask/utils"
+            ::Cask::Utils.gain_permissions_remove(path, command: @command)
+          elsif step["recursive"] == true
+            FileUtils.rm_rf path
+          else
+            FileUtils.rm_f path
+          end
         end
       end
     end

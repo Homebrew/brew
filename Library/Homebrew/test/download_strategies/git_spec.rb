@@ -26,25 +26,18 @@ RSpec.describe GitDownloadStrategy do
   end
 
   describe "tool selection after a failed download" do
-    subject(:strategy) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(GitDownloadStrategy))
-        public :git_download_command!
-      end.new(url, name, version)
-    end
-
     let(:selection_cache) { HOMEBREW_CACHE/"tool-selection/git" }
     let(:error) { ErrorDuringExecution.new(["git", "fetch"], status: 128) }
 
     before do
       selection_cache.dirname.mkpath
       selection_cache.write "cached selection"
-      allow(strategy).to receive(:env).and_return({})
+      allow(strategy).to receive_messages(env: {}, repo_valid?: false)
       allow(strategy).to receive(:system_command!).and_raise(error)
     end
 
     it "preserves the selection and original download error", :aggregate_failures do
-      expect { strategy.git_download_command!(args: ["fetch"]) }
+      expect { strategy.fetch }
         .to raise_error(error) { expect(selection_cache).to exist }
     end
   end
@@ -63,24 +56,21 @@ RSpec.describe GitDownloadStrategy do
 
       let(:url) { "file://#{upstream}" }
 
-      let(:revision) do
-        upstream.cd do
-          FileUtils.touch "LICENSE"
-          git_commit_all
-          Utils.popen_read("git", "rev-parse", "HEAD").chomp
-        end
-      end
-
       before do
         upstream.cd do
           setup_git_repo
           SystemCommand.run!("git", args: ["config", "uploadpack.allowFilter", "true"])
         end
-
-        described_class.new(url, name, version, branch: "master", only_path: "src").fetch
       end
 
       it "updates the remote-tracking branch when fetching a new sparse checkout revision" do
+        described_class.new(url, name, version, branch: "master", only_path: "src").fetch
+
+        revision = upstream.cd do
+          FileUtils.touch "LICENSE"
+          git_commit_all
+          Utils.popen_read("git", "rev-parse", "HEAD").chomp
+        end
         update = described_class.new(url, name, version, revision:, only_path: "src")
         update.fetch
 
@@ -91,15 +81,10 @@ RSpec.describe GitDownloadStrategy do
   end
 
   describe "sparse checkout" do
-    subject(:strategy) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(GitDownloadStrategy))
-        public :configure_sparse_checkout, :partial_clone_sparse_checkout?
-      end.new(url, name, version, only_path:)
-    end
+    subject(:strategy) { described_class.new(url, name, version, only_path:) }
 
     before do
-      allow(strategy).to receive(:command!)
+      allow(strategy).to receive_messages(git_download_command!: nil, command!: nil, repo_valid?: false)
       allow(Utils::Git).to receive(:supports_partial_clone_sparse_checkout?).and_return(true)
     end
 
@@ -112,7 +97,7 @@ RSpec.describe GitDownloadStrategy do
         let(:only_path) { path }
 
         it "writes #{pattern.inspect} to the sparse checkout file" do
-          strategy.configure_sparse_checkout
+          strategy.fetch
 
           expect((cached_location/".git/info/sparse-checkout").read).to eq(pattern)
         end
@@ -124,7 +109,7 @@ RSpec.describe GitDownloadStrategy do
         let(:only_path) { path }
 
         it "is #{expected}" do
-          expect(strategy.partial_clone_sparse_checkout?).to be(expected)
+          expect(strategy.clone_args.include?("--filter=blob:none")).to be(expected)
         end
       end
     end
@@ -154,20 +139,16 @@ RSpec.describe GitDownloadStrategy do
       end
     end
 
-    context "with Git and SSH configuration" do
-      before do
-        %w[.aws/credentials .npmrc .ssh/config .gitconfig .git-credentials .netrc
-           .config/gh/hosts.yml dotfiles/ssh_config].each do |path|
-          (home/path).dirname.mkpath
-          (home/path).write("")
-        end
+    it "blocks unrelated credentials while allowing Git and SSH configuration" do
+      %w[.aws/credentials .npmrc .ssh/config .gitconfig .git-credentials .netrc
+         .config/gh/hosts.yml dotfiles/ssh_config].each do |path|
+        (home/path).dirname.mkpath
+        (home/path).write("")
       end
 
-      it "allows configuration and blocks unrelated credentials" do
-        expect(strategy.command_sandbox.profile.rules.filter_map do |rule|
-          rule.filter&.path if !rule.allow && rule.operation == "file-read*"
-        end).to contain_exactly((home/".aws").to_s, (home/".npmrc").to_s)
-      end
+      expect(strategy.command_sandbox.profile.rules.filter_map do |rule|
+        rule.filter&.path if !rule.allow && rule.operation == "file-read*"
+      end).to contain_exactly((home/".aws").to_s, (home/".npmrc").to_s)
     end
 
     test_each(%w[http://git.example.com/repo.git https://git.example.com/repo.git
@@ -206,33 +187,20 @@ RSpec.describe GitDownloadStrategy do
       end).to eq([cached_location.to_s])
     end
 
-    context "with local inspection" do
-      before { allow(strategy).to receive(:fetching?).and_return(false) }
+    it "restricts home reads and network access during local inspection" do
+      allow(strategy).to receive(:fetching?).and_return(false)
 
-      let(:rules) do
-        strategy.command_sandbox.profile.rules.select do |rule|
-          rule.operation == "network*" || rule.filter&.path == home.to_s
-        end
-      end
-
-      it "restricts home reads and network access during local inspection" do
-        expect(rules).to contain_exactly(
-          have_attributes(allow: false, operation: "file-read*",
-                          filter: have_attributes(path: home.to_s, type: :subpath)),
-          have_attributes(allow: false, operation: "network*", filter: nil),
-        )
-      end
+      expect(strategy.command_sandbox.profile.rules.select do |rule|
+        rule.operation == "network*" || rule.filter&.path == home.to_s
+      end).to contain_exactly(
+        have_attributes(allow: false, operation: "file-read*",
+                        filter: have_attributes(path: home.to_s, type: :subpath)),
+        have_attributes(allow: false, operation: "network*", filter: nil),
+      )
     end
   end
 
-  describe "#env" do
-    subject(:strategy) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(GitDownloadStrategy))
-        public :env
-      end.new(url, name, version)
-    end
-
+  describe "Git environment" do
     before do
       allow(Sandbox).to receive(:isolate_operation?).and_return(true)
       ENV.delete("HOMEBREW_GITHUB_API_TOKEN")
@@ -240,27 +208,30 @@ RSpec.describe GitDownloadStrategy do
     end
 
     it "preserves the download environment even for URLs that may be rewritten to SSH" do
-      allow(strategy).to receive(:fetching?).and_return(true)
+      allow(Utils::Git).to receive(:ensure_installed!)
+      allow(strategy).to receive_messages(repo_valid?: false, which: nil,
+                                          system_command!: instance_double(SystemCommand::Result))
       ENV["PATH"] = "/path/to/shims:/usr/bin:/bin"
       stub_const("ORIGINAL_PATHS", [Pathname("/path/to/bin"), Pathname("/usr/bin")])
 
-      expect(strategy.env).to eq(
+      expect(strategy).to receive(:system_command!).with("git", hash_including(args: strategy.clone_args, env: {
         "GIT_TERMINAL_PROMPT" => "0",
         "HOME"                => Dir.home(ENV.fetch("USER")),
         "PATH"                => "/path/to/shims:/usr/bin:/bin:/path/to/bin",
         "SSH_AUTH_SOCK"       => ENV.fetch("SSH_AUTH_SOCK"),
         "SSH_ASKPASS"         => "/usr/bin/false",
         "SSH_ASKPASS_REQUIRE" => "force",
-      )
+      }))
+
+      strategy.fetch
     end
 
     context "with an encrypted SSH key" do
       let(:key) { mktmpdir/"id_ed25519" }
 
-      let(:process) { PTY.spawn(strategy.env, "ssh-keygen", "-y", "-f", key.to_s) }
+      let(:process) { PTY.spawn(described_class.sandboxed_env, "ssh-keygen", "-y", "-f", key.to_s) }
 
       before do
-        allow(strategy).to receive(:fetching?).and_return(true)
         SystemCommand.run!("ssh-keygen", args: ["-q", "-t", "ed25519", "-N", "test-passphrase", "-f", key])
       end
 
@@ -284,24 +255,40 @@ RSpec.describe GitDownloadStrategy do
     it "does not restore credentials during local inspection" do
       ENV["HOMEBREW_GITHUB_API_TOKEN"] = "download-test-token"
 
-      expect(strategy.env).to eq("GIT_TERMINAL_PROMPT" => "0")
+      expect(strategy).to receive(:system_command)
+        .with("git", hash_including(env: { "GIT_TERMINAL_PROMPT" => "0", "GIT_CONFIG_GLOBAL" => File::NULL }))
+        .and_return(instance_double(SystemCommand::Result, stdout: "f68266e\n"))
+
+      strategy.last_commit
     end
   end
 
   describe "download credentials" do
-    subject(:strategy) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(GitDownloadStrategy))
-        public :command!, :env, :local_git_env
-      end.new(url, name, version)
-    end
+    # Only Homebrew's own strategies ask `gh` for a token, so a subclass leaves that to Git's credential helper.
+    subject(:strategy) { Class.new(described_class).new(url, name, version) }
 
     let(:home) { mktmpdir }
+
+    # Runs a command in place of the clone, with the same environment and sandbox, and returns its output.
+    def output_during_fetch(executable, args:, input: [])
+      output = T.let(nil, T.nilable(String))
+      allow(strategy).to receive(:system_command!).and_wrap_original do |original, *, **options|
+        next instance_double(SystemCommand::Result) if output
+
+        original.call(executable, **options, args:, input:).tap { |result| output = result.stdout }
+      end
+      strategy.fetch
+      output
+    end
+
+    def tokens_during_fetch
+      output_during_fetch(RbConfig.ruby, args: ["-e", "puts ENV.keys.grep(/TOKEN/).sort"])
+    end
 
     before do
       allow(Sandbox).to receive(:isolate_operation?).and_return(true)
       allow(Dir).to receive(:home).with(ENV.fetch("USER")).and_return(home.to_s)
-      allow(strategy).to receive(:fetching?).and_return(true)
+      allow(strategy).to receive(:repo_valid?).and_return(false)
       allow(strategy).to receive(:command_sandbox).and_wrap_original do |original|
         original.call.tap do |sandbox|
           # Exercise environment filtering without nesting the platform sandbox.
@@ -336,7 +323,7 @@ RSpec.describe GitDownloadStrategy do
         Timeout.timeout(5) { sleep 0.01 until File.socket?(ENV.fetch("SSH_AUTH_SOCK")) }
         SystemCommand.run!("ssh-add", args: [key], print_stderr: false)
 
-        expect(strategy.command!("ssh-add", args: ["-L"]).stdout).to eq(Pathname("#{key}.pub").read)
+        expect(output_during_fetch("ssh-add", args: ["-L"])).to eq(Pathname("#{key}.pub").read)
       end
     end
 
@@ -366,16 +353,14 @@ RSpec.describe GitDownloadStrategy do
       before { setup_gh_authentication }
 
       it "can obtain an existing file-backed gh credential over HTTPS" do
-        expect(strategy.command!("git", args:  ["credential", "fill"],
-                                        input: "url=#{url}\n\n").stdout)
+        expect(output_during_fetch("git", args: ["credential", "fill"], input: "url=#{url}\n\n"))
           .to include("username=homebrew-test\npassword=stored-test-token\n")
       end
 
       it "passes the GitHub API token to gh during downloads" do
         ENV["HOMEBREW_GITHUB_API_TOKEN"] = "download-test-token"
 
-        expect(strategy.command!("git", args:  ["credential", "fill"], env: strategy.env(credential_lookup: true),
-                                        input: "url=#{url}\n\n").stdout)
+        expect(output_during_fetch("git", args: ["credential", "fill"], input: "url=#{url}\n\n"))
           .to include("username=x-access-token\npassword=download-test-token\n")
       end
 
@@ -383,36 +368,38 @@ RSpec.describe GitDownloadStrategy do
         ENV["HOMEBREW_GITHUB_API_TOKEN"] = "download-test-token"
         stub_const("ORIGINAL_PATHS", [])
 
-        expect(strategy.env(credential_lookup: true)).not_to have_key("GH_TOKEN")
+        expect(tokens_during_fetch).to eq("")
       end
 
       it "does not pass a token without a matching credential helper" do
         ENV["HOMEBREW_GITHUB_API_TOKEN"] = "download-test-token"
         (home/".gitconfig").write("[credential \"https://example.com\"]\n  helper = !gh auth git-credential\n")
 
-        expect(strategy.env(credential_lookup: true)).not_to have_key("GH_TOKEN")
+        expect(tokens_during_fetch).to eq("")
       end
 
       it "does not pass a token after the credential helpers are reset" do
         ENV["HOMEBREW_GITHUB_API_TOKEN"] = "download-test-token"
         (home/".gitconfig").open("a") { |file| file.puts "  helper =" }
 
-        expect(strategy.env(credential_lookup: true)).not_to have_key("GH_TOKEN")
+        expect(tokens_during_fetch).to eq("")
       end
 
       it "does not pass the download token to local Git inspection during a fetch" do
         ENV["HOMEBREW_GITHUB_API_TOKEN"] = "download-test-token"
 
-        expect(strategy.local_git_env).not_to have_key("GH_TOKEN")
+        allow(strategy).to receive(:fetching?).and_return(true)
+        expect(strategy).to receive(:system_command).with("git", hash_including(env: hash_excluding("GH_TOKEN")))
+                                                    .and_return(instance_double(SystemCommand::Result, stdout: ""))
+
+        strategy.last_commit
       end
 
       it "keeps unrelated tokens out of download commands" do
         ENV["HOMEBREW_GITHUB_API_TOKEN"] = "api-test-token"
         ENV["HOMEBREW_UNRELATED_TOKEN"] = "unrelated-test-token"
 
-        expect(strategy.command!(RbConfig.ruby, args: ["-e", "puts ENV.keys.grep(/TOKEN/).sort"],
-                                                env:  strategy.env(credential_lookup: true)).stdout)
-          .to eq("GH_TOKEN\n")
+        expect(tokens_during_fetch).to eq("GH_TOKEN\n")
       end
     end
 
@@ -434,8 +421,7 @@ RSpec.describe GitDownloadStrategy do
       end
 
       it "finds gh on the original PATH after URL rewriting" do
-        expect(strategy.command!("git", args: ["credential", "fill"], input: "url=#{url}\n\n",
-                                       env: strategy.env(credential_lookup: true)).stdout)
+        expect(output_during_fetch("git", args: ["credential", "fill"], input: "url=#{url}\n\n"))
           .to include("username=x-access-token\npassword=download-test-token\n")
       end
     end
@@ -745,8 +731,8 @@ RSpec.describe GitDownloadStrategy do
   end
 
   describe "#ref?" do
-    let(:command_call) do
-      receive(:system_command)
+    it "disables lazy fetching and terminates options before the ref" do
+      expect(strategy).to receive(:system_command)
         .with(
           "git",
           hash_including(
@@ -756,10 +742,6 @@ RSpec.describe GitDownloadStrategy do
           ),
         )
         .and_return(instance_double(SystemCommand::Result, success?: true))
-    end
-
-    it "disables lazy fetching and terminates options before the ref" do
-      expect(strategy).to command_call
 
       strategy.ref?
     end
@@ -789,24 +771,18 @@ RSpec.describe GitDownloadStrategy do
       expect(strategy.source_modified_time.to_i).to eq(1_485_115_153)
     end
 
-    context "with a sandboxed staging read" do
-      let(:command_call) do
-        receive(:system_command)
-          .with(
-            "git",
-            args:         ["--git-dir", cached_location/".git", "show", "-s", "--format=%cD"],
-            env:          { "GIT_TERMINAL_PROMPT" => "0", "GIT_CONFIG_GLOBAL" => File::NULL },
-            print_stderr: false,
-          )
-          .and_return(instance_double(SystemCommand::Result, success?: true,
-                                                             stdout:   "Fri, 12 Jun 2026 06:12:11 -0700"))
-      end
+    it "nulls the global Git config so sandboxed staging reads do not fail", :aggregate_failures do
+      expect(strategy).to receive(:system_command)
+        .with(
+          "git",
+          args:         ["--git-dir", cached_location/".git", "show", "-s", "--format=%cD"],
+          env:          { "GIT_TERMINAL_PROMPT" => "0", "GIT_CONFIG_GLOBAL" => File::NULL },
+          print_stderr: false,
+        )
+        .and_return(instance_double(SystemCommand::Result, success?: true,
+                                                           stdout:   "Fri, 12 Jun 2026 06:12:11 -0700"))
 
-      it "ignores the global Git config", :aggregate_failures do
-        expect(strategy).to command_call
-
-        expect(strategy.source_modified_time).to eq(Time.parse("Fri, 12 Jun 2026 06:12:11 -0700"))
-      end
+      expect(strategy.source_modified_time).to eq(Time.parse("Fri, 12 Jun 2026 06:12:11 -0700"))
     end
 
     it "raises the underlying Git error instead of a Time parsing error on failure" do
@@ -819,37 +795,26 @@ RSpec.describe GitDownloadStrategy do
   end
 
   describe "#last_commit" do
-    describe "short commit hashes" do
-      before do
-        cached_location.cd do
-          setup_git_repo
-          FileUtils.touch "LICENSE"
-          git_commit_all
-        end
+    specify "returns the short hash of the last commit" do
+      cached_location.cd do
+        setup_git_repo
+        FileUtils.touch "LICENSE"
+        git_commit_all
       end
-
-      specify "returns the short hash of the last commit" do
-        expect(strategy.last_commit).to eq("f68266e")
-      end
+      expect(strategy.last_commit).to eq("f68266e")
     end
 
-    context "with a sandboxed staging read" do
-      let(:command_call) do
-        receive(:system_command)
-          .with(
-            "git",
-            args:         ["--git-dir", cached_location/".git", "rev-parse", "--short=7", "HEAD"],
-            env:          { "GIT_TERMINAL_PROMPT" => "0", "GIT_CONFIG_GLOBAL" => File::NULL },
-            print_stderr: false,
-          )
-          .and_return(instance_double(SystemCommand::Result, stdout: "f68266e\n"))
-      end
+    it "nulls the global Git config so sandboxed staging reads do not fail", :aggregate_failures do
+      expect(strategy).to receive(:system_command)
+        .with(
+          "git",
+          args:         ["--git-dir", cached_location/".git", "rev-parse", "--short=7", "HEAD"],
+          env:          { "GIT_TERMINAL_PROMPT" => "0", "GIT_CONFIG_GLOBAL" => File::NULL },
+          print_stderr: false,
+        )
+        .and_return(instance_double(SystemCommand::Result, stdout: "f68266e\n"))
 
-      it "ignores the global Git config", :aggregate_failures do
-        expect(strategy).to command_call
-
-        expect(strategy.last_commit).to eq("f68266e")
-      end
+      expect(strategy.last_commit).to eq("f68266e")
     end
   end
 

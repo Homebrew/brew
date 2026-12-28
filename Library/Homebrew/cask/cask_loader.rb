@@ -8,9 +8,6 @@ require "extend/hash/keys"
 require "extend/ENV/sensitive"
 require "api"
 require "trust"
-require "cask/cask_loader/installed"
-require "cask/cask_loader/recovery"
-require "cask/cask_loader/tap"
 
 module Cask
   # Loads a cask from various sources.
@@ -368,9 +365,111 @@ module Cask
           load_from_struct(config:, cask_struct:, api_source:, tap_git_head:)
         end
       end
-    end
 
-    require_relative "cask_loader/api_stanzas"
+      sig { params(dsl: DSL, data: Homebrew::API::CaskStruct).void }
+      def apply_install_stanzas(dsl, data)
+        dsl.auto_updates data.auto_updates if data.auto_updates?
+        dsl.conflicts_with(**data.conflicts_with_args) if data.conflicts?
+
+        data.renames.each do |from, to|
+          dsl.rename from, to
+        end
+
+        if data.depends_on?
+          args = data.depends_on_args
+          begin
+            dsl.depends_on(**args)
+          rescue MacOSVersion::Error => e
+            odebug "Ignored invalid macOS version dependency in cask '#{token}': #{args.inspect} (#{e.message})"
+            nil
+          end
+        end
+
+        if data.container?
+          dsl.container(nested: data.container_args[:nested],
+                        type:   data.container_args[:type])
+        end
+
+        data.artifacts(appdir: dsl.appdir).each do |key, args, kwargs, block|
+          unless DSL::ARTIFACT_DSL_METHODS.include?(key)
+            odebug "Ignoring unsupported artifact stanza '#{key}' in cask '#{token}'"
+            next
+          end
+
+          dsl.public_send(key, *args, **kwargs, &block)
+        end
+
+        if (caveats_string = data.caveats(appdir: dsl.appdir).presence)
+          dsl.caveats caveats_string
+        end
+
+        return unless data.caveats_rosetta
+
+        dsl.caveats do
+          T.bind(self, DSL::Caveats)
+          requires_rosetta
+        end
+      end
+
+      private
+
+      sig {
+        params(
+          config:       T.nilable(Config),
+          cask_struct:  Homebrew::API::CaskStruct,
+          api_source:   T::Hash[String, T.untyped],
+          tap_git_head: T.nilable(String),
+          internal_api: T::Boolean,
+        ).returns(Cask)
+      }
+      def load_from_struct(config:, cask_struct:, api_source:, tap_git_head:, internal_api: false)
+        cask_options = {
+          loaded_from_api:          true,
+          loaded_from_internal_api: internal_api,
+          loaded_from_metadata:     @from_installed_caskfile,
+          api_source:,
+          sourcefile_path:          @sourcefile_path,
+          source:                   JSON.pretty_generate(api_source),
+          config:,
+          loader:                   self,
+        }
+
+        if @from_installed_caskfile && (installed_tap = CaskLoader.load_installed_tab(token).tap)
+          cask_options[:tap] = installed_tap
+        elsif (tap_string = cask_struct.tap_string)
+          cask_options[:tap] = Tap.fetch(tap_string)
+        end
+
+        loader = self
+        api_cask = Cask.new(token, **cask_options) do
+          data = if cask_struct.language_variations.empty?
+            cask_struct
+          else
+            cask_struct.localise(cask.config.languages)
+          end
+          version data.version
+          sha256 data.sha256
+
+          url(*data.url_args, **data.url_kwargs)
+          data.names.each do |cask_name|
+            name cask_name
+          end
+          desc data.desc if data.desc?
+          homepage data.homepage if data.homepage?
+
+          deprecate!(**data.deprecate_args) if data.deprecate?
+          disable!(**data.disable_args) if data.disable?
+
+          if (reason = data.no_autobump_message)
+            set_no_autobump(because: reason, from_metadata: cask.loaded_from_metadata?)
+          end
+
+          loader.apply_install_stanzas(self, data)
+        end
+        api_cask.populate_from_api!(cask_struct, tap_git_head:)
+        api_cask
+      end
+    end
 
     # Loader which tries loading casks from tap paths, failing
     # if the same token exists in multiple taps.
@@ -561,6 +660,249 @@ module Cask
                NullLoader.new(ref)
       $stderr.puts "#{$PROGRAM_NAME} (#{loader.class}): loading #{ref}" if verbose? && debug?
       loader
+    end
+
+    # @api private
+    # Resolve a name using its receipt's tap, with an installed-source fallback.
+    T::Sig::WithoutRuntime.sig { params(ref: String, config: T.nilable(Config), warn: T::Boolean).returns(Cask) }
+    def self.load_prefer_installed(ref, config: nil, warn: true)
+      unless ::Utils::Path.valid_package_name?(ref)
+        raise CaskUnavailableError.new(ref, "Invalid cask name.")
+      end
+
+      tap, token = Tap.with_cask_token(ref)
+      token ||= ref
+      installed_cask = Cask.new(token)
+      installed_tap = begin
+        load_installed_tab(installed_cask).tap
+      rescue Tap::InvalidNameError
+        nil
+      end
+      tap ||= installed_tap
+
+      begin
+        name = tap ? "#{tap}/#{token}" : token
+        self.load(name, config:, warn:)
+      rescue CaskUnreadableError
+        raise
+      rescue CaskUnavailableError
+        raise if tap && tap != installed_tap
+
+        installed_path = installed_cask.installed_caskfile
+        raise unless installed_path
+
+        load_from_installed_caskfile(installed_path, config:, warn:)
+      end
+    end
+
+    # @api private
+    # Load only the recorded installed source file, with optional API artifact recovery.
+    T::Sig::WithoutRuntime.sig {
+      params(path: Pathname, config: T.nilable(Config), warn: T::Boolean, api_fallback: T::Boolean)
+        .returns(Cask)
+    }
+    def self.load_from_installed_caskfile(path, config: nil, warn: true, api_fallback: true)
+      token = token_from_path(path)
+      installed_path = Cask.new(token).installed_caskfile
+      if installed_path.nil? || path.expand_path != installed_path.expand_path
+        raise CaskUnavailableError.new(token, "Not the installed cask metadata file.")
+      end
+
+      FromInstalledPathLoader.new(path, api_fallback:).load(config:)
+    end
+
+    sig { params(path: Pathname).returns(String) }
+    def self.token_from_path(path)
+      path.basename(path.extname).basename(".internal").to_s
+    end
+
+    # Legacy `.internal.json` files contain full API data rather than the compact installed JSON format.
+    sig { params(path: Pathname).returns(T::Boolean) }
+    def self.installed_json_caskfile?(path)
+      path.extname == ".json" && !path.basename.to_s.end_with?(".internal.json")
+    end
+
+    sig { params(path: Pathname).returns(T.nilable(T::Hash[String, T.untyped])) }
+    def self.load_installed_json(path)
+      return unless installed_json_caskfile?(path)
+
+      json = JSON.parse(path.read)
+      json if json.is_a?(Hash)
+    rescue JSON::ParserError
+      nil
+    end
+
+    sig { params(cask_or_token: T.any(Cask, String)).returns(Tab) }
+    def self.load_installed_tab(cask_or_token)
+      cask = if cask_or_token.is_a?(Cask)
+        cask_or_token
+      else
+        Cask.new(cask_or_token)
+      end
+      cask.tab
+    rescue JSON::ParserError, NoMethodError, TypeError
+      Tab.empty
+    end
+
+    sig {
+      params(
+        token:        String,
+        artifacts:    T.nilable(T::Array[T::Hash[T.any(String, Symbol), T.anything]]),
+        tap:          T.nilable(Tap),
+        api_fallback: T::Boolean,
+      ).returns(T::Array[T::Hash[T.any(String, Symbol), T.anything]])
+    }
+    def self.resolve_installed_artifacts(token, artifacts, tap: nil, api_fallback: true)
+      artifacts = artifacts.presence
+      return artifacts if artifacts
+      return [] unless api_fallback
+
+      begin
+        cask = if tap && !tap.core_cask_tap?
+          load("#{tap}/#{token}", warn: false)
+        elsif (loader = FromAPILoader.try_new(token) || FromNameLoader.try_new(token, warn: false))
+          loader.load(config: nil)
+        end
+        cask&.artifacts_list(uninstall_only: true) || []
+      rescue CaskError, Homebrew::UntrustedTapError, MethodDeprecatedError, JSON::ParserError, KeyError,
+             ErrorDuringExecution, SystemExit
+        []
+      end
+    end
+
+    sig {
+      params(
+        path:          Pathname,
+        tab:           T.nilable(Tab),
+        fallback_cask: T.nilable(Cask),
+        config:        T.nilable(Config),
+      ).returns(T.nilable(Cask))
+    }
+    def self.recover_from_installed_caskfile(path, tab: nil, fallback_cask: nil, config: nil)
+      # Only installed metadata has the versioned path layout used to rebuild the cask below.
+      return if path.dirname.basename.to_s != "Casks"
+
+      # Read any usable receipt, while retaining the current cask as a fallback for missing receipt data.
+      token = token_from_path(path)
+      tab ||= load_installed_tab(fallback_cask || token)
+
+      # Ruby uninstall flight blocks cannot be represented by installed JSON and must not be approximated.
+      return if tab.uninstall_flight_blocks
+      return if fallback_cask&.uninstall_flight_blocks?
+
+      # Prefer exact receipt artifacts, then the current cask and finally the current source definition.
+      artifacts = tab.uninstall_artifacts.presence
+      artifacts ||= fallback_cask.artifacts_list(uninstall_only: true).presence if fallback_cask
+      artifacts ||= resolve_installed_artifacts(token, nil, tap: tab.tap)
+
+      # Rebuild the installed version from its metadata directory and retain current source path information.
+      api_source = {
+        "version"   => path.dirname.dirname.dirname.basename.to_s,
+        "artifacts" => artifacts,
+      }
+      api_source["url_specs"] ||= fallback_cask.to_installed_json_hash["url_specs"] if fallback_cask
+
+      # Prefer the installed JSON's source path because it belongs to the installed version.
+      if (source_json = load_installed_json(path))
+        source_url_specs = source_json["url_specs"]
+        api_source["url_specs"] = source_url_specs if source_url_specs.is_a?(Hash)
+      end
+
+      # Load through the installed-JSON path so reconstructed artifacts have normal installed paths and behaviour.
+      recovered_cask = FromAPILoader.new(
+        token,
+        from_json:               api_source,
+        path:,
+        from_installed_caskfile: true,
+      ).load(config:)
+      recovered_cask unless recovered_cask.uninstall_flight_blocks?
+    rescue CaskInvalidError, CaskUnavailableError, MethodDeprecatedError, JSON::ParserError
+      # Recovery is best effort; callers treat nil as an unavailable installed cask and use their existing fallback.
+      nil
+    end
+
+    # @api private
+    # Load a registered tap source file for auditing or CI.
+    T::Sig::WithoutRuntime.sig { params(path: T.any(String, Pathname)).returns(Cask) }
+    def self.from_tap_path(path)
+      tap_path = ::Utils::Path.tap_package_path(Pathname(path), :cask)
+      raise CaskUnavailableError.new(path.to_s, "Not a registered tap source file.") unless tap_path
+
+      from_path(tap_path)
+    end
+
+    sig {
+      params(tapped_token: String, warn: T::Boolean, migrated_from: T::Array[String])
+        .returns(T.nilable([String, Tap, T.nilable(Symbol)]))
+    }
+    def self.tap_cask_token_type(tapped_token, warn:, migrated_from: [])
+      return unless (tap_with_token = Tap.with_cask_token(tapped_token))
+
+      tap, token = tap_with_token
+
+      type = nil
+
+      if (new_token = tap.cask_renames[token].presence)
+        old_token = tap.core_cask_tap? ? token : tapped_token
+        token = new_token
+        new_token = tap.core_cask_tap? ? token : "#{tap}/#{token}"
+        type = :rename
+      elsif (new_tap_name = tap.tap_migrations[token].presence)
+        new_tap, new_token = Tap.with_cask_token(new_tap_name)
+        unless new_tap
+          if new_tap_name.include?("/")
+            new_tap = Tap.fetch(new_tap_name)
+            new_token = token
+          else
+            new_tap = tap
+            new_token = new_tap_name
+          end
+        end
+        new_tapped_token = "#{new_tap}/#{new_token}"
+
+        if tapped_token != new_tapped_token
+          return if migrated_from.include?(new_tapped_token)
+
+          old_token = tap.core_cask_tap? ? token : tapped_token
+          token_tap_type = tap_cask_token_type(
+            new_tapped_token, warn: false, migrated_from: [*migrated_from, tapped_token]
+          )
+          return unless token_tap_type
+
+          token, tap, = token_tap_type
+          new_token = new_tap.core_cask_tap? ? token : "#{tap}/#{token}"
+          type = :migration
+        end
+      end
+
+      if warn && old_token && new_token
+        destination_exists = find_cask_in_tap(token, tap).exist? ||
+                             (tap.core_cask_tap? && CoreCaskTap.instance.use_api? &&
+                              Homebrew::API.cask_token?(token))
+        opoo "Cask #{old_token} was renamed to #{new_token}." if destination_exists
+      end
+
+      [token, tap, type]
+    end
+
+    sig { params(token: T.any(String, Symbol)).returns(Pathname) }
+    def self.default_path(token)
+      find_cask_in_tap(token.to_s.downcase, CoreCaskTap.instance)
+    end
+
+    sig { params(token: String, tap: Tap).returns(Pathname) }
+    def self.find_cask_in_tap(token, tap)
+      filename = "#{token}.rb"
+
+      # With the API the sharded path can be computed directly, avoiding
+      # building a map of ~8000 `Pathname`s for a single lookup.
+      if tap.is_a?(CoreCaskTap) && tap.use_api?
+        return tap.new_cask_path(token) if Homebrew::API.cask_token?(token)
+
+        return tap.cask_dir/filename
+      end
+
+      tap.cask_files_by_name.fetch(token, tap.cask_dir/filename)
     end
   end
 end

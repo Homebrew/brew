@@ -107,59 +107,47 @@ RSpec.describe Homebrew::Bundle::Trust do
       end
     end
 
-    context "with a declared custom-remote tap" do
-      let(:entries) do
-        [
-          tap_entry("thirdparty/custom", "https://gitlab.com/other/repo"),
-          brew_entry("thirdparty/custom/bar"),
-        ]
-      end
+    it "produces the same entry whether or not the declared custom-remote tap is installed" do
+      entries = [
+        tap_entry("thirdparty/custom", "https://gitlab.com/other/repo"),
+        brew_entry("thirdparty/custom/bar"),
+      ]
 
-      let!(:untapped) { described_class.entries(entries) }
+      untapped = described_class.entries(entries)
+      install_tap("thirdparty/custom", "https://gitlab.com/other/repo")
+      installed = described_class.entries(entries)
 
-      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
-
-      it "produces the same entry whether or not the tap is installed" do
-        install_tap("thirdparty/custom", "https://gitlab.com/other/repo")
-        installed = described_class.entries(entries)
-
-        expect([untapped, installed]).to all(eq([[:formula, "https://gitlab.com/other/repo/bar"]]))
-      end
+      expect([untapped, installed]).to all(eq([[:formula, "https://gitlab.com/other/repo/bar"]]))
+    ensure
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
     # Keyed verbatim (here including `.git`) so bundle, installed-name `brew trust`, and the items.sh
     # shell filter all match the same raw origin; normalising only the declared remote would diverge.
-    context "with a brew entry from a custom remote" do
-      let(:remote) { "https://gitlab.com/other/repo.git" }
+    it "keys a custom-remote brew entry identically whether its remote is declared or installed" do
+      remote = "https://gitlab.com/other/repo.git"
 
-      let!(:declared) do
-        described_class.entries([
-          tap_entry("thirdparty/custom", remote),
-          brew_entry("thirdparty/custom/bar"),
-        ])
-      end
+      declared = described_class.entries([
+        tap_entry("thirdparty/custom", remote),
+        brew_entry("thirdparty/custom/bar"),
+      ])
+      install_tap("thirdparty/custom", remote)
+      installed = described_class.entries([brew_entry("thirdparty/custom/bar")])
 
-      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
-
-      it "uses the same key for declared and installed remotes" do
-        install_tap("thirdparty/custom", remote)
-        installed = described_class.entries([brew_entry("thirdparty/custom/bar")])
-
-        expect([declared, installed]).to all(eq([[:formula, "https://gitlab.com/other/repo.git/bar"]]))
-      end
+      expect([declared, installed]).to all(eq([[:formula, "https://gitlab.com/other/repo.git/bar"]]))
+    ensure
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
-    context "with an installed custom tap and no declared clone target" do
-      before { install_tap("thirdparty/custom", "https://gitlab.com/other/repo") }
+    it "uses the installed remote for an installed custom tap with no declared clone target", :aggregate_failures do
+      install_tap("thirdparty/custom", "https://gitlab.com/other/repo")
 
-      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
-
-      it "uses the installed remote", :aggregate_failures do
-        expect(described_class.entries([tap_entry("thirdparty/custom", trusted: true)]))
-          .to eq([[:tap, "https://gitlab.com/other/repo"]])
-        expect(described_class.entries([tap_entry("thirdparty/custom", trusted: { formula: "bar" })]))
-          .to eq([[:formula, "https://gitlab.com/other/repo/bar"]])
-      end
+      expect(described_class.entries([tap_entry("thirdparty/custom", trusted: true)]))
+        .to eq([[:tap, "https://gitlab.com/other/repo"]])
+      expect(described_class.entries([tap_entry("thirdparty/custom", trusted: { formula: "bar" })]))
+        .to eq([[:formula, "https://gitlab.com/other/repo/bar"]])
+    ensure
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
     it "raises on unsupported trusted keys" do

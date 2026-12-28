@@ -16,15 +16,7 @@ module Utils
           raise "Release analytics require complete brew Git history"
         end
 
-        tags = git("for-each-ref", "--merged=HEAD",
-                   "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)%09" \
-                   "%(committerdate:unix)%09%(*committerdate:unix)", "refs/tags").lines.filter_map do |line|
-          name, revision, annotated_revision, timestamp, annotated_timestamp = line.chomp.split("\t", -1)
-          next if name.nil? || revision.nil? || timestamp.nil?
-          next unless name.match?(/\Av?\d+(?:\.\d+){1,2}\z/)
-
-          [name, annotated_revision.presence || revision, annotated_timestamp.presence || timestamp]
-        end
+        tags = release_tags
         signature = Digest::SHA256.hexdigest([
           Digest::SHA256.file(__FILE__).hexdigest, git("ls-tree", "HEAD", "--", ".mailmap")
         ].join("\n"))
@@ -62,8 +54,7 @@ module Utils
             seen.merge(identities)
           end
           boundaries = data.fetch("releases").select { |row| row.fetch("version").end_with?(".0") }
-          boundaries.sort_by! { |row| Version.new(row.fetch("version")) }
-          boundaries.reverse!
+          boundaries.sort_by! { |row| Version.new(row.fetch("version")) }.reverse!
           data["aggregates"] = boundaries.filter_map do |row|
             version = Version.new(row.fetch("version"))
             kind = version.minor.to_i.zero? ? "major" : "minor"
@@ -78,11 +69,12 @@ module Utils
             end
             next saved if saved
 
+            previous_revision = previous.fetch("revision")
             aggregate = row.slice("version", "revision", "date").merge(
               "kind" => kind, "previous_version" => previous.fetch("version"),
-              "previous_revision" => previous.fetch("revision")
-            ).merge(statistics("#{previous.fetch("revision")}..#{row.fetch("revision")}"))
-            earlier = git("log", "--no-merges", "--format=%aE", previous.fetch("revision"))
+              "previous_revision" => previous_revision
+            ).merge(statistics("#{previous_revision}..#{row.fetch("revision")}"))
+            earlier = git("log", "--no-merges", "--format=%aE", previous_revision)
                       .b
                       .lines(chomp: true)
                       .map { |email| email.unpack1("H*") }
@@ -139,6 +131,21 @@ module Utils
       sig { params(args: String).returns(String) }
       def git(*args)
         Utils.safe_popen_read("git", "-C", @path.to_s, args:).chomp
+      end
+
+      private
+
+      sig { returns(T::Array[[String, String, String]]) }
+      def release_tags
+        git("for-each-ref", "--merged=HEAD",
+            "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)%09" \
+            "%(committerdate:unix)%09%(*committerdate:unix)", "refs/tags").lines.filter_map do |line|
+          name, revision, annotated_revision, timestamp, annotated_timestamp = line.chomp.split("\t", -1)
+          next if name.nil? || revision.nil? || timestamp.nil?
+          next unless name.match?(/\Av?\d+(?:\.\d+){1,2}\z/)
+
+          [name, annotated_revision.presence || revision, annotated_timestamp.presence || timestamp]
+        end
       end
     end
   end

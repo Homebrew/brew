@@ -55,6 +55,46 @@ module Hardware
       sysctl_bool!("kern.hv_vmm_present")
     end
 
+    sig { returns(Symbol) }
+    def self.arm_family
+      cpufamily = sysctl_int("hw.cpufamily")
+      APPLE_SILICON_FAMILIES.find { |_family, ids| ids.fetch(:cpufamily).include?(cpufamily) }&.first || :dunno
+    end
+
+    sig { params(_family: T.nilable(Integer), _cpu_model: T.nilable(Integer)).returns(Symbol) }
+    def self.intel_family(_family = nil, _cpu_model = nil)
+      case sysctl_int("hw.cpufamily")
+      when 0x73d67300 # Yonah: Core Solo/Duo
+        :core
+      when 0x426f69ef # Merom: Core 2 Duo
+        :core2
+      when 0x78ea4fbc # Penryn
+        :penryn
+      when 0x6b5a4cd2 # Nehalem
+        :nehalem
+      when 0x573b5eec # Westmere
+        :westmere
+      when 0x5490b78c # Sandy Bridge
+        :sandybridge
+      when 0x1f65e835 # Ivy Bridge
+        :ivybridge
+      when 0x10b282dc # Haswell
+        :haswell
+      when 0x582ed09c # Broadwell
+        :broadwell
+      when 0x37fc219f # Skylake
+        :skylake
+      when 0x0f817246 # Kaby Lake
+        :kabylake
+      when 0x38435547 # Ice Lake
+        :icelake
+      when 0x1cf8a03e # Comet Lake
+        :cometlake
+      else
+        :dunno
+      end
+    end
+
     sig { params(key: String).returns(T::Boolean) }
     def self.sysctl_bool!(key)
       sysctl_int(key) == 1
@@ -72,6 +112,4 @@ module Hardware
       end
     end
   end
-
-  require_relative "hardware/family"
 end

@@ -49,11 +49,7 @@ module Utils
     sig { params(formulae: T::Array[Formula]).returns(T::Array[Formula]) }
     def self.unused_formulae_with_no_formula_dependents(formulae)
       unused_formulae = formulae_with_no_formula_dependents(formulae).select do |f|
-        tab = f.any_installed_keg&.tab
-        next unless tab
-        next unless tab.installed_on_request_present?
-
-        tab.installed_on_request == false
+        f.any_installed_keg&.tab&.installed_as_dependency?
       end
 
       unless unused_formulae.empty?

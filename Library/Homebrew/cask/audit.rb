@@ -687,18 +687,23 @@ module Cask
       end
     end
 
-    sig {
-      params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated), tmpdir: Pathname,
-             expected: T::Boolean).returns(T::Boolean)
-    }
-    def signing_failure?(artifact, tmpdir, expected:)
-      artifact_path = case artifact
+    sig { params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)).returns(Pathname) }
+    def artifact_source(artifact)
+      case artifact
       when Artifact::Pkg, Artifact::Installer
         artifact.path
       else
         artifact.source
       end
+    end
+    private :artifact_source
 
+    sig {
+      params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated), tmpdir: Pathname,
+             expected: T::Boolean).returns(T::Boolean)
+    }
+    def signing_failure?(artifact, tmpdir, expected:)
+      artifact_path = artifact_source(artifact)
       artifact_path = artifact_path.relative_path_from(cask.staged_path) if artifact_path.absolute?
       path = tmpdir/artifact_path
 
@@ -711,14 +716,13 @@ module Cask
       when Artifact::Pkg
         package_assessment(path)
       when Artifact::Installer
-        if artifact.path.extname.downcase == ".app"
-          gatekeeper_scan(path)
-        elsif artifact.path.extname.downcase == ".pkg"
-          package_assessment(path)
-        elsif !artifact.manual_install && BinaryPathname.wrap(path).binary_executable?
-          notarization_check(path)
+        case artifact.path.extname.downcase
+        when ".app" then gatekeeper_scan(path)
+        when ".pkg" then package_assessment(path)
         else
-          return false
+          return false if artifact.manual_install || !BinaryPathname.wrap(path).binary_executable?
+
+          notarization_check(path)
         end
       when Artifact::Binary
         # Shell scripts cannot be signed, so we skip them
@@ -733,19 +737,7 @@ module Cask
         failed_path, failed_result = path.find do |found|
           next if found.symlink?
 
-          bundle = found.directory? && bundle_extnames.include?(found.extname.downcase)
-          # Gatekeeper can reject quarantined resource-only bundles, so traverse them as plain folders.
-          if bundle && found.extname.downcase == ".bundle" &&
-             !(found/"Contents/Info.plist").file? && !(found/"Info.plist").file?
-            bundle = found.find.any? do |child|
-              # The outer traversal assesses nested bundles separately.
-              Find.prune if child != found && child.directory? && bundle_extnames.include?(child.extname.downcase)
-              next false unless child.file?
-
-              binary = BinaryPathname.wrap(child)
-              binary.binary_executable? || binary.dylib? || binary.mach_o_bundle?
-            end
-          end
+          bundle = signable_bundle?(found, bundle_extnames)
           found_result = if bundle
             gatekeeper_scan(found)
           elsif found.file? && found.executable? && BinaryPathname.wrap(found).binary_executable?
@@ -785,6 +777,27 @@ module Cask
       true
     end
 
+    sig { params(found: Pathname, bundle_extnames: T::Array[String]).returns(T::Boolean) }
+    def signable_bundle?(found, bundle_extnames)
+      return false unless found.directory?
+
+      extension = found.extname.downcase
+      return false unless bundle_extnames.include?(extension)
+      return true if extension != ".bundle"
+      return true if (found/"Contents/Info.plist").file? || (found/"Info.plist").file?
+
+      # Gatekeeper can reject quarantined resource-only bundles, so traverse them as plain folders.
+      found.find.any? do |child|
+        # The outer traversal assesses nested bundles separately.
+        Find.prune if child != found && child.directory? && bundle_extnames.include?(child.extname.downcase)
+        next false unless child.file?
+
+        binary = BinaryPathname.wrap(child)
+        binary.binary_executable? || binary.dylib? || binary.mach_o_bundle?
+      end
+    end
+    private :signable_bundle?
+
     sig { void }
     def audit_artifact_case
       return if (url = cask.url).nil?
@@ -794,12 +807,7 @@ module Cask
 
       extract_artifacts(include_manual_installers: true) do |artifacts, tmpdir|
         artifacts.each do |artifact|
-          source = case artifact
-          when Artifact::Pkg, Artifact::Installer
-            artifact.path
-          else
-            artifact.source
-          end
+          source = artifact_source(artifact)
 
           source = if source.to_s.start_with?("#{cask.appdir}/")
             Pathname(source.to_s.delete_prefix("#{cask.appdir}/"))

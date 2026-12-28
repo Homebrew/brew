@@ -15,7 +15,7 @@ module CPAN
   class Package
     sig { params(resource_name: String, resource_url: String).void }
     def initialize(resource_name, resource_url)
-      @cpan_info = T.let(nil, T.nilable(T::Array[String]))
+      @cpan_info = T.let(nil, T.nilable([String, String, String, T.nilable(String)]))
       @resource_name = resource_name
       @resource_url = resource_url
       @is_cpan_url = T.let(resource_url.start_with?(METACPAN_URL_PREFIX), T::Boolean)
@@ -38,7 +38,7 @@ module CPAN
     end
 
     # Get latest release information from MetaCPAN API.
-    sig { returns(T.nilable(T::Array[String])) }
+    sig { returns(T.nilable([String, String, String, T.nilable(String)])) }
     def latest_cpan_info
       return @cpan_info if @cpan_info.present?
       return unless valid_cpan_package?
@@ -91,18 +91,15 @@ module CPAN
     ).returns(T::Boolean)
   }
   def self.update_perl_resources!(formula, print_only: false, quiet: false, verbose: false, ignore_errors: false)
-    cpan_resources = formula.resources.select { |resource| resource.url&.start_with?(METACPAN_URL_PREFIX) }
+    cpan_resources, other_resources = formula.resources.partition do |resource|
+      resource.url&.start_with?(METACPAN_URL_PREFIX)
+    end
 
     odie "\"#{formula.name}\" has no CPAN resources to update." if cpan_resources.empty?
 
-    non_cpan_resource_names = formula.resources.filter_map do |resource|
-      resource.name unless resource.url&.start_with?(METACPAN_URL_PREFIX)
-    end
-    livecheck_resource_names = cpan_resources.filter_map do |resource|
-      resource.name if resource.livecheck_defined?
-    end
-
     unless print_only
+      non_cpan_resource_names = other_resources.map(&:name)
+      livecheck_resource_names = cpan_resources.select(&:livecheck_defined?).map(&:name)
       odie <<~EOS unless non_cpan_resource_names.empty?
         "#{formula.name}" contains non-CPAN resources: #{non_cpan_resource_names.sort.join(", ")}
         Please update the resources manually.
@@ -117,20 +114,18 @@ module CPAN
 
     ohai "Found #{cpan_resources.length} CPAN resources to update" if show_info
 
+    require "utils/ast"
+    # The last resource with a repeated name, e.g. in `stable` and `head`, may be inactive.
+    existing_blocks = Utils::AST.resource_blocks_from_formula(formula.path.read).select do |name, block|
+      cpan_resources.any? { |resource| resource.name == name && block.include?(resource.url.to_s) }
+    end
+    dropped_patches = cpan_resources.reject { |resource| resource.patches.empty? }.map(&:name)
     new_resource_blocks = ""
     package_errors = ""
     updated_count = 0
 
     cpan_resources.each do |resource|
       package = Package.new(resource.name, resource.url.to_s)
-
-      unless package.valid_cpan_package?
-        message = "\"#{resource.name}\" is not a valid CPAN resource"
-        odie message unless ignore_errors
-
-        package_errors += "  # RESOURCE-ERROR: #{message}\n"
-        next
-      end
 
       ohai "Checking \"#{resource.name}\" for updates..." if show_info
 
@@ -154,14 +149,10 @@ module CPAN
         ohai "\"#{resource.name}\": already up to date (#{current_version})" if current_version
       end
 
-      new_resource_blocks += <<-EOS
-  resource "#{name}" do
-    url "#{url}"
-    sha256 "#{checksum}"
-  end
-
-      EOS
+      new_resource_blocks += resource_block(resource, existing_blocks[name], url:, checksum:, dropped_patches:)
     end
+
+    opoo "Patches not kept for resources: #{dropped_patches.join(", ")}" if dropped_patches.any?
 
     package_errors += "\n" if package_errors.present?
     resource_section = "#{package_errors}#{new_resource_blocks}"
@@ -172,8 +163,6 @@ module CPAN
     end
 
     ohai "Updating resource blocks" unless quiet
-    require "utils/ast"
-
     formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
     if formula_ast.replace_resource_stanzas(
       resource_section,
@@ -193,4 +182,27 @@ module CPAN
 
     true
   end
+
+  sig {
+    params(resource: Resource, block: T.nilable(String), url: String, checksum: String,
+           dropped_patches: T::Array[String]).returns(String)
+  }
+  def self.resource_block(resource, block, url:, checksum:, dropped_patches:)
+    name = resource.name
+    if block && (resource.url != url || resource.checksum&.hexdigest != checksum)
+      block = Utils::AST.update_resource_block(name, block, url:, checksum:)
+    end
+    dropped_patches.delete(name) if block
+    block ||= <<~EOS.chomp
+      resource "#{name}" do
+        url "#{url}"
+        sha256 "#{checksum}"
+      end
+    EOS
+    # Resources in `on_*` blocks are indented further. Only align them if that keeps strings, e.g. inline patches.
+    aligned_block = block.gsub(/^#{block[/^ *(?=end\z)/]}/, "  ").lstrip
+    block = aligned_block if Utils::AST.process_source(aligned_block).last == Utils::AST.process_source(block).last
+    "  #{block}\n\n"
+  end
+  private_class_method :resource_block
 end

@@ -21,8 +21,7 @@ module Homebrew
       }
       def self.stop_service(service, no_wait: false, max_wait: 0, keep: false)
         loaded = service.loaded?
-        running = !loaded && service.pid?
-        if !loaded && !running
+        if !loaded && !service.pid?
           remove_service_files(service) unless keep
           if service.service_file_present?
             sudo = System.root? ? "" : "sudo "
@@ -41,75 +40,23 @@ module Homebrew
         end
 
         systemctl_args = no_wait ? ["--no-block"] : []
-        systemctl_stop_results = T.let([], T::Array[T::Boolean])
+        stopped = T.let(false, T::Boolean)
         disabled_units = T.let([], T::Array[String])
         loaded_service_names = service.loaded_service_names
-        loaded_service_names = [service.active_service_name] if loaded_service_names.empty? && running
+        loaded_service_names = [service.active_service_name] if loaded_service_names.empty? && !loaded
         message = "Stopping `#{service.name}`..."
         puts no_wait ? message : "#{message} (might take a while)"
 
         if System.systemctl?
-          loaded_service_names.each do |service_name|
-            unit_names = [service_name]
-            unit_names.unshift("#{service_name}.timer") if service.timed?
-            unit_names.each do |unit_name|
-              result = System::Systemctl.quiet_run(*systemctl_args, *(keep ? ["stop"] : ["disable", "--now"]),
-                                                   unit_name)
-              systemctl_stop_results << result
-              next if keep || !result
-
-              unit_name = "#{service_name}.service" if unit_name == service_name
-              disabled_units << unit_name
-            end
-          end
+          stopped, disabled_units = systemd_stop(service, loaded_service_names, systemctl_args, keep:)
         elsif System.launchctl?
-          launchctl = System.launchctl
-          raise "launchctl is unavailable" if launchctl.nil?
-
-          dont_wait_statuses = [
-            Errno::ESRCH::Errno,
-            System::LAUNCHCTL_DOMAIN_ACTION_NOT_SUPPORTED,
-          ]
-          loaded_service_names.each do |service_name|
-            System.candidate_domain_targets.each do |domain_target|
-              break unless System.launchctl_service_running?(service_name)
-
-              if no_wait
-                SystemCommand.quiet_system launchctl, "bootout", "#{domain_target}/#{service_name}"
-              else
-                time_slept = 0
-                sleep_time = 1
-                loop do
-                  exit_status = SystemCommand.run(
-                    launchctl,
-                    args:         ["bootout", "#{domain_target}/#{service_name}"],
-                    print_stderr: false,
-                    debug:        false,
-                    verbose:      false,
-                  ).exit_status
-                  break if dont_wait_statuses.include?(exit_status)
-                  break if exit_status != Errno::EINPROGRESS::Errno &&
-                           !System.launchctl_service_running?(service_name)
-                  break if !max_wait.zero? && time_slept >= max_wait
-
-                  sleep(sleep_time)
-                  time_slept += sleep_time
-                end
-              end
-              SystemCommand.quiet_system launchctl, "stop", service_name if
-                System.launchctl_service_running?(service_name)
-            end
-          end
+          loaded_service_names.each { |name| launchctl_stop(name, no_wait:, max_wait:) }
         end
 
         service.reset_cache!
 
         service_still_loaded = if System.systemctl?
-          if no_wait && systemctl_stop_results.present? && systemctl_stop_results.all?
-            false
-          else
-            service.loaded? || service.pid?
-          end
+          !(no_wait && stopped) && (service.loaded? || service.pid?)
         else # System.launchctl?
           loaded_service_names.any? { |service_name| System.launchctl_service_running?(service_name) }
         end
@@ -125,6 +72,66 @@ module Homebrew
           opoo "Unable to stop `#{service.name}` (label: #{labels.join(", ")})"
         else
           ohai "Successfully stopped `#{service.name}` (label: #{labels.join(", ")})"
+        end
+      end
+
+      sig {
+        params(service: Services::FormulaWrapper, names: T::Array[String], args: T::Array[String], keep: T::Boolean)
+          .returns([T::Boolean, T::Array[String]])
+      }
+      private_class_method def self.systemd_stop(service, names, args, keep:)
+        action = keep ? ["stop"] : ["disable", "--now"]
+        disabled_units = T.let([], T::Array[String])
+        results = names.flat_map do |name|
+          units = service.timed? ? ["#{name}.timer", name] : [name]
+          units.map do |unit|
+            stopped = System::Systemctl.quiet_run(*args, *action, unit)
+            if stopped && !keep
+              unit = "#{name}.service" if unit == name
+              disabled_units << unit
+            end
+            stopped
+          end
+        end
+        [results.present? && results.all?, disabled_units]
+      end
+
+      sig { params(service_name: String, no_wait: T::Boolean, max_wait: T.any(Integer, Float)).void }
+      private_class_method def self.launchctl_stop(service_name, no_wait:, max_wait:)
+        launchctl = System.launchctl
+        raise "launchctl is unavailable" if launchctl.nil?
+
+        dont_wait_statuses = [
+          Errno::ESRCH::Errno,
+          System::LAUNCHCTL_DOMAIN_ACTION_NOT_SUPPORTED,
+        ]
+        System.candidate_domain_targets.each do |domain_target|
+          break unless System.launchctl_service_running?(service_name)
+
+          if no_wait
+            SystemCommand.quiet_system launchctl, "bootout", "#{domain_target}/#{service_name}"
+          else
+            time_slept = 0
+            sleep_time = 1
+            loop do
+              exit_status = SystemCommand.run(
+                launchctl,
+                args:         ["bootout", "#{domain_target}/#{service_name}"],
+                print_stderr: false,
+                debug:        false,
+                verbose:      false,
+              ).exit_status
+              break if dont_wait_statuses.include?(exit_status)
+              break if exit_status != Errno::EINPROGRESS::Errno &&
+                       !System.launchctl_service_running?(service_name)
+              break if !max_wait.zero? && time_slept >= max_wait
+
+              sleep(sleep_time)
+              time_slept += sleep_time
+            end
+          end
+          SystemCommand.quiet_system launchctl, "stop", service_name if
+            System.launchctl_service_running?(service_name)
         end
       end
     end

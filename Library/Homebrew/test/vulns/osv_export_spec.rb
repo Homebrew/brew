@@ -39,20 +39,15 @@ RSpec.describe Homebrew::Vulns::OsvExport do
   end
 
   describe ".ranges_terminal?" do
-    it "accepts every OSV terminal event" do
+    it "accepts every OSV terminal event and rejects open or malformed ranges", :aggregate_failures do
       %w[fixed last_affected limit].each do |terminal|
         ranges = [{ "events" => [{ "introduced" => "0" }, { terminal => "2.0" }] }]
         expect(described_class.ranges_terminal?(ranges)).to be true
       end
-    end
 
-    it "rejects ranges with no terminal event", :aggregate_failures do
       expect(described_class.ranges_terminal?([{ "events" => [{ "introduced" => "0" }] }])).to be false
       expect(described_class.ranges_terminal?([])).to be false
       expect(described_class.ranges_terminal?([{ "events" => [] }])).to be false
-    end
-
-    it "treats a wildcard limit as open", :aggregate_failures do
       wildcard = [{ "events" => [{ "introduced" => "1.0" }, { "limit" => "*" }] }]
       expect(described_class.ranges_terminal?(wildcard)).to be false
       expect(described_class.ranges_open?(wildcard)).to be true

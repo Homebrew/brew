@@ -30,23 +30,17 @@ RSpec.describe FormulaPin do
     expect(formula_pin).to be_pinnable
   end
 
-  context "with an installed version" do
-    before do
-      (formula.rack/"0.1").mkpath
-      formula_pin.pin
-    end
+  specify "#pin and #unpin", :aggregate_failures do
+    (formula.rack/"0.1").mkpath
 
-    it "pins the keg", :aggregate_failures do
-      expect(formula_pin).to be_pinned
-      expect(HOMEBREW_PINNED_KEGS/name).to be_a_directory
-      expect(HOMEBREW_PINNED_KEGS.children.count).to eq(1)
-    end
+    formula_pin.pin
+    expect(formula_pin).to be_pinned
+    expect(HOMEBREW_PINNED_KEGS/name).to be_a_directory
+    expect(HOMEBREW_PINNED_KEGS.children.count).to eq(1)
 
-    it "removes the last pin", :aggregate_failures do
-      formula_pin.unpin
-      expect(formula_pin).not_to be_pinned
-      expect(HOMEBREW_PINNED_KEGS).not_to be_a_directory
-    end
+    formula_pin.unpin
+    expect(formula_pin).not_to be_pinned
+    expect(HOMEBREW_PINNED_KEGS).not_to be_a_directory
   end
 
   context "when the Keg is in the Rack of an alias" do

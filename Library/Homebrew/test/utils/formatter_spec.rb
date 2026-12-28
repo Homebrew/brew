@@ -24,19 +24,15 @@ RSpec.describe Formatter do
       expect(pinned_first_row.index("bb")).to be < default_first_row.index("bb")
     end
 
-    context "with two lists sharing a minimum width" do
-      sig { returns(T::Array[String]) }
-      let(:many) { (1..20).map { |i| "item#{i}" } }
+    it "produces matching column widths for two calls sharing the same min_width" do
+      many = (1..20).map { |i| "item#{i}" }
+      few = %w[a b c]
+      shared_min_width = (many + few).map(&:length).max || 0
 
-      it "produces matching column widths" do
-        few = %w[a b c]
-        shared_min_width = (many + few).map(&:length).max || 0
+      many_first_row = described_class.columns(many, min_width: shared_min_width).lines.fetch(0).chomp
+      few_first_row = described_class.columns(few, min_width: shared_min_width).lines.fetch(0).chomp
 
-        many_first_row = described_class.columns(many, min_width: shared_min_width).lines.fetch(0).chomp
-        few_first_row = described_class.columns(few, min_width: shared_min_width).lines.fetch(0).chomp
-
-        expect(many_first_row.index("item3")).to eq(few_first_row.index("b"))
-      end
+      expect(many_first_row.index("item3")).to eq(few_first_row.index("b"))
     end
   end
 

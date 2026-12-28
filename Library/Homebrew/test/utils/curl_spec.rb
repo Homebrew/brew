@@ -392,11 +392,15 @@ RSpec.describe "Utils::Curl" do
     end
 
     it "returns `--config` when HOMEBREW_CURLRC is a valid path" do
-      path = write_test_file(mktmpdir/"curlrc", "").to_s
-      ENV["HOMEBREW_CURLRC"] = path
-      # We still expect --disable
-      expect([curl_args(*args).first, curl_args(*args).join(" ")])
-        .to match(["--disable", include("--config #{path}")])
+      Tempfile.create do |tmpfile|
+        path = tmpfile.path
+        ENV["HOMEBREW_CURLRC"] = path
+        # We still expect --disable
+        expect([curl_args(*args).first, curl_args(*args).join(" ")])
+          .to match(["--disable", include("--config #{path}")])
+      end
+    ensure
+      ENV["HOMEBREW_CURLRC"] = nil
     end
 
     test_each([[123, "123"], [123.4, "123.4"], [123.4567, "123.457"]]) do |timeout, formatted|
@@ -568,9 +572,7 @@ RSpec.describe "Utils::Curl" do
         with_context quiet: false do
           expect(curl_args(*args).join(" ")).not_to include("--silent")
         end
-      end
 
-      it "uses --silent in quiet mode" do
         with_context quiet: true do
           expect(curl_args(*args).join(" ")).to include("--silent")
         end
@@ -587,12 +589,12 @@ RSpec.describe "Utils::Curl" do
     end
 
     it "returns `false` when a URL is not protected by Cloudflare", :aggregate_failures do
-      {
-        cloudflare: [:no_server, :wrong_server],
-        normal:     [:no_cookie, :ok, :single_cookie, :multiple_cookies],
-      }.each do |group, keys|
-        keys.each { |key| expect(url_protected_by_cloudflare?(details[group][key])).to be(false) }
-      end
+      expect(url_protected_by_cloudflare?(details[:cloudflare][:no_server])).to be(false)
+      expect(url_protected_by_cloudflare?(details[:cloudflare][:wrong_server])).to be(false)
+      expect(url_protected_by_cloudflare?(details[:normal][:no_cookie])).to be(false)
+      expect(url_protected_by_cloudflare?(details[:normal][:ok])).to be(false)
+      expect(url_protected_by_cloudflare?(details[:normal][:single_cookie])).to be(false)
+      expect(url_protected_by_cloudflare?(details[:normal][:multiple_cookies])).to be(false)
     end
 
     it "returns `false` when response headers are blank" do
@@ -1185,22 +1187,26 @@ RSpec.describe "Utils::Curl" do
         .to include("is not reachable")
     end
 
-    context "with different declared charsets" do
-      before do
-        body = "<p>café</p>"
-        allow(self).to receive(:curl_http_content_headers_and_checksum) do |url, **_options|
-          if url.start_with?("https:")
-            response.merge(final_url: url, file: body, file_hash: "https")
-          else
-            response.merge(file: body.encode(Encoding::ISO_8859_1), file_hash: "http")
-          end
+    test_each([nil, ""]) do |body|
+      it "skips strict length comparison when the HTTP body is #{body.inspect}" do
+        record_head_only(response.merge(file: "content", file_hash: "https"),
+                         response.merge(file: body, file_hash: "http"))
+        expect(curl_check_http_content("http://brew.sh/", "homepage URL", check_content: true, strict: true))
+          .to be_nil
+      end
+    end
+
+    it "matches the same content declared in different charsets" do
+      body = "<p>café</p>"
+      allow(self).to receive(:curl_http_content_headers_and_checksum) do |url, **_options|
+        if url.start_with?("https:")
+          response.merge(final_url: url, file: body, file_hash: "https")
+        else
+          response.merge(file: body.encode(Encoding::ISO_8859_1), file_hash: "http")
         end
       end
-
-      it "matches the same content" do
-        expect(curl_check_http_content("http://brew.sh/", "homepage URL", check_content: true))
-          .to eq("The homepage URL http://brew.sh/ should use HTTPS rather than HTTP")
-      end
+      expect(curl_check_http_content("http://brew.sh/", "homepage URL", check_content: true))
+        .to eq("The homepage URL http://brew.sh/ should use HTTPS rather than HTTP")
     end
 
     it "compares content in a charset that cannot be converted to UTF-8" do
@@ -1233,16 +1239,14 @@ RSpec.describe "Utils::Curl" do
       EOS
     end
 
-    context "with a write failure" do
-      before do
+    it "preserves the partial download after a write failure" do
+      begin
         curl_download(url, to: destination)
       rescue RuntimeError
         nil
       end
 
-      it "preserves the partial download" do
-        expect(destination.read).to eq("partial")
-      end
+      expect(destination.read).to eq("partial")
     end
 
     it "preserves the original error as the cause", :aggregate_failures do
@@ -1272,11 +1276,10 @@ RSpec.describe "Utils::Curl" do
 
   describe "curl request deadlines" do
     def url = "https://example.com/download.zip"
-    subject(:result) do
+    let(:start_time) { Time.at(1_700_000_000) }
+    let(:result) do
       instance_double(SystemCommand::Result, success?: true, stdout: "HTTP/1.1 200 OK\r\n\r\n")
     end
-
-    let(:start_time) { Time.at(1_700_000_000) }
 
     before do
       allow(Time).to receive(:now).and_return(start_time)
@@ -1310,55 +1313,40 @@ RSpec.describe "Utils::Curl" do
       end
     end
 
-    context "with an explicit deadline" do
-      let(:timeouts) { [] }
+    it "shares an explicit deadline between HEAD and its GET fallback" do
+      timeouts = []
+      allow(self).to receive(:curl_output) do |*_args, **options|
+        timeouts << options[:timeout]
+        allow(Time).to receive(:now).and_return(start_time + 2)
+        result
+      end
 
-      before do
-        allow(self).to receive(:curl_output) do |*_args, **options|
-          timeouts << options[:timeout]
+      curl_headers(url, wanted_headers: ["content-disposition"], deadline: start_time + 3)
+
+      expect(timeouts).to eq([3, 1])
+    end
+
+    it "does not start the GET fallback after the deadline" do
+      allow(self).to receive(:curl_output) do
+        allow(Time).to receive(:now).and_return(start_time + 3)
+        result
+      end
+
+      expect { curl_headers(url, wanted_headers: ["content-disposition"], deadline: start_time + 3) }
+        .to raise_error(Timeout::Error)
+    end
+
+    it "subtracts the resume probe from the download timeout" do
+      destination = mktmpdir/"download.zip"
+      destination.write("partial")
+      allow(self).to receive(:curl_headers)
+        .with(any_args, hash_including(wanted_headers: ["accept-ranges"], deadline: start_time + 3)) do
           allow(Time).to receive(:now).and_return(start_time + 2)
-          result
+          { responses: [{ headers: { "accept-ranges" => "bytes" } }] }
         end
+      expect(self).to receive(:curl).with(any_args, hash_including(timeout: 1))
 
-        curl_headers(url, wanted_headers: ["content-disposition"], deadline: start_time + 3)
-      end
-
-      it "shares the deadline between HEAD and its GET fallback" do
-        expect(timeouts).to eq([3, 1])
-      end
-    end
-
-    context "with an expired deadline" do
-      before do
-        allow(self).to receive(:curl_output) do
-          allow(Time).to receive(:now).and_return(start_time + 3)
-          result
-        end
-      end
-
-      it "does not start the GET fallback" do
-        expect { curl_headers(url, wanted_headers: ["content-disposition"], deadline: start_time + 3) }
-          .to raise_error(Timeout::Error)
-      end
-    end
-
-    context "with a resume probe" do
-      let(:destination) { mktmpdir/"download.zip" }
-
-      before do
-        destination.write("partial")
-        allow(self).to receive(:curl_headers)
-          .with(any_args, hash_including(wanted_headers: ["accept-ranges"], deadline: start_time + 3)) do
-            allow(Time).to receive(:now).and_return(start_time + 2)
-            { responses: [{ headers: { "accept-ranges" => "bytes" } }] }
-          end
-      end
-
-      it "subtracts the probe time from the download timeout" do
-        expect(self).to receive(:curl).with(any_args, hash_including(timeout: 1))
-
-        curl_download(url, to: destination, try_partial: true, timeout: 3)
-      end
+      curl_download(url, to: destination, try_partial: true, timeout: 3)
     end
   end
 

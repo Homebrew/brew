@@ -65,21 +65,16 @@ RSpec.describe Keg do
         .to eq "\x00#{padded_prefix}/a:#{padded_prefix}/b\x00#{padded_prefix}/c\x00"
     end
 
-    context "with compiled-in path lengths" do
-      let(:module_path) { "#{dir}/opt/perl/lib/perl5/5.44" }
+    specify "keeps module paths read using compiled-in lengths usable" do
+      module_path = "#{dir}/opt/perl/lib/perl5/5.44"
+      binary_file.atomic_write "\x00#{module_path}\x00"
+      (newdir/"opt/perl/lib/perl5/5.44").mkpath
+      (newdir/"opt/perl/lib/perl5/5.44/strict.pm").write "1;\n"
 
-      before do
-        binary_file.atomic_write "\x00#{module_path}\x00"
-        (newdir/"opt/perl/lib/perl5/5.44").mkpath
-        (newdir/"opt/perl/lib/perl5/5.44/strict.pm").write "1;\n"
-      end
+      keg.relocate_build_prefix(keg, dir, newdir)
 
-      specify "keeps module paths usable" do
-        keg.relocate_build_prefix(keg, dir, newdir)
-
-        module_dir = File.binread(binary_file, module_path.bytesize, 1)
-        expect(File.read("#{module_dir}/strict.pm")).to eq "1;\n"
-      end
+      module_dir = File.binread(binary_file, module_path.bytesize, 1)
+      expect(File.read("#{module_dir}/strict.pm")).to eq "1;\n"
     end
 
     specify "replaces an equal-length prefix without padding" do
@@ -91,40 +86,28 @@ RSpec.describe Keg do
       expect(binary_file.binread).to eq "\x00#{new_prefix}/lib\x00suffix\x00"
     end
 
-    context "with hardlinked files" do
-      let(:hardlink) { dir/"hardlink.bin" }
+    specify "patches hardlinks once and keeps them linked", :aggregate_failures do
+      setup_binary_file
+      hardlink = dir/"hardlink.bin"
+      FileUtils.ln binary_file, hardlink
 
-      before do
-        setup_binary_file
+      patched = keg.relocate_build_prefix(keg, dir, newdir)
 
-        FileUtils.ln binary_file, hardlink
-      end
-
-      specify "patches the file once and keeps the links", :aggregate_failures do
-        patched = keg.relocate_build_prefix(keg, dir, newdir)
-
-        expect(patched).to contain_exactly(Pathname("file.bin"), Pathname("hardlink.bin"))
-        expect(hardlink.stat.ino).to eq binary_file.stat.ino
-        expect(hardlink.binread).to include newdir.to_s
-      end
+      expect(patched).to contain_exactly(Pathname("file.bin"), Pathname("hardlink.bin"))
+      expect(hardlink.stat.ino).to eq binary_file.stat.ino
+      expect(hardlink.binread).to include newdir.to_s
     end
 
-    context "with a hardlinked file recorded once in metadata" do
-      let(:hardlink) { dir/"hardlink.bin" }
+    specify "patches every name of a hardlinked file recorded once in metadata", :aggregate_failures do
+      setup_binary_file
+      hardlink = dir/"hardlink.bin"
+      FileUtils.ln binary_file, hardlink
 
-      before do
-        setup_binary_file
+      patched = keg.relocate_build_prefix(keg, dir, newdir, files: [Pathname("file.bin")])
 
-        FileUtils.ln binary_file, hardlink
-      end
-
-      specify "patches every name", :aggregate_failures do
-        patched = keg.relocate_build_prefix(keg, dir, newdir, files: [Pathname("file.bin")])
-
-        expect(patched).to contain_exactly(Pathname("file.bin"), Pathname("hardlink.bin"))
-        expect(hardlink.stat.ino).to eq binary_file.stat.ino
-        expect(hardlink.binread).to include newdir.to_s
-      end
+      expect(patched).to contain_exactly(Pathname("file.bin"), Pathname("hardlink.bin"))
+      expect(hardlink.stat.ino).to eq binary_file.stat.ino
+      expect(hardlink.binread).to include newdir.to_s
     end
 
     specify "ignores recorded paths that escape the keg" do

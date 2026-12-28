@@ -140,7 +140,8 @@ RSpec.describe Homebrew::DevCmd::Verify do
       expect(Homebrew::DownloadQueue).to receive(:new).with(force: true).and_return(download_queue)
       expect(download_queue).to receive(:enqueue).with(manifest).twice
 
-      expect { command.run }.to output(/has a valid attestation/).to_stdout
+      expect { command.run }
+        .to output(/has a valid attestation/).to_stdout
     end
 
     it "reports a bottle whose manifest cannot be fetched and carries on" do

@@ -13,9 +13,12 @@ module Homebrew
     def self.check_package(formula_or_cask, progress:, full_name: false, ambiguous_cask: false, first: true,
                            check_resources: false, json: false, newer_only: false, extract_plist: false,
                            debug: false, quiet: false, verbose: false)
-      formula = formula_or_cask if formula_or_cask.is_a?(Formula)
-      head = formula&.head
-      head&.downloader&.quiet!
+      if formula_or_cask.is_a?(Formula)
+        formula = formula_or_cask
+        head_only = formula.head_only?
+        downloader = formula.head&.downloader
+        downloader&.quiet!
+      end
 
       name = package_or_resource_name(formula_or_cask, full_name:)
 
@@ -24,17 +27,13 @@ module Homebrew
 
       puts(first ? "" : "\n----------\n\n") if debug
 
-      # Check skip conditions for a referenced formula/cask
-      skip_options = { full_name:, extract_plist: }
-      if referenced_formula_or_cask
-        skip_info = SkipConditions.referenced_skip_information(referenced_formula_or_cask, name, **skip_options)
-      end
-
-      skip_info ||= SkipConditions.skip_information(formula_or_cask, **skip_options)
+      skip_info = package_skip_information(formula_or_cask, referenced_formula_or_cask, name,
+                                           full_name:, extract_plist:)
       if skip_info
-        return skip_info if json && !newer_only
+        return if newer_only
+        return skip_info if json
 
-        SkipConditions.print_skip_information(skip_info) if !newer_only && !quiet
+        SkipConditions.print_skip_information(skip_info) unless quiet
         return
       end
 
@@ -44,46 +43,27 @@ module Homebrew
       # comparison.
       current = current_version(formula_or_cask)
       unless current
-        raise Livecheck::Error, NO_CURRENT_VERSION_MSG unless json
-        return if quiet
-
-        return status_hash(formula_or_cask, "error", [NO_CURRENT_VERSION_MSG], full_name:)
+        return version_error(formula_or_cask, NO_CURRENT_VERSION_MSG, json:, quiet:, full_name:)
       end
 
       current_str = current.to_s
       current = LivecheckVersion.create(formula_or_cask, current)
 
-      head_only = formula&.head_only?
-      latest = if head_only && (downloader = head&.downloader).is_a?(VCSDownloadStrategy)
+      latest = if head_only && downloader.is_a?(VCSDownloadStrategy)
         Version.new(downloader.fetch_last_commit)
       else
         version_info = latest_version(formula_or_cask, referenced_formula_or_cask:, livecheck_references:,
                                       json:, full_name:, verbose:, debug:)
-        version_info[:latest] if version_info.present?
+        version_info&.fetch(:latest, nil)
       end
 
       if check_resources && formula && formula.resources.present?
-        resource_version_info = formula.resources.map do |resource|
-          res_skip_info = SkipConditions.skip_information(resource)
-          next res_skip_info if res_skip_info.present?
-
-          res_version_info = resource_version(resource, latest.to_s, json:, full_name:, debug:, quiet:, verbose:)
-          res_version_info.presence || status_hash(resource, "error", [NO_VERSIONS_MSG])
-        end.compact_blank
-        Homebrew.failed = true if resource_version_info.any? { |info| info[:status] == "error" }
-        resource_version_info.each { |info| info.delete(:meta) } if json && !verbose
+        resource_version_info = resource_versions(formula, latest.to_s, json:, full_name:, debug:, quiet:, verbose:)
       end
 
       if latest.blank?
-        raise Livecheck::Error, NO_VERSIONS_MSG unless json
-        return if quiet
-
-        return version_info if version_info.is_a?(Hash) && version_info[:status] && version_info[:messages]
-
-        latest_info = status_hash(formula_or_cask, "error", [NO_VERSIONS_MSG], full_name:)
-        latest_info[:resources] = resource_version_info if resource_version_info
-
-        return latest_info
+        return version_error(formula_or_cask, NO_VERSIONS_MSG, json:, quiet:, full_name:,
+                             version_info:, resources: resource_version_info)
       end
 
       if (m = latest.to_s.match(/(.*)-release$/)) && !current.to_s.match(/.*-release$/)
@@ -109,7 +89,7 @@ module Homebrew
         meta:    { livecheck_defined: formula_or_cask.livecheck_defined? },
       }
       info[:meta][:head_only] = true if head_only
-      info[:meta].merge!(version_info[:meta]) if version_info.present? && version_info.key?(:meta)
+      info[:meta].merge!(version_info[:meta]) if version_info&.key?(:meta)
 
       info[:resources] = resource_version_info if resource_version_info
 
@@ -129,5 +109,33 @@ module Homebrew
         print_resources_info(resource_version_info, verbose:) if !json && !quiet && resource_version_info
       end
     end
+
+    sig {
+      params(package: T.any(Formula, Cask::Cask), message: String, json: T::Boolean, quiet: T::Boolean,
+             full_name: T::Boolean, version_info: T.nilable(T::Hash[Symbol, T.anything]),
+             resources: T.nilable(T::Array[T::Hash[Symbol, T.anything]]))
+        .returns(T.nilable(T::Hash[Symbol, T.anything]))
+    }
+    def self.version_error(package, message, json:, quiet:, full_name:, version_info: nil, resources: nil)
+      raise Livecheck::Error, message unless json
+      return if quiet
+      return version_info if version_info && version_info[:status] && version_info[:messages]
+
+      info = status_hash(package, "error", [message], full_name:)
+      info[:resources] = resources if resources
+      info
+    end
+    private_class_method :version_error
+
+    sig {
+      params(formula_or_cask: T.any(Formula, Cask::Cask), reference: T.nilable(T.any(Formula, Cask::Cask)),
+             name: String, full_name: T::Boolean, extract_plist: T::Boolean).returns(T.nilable(Output::StatusHash))
+    }
+    def self.package_skip_information(formula_or_cask, reference, name, full_name:, extract_plist:)
+      # Check skip conditions for a referenced formula/cask
+      skip_info = SkipConditions.referenced_skip_information(reference, name, full_name:, extract_plist:) if reference
+      skip_info || SkipConditions.skip_information(formula_or_cask, full_name:, extract_plist:)
+    end
+    private_class_method :package_skip_information
   end
 end

@@ -63,7 +63,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleFormat, :config do
     RUBY
   end
 
-  it "corrects multiple old checksums" do
+  it "reports and corrects old `sha256` syntax in `bottle` block with cellars" do
     expect_offense(<<~RUBY)
       class Foo < Formula
         url "https://brew.sh/foo-1.0.tgz"
@@ -91,9 +91,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleFormat, :config do
         end
       end
     RUBY
-  end
 
-  it "corrects a single old checksum" do
     expect_offense(<<~RUBY)
       class Foo < Formula
         url "https://brew.sh/foo-1.0.tgz"
@@ -116,9 +114,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleFormat, :config do
         end
       end
     RUBY
-  end
 
-  it "preserves a custom cellar when correcting checksums" do
     expect_offense(<<~RUBY)
       class Foo < Formula
         url "https://brew.sh/foo-1.0.tgz"

@@ -5,7 +5,6 @@ module Homebrew
   class FormulaAuditor
     sig { params(dep: Dependency, spec: SoftwareSpec).void }
     def check_dependency(dep, spec)
-      formula = self.formula
       begin
         dep_f = dep.to_formula
       rescue TapFormulaUnavailableError
@@ -36,18 +35,19 @@ module Homebrew
         )
       end
 
-      dep.options.each do |opt|
-        next if @core_tap
-        next if dep_f.option_defined?(opt)
-        next if dep_f.requirements.find do |r|
-          if r.recommended?
-            opt.name == "with-#{r.name}"
-          elsif r.optional?
-            opt.name == "without-#{r.name}"
+      unless @core_tap
+        dep.options.each do |opt|
+          next if dep_f.option_defined?(opt)
+          next if dep_f.requirements.any? do |r|
+            if r.recommended?
+              opt.name == "with-#{r.name}"
+            elsif r.optional?
+              opt.name == "without-#{r.name}"
+            end
           end
-        end
 
-        problem "Dependency '#{dep}' does not define option: #{opt.name.inspect}"
+          problem "Dependency '#{dep}' does not define option: #{opt.name.inspect}"
+        end
       end
 
       problem "Don't use 'git' as a dependency (it's always available)" if @new_formula && dep.name == "git"
@@ -62,6 +62,27 @@ module Homebrew
 
       return unless @core_tap
 
+      check_dependency_status(dep, dep_f)
+      check_dependency_platform(dep, dep_f, spec)
+
+      # Only homebrew/core requires canonical dependency names, and `uses_from_macos` may use aliases.
+      if self.class.aliases.include?(dep.name) && !dep.uses_from_macos?
+        problem "Dependency '#{dep.name}' is an alias; use the canonical name '#{dep_f.full_name}'."
+      end
+
+      if dep.tags.intersect?([:recommended, :optional])
+        problem "Formulae in homebrew/core should not have optional or recommended dependencies"
+      end
+
+      return if dep.name != "libomp" || !Homebrew::SimulateSystem.simulating_or_running_on_linux?
+
+      problem "Formulae in homebrew/core should not use 'libomp' on Linux"
+    end
+
+    private
+
+    sig { params(dep: Dependency, dep_f: Formula).void }
+    def check_dependency_status(dep, dep_f)
       if dep_f.tap.nil?
         problem <<~EOS
           Dependency '#{dep.name}' does not exist in any tap.
@@ -73,19 +94,24 @@ module Homebrew
         EOS
       end
 
-      if dep_f.disabled? && !formula.disabled?
+      return if formula.disabled?
+
+      if dep_f.disabled?
         problem <<~EOS
           Dependency '#{dep.name}' is disabled but has un-disabled dependents. Either
           un-disable '#{dep.name}' or disable it and all of its dependents.
         EOS
-      elsif dep_f.deprecated? && !formula.deprecated? && !formula.disabled?
+      elsif dep_f.deprecated? && !formula.deprecated?
         problem <<~EOS
           Dependency '#{dep.name}' is deprecated but has un-deprecated dependents. Either
           un-deprecate '#{dep.name}' or deprecate it and all of its dependents.
         EOS
       end
+    end
 
-      # we can only verify the OS requirement of the currently running platform
+    sig { params(dep: Dependency, dep_f: Formula, spec: SoftwareSpec).void }
+    def check_dependency_platform(dep, dep_f, spec)
+      # We can only verify the OS requirement of the currently running platform
       os_req = if Homebrew::SimulateSystem.simulating_or_running_on_linux? &&
                   !dep_f.supports_linux? && !spec.requires_macos?
         "macOS"
@@ -97,20 +123,6 @@ module Homebrew
         Dependency '#{dep.name}' has a #{os_req} requirement. Either move the
         dependency inside an `on_#{os_req.downcase}` block or add `depends_on :#{os_req.downcase}`.
       EOS
-
-      # we want to allow uses_from_macos for aliases but not bare dependencies.
-      # we also allow `pkg-config` for backwards compatibility in external taps.
-      if self.class.aliases.include?(dep.name) && !dep.uses_from_macos? && (dep.name != "pkg-config" || @core_tap)
-        problem "Dependency '#{dep.name}' is an alias; use the canonical name '#{dep_f.full_name}'."
-      end
-
-      if dep.tags.intersect?([:recommended, :optional])
-        problem "Formulae in homebrew/core should not have optional or recommended dependencies"
-      end
-
-      return if dep.name != "libomp" || !Homebrew::SimulateSystem.simulating_or_running_on_linux?
-
-      problem "Formulae in homebrew/core should not use 'libomp' on Linux"
     end
   end
 end

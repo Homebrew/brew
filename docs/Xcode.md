@@ -10,7 +10,7 @@ Users looking for installation requirements should read [Installation](Installat
 ## Supported versions
 
 Homebrew supports the current Xcode and Command Line Tools versions appropriate for each supported macOS release.
-The version mappings are in [`os/mac/xcode/versions.rb`](https://github.com/Homebrew/brew/blob/HEAD/Library/Homebrew/os/mac/xcode/versions.rb) and [`os/mac/clt/versions.rb`](https://github.com/Homebrew/brew/blob/HEAD/Library/Homebrew/os/mac/clt/versions.rb).
+The version mappings are in [`os/mac/xcode.rb`](https://github.com/Homebrew/brew/blob/HEAD/Library/Homebrew/os/mac/xcode.rb).
 
 Do not copy a current Xcode version into other documentation.
 Link to the implementation or supported-platform documentation so the value has one maintained source.
@@ -30,7 +30,7 @@ Run the repository checks from the Homebrew/brew checkout:
 
 ```sh
 ./bin/brew typecheck
-./bin/brew style --fix Library/Homebrew/os/mac/{xcode,clt}/versions.rb
+./bin/brew style --fix Library/Homebrew/os/mac/xcode.rb
 ./bin/brew tests --changed
 ```
 

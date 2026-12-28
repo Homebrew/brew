@@ -47,6 +47,10 @@ module RuboCop
         # Homebrew also calls these formula methods by name, so they must stay methods.
         FORMULA_HOOK_METHODS = [:caveats, :fetch, :install, :post_install, :test].freeze
 
+        METHOD_METRICS = %w[
+          Metrics/MethodLength Metrics/AbcSize Metrics/CyclomaticComplexity Metrics/PerceivedComplexity
+        ].freeze
+
         # Expose RuboCop's own complexity scoring so inlining is checked against the same limits.
         class CyclomaticComplexityScore < Metrics::CyclomaticComplexity
           exclude_from_registry
@@ -96,27 +100,11 @@ module RuboCop
           return if namespace.nil?
           return if FORMULA_HOOK_METHODS.include?(node.method_name) && formula_class?(namespace)
 
-          name = node.method_name
-          references = processed_source.ast&.each_node(:call, :def, :any_sym, :str, :dstr)&.select do |reference|
-            next false if reference.equal?(node)
-
-            # Matching raises on string literals with invalid byte sequences, hence `scrub`.
-            case reference.type
-            when :send, :csend, :def then reference.method?(name)
-            when :sym then reference.value == name
-            when :str then reference.value.scrub.scan(IDENTIFIER_PATTERN).include?(name.to_s)
-            else
-              # `send(:"format_#{type}")` may call any method starting with `format_`.
-              first = reference.children.first
-              prefix = first.value.scrub[NAME_PREFIX_PATTERN] if first&.any_str_type?
-              prefix.present? && name.start_with?(prefix)
-            end
-          end
-          return if references&.length != 1
-
-          call = references.first
-          return unless call.is_a?(RuboCop::AST::SendNode)
+          call = single_call(node)
+          return unless call
           return if call.receiver && !call.self_receiver?
+
+          name = node.method_name
           return unless call.each_ancestor(:class, :module).first.equal?(namespace)
           return if call.each_ancestor(:def).include?(node)
 
@@ -141,33 +129,10 @@ module RuboCop
           # that would then need suppressing.
           return if call.each_ancestor(:any_def, :any_block).any? do |scope|
             if scope.any_block_type?
-              next !scope.class_constructor? && inlining_exceeds_length?("Metrics/BlockLength", scope, node)
+              next !scope.class_constructor? && inlining_exceeds_limit?("Metrics/BlockLength", scope, node)
             end
-            next true if inlining_exceeds_length?("Metrics/MethodLength", scope, node)
 
-            max_abc = enabled_metrics_max("Metrics/AbcSize", scope)
-            discount_repeated_attributes = !config.for_cop("Metrics/AbcSize")["CountRepeatedAttributes"]
-            abc = [scope, node].sum do |method|
-              Metrics::Utils::AbcSizeCalculator.calculate(method, discount_repeated_attributes:).first
-            end
-            next true if max_abc && abc > max_abc
-
-            {
-              "Metrics/CyclomaticComplexity" => CyclomaticComplexityScore,
-              "Metrics/PerceivedComplexity"  => PerceivedComplexityScore,
-            }.any? do |cop_name, score_class|
-              max_complexity = enabled_metrics_max(cop_name, scope)
-              next false if max_complexity.nil?
-
-              score = score_class.new(config)
-              complexity = [scope, node].sum do |method|
-                score.reset_repeated_csend
-                body = method.body
-                body ? score.complexity(body) : 1
-              end
-              # Each method starts from a score of 1 but the inlined result only has one.
-              complexity - 1 > max_complexity
-            end
+            METHOD_METRICS.any? { |cop| inlining_exceeds_limit?(cop, scope, node) }
           end
 
           max_nesting = config.for_enabled_cop("Metrics/BlockNesting")["Max"]
@@ -182,9 +147,120 @@ module RuboCop
 
           add_offense(node.loc.keyword.join(node.loc.name), message: format(MSG, method: name))
         end
-      end
 
-      require_relative "single_use_method/analysis"
+        private
+
+        sig { params(node: RuboCop::AST::DefNode).returns(T.nilable(RuboCop::AST::SendNode)) }
+        def single_call(node)
+          ast = processed_source.ast
+          return unless ast
+
+          name = node.method_name
+          references = ast.each_node(:call, :def, :any_sym, :str, :dstr).select do |reference|
+            next false if reference.equal?(node)
+
+            # Matching raises on string literals with invalid byte sequences, hence `scrub`.
+            case reference.type
+            when :send, :csend, :def then reference.method?(name)
+            when :sym then reference.value == name
+            when :str then reference.value.scrub.scan(IDENTIFIER_PATTERN).include?(name.to_s)
+            else
+              # `send(:"format_#{type}")` may call any method starting with `format_`.
+              first = reference.children.first
+              prefix = first.value.scrub[NAME_PREFIX_PATTERN] if first&.any_str_type?
+              prefix.present? && name.start_with?(prefix)
+            end
+          end
+          return if references.length != 1
+
+          call = references.first
+          return unless call.is_a?(RuboCop::AST::SendNode)
+
+          call
+        end
+
+        sig {
+          params(namespace: T.any(RuboCop::AST::ClassNode, RuboCop::AST::ModuleNode), name: Symbol).returns(T::Boolean)
+        }
+        def single_use_in_project_index?(namespace, name)
+          return false unless project_index
+
+          declaration = resolve_constant_in_index(namespace.identifier)
+          return false unless declaration.is_a?(Rubydex::Namespace)
+
+          method = declaration.member("#{name}()")
+          return false if !method.is_a?(Rubydex::Method) || method.public?
+
+          definitions, references, symbols = index_name_counts
+          key = name.to_s
+          definitions[key] == 1 && references[key] == 1 && !symbols.include?(key)
+        end
+
+        sig {
+          params(cop_name: String, scope: T.any(RuboCop::AST::DefNode, RuboCop::AST::BlockNode),
+                 node: RuboCop::AST::DefNode).returns(T::Boolean)
+        }
+        def inlining_exceeds_limit?(cop_name, scope, node)
+          cop_config = config.for_enabled_cop(cop_name)
+          return false unless (max = cop_config["Max"])
+
+          name = scope.method_name.to_s
+          return false if Array(cop_config["AllowedMethods"]).include?(name)
+          return false if Array(cop_config["AllowedPatterns"]).any? { |pattern| Regexp.new(pattern).match?(name) }
+
+          total = case cop_name
+          when "Metrics/BlockLength", "Metrics/MethodLength"
+            [scope, node].sum do |method|
+              Metrics::Utils::CodeLengthCalculator.new(
+                method, processed_source,
+                count_comments: cop_config["CountComments"],
+                foldable_types: Array(cop_config["CountAsOne"]).map(&:to_sym)
+              ).calculate
+            end
+          when "Metrics/AbcSize"
+            discount_repeated_attributes = !cop_config["CountRepeatedAttributes"]
+            [scope, node].sum do |method|
+              Metrics::Utils::AbcSizeCalculator.calculate(method, discount_repeated_attributes:).first
+            end
+          else
+            score_class = if cop_name == "Metrics/CyclomaticComplexity"
+              CyclomaticComplexityScore
+            else
+              PerceivedComplexityScore
+            end
+            score = score_class.new(config)
+            complexity = [scope, node].sum do |method|
+              score.reset_repeated_csend
+              body = method.body
+              body ? score.complexity(body) : 1
+            end
+            # Each method starts from a score of 1 but the inlined result only has one.
+            complexity - 1
+          end
+          total > max
+        end
+
+        sig { returns([T::Hash[String, Integer], T::Hash[String, Integer], T::Set[String]]) }
+        def index_name_counts
+          cached = self.class.cached_index_name_counts
+          return [cached[1], cached[2], cached[3]] if cached && cached[0].equal?(project_index)
+
+          definitions = project_index.declarations
+                                     .grep(Rubydex::Method)
+                                     .map { |method| method.unqualified_name.delete_suffix("()") }
+                                     .tally
+          references = project_index.method_references.map { |reference| reference.name.delete_suffix("()") }.tally
+          # The index has no symbols, e.g. specs stubbing `receive(:name)`, so find them in the source.
+          symbols = project_index.documents.flat_map do |document|
+            path = URI::RFC2396_PARSER.unescape(document.uri.delete_prefix("file://"))
+            next [] unless File.file?(path)
+
+            File.read(path).scrub.scan(SYMBOL_PATTERN)
+          end.flatten.compact.to_set
+          self.class.cached_index_name_counts = [project_index, definitions, references, symbols]
+          [definitions, references, symbols]
+        end
+      end
     end
   end
 end

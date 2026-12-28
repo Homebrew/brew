@@ -6,7 +6,6 @@ module Homebrew
     class Info
       sig { params(formula: Formula, shadowed_by: T.nilable(Tap)).void }
       def info_formula(formula, shadowed_by: nil)
-        args = self.args
         verbose = args.verbose?
         tap = formula.tap
         installed_formula, shadowed_tap = installed_resolution(formula)
@@ -27,11 +26,7 @@ module Homebrew
           (formula.linked_version || kegs.max_by(&:scheme_and_version)&.version).to_s
         end
 
-        heads, versioned = kegs.partition { |keg| keg.version.head? }
-        kegs = [
-          *heads.sort_by { |keg| -keg.tab.time.to_i },
-          *versioned.sort_by(&:scheme_and_version),
-        ]
+        kegs = ordered_kegs(kegs)
         installation_status = formula_installation_status(formula, installed:, verbose:)
 
         installed_conflicts, conflicts = formula_conflicts(formula)
@@ -63,56 +58,7 @@ module Homebrew
           verbose:,
         )
 
-        tab_runtime_deps = kegs.last&.runtime_dependencies
-        runtime_deps = if outdated
-          formula.runtime_dependencies(read_from_tab: false, undeclared: false).map { { "full_name" => it.name } }
-        else
-          tab_runtime_deps
-        end
-        built_from_source = kegs.any? { |keg| !keg.tab.poured_from_bottle }
-        installs_from_source = !installed && Utils::InfoDisplay.formula_installs_from_source?(formula)
-        dependency_lines = %w[build required recommended optional].filter_map do |type|
-          next if type == "build" && !built_from_source && !installs_from_source
-
-          deps = formula.deps.public_send(type).uniq
-          next if deps.empty?
-
-          optional_type = ["recommended", "optional"].include?(type)
-          tab_deps = tab_runtime_deps if installed && type == "required"
-          mark_uninstalled = installed && !optional_type
-          dependency_list = decorate_dependencies(deps, tab_runtime_deps: tab_deps, mark_uninstalled:,
-                                                  formula_outdated: outdated, missing_library_deps:)
-          "#{type.capitalize} (#{deps.count}): #{dependency_list}"
-        end
-        missing_library_names = missing_libraries.map { |lib| File.basename(lib) }.uniq
-        if missing_library_names.present?
-          decorated = missing_library_names.map { |lib| pretty_uninstalled(lib, bold: false) }.join(", ")
-          dependency_lines << "Missing libraries (#{missing_library_names.count}): #{decorated}"
-        end
-        if runtime_deps.present?
-          installed_count = runtime_deps.count do |dep|
-            dep_name = dep["full_name"]&.then { Utils.name_from_full_name(it) }
-            next false unless dep_name
-
-            Formula.rack_installed?(dep_name)
-          end
-          dependency_lines << Utils::InfoDisplay.recursive_runtime_line(
-            installed_count, runtime_deps.count, mark_uninstalled: !outdated
-          )
-        end
-        if $stdout.tty? && kegs.any?
-          { "Dependents" => false, "Build dependents" => true }.each do |type, build|
-            names = self.class.installed_dependent_names(formula.possible_names, build:)
-            next if names.empty?
-
-            dependency_lines << if verbose
-              "#{type} (#{names.count}): #{names.join(", ")}"
-            else
-              "#{type}: #{names.count}"
-            end
-          end
-        end
-        puts Utils::InfoDisplay.section("Dependencies", dependency_lines) if dependency_lines.present?
+        print_formula_dependencies(formula, kegs, outdated:, missing_libraries:, missing_library_deps:)
 
         requirements_section = Utils::InfoDisplay.requirements_section(formula.requirements.to_a, bold: true)
         puts requirements_section if requirements_section
@@ -138,6 +84,55 @@ module Homebrew
         return unless formula.core_formula?
 
         Utils::Analytics.formula_output(formula, args:)
+      end
+
+      private
+
+      sig {
+        params(formula: Formula, kegs: T::Array[Keg], outdated: T::Boolean,
+               missing_libraries: T::Array[String], missing_library_deps: T::Set[String]).void
+      }
+      def print_formula_dependencies(formula, kegs, outdated:, missing_libraries:, missing_library_deps:)
+        installed = kegs.any?
+        tab_runtime_deps = kegs.last&.runtime_dependencies
+        runtime_deps = if outdated
+          formula.runtime_dependencies(read_from_tab: false, undeclared: false).map { { "full_name" => it.name } }
+        else
+          tab_runtime_deps
+        end
+        built_from_source = kegs.any? { |keg| !keg.tab.poured_from_bottle }
+        installs_from_source = !installed && Utils::InfoDisplay.formula_installs_from_source?(formula)
+        dependency_lines = %w[build required recommended optional].filter_map do |type|
+          next if type == "build" && !built_from_source && !installs_from_source
+
+          deps = formula.deps.public_send(type).uniq
+          next if deps.empty?
+
+          tab_deps = tab_runtime_deps if installed && type == "required"
+          mark_uninstalled = installed && %w[build required].include?(type)
+          dependency_list = decorate_dependencies(deps, tab_runtime_deps: tab_deps, mark_uninstalled:,
+                                                  formula_outdated: outdated, missing_library_deps:)
+          "#{type.capitalize} (#{deps.count}): #{dependency_list}"
+        end
+        missing_library_names = missing_libraries.map { |lib| File.basename(lib) }.uniq
+        if missing_library_names.present?
+          decorated = missing_library_names.map { |lib| pretty_uninstalled(lib, bold: false) }.join(", ")
+          dependency_lines << "Missing libraries (#{missing_library_names.count}): #{decorated}"
+        end
+        if runtime_deps.present?
+          installed_count = runtime_deps.count do |dep|
+            name = dep["full_name"]
+            name && Formula.rack_installed?(Utils.name_from_full_name(name))
+          end
+          dependency_lines << Utils::InfoDisplay.recursive_runtime_line(
+            installed_count, runtime_deps.count, mark_uninstalled: !outdated
+          )
+        end
+        if $stdout.tty? && installed
+          dependency_lines.concat([dependent_summary(formula, build: false),
+                                   dependent_summary(formula, build: true)].compact)
+        end
+        puts Utils::InfoDisplay.section("Dependencies", dependency_lines) if dependency_lines.present?
       end
     end
   end

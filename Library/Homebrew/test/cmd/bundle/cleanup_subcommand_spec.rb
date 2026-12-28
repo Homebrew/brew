@@ -915,13 +915,16 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
   end
 
   describe "#system_output_no_stderr" do
-    let(:script) { '$stderr.puts "warning"; $stdout.puts "cleaned"' }
-
     it "discards stderr without closing it", :aggregate_failures do
       stdout = T.let(nil, T.nilable(String))
       expect do
-        stdout = described_class.system_output_no_stderr(RUBY_PATH, "-e", script)
+        stdout = described_class.system_output_no_stderr(
+          RUBY_PATH,
+          "-e",
+          '$stderr.puts "warning"; $stdout.puts "cleaned"',
+        )
       end.not_to output.to_stderr_from_any_process
+
       expect(stdout).to eq("cleaned\n")
     end
 

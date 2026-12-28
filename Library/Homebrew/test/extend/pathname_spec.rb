@@ -38,38 +38,31 @@ RSpec.describe Pathname do
   end
 
   describe ".env_script_all_files" do
-    sig { returns(Pathname) }
-    subject(:output_dir) { mktmpdir }
-
-    sig { returns(Pathname) }
-    let(:input_dir) { mktmpdir }
-
-    before do
-      FileUtils.touch input_dir/"foo"
-      FileUtils.touch input_dir/"bar"
-    end
-
     it "creates scripts for files with mixed environment key types", :aggregate_failures do
-      env = { FOO: "foo" }
-      env["BAR"] = input_dir/"test"
-      input_dir.env_script_all_files(output_dir, env)
+      mktmpdir do |input_dir|
+        FileUtils.touch input_dir/"foo"
+        FileUtils.touch input_dir/"bar"
 
-      expect((input_dir/"foo").read).to eq(<<~BASH)
-        #!/bin/bash
-        FOO="foo" BAR="#{input_dir}/test" exec "#{output_dir}/foo"  "$@"
-      BASH
+        mktmpdir do |output_dir|
+          env = { FOO: "foo" }
+          env["BAR"] = input_dir/"test"
+          input_dir.env_script_all_files(output_dir, env)
 
-      expect((input_dir/"bar").read).to eq(<<~BASH)
-        #!/bin/bash
-        FOO="foo" BAR="#{input_dir}/test" exec "#{output_dir}/bar"  "$@"
-      BASH
+          expect((input_dir/"foo").read).to eq(<<~BASH)
+            #!/bin/bash
+            FOO="foo" BAR="#{input_dir}/test" exec "#{output_dir}/foo"  "$@"
+          BASH
+
+          expect((input_dir/"bar").read).to eq(<<~BASH)
+            #!/bin/bash
+            FOO="foo" BAR="#{input_dir}/test" exec "#{output_dir}/bar"  "$@"
+          BASH
+        end
+      end
     end
 
-    context "when file already exists" do
-      sig { returns(Pathname) }
-      let(:input_dir) { mktmpdir }
-
-      it "raises an exception" do
+    it "raises an exception when file already exists" do
+      mktmpdir do |input_dir|
         FileUtils.touch input_dir/"foo"
 
         mktmpdir do |output_dir|

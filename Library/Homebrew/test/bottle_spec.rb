@@ -494,40 +494,30 @@ RSpec.describe Bottle do
         ])
     end
 
-    context "with a manifest with the wrong checksum" do
-      sig { returns(Bottle) }
-      subject(:bottle) { test_bottle(manifest_sha256:) }
+    it "discards a manifest with the wrong checksum and fetches it once more before failing", :aggregate_failures do
+      bottle = test_bottle(manifest_sha256:)
+      manifest_resource = bottle.github_packages_manifest_resource
+      raise "Expected a bottle manifest resource" if manifest_resource.nil?
 
-      sig { returns(Resource::BottleManifest) }
-      let(:manifest_resource) do
-        bottle.github_packages_manifest_resource || raise("Expected a bottle manifest resource")
-      end
+      expect(manifest_resource).to receive(:clear_cache).twice
+      expect(manifest_resource).to receive(:fetch).twice.and_raise(
+        ChecksumMismatchError.new(Pathname("manifest.json"), Checksum.new(manifest_sha256),
+                                  Checksum.new(TEST_SHA256)),
+      )
 
-      it "discards the manifest and fetches it once more before failing", :aggregate_failures do
-        mismatch = ChecksumMismatchError.new(Pathname("manifest.json"), Checksum.new(manifest_sha256),
-                                             Checksum.new(TEST_SHA256))
-        expect(manifest_resource).to receive(:clear_cache).twice
-        expect(manifest_resource).to receive(:fetch).twice.and_raise(mismatch)
-        expect { bottle.fetch_tab }.to raise_error(ChecksumMismatchError)
-      end
+      expect { bottle.fetch_tab }.to raise_error(ChecksumMismatchError)
     end
 
-    context "when neither manifest URL is available" do
-      sig { returns(Bottle) }
-      let(:bottle) do
-        bottle = test_bottle
-        manifest_resource = bottle.github_packages_manifest_resource
-        raise "Expected a bottle manifest resource" if manifest_resource.nil?
+    it "keeps the bottle mirror when neither manifest URL is available", :aggregate_failures do
+      bottle = test_bottle
+      manifest_resource = bottle.github_packages_manifest_resource
+      raise "Expected a bottle manifest resource" if manifest_resource.nil?
 
-        allow(manifest_resource).to receive(:fetch)
-          .and_raise(DownloadError.new(manifest_resource, RuntimeError.new("manifest missing")))
-        bottle
-      end
+      allow(manifest_resource).to receive(:fetch)
+        .and_raise(DownloadError.new(manifest_resource, RuntimeError.new("manifest missing")))
 
-      it "keeps the bottle mirror", :aggregate_failures do
-        expect { bottle.fetch_tab }.to raise_error(DownloadError)
-        expect(bottle.url).to start_with(bottle_domain)
-      end
+      expect { bottle.fetch_tab }.to raise_error(DownloadError)
+      expect(bottle.url).to start_with(bottle_domain)
     end
 
     it "does not create a manifest resource for an unrelated flat bottle domain" do

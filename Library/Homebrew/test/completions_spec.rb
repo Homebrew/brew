@@ -281,22 +281,19 @@ RSpec.describe Homebrew::Completions do
         options = described_class.command_options("upgrade")
         expect(options["--verbose"]).to eq "Print the verification and post-install steps."
       end
-    end
 
-    describe ".command_options with nested subcommands" do
-      before { stub_nested_completion_command(nested_completion_command, nested_completion_subcommands) }
+      it "returns options for a nested subcommand", :aggregate_failures do
+        stub_nested_completion_command(nested_completion_command, nested_completion_subcommands)
 
-      let(:root_options) { described_class.command_options(nested_completion_command) }
+        root_options = described_class.command_options(nested_completion_command)
+        info_options = described_class.command_options(nested_completion_command, subcommand: "info")
+        start_options = described_class.command_options(nested_completion_command, subcommand: "start")
 
-      let(:info_options) { described_class.command_options(nested_completion_command, subcommand: "info") }
-
-      let(:start_options) { described_class.command_options(nested_completion_command, subcommand: "start") }
-
-      it "keeps options scoped to each subcommand", :aggregate_failures do
-        expect([root_options, info_options,
-                start_options]).to match([include("--global"), include("--json"), include("--file")])
+        expect(root_options).to include("--global")
         expect(root_options).not_to include("--all")
+        expect(info_options).to include("--json")
         expect(info_options).not_to include("--file")
+        expect(start_options).to include("--file")
         expect(start_options).not_to include("--json")
       end
     end

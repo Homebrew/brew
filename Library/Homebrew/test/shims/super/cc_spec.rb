@@ -241,7 +241,12 @@ RSpec.describe CcShim::Cmd do
 
   context "when no path component of the prefix is a symlink" do
     it "keeps the prefix, declared dependencies and references to self" do
-      expect_include_flags(real_prefix)
+      expect(include_flags(real_prefix)).to include(
+        "-I#{real_prefix}/lib/ocaml",
+        "-I#{real_prefix}/#{opt}/ocaml/lib/ocaml",
+        "-I#{real_prefix}/#{cellar}/testball/1.0/include",
+        "-I#{root}/temp/build",
+      )
     end
 
     it "keeps directories that do not exist yet, however they are spelled" do
@@ -267,7 +272,12 @@ RSpec.describe CcShim::Cmd do
     let(:linked_prefix) { "#{root}/link/brew" }
 
     it "keeps the prefix, declared dependencies and references to self" do
-      expect_include_flags(linked_prefix)
+      expect(include_flags(linked_prefix)).to include(
+        "-I#{linked_prefix}/lib/ocaml",
+        "-I#{linked_prefix}/#{opt}/ocaml/lib/ocaml",
+        "-I#{linked_prefix}/#{cellar}/testball/1.0/include",
+        "-I#{root}/temp/build",
+      )
     end
 
     it "keeps directories that do not exist yet, however they are spelled" do

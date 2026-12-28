@@ -285,7 +285,7 @@ RSpec.describe CPAN do
     it "prints CPAN resource blocks for formulas containing CPAN resource livecheck blocks" do
       expect do
         described_class.update_perl_resources!(livecheck_formula, print_only: true)
-      end.to output(updated_resource_output).to_stdout
+      end.to output(/^    sha256 "#{"d" * 64}"\n    livecheck do\n.*\n    end\n  end\n\z/).to_stdout
     end
 
     it "reports resolved resource updates" do
@@ -307,6 +307,96 @@ RSpec.describe CPAN do
       expect do
         described_class.update_perl_resources!(test_formula)
       end.to output(/"Scalar::Util": already up to date \(1\.68\)/).to_stdout
+    end
+
+    context "with patched resources" do
+      let(:contents) do
+        formula_contents.sub('"Scalar::Util" do', '"Scalar::Util", :test do').sub(/^    sha256 .*\n/, <<-RUBY)
+    sha256 "#{"c" * 64}"
+
+    # Avoid a vulnerable dependency
+    patch do
+      file "Patches/foo/scalar-list-utils.patch"
+    end
+
+    # Fix the build
+    patch do
+      url "https://github.com/example/bar/commit/#{"e" * 40}.patch?full_index=1"
+      sha256 "#{"f" * 64}"
+    end
+
+    patch :DATA
+        RUBY
+      end
+
+      def versioned_contents = contents.sub(/^    sha256 "c+"\n/, "    version \"1.68\"\n\\0")
+
+      def patched_formula(contents)
+        formula_path.write(contents)
+        Formulary.from_contents("foo", formula_path, contents)
+      end
+
+      it "keeps patches when the version changes" do
+        described_class.update_perl_resources!(patched_formula(contents), quiet: true)
+
+        expect(formula_path.read).to eq(contents.sub(cpan_package_url, latest_package_url).sub("c" * 64, "d" * 64))
+      end
+
+      it "does not warn when patches are kept" do
+        expect { described_class.update_perl_resources!(patched_formula(contents), quiet: true) }
+          .not_to output.to_stderr
+      end
+
+      it "leaves current resources unchanged" do
+        current_metadata = JSON.generate(
+          "download_url"    => cpan_package_url,
+          "checksum_sha256" => "c" * 64,
+          "version"         => "1.68",
+        )
+        allow(Utils::Curl).to receive(:curl_output).and_return(curl_result(stdout: current_metadata))
+
+        described_class.update_perl_resources!(patched_formula(versioned_contents), quiet: true)
+
+        expect(formula_path.read).to eq(versioned_contents)
+      end
+
+      it "aligns resources that are indented further" do
+        foo = patched_formula(contents)
+        formula_path.write(contents.gsub(/^ +/, "  \\0"))
+
+        expect { described_class.update_perl_resources!(foo, print_only: true) }
+          .to output(/^    patch do\n      file .*^  end$/m).to_stdout
+      end
+
+      it "keeps inline patch contents for resources that are indented further" do
+        inline_patch = "patch :p1, <<~PATCH\n@@ -1 +1 @@\n     foo\nPATCH\n"
+        foo = patched_formula(contents)
+        formula_path.write(contents.gsub(/^ +/, "  \\0").sub("patch :DATA\n", inline_patch))
+
+        expect { described_class.update_perl_resources!(foo, print_only: true) }
+          .to output(include(inline_patch)).to_stdout
+      end
+
+      it "warns about patches for resources that need a new block" do
+        expect { described_class.update_perl_resources!(patched_formula(versioned_contents), quiet: true) }
+          .to output(/Patches not kept for resources: Scalar::Util$/).to_stderr
+      end
+
+      it "warns about patches when the last resource with the same name is inactive" do
+        foo = patched_formula(contents)
+        inactive = %Q(  resource "Scalar::Util" do\n    url "#{non_cpan_package_url}"\n    sha256 ""\n  end\n)
+        formula_path.write(contents.sub("  def install", "#{inactive}\\0"))
+
+        expect { described_class.update_perl_resources!(foo, print_only: true) }
+          .to output(/Patches not kept for resources: Scalar::Util$/).to_stderr
+      end
+
+      it "warns about patches for unresolved resources" do
+        allow(Utils::Curl).to receive(:curl_output).and_return(curl_result(success: false))
+
+        expect { described_class.update_perl_resources!(patched_formula(contents), ignore_errors: true, quiet: true) }
+          .to output(/Patches not kept for resources: Scalar::Util$/).to_stderr
+      end
     end
 
     context "without CPAN resources" do

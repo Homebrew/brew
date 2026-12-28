@@ -5,8 +5,8 @@ require "download_strategy"
 
 RSpec.describe VCSDownloadStrategy do
   let(:url) { "https://example.com/bar" }
-  let(:bazaar_strategy) { Class.new(BazaarDownloadStrategy) { public :env }.new(url, "baz", nil) }
-  let(:cvs_strategy) { Class.new(CVSDownloadStrategy) { public :env }.new(url, "baz", nil) }
+  let(:bazaar_strategy) { BazaarDownloadStrategy.new(url, "baz", nil) }
+  let(:cvs_strategy) { CVSDownloadStrategy.new(url, "baz", nil) }
 
   describe "#cached_location" do
     it "returns the path of the cached resource" do
@@ -17,7 +17,7 @@ RSpec.describe VCSDownloadStrategy do
   end
 
   describe "ref keywords" do
-    let(:strategy) { Class.new(MercurialDownloadStrategy) { public :clone_repo }.new(url, "baz", nil, **refs) }
+    let(:strategy) { MercurialDownloadStrategy.new(url, "baz", nil, **refs) }
 
     test_each_hash({
       { tag: "v1" }                       => ["--rev", "v1"],
@@ -35,7 +35,7 @@ RSpec.describe VCSDownloadStrategy do
           expect(strategy).to receive(:command!)
             .with("hg", args: ["clone", *flags, url, strategy.cached_location.to_s], timeout: nil)
 
-          strategy.clone_repo
+          strategy.fetch
         end
       end
     end
@@ -62,30 +62,37 @@ RSpec.describe VCSDownloadStrategy do
   it "lets Bazaar use the sandbox's private home" do
     allow(Sandbox).to receive(:isolate_operation?).and_return(true)
 
-    expect(bazaar_strategy.env).not_to have_key("BZR_HOME")
+    expect(bazaar_strategy).to receive(:system_command)
+      .with("bzr", hash_including(env: hash_excluding("BZR_HOME")))
+      .and_return(instance_double(SystemCommand::Result, stdout: "1\n"))
+
+    bazaar_strategy.last_commit
   end
 
-  context "with CVS pserver" do
-    let!(:strategy) { CVSDownloadStrategy.new("cvs://:pserver:anonymous@example.com/repo", "baz", nil) }
+  it "grants CVS pserver access only to its password file" do
+    strategy = CVSDownloadStrategy.new("cvs://:pserver:anonymous@example.com/repo", "baz", nil)
+    allow(Sandbox).to receive(:isolate_operation?).and_return(true)
+    allow(strategy).to receive(:fetching?).and_return(true)
+    ENV["CVS_PASSFILE"] = (mktmpdir/"passwords").to_s
 
-    before do
-      allow(Sandbox).to receive(:isolate_operation?).and_return(true)
-      allow(strategy).to receive(:fetching?).and_return(true)
-      ENV["CVS_PASSFILE"] = (mktmpdir/"passwords").to_s
-    end
+    expect(strategy.command_sandbox&.profile&.rules)
+      .to include(have_attributes(allow: true, operation: "file-write*",
+                                  filter: have_attributes(path: ENV.fetch("CVS_PASSFILE"), type: :literal)))
+  end
 
-    it "grants access only to its password file" do
-      expect(strategy.command_sandbox&.profile&.rules)
-        .to include(have_attributes(allow: true, operation: "file-write*",
-                                    filter: have_attributes(path: ENV.fetch("CVS_PASSFILE"), type: :literal)))
-    end
+  def expect_cvs_password_file(path)
+    expect(cvs_strategy).to receive(:system_command!)
+      .with("cvs", hash_including(env: hash_including("CVS_PASSFILE" => path)))
+      .and_return(instance_double(SystemCommand::Result))
+
+    cvs_strategy.fetch
   end
 
   it "uses the CVS password file without requiring USER" do
     ENV.delete("USER")
     ENV["CVS_PASSFILE"] = (mktmpdir/"passwords").to_s
 
-    expect(cvs_strategy.env.fetch("CVS_PASSFILE")).to eq(ENV.fetch("CVS_PASSFILE"))
+    expect_cvs_password_file(ENV.fetch("CVS_PASSFILE"))
   end
 
   it "finds the default CVS password file in the caller's HOME without USER" do
@@ -94,7 +101,7 @@ RSpec.describe VCSDownloadStrategy do
     ENV.delete("USER")
     ENV.delete("CVS_PASSFILE")
 
-    expect(cvs_strategy.env.fetch("CVS_PASSFILE")).to eq("#{home}/.cvspass")
+    expect_cvs_password_file("#{home}/.cvspass")
   end
 
   it "finds the default CVS password file without a passwd entry" do
@@ -103,6 +110,6 @@ RSpec.describe VCSDownloadStrategy do
     ENV.delete("CVS_PASSFILE")
     allow(Etc).to receive(:getpwuid).with(Process.uid).and_raise(ArgumentError)
 
-    expect(cvs_strategy.env.fetch("CVS_PASSFILE")).to eq("#{home}/.cvspass")
+    expect_cvs_password_file("#{home}/.cvspass")
   end
 end

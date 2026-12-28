@@ -5,58 +5,10 @@ require "test_bot"
 require "dev-cmd/test-bot"
 
 RSpec.describe Homebrew::TestBot::Formulae do
-  describe "#relocate_bottle_artifacts" do
+  describe "#run!" do
     subject(:formulae) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(Homebrew::TestBot::Formulae))
-        public :relocate_bottle_artifacts
-        attr_reader :bottle_checksums
-      end.new(tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
-              output_paths: { bottle: HOMEBREW_TEMP/"bottle.txt", linkage: HOMEBREW_TEMP/"linkage.txt",
-                              skipped_or_failed_formulae: HOMEBREW_TEMP/"skipped.txt" })
-    end
-
-    let(:artifact_names) { %w[foo.bottle.tar.gz foo.bottle.json] }
-
-    let(:source) { HOMEBREW_TEMP/"source" }
-
-    let(:artifacts) { artifact_names.map { |name| write_test_file(source/name, name).realpath } }
-
-    before { artifacts.each { |path| formulae.bottle_checksums[path] = path.sha256 } }
-
-    test_each(%w[cache failed]) do |directory|
-      it "preserves artifact checksums when moving to #{directory}" do
-        destination = HOMEBREW_TEMP/directory
-        formulae.relocate_bottle_artifacts(artifacts, destination)
-        expected = artifact_names.to_h { |name| [(destination/name).realpath, (destination/name).sha256] }
-        expect(formulae.bottle_checksums).to eq(expected)
-      end
-    end
-  end
-
-  describe "#failed" do
-    subject(:formulae) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(Homebrew::TestBot::Formulae))
-        public :failed
-      end.new(tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
-              output_paths: { bottle: HOMEBREW_TEMP/"bottle.txt", linkage: HOMEBREW_TEMP/"linkage.txt",
-                              skipped_or_failed_formulae: HOMEBREW_TEMP/"skipped.txt" })
-    end
-
-    it "reports ignored failures as skipped" do
-      expect { formulae.failed("foo", "install failed", ignore_failures: true) }
-        .to output(/SKIPPED.*foo/).to_stdout.and output(/install failed/).to_stderr
-    end
-  end
-
-  describe "#formula!" do
-    subject(:formulae) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(Homebrew::TestBot::Formulae))
-        public :formula!, :test_linkage_and_formula
-      end.new(
-        tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
+      described_class.new(
+        tap:, git: "git", dry_run:, fail_fast: false, verbose: false,
         output_paths: {
           bottle:                     HOMEBREW_TEMP/"bottle.txt",
           linkage:                    HOMEBREW_TEMP/"linkage.txt",
@@ -65,27 +17,165 @@ RSpec.describe Homebrew::TestBot::Formulae do
       )
     end
 
+    let(:tap) { nil }
+    let(:dry_run) { true }
+    let(:foo) { formula("foo", url: "https://brew.sh/foo-1.0.tar.gz") }
+    # `run!` looks for bottles in the current directory.
+    let(:workdir) { mktmpdir }
+
+    before do
+      ENV.delete("GITHUB_ACTIONS")
+      allow(formulae).to receive(:previous_run_artifact_specifier).and_return("macos")
+      stub_formula_loader foo
+      allow(GitHub::API).to receive(:credentials_type).and_return(:none)
+      allow(Utils).to receive(:popen_read).and_call_original
+      # `run!` checks the exit status of `brew deps`.
+      allow(Utils).to receive(:popen_read).with("brew", any_args) { Utils.popen_read("true") }
+      allow(Utils).to receive(:safe_popen_read).and_call_original
+      allow(Utils).to receive(:safe_popen_read).with("brew", any_args).and_return("")
+    end
+
+    def run_formulae(*args, name: "foo")
+      formulae.testing_formulae = [name]
+      workdir.cd { formulae.run!(args: Homebrew::Cmd::TestBotCmd.new(args).args) }
+    end
+
+    def stub_cached_artifacts(artifacts)
+      allow(formulae).to receive(:download_artifacts_from_previous_run!) do
+        artifacts.each { |name, contents| write_test_file(workdir/"artifact-cache"/name, contents) }
+      end
+    end
+
+    context "when running commands" do
+      let(:dry_run) { false }
+      let(:bottles) { %w[json tar.gz].map { |ext| "foo--1.0.#{Utils::Bottles.tag}.bottle.#{ext}" } }
+
+      def stub_brew(failing:)
+        allow(SystemCommand).to receive(:run).and_call_original
+        allow(SystemCommand).to receive(:run).with("brew", any_args) do |_, args:, **|
+          bottling = args.first(3) == %w[bottle --verbose --json]
+          bottles.each { |name| write_test_file(workdir/name, "{}") } if bottling
+          instance_double(SystemCommand::Result, success?:      args != failing,
+                                                 merged_output: bottling ? "./#{bottles.last}" : "")
+        end
+      end
+
+      # `run!` deletes bottles without a checksum and fails if a bottle with one is missing.
+      it "keeps the checksums of bottles moved from the artifact cache", :aggregate_failures do
+        stub_brew(failing: %w[install --verbose --formula --build-bottle foo])
+        allow(formulae).to receive(:artifact_cache_valid?).and_return(true)
+        stub_cached_artifacts(bottles.to_h { |name| [name, "{}"] })
+        run_formulae
+
+        expect(workdir.children.map { it.basename.to_s }).to match_array(bottles)
+        expect(formulae.failed_steps).to be_empty
+      end
+
+      it "keeps the checksums of bottles moved after a linkage failure", :aggregate_failures do
+        stub_brew(failing: %w[linkage --test foo])
+        run_formulae
+
+        expect((workdir/"failed").children.map { it.basename.to_s }).to match_array(bottles)
+        expect(formulae.failed_steps).to be_empty
+      end
+
+      it "reports ignored failures as skipped" do
+        stub_brew(failing: %w[install --verbose --formula --build-bottle foo])
+
+        expect { run_formulae }
+          .to output(/SKIPPED.*foo/).to_stdout.and output(/install failed/).to_stderr
+      end
+    end
+
     it "records linkage output even for formulae without tests" do
-      foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
-      formulae.test_linkage_and_formula(foo, "foo", [], args:            Homebrew::Cmd::TestBotCmd.new([]).args,
-                                                        ignore_failures: false)
+      run_formulae("--dry-run")
+
       expect(formulae.steps.map(&:command)).to include(%w[brew linkage --cached foo])
+    end
+
+    context "with a head spec that downloads with Homebrew curl" do
+      let(:foo) do
+        formula("foo") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          head "https://brew.sh/foo.tar.gz", using: :homebrew_curl
+        end
+      end
+
+      it "installs curl" do
+        run_formulae("--dry-run")
+
+        expect(formulae.steps.map(&:command)).to include(%w[brew install curl])
+      end
+    end
+
+    it "does not install curl for a formula without a head spec" do
+      run_formulae("--dry-run")
+
+      expect(formulae.steps.map(&:command)).not_to include(%w[brew install curl])
+    end
+
+    context "with an older compatible bottle for a dependency" do
+      let(:foo) do
+        formula("foo") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          depends_on "dependency"
+        end
+      end
+
+      it "does not build a bottle" do
+        dependency = formula("dependency", url: "dependency-1.0")
+        stub_formula_loader dependency
+        allow(dependency.bottle_specification).to receive(:tag?).and_return(false)
+        allow(dependency.bottle_specification).to receive(:tag?)
+          .with(Utils::Bottles.tag, no_older_versions: false)
+          .and_return(true)
+
+        expect { run_formulae("--dry-run") }.to output(/Not building a bottle for foo/).to_stderr
+      end
+    end
+
+    context "when a local patch has changed since the cached bottle was built" do
+      let(:tap) { instance_double(Tap, path: repository, core_tap?: true) }
+      let(:repository) { mktmpdir }
+      let(:foo) do
+        formula("foo", path: write_test_file(repository/"foo.rb", "formula\n")) do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          patch { file "patches/foo.diff" }
+        end
+      end
+
+      before do
+        patch_path = write_test_file(repository/"patches/foo.diff", "old patch\n")
+        system "git", "-C", repository.to_s, "init", "--quiet"
+        system "git", "-C", repository.to_s, "add", "."
+        system "git", "-C", repository.to_s, "commit", "--quiet", "-m", "initial"
+        revision = Utils.safe_popen_read("git", "-C", repository, "rev-parse", "HEAD").chomp
+        patch_path.write "new patch\n"
+        stub_cached_artifacts("foo--1.0.#{Utils::Bottles.tag}.bottle.json" =>
+          JSON.generate("foo" => { "formula" => { "tap_git_revision" => revision } }))
+      end
+
+      it "builds the formula instead of using the bottle" do
+        run_formulae("--dry-run")
+
+        expect(formulae.steps.map(&:command)).to include(%w[brew install --verbose --formula --build-bottle foo])
+      end
     end
 
     context "for the bottle build" do
       before do
-        foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
-        stub_formula_loader foo
         allow(formulae).to receive_messages(bottled?: true, build_bottle?: true, cleanup?: false,
                                             unsatisfied_requirements_messages: "Unavailable requirement")
         allow(formulae).to receive(:annotate_added_dependencies)
         allow(formulae).to receive(:install_ca_certificates_if_needed)
         allow(formulae).to receive(:skipped)
 
-        args = Homebrew::Cmd::TestBotCmd.new(%w[--except=homepage --skip-revision-audit]).args
-        formulae.formula!("foo", args:)
+        run_formulae("--except=homepage", "--skip-revision-audit")
         formulae.added_formulae = ["foo"]
-        formulae.formula!("foo", args: Homebrew::Cmd::TestBotCmd.new(["--skip-online-checks"]).args)
+        run_formulae("--skip-online-checks")
       end
 
       it "fetches test resources and respects offline and online audit options" do
@@ -108,7 +198,6 @@ RSpec.describe Homebrew::TestBot::Formulae do
       end
 
       before do
-        stub_formula_loader foo
         %w[build runtime test transitive].each do |name|
           stub_formula_loader formula(name) {
             T.bind(self, T.class_of(Formula))
@@ -121,7 +210,6 @@ RSpec.describe Homebrew::TestBot::Formulae do
         allow(formulae).to receive(:annotate_added_dependencies)
         allow(formulae).to receive(:install_ca_certificates_if_needed)
         allow(formulae).to receive(:bottle_reinstall_formula) { (foo.prefix/"bin").mkpath }
-        allow(Utils).to receive(:safe_popen_read).with("brew", "list", "--formula", "--full-name").and_return("")
         allow(Utils).to receive(:safe_popen_read)
           .with("brew", "deps", "--formula", "--include-build", "--include-test", "--full-name", "foo")
           .and_return("build\nruntime\ntest\ntransitive\n")
@@ -131,7 +219,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       end
 
       it "keeps direct and transitive runtime dependencies of the installed formula" do
-        formulae.formula!("foo", args: Homebrew::Cmd::TestBotCmd.new([]).args)
+        run_formulae
 
         expect(formulae.steps.last&.command)
           .to eq(%w[brew uninstall --formulae --force --ignore-dependencies build test])
@@ -140,7 +228,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       it "removes all temporary dependencies when the formula is not installed" do
         allow(formulae).to receive(:bottle_reinstall_formula)
 
-        formulae.formula!("foo", args: Homebrew::Cmd::TestBotCmd.new([]).args)
+        run_formulae
 
         expect(formulae.steps.last&.command)
           .to eq(%w[brew uninstall --formulae --force --ignore-dependencies build runtime test transitive])
@@ -152,30 +240,45 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
         expect(foo).not_to receive(:runtime_formula_dependencies)
 
-        formulae.formula!("foo", args: Homebrew::Cmd::TestBotCmd.new([]).args)
+        run_formulae
+      end
+    end
+
+    context "with Portable Ruby" do
+      let(:tap) { CoreTap.instance }
+
+      it "keeps verifying the attestations of the bottles it installs" do
+        allow(Formula).to receive(:[]).with("portable-ruby").and_return(instance_double(Formula))
+        allow(Dependency).to receive(:expand).and_return([])
+        ENV["HOMEBREW_NO_VERIFY_ATTESTATIONS"] = nil
+
+        run_formulae("--dry-run", name: "portable-ruby")
+
+        expect(ENV.fetch("HOMEBREW_NO_VERIFY_ATTESTATIONS", nil)).to be_nil
       end
     end
   end
 
   describe "#dependency_name_match?" do
-    let(:formulae) do
-      tmpdir = mktmpdir.to_s
-      output_paths = {
-        bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-        linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-        skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-      }
-      described_class.new(
-        tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
-        output_paths:
-      )
-    end
-
     it "requires exact matches when either name is tap-qualified", :aggregate_failures do
-      expect(formulae.dependency_name_match?(Dependency.new("foo"), "foo")).to be(true)
-      expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "homebrew/core/foo")).to be(true)
-      expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "foo")).to be(false)
-      expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "user/tap/foo")).to be(false)
+      Dir.mktmpdir do |tmpdir|
+        output_paths = {
+          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+        }
+        formulae = described_class.new(
+          tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
+          output_paths:
+        )
+
+        expect(formulae.dependency_name_match?(Dependency.new("foo"), "foo")).to be(true)
+        expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "homebrew/core/foo"))
+          .to be(true)
+        expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "foo")).to be(false)
+        expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "user/tap/foo"))
+          .to be(false)
+      end
     end
   end
 
@@ -721,69 +824,42 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "returns false (not nil) when tap is nil" do
       # Regression test: without `!!`, tap&.core_tap? returns nil when tap is nil,
       # and `nil && ...` evaluates to nil, violating the T::Boolean return type.
-      tmpdir = mktmpdir.to_s
-      output_paths = {
-        bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-        linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-        skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-      }
-      formulae = described_class.new(
-        tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
-        output_paths:
-      )
-
-      result = formulae.testing_portable_ruby?
-      expect(result).to be(false)
-    end
-  end
-
-  describe "#portable_formula!" do
-    subject(:formulae) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(Homebrew::TestBot::Formulae))
-        public :portable_formula!
-      end.new(
-        tap: CoreTap.instance, git: "git", dry_run: true, fail_fast: false, verbose: false,
-        output_paths: {
-          bottle:                     HOMEBREW_TEMP/"bottle.txt",
-          linkage:                    HOMEBREW_TEMP/"linkage.txt",
-          skipped_or_failed_formulae: HOMEBREW_TEMP/"skipped.txt",
+      Dir.mktmpdir do |tmpdir|
+        output_paths = {
+          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
         }
-      )
-    end
+        formulae = described_class.new(
+          tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
+          output_paths:
+        )
 
-    it "keeps verifying the attestations of the bottles it installs" do
-      allow(Formula).to receive(:[]).with("portable-zlib").and_return(instance_double(Formula))
-      allow(Dependency).to receive(:expand).and_return([])
-      ENV["HOMEBREW_NO_VERIFY_ATTESTATIONS"] = nil
-
-      formulae.portable_formula!("portable-zlib", args: instance_double(Homebrew::Cmd::TestBotCmd::Args))
-
-      expect(ENV.fetch("HOMEBREW_NO_VERIFY_ATTESTATIONS", nil)).to be_nil
+        result = formulae.testing_portable_ruby?
+        expect(result).to be(false)
+      end
     end
   end
 
   describe "#verify_local_bottles" do
-    let(:formulae) do
+    it "returns false (not nil) when testing portable ruby" do
       # Regression test: the early return for portable ruby must be `return false`,
       # not bare `return` (which returns nil), to satisfy the T::Boolean return type.
-      tmpdir = mktmpdir.to_s
-      output_paths = {
-        bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-        linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-        skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-      }
-      described_class.new(
-        tap: CoreTap.instance, git: "git", dry_run: true, fail_fast: false, verbose: false,
-        output_paths:
-      )
-    end
+      Dir.mktmpdir do |tmpdir|
+        output_paths = {
+          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+        }
+        formulae = described_class.new(
+          tap: CoreTap.instance, git: "git", dry_run: true, fail_fast: false, verbose: false,
+          output_paths:
+        )
+        formulae.testing_formulae = ["portable-ruby"]
 
-    it "returns false (not nil) when testing portable ruby" do
-      formulae.testing_formulae = ["portable-ruby"]
-
-      result = formulae.verify_local_bottles
-      expect(result).to be(false)
+        result = formulae.verify_local_bottles
+        expect(result).to be(false)
+      end
     end
   end
 

@@ -9,11 +9,12 @@ RSpec.describe Homebrew::Vulns::CPANSec do
 
   describe ".from_file" do
     it "raises Error on unparseable JSON" do
-      dir = mktmpdir.to_s
-      bad = Pathname(dir)/"cpansa.json"
-      bad.write "not json"
-      expect { described_class.from_file(bad) }
-        .to raise_error(Homebrew::Vulns::CachedFeed::Error, /Failed to parse cpansa\.json/)
+      Dir.mktmpdir do |dir|
+        bad = Pathname(dir)/"cpansa.json"
+        bad.write "not json"
+        expect { described_class.from_file(bad) }
+          .to raise_error(Homebrew::Vulns::CachedFeed::Error, /Failed to parse cpansa\.json/)
+      end
     end
   end
 

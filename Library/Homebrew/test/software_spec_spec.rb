@@ -30,17 +30,13 @@ RSpec.describe SoftwareSpec do
       expect(spec.resource("foo")).not_to be_test
     end
 
-    context "with an unknown resource type" do
-      let(:test_resource) do
+    it "rejects unknown resource types" do
+      expect do
         spec.resource("fixture", :unknown) do
           T.bind(self, Resource)
           url "fixture-1.0"
         end
-      end
-
-      it "rejects the resource" do
-        expect { test_resource }.to raise_error(ArgumentError, "Unknown resource type: :unknown")
-      end
+      end.to raise_error(ArgumentError, "Unknown resource type: :unknown")
     end
 
     it "defines a resource" do
@@ -51,53 +47,39 @@ RSpec.describe SoftwareSpec do
       expect(spec).to have_defined_resource("foo")
     end
 
-    context "with a resource" do
-      before do
-        spec.resource("foo") do
-          T.bind(self, Resource)
-          url "foo-1.0"
-        end
-        spec.owner = owner
+    it "sets itself to be the resource's owner" do
+      spec.resource("foo") do
+        T.bind(self, Resource)
+        url "foo-1.0"
       end
-
-      it "sets itself as the resource's owner" do
-        spec.resources.each_value { |r| expect(r.owner).to eq(spec) }
+      spec.owner = owner
+      spec.resources.each_value do |r|
+        expect(r.owner).to eq(spec)
       end
     end
 
-    context "if it has no own version" do
-      before do
-        spec.url("foo-42")
-        spec.resource("bar") do
-          T.bind(self, Resource)
-          url "bar"
-        end
-        spec.owner = owner
+    it "receives the owner's version if it has no own version" do
+      spec.url("foo-42")
+      spec.resource("bar") do
+        T.bind(self, Resource)
+        url "bar"
       end
+      spec.owner = owner
 
-      it "receives the owner's version" do
-        expect(spec.resource("bar").version).to eq("42")
-      end
+      expect(spec.resource("bar").version).to eq("42")
     end
 
-    context "when duplicate resources are defined" do
-      before do
+    it "raises an error when duplicate resources are defined" do
+      spec.resource("foo") do
+        T.bind(self, Resource)
+        url "foo-1.0"
+      end
+      expect do
         spec.resource("foo") do
           T.bind(self, Resource)
           url "foo-1.0"
         end
-      end
-
-      let(:duplicate_resource) do
-        spec.resource("foo") do
-          T.bind(self, Resource)
-          url "foo-1.0"
-        end
-      end
-
-      it "raises an error" do
-        expect { duplicate_resource }.to raise_error(DuplicateResourceError)
-      end
+      end.to raise_error(DuplicateResourceError)
     end
 
     it "raises an error when accessing missing resources" do
@@ -159,13 +141,12 @@ RSpec.describe SoftwareSpec do
 
     it "allows specifying deprecated options as a Hash from an Array/String to an Array/String" do
       spec.deprecated_option(["foo1", "foo2"] => "bar1", "foo3" => ["bar2", "bar3"])
-      options = [
+      expect(spec.deprecated_options).to include(
         DeprecatedOption.new("foo1", "bar1"),
         DeprecatedOption.new("foo2", "bar1"),
         DeprecatedOption.new("foo3", "bar2"),
         DeprecatedOption.new("foo3", "bar3"),
-      ]
-      expect(spec.deprecated_options).to include(*options)
+      )
     end
 
     it "raises an error when empty" do

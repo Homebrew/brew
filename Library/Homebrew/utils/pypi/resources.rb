@@ -30,7 +30,7 @@ module PyPI
       @tests = T.let(tests.to_set(&:name), T::Set[String])
       by_name = resources.to_h { |resource| [resource.name, resource] }
       @resources = T.let(by_name, T::Hash[String, Resource])
-      @blocks = T.let(PyPI.resource_blocks_from_formula(formula.path.read), T::Hash[String, String])
+      @blocks = T.let(Utils::AST.resource_blocks_from_formula(formula.path.read), T::Hash[String, String])
       @stanzas = T.let(+"", String)
       @errors = T.let(+"", String)
     end
@@ -67,7 +67,7 @@ module PyPI
              (existing_block = @blocks[name]) &&
              ((existing_resource.url == url && existing_resource.checksum&.hexdigest == checksum) ||
               (existing_is_non_pypi && existing_resource.version.to_s == version) ||
-              (existing_block = PyPI.update_resource_block(name, existing_block, url:, checksum:)))
+              (existing_block = Utils::AST.update_resource_block(name, existing_block, url:, checksum:)))
             @dropped_patches.delete(name)
             @stanzas << "  #{existing_block}\n\n"
             return
@@ -87,6 +87,36 @@ module PyPI
 
       # Leave a placeholder for formula author to investigate
       @errors << "  # RESOURCE-ERROR: Unable to resolve \"#{package}\" (#{package_error})\n"
+    end
+
+    sig { params(formula: Formula, print_only: T::Boolean, quiet: T::Boolean).void }
+    def write(formula, print_only:, quiet:)
+      opoo "Patches not kept for resources: #{dropped_patches.join(", ")}" if dropped_patches.any?
+
+      if print_only
+        puts to_s.chomp
+        return
+      end
+
+      formula_path = formula.path
+      odie <<~EOS unless non_pypi_resource_names.empty?
+        "#{@formula_name}" contains non-PyPI resources: #{non_pypi_resource_names.sort.join(", ")}
+        Please update the resources manually.
+      EOS
+
+      ohai "Updating resource blocks" unless quiet
+      formula_ast = Utils::AST::FormulaAST.new(formula_path.read)
+      if formula_ast.replace_resource_stanzas(
+        to_s,
+        replace_existing:   formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") },
+        preserve_livecheck: true,
+      ) == :multiple_groups
+        odie "Unable to update resource blocks for \"#{@formula_name}\" automatically. Please update them manually."
+      end
+      formula_path.atomic_write(formula_ast.process)
+
+      ofail "Unable to resolve some dependencies. Please check #{formula_path} for RESOURCE-ERROR comments." if
+        errors.present?
     end
 
     sig { returns(String) }
@@ -120,8 +150,6 @@ module PyPI
                                     print_only: false, quiet: false, verbose: false,
                                     ignore_errors: false, ignore_non_pypi_packages: false,
                                     ignore_main_package_cooldown: false)
-    formula_name = formula.name
-    formula_path = formula.path
     pypi_packages_info = formula.pypi_packages_info
     if pypi_packages_info && [package_name, extra_packages, exclude_packages, dependencies].all?(&:blank?)
       package_name = pypi_packages_info.package_name
@@ -130,17 +158,7 @@ module PyPI
       dependencies = pypi_packages_info.dependencies
     end
 
-    missing_dependencies = Array(dependencies).reject do |dependency|
-      Formula[dependency].any_version_installed?
-    rescue FormulaUnavailableError
-      odie "Formula \"#{dependency}\" not found but it is a dependency to update \"#{formula_name}\" resources."
-    end
-    if missing_dependencies.present?
-      missing_msg = "formulae required to update \"#{formula_name}\" resources: #{missing_dependencies.join(", ")}"
-      odie "Missing #{missing_msg}" unless install_dependencies
-      ohai "Installing #{missing_msg}"
-      missing_dependencies.each { |dep| Formula[dep].ensure_installed! }
-    end
+    ensure_dependencies(formula.name, Array(dependencies), install_dependencies:)
 
     main_package = self.main_package(formula, package_name:, version:)
 
@@ -166,13 +184,12 @@ module PyPI
     main_package.python_name = python_name if main_package
 
     extra_packages = Array(extra_packages).map { |p| Package.new p }
-    exclude_packages = Array(exclude_packages).map { |p| Package.new p }
-    exclude_packages += %w[argparse pip wsgiref].map { |p| Package.new p }
+    exclude_packages = (Array(exclude_packages) + %w[argparse pip wsgiref]).map { |p| Package.new p }
     if (newest_python = python_deps.first) && newest_python.version < Version.new("3.12")
       exclude_packages.append(Package.new("setuptools"))
     end
     # remove packages from the exclude list if we've explicitly requested them as an extra package
-    exclude_packages.delete_if { |package| extra_packages.include?(package) }
+    exclude_packages -= extra_packages
 
     input_packages = self.input_packages(main_package, extra_packages, ignore_non_pypi_packages:)
 
@@ -196,13 +213,12 @@ module PyPI
       exclude_packages = pip_report(exclude_packages, python_name:, print_stderr:)
     end
     # Keep extra_packages even if they are dependencies of exclude_packages
-    exclude_packages.delete_if { |package| extra_packages.include? package }
+    exclude_packages -= extra_packages
     main_package&.name&.then { |name| exclude_packages << Package.new(name) }
 
     found_packages.sort.each do |package|
-      if exclude_packages.include? package
+      if exclude_packages.delete(package)
         ohai "Excluding \"#{package}\"" if show_info
-        exclude_packages.delete package
         next
       end
       section.add(package, show_info:, ignore_errors:)
@@ -210,33 +226,23 @@ module PyPI
 
     odie "Excluded superfluous packages: #{exclude_packages.join(", ")}" if exclude_packages.any?
 
-    opoo "Patches not kept for resources: #{section.dropped_patches.join(", ")}" if section.dropped_patches.any?
-
-    if print_only
-      puts section.to_s.chomp
-      return true
-    end
-
-    non_pypi_resource_names = section.non_pypi_resource_names
-    odie <<~EOS unless non_pypi_resource_names.empty?
-      "#{formula_name}" contains non-PyPI resources: #{non_pypi_resource_names.sort.join(", ")}
-      Please update the resources manually.
-    EOS
-
-    ohai "Updating resource blocks" unless quiet
-    formula_ast = Utils::AST::FormulaAST.new(formula_path.read)
-    if formula_ast.replace_resource_stanzas(
-      section.to_s,
-      replace_existing:   formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") },
-      preserve_livecheck: true,
-    ) == :multiple_groups
-      odie "Unable to update resource blocks for \"#{formula_name}\" automatically. Please update them manually."
-    end
-    formula_path.atomic_write(formula_ast.process)
-
-    ofail "Unable to resolve some dependencies. Please check #{formula_path} for RESOURCE-ERROR comments." if
-      section.errors.present?
+    section.write(formula, print_only:, quiet:)
 
     true
+  end
+
+  sig { params(formula_name: String, dependencies: T::Array[String], install_dependencies: T::Boolean).void }
+  private_class_method def self.ensure_dependencies(formula_name, dependencies, install_dependencies:)
+    missing_dependencies = dependencies.reject do |dependency|
+      Formula[dependency].any_version_installed?
+    rescue FormulaUnavailableError
+      odie "Formula \"#{dependency}\" not found but it is a dependency to update \"#{formula_name}\" resources."
+    end
+    return if missing_dependencies.empty?
+
+    missing_msg = "formulae required to update \"#{formula_name}\" resources: #{missing_dependencies.join(", ")}"
+    odie "Missing #{missing_msg}" unless install_dependencies
+    ohai "Installing #{missing_msg}"
+    missing_dependencies.each { |dep| Formula[dep].ensure_installed! }
   end
 end

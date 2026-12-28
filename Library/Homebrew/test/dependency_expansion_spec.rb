@@ -23,9 +23,10 @@ RSpec.describe Dependency do
 
   describe "::expand" do
     it "yields dependent and dependency pairs" do
-      remaining = formula.deps.dup
+      i = 0
       described_class.expand(formula) do |dependent, dep|
-        expect([dependent, dep]).to eq([formula, remaining.shift])
+        expect([dependent, formula.deps[i]]).to eq([formula, dep])
+        i += 1
         nil
       end
     end

@@ -20,21 +20,7 @@ module Homebrew
         counts = users.to_h do |user, _|
           [user, CONTRIBUTION_TYPES.keys.to_h { |type| [type, 0] }]
         end
-        identity_users = T.let({}, T::Hash[String, String])
-        users.each do |user, name|
-          identity_users[user.downcase] = user
-          identity_users[name.downcase] = user
-        end
-        # GitHub profile names are not unique so only match those belonging to one requested user.
-        github_identity_users = T.let({}, T::Hash[String, T.nilable(String)])
-        github_identities&.each do |user, identities|
-          identities.map(&:downcase).uniq.each do |identity|
-            github_identity_users[identity] = github_identity_users.key?(identity) ? nil : user
-          end
-        end
-        github_identity_users.each do |identity, user|
-          identity_users[identity] ||= user if user
-        end
+        identity_users = git_identity_users(users, github_identities)
         merger_identities = args.maintainer_report_csv ? identity_users.dup : identity_users
         records = output.split(GIT_LOG_RECORD_SEPARATOR).filter_map do |record|
           values = record.strip.split(GIT_LOG_FIELD_SEPARATOR, GIT_LOG_FIELDS.length)
@@ -117,6 +103,31 @@ module Homebrew
         end
 
         counts
+      end
+
+      private
+
+      sig {
+        params(users: T::Hash[String, String], github_identities: T.nilable(T::Hash[String, T::Array[String]]))
+          .returns(T::Hash[String, String])
+      }
+      def git_identity_users(users, github_identities)
+        identity_users = T.let({}, T::Hash[String, String])
+        users.each do |user, name|
+          identity_users[user.downcase] = user
+          identity_users[name.downcase] = user
+        end
+        # GitHub profile names are not unique so only match those belonging to one requested user.
+        github_identity_users = T.let({}, T::Hash[String, T.nilable(String)])
+        github_identities&.each do |user, identities|
+          identities.map(&:downcase).uniq.each do |identity|
+            github_identity_users[identity] = github_identity_users.key?(identity) ? nil : user
+          end
+        end
+        github_identity_users.each do |identity, user|
+          identity_users[identity] ||= user if user
+        end
+        identity_users
       end
     end
   end

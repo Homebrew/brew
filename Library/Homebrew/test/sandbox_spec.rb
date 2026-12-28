@@ -21,56 +21,50 @@ RSpec.describe Sandbox, :needs_macos do
   end
 
   describe "#seatbelt_profile", :no_sandbox_run do
-    subject(:sandbox) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(Sandbox))
-        public :seatbelt_profile
-      end.new
+    # The profile that `sandbox-exec` gets when running a command.
+    def seatbelt_profile
+      sandbox_profile = T.let("", String)
+      allow(described_class).to receive(:ruby_command) do |_file, _sandbox_exec, _flag, profile, *_command|
+        sandbox_profile = profile
+        ["/usr/bin/true"]
+      end
+      sandbox.capture("/usr/bin/true")
+      sandbox_profile
     end
 
-    context "with a writable temporary directory" do
-      before { sandbox.allow_write_system_temp }
-
-      let(:writable_paths) do
-        sandbox.profile
-               .rules
-               .select { |rule| rule.allow && rule.operation == "file-write*" }
-               .map { |rule| [rule.filter&.path, rule.filter&.type] }
-      end
-
-      it "keeps the per-user system temporary directories writable without the download cache" do
-        expect(writable_paths).to contain_exactly(["/private/tmp", :subpath], ["/private/var/tmp", :subpath],
-                                                  ["^/private/var/folders/[^/]+/[^/]+/[C,T]/", :regex],
-                                                  [HOMEBREW_TEMP.to_s, :subpath])
-      end
+    it "keeps the per-user system temporary directories writable without the download cache" do
+      sandbox.allow_write_system_temp
+      expect(sandbox.profile
+        .rules
+        .select { |rule| rule.allow && rule.operation == "file-write*" }
+        .map { |rule| [rule.filter&.path, rule.filter&.type] }).to contain_exactly(
+          ["/private/tmp", :subpath],
+          ["/private/var/tmp", :subpath],
+          ["^/private/var/folders/[^/]+/[^/]+/[C,T]/", :regex],
+          [HOMEBREW_TEMP.to_s, :subpath],
+        )
     end
 
-    context "with network access enabled" do
-      let(:restrictions) do
-        [
-          "(deny mach-lookup)", "(deny lsopen)", "(deny appleevent-send)",
-          "(deny network-outbound (to unix-socket))",
-          '(allow network-outbound (to unix-socket (path-literal "/private/var/run/mDNSResponder")))',
-          '(global-name "com.apple.TrustEvaluationAgent")', '(global-name "com.apple.trustd")'
-        ]
-      end
-
-      it "restricts macOS services even when network access is allowed" do
-        expect(sandbox.seatbelt_profile).to include(*restrictions)
-      end
+    it "restricts macOS services even when network access is allowed" do
+      expect(seatbelt_profile).to include(
+        "(deny mach-lookup)", "(deny lsopen)", "(deny appleevent-send)",
+        "(deny network-outbound (to unix-socket))",
+        '(allow network-outbound (to unix-socket (path-literal "/private/var/run/mDNSResponder")))',
+        '(global-name "com.apple.TrustEvaluationAgent")', '(global-name "com.apple.trustd")'
+      )
     end
 
     it "does not allow Keychain or system trust evaluation when network access is denied" do
       sandbox.deny_all_network
 
-      expect(sandbox.seatbelt_profile).not_to include("com.apple.TrustEvaluationAgent",
-                                                      '(global-name "com.apple.trustd")')
+      expect(seatbelt_profile).not_to include("com.apple.TrustEvaluationAgent",
+                                              '(global-name "com.apple.trustd")')
     end
 
     it "does not allow network services for an offline socket exception" do
       sandbox.deny_all_network
       sandbox.allow_network path: dir, type: :subpath
-      expect(sandbox.seatbelt_profile).not_to include(
+      expect(seatbelt_profile).not_to include(
         "mDNSResponder", "com.apple.TrustEvaluationAgent", '(global-name "com.apple.trustd")'
       )
     end
@@ -80,10 +74,11 @@ RSpec.describe Sandbox, :needs_macos do
       sandbox.deny_all_network
       sandbox.allow_network path: dir, type: :subpath
 
-      expect(sandbox.seatbelt_profile.lines.grep(/\A\((?:allow|deny) network/).map(&:chomp)).to eq([
+      expect(seatbelt_profile.lines.grep(/\A\((?:allow|deny) network/).map(&:chomp)).to match([
         "(deny network-outbound (to unix-socket))",
         "(deny network*)",
         "(allow network* network-outbound (subpath \"#{dir}\"))",
+        a_string_matching(%r{\A\(allow network\* network-outbound \(subpath ".*/homebrew-sandbox[^"]*"\)\)\z}),
       ])
     end
 
@@ -91,53 +86,48 @@ RSpec.describe Sandbox, :needs_macos do
       sandbox.deny_all_network
       sandbox.allow_network path: file
 
-      expect(sandbox.seatbelt_profile).to include("(allow network* network-outbound (literal \"#{file}\"))")
+      expect(seatbelt_profile).to include("(allow network* network-outbound (literal \"#{file}\"))")
     end
 
     it "explicitly allows outbound access within a permitted socket directory" do
       sandbox.deny_all_network
       sandbox.allow_network path: dir, type: :subpath
 
-      expect(sandbox.seatbelt_profile).to include("(allow network* network-outbound (subpath \"#{dir}\"))")
+      expect(seatbelt_profile).to include("(allow network* network-outbound (subpath \"#{dir}\"))")
     end
 
     it "allows installed Metal Toolchain discovery when network access is denied" do
       sandbox.deny_all_network
 
-      expect(sandbox.seatbelt_profile).to include('(global-name "com.apple.mobileassetd.v2")')
+      expect(seatbelt_profile).to include('(global-name "com.apple.mobileassetd.v2")')
     end
 
     it "allows runtime Metal compilation when network access is denied" do
       sandbox.deny_all_network
 
-      expect(sandbox.seatbelt_profile).to include('(xpc-service-name "com.apple.MTLCompilerService")')
+      expect(seatbelt_profile).to include('(xpc-service-name "com.apple.MTLCompilerService")')
     end
 
     it "allows process discovery when network access is denied" do
       sandbox.deny_all_network
 
-      expect(sandbox.seatbelt_profile).to include('(global-name "com.apple.sysmond")')
+      expect(seatbelt_profile).to include('(global-name "com.apple.sysmond")')
     end
 
     it "allows icon type lookup when network access is denied" do
       sandbox.deny_all_network
 
-      expect(sandbox.seatbelt_profile).to include('(global-name "com.apple.lsd.mapdb")')
+      expect(seatbelt_profile).to include('(global-name "com.apple.lsd.mapdb")')
     end
   end
 
-  describe "#sandbox_command", :no_sandbox_run do
-    subject(:sandbox) do
-      Class.new(described_class) do
-        T.bind(self, T.class_of(Sandbox))
-        public :sandbox_command, :seatbelt_profile
-      end.new
-    end
-
+  describe "#capture", :no_sandbox_run do
     it "disclaims responsibility before applying the sandbox profile" do
-      expect(sandbox.sandbox_command(["/bin/echo", "hello world"], dir.to_s))
-        .to eq(described_class.ruby_command("utils/disclaim.rb", "/usr/bin/sandbox-exec", "-p",
-                                            sandbox.seatbelt_profile, "/bin/echo", "hello world"))
+      expect(described_class).to receive(:ruby_command)
+        .with("utils/disclaim.rb", "/usr/bin/sandbox-exec", "-p", /\A\(version 1\)/, "/bin/echo", "hello world")
+        .and_return(["/usr/bin/true"])
+
+      sandbox.capture("/bin/echo", args: ["hello world"])
     end
   end
 
@@ -174,8 +164,9 @@ RSpec.describe Sandbox, :needs_macos do
         disclaim_path = (HOMEBREW_LIBRARY_PATH/"utils/disclaim").to_s.inspect
         (dir/"disclaim_fallback.rb").write <<~RUBY
           require #{disclaim_path}
-          Utils::Disclaim.singleton_class.class_eval { public :exec_without_disclaim }
-          Utils::Disclaim.exec_without_disclaim(ARGV)
+          # Simulate a macOS version without the disclaim function.
+          Fiddle::Function.define_singleton_method(:new) { |*| raise Fiddle::DLError }
+          Utils::Disclaim.exec(ARGV)
         RUBY
         allow(described_class).to receive(:ruby_command).and_wrap_original do |original, _file, *args|
           original.call((dir/"disclaim_fallback.rb").to_s, *args)
@@ -695,24 +686,20 @@ RSpec.describe Sandbox, :needs_macos do
       end
     end
 
-    context "with a spurious Python error" do
-      before do
-        ENV["HOMEBREW_VERBOSE"] = "1"
+    it "ignores bogus Python error" do
+      ENV["HOMEBREW_VERBOSE"] = "1"
 
-        with_bogus_error = <<~EOS
-          foo
-          Mar 17 02:55:06 sandboxd[342]: Python(49765) deny file-write-unlink /System/Library/Frameworks/Python.framework/Versions/2.7/lib/python2.7/distutils/errors.pyc
-          bar
-        EOS
-        allow(Utils).to receive(:popen_read).and_call_original
-        allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(with_bogus_error)
-      end
+      with_bogus_error = <<~EOS
+        foo
+        Mar 17 02:55:06 sandboxd[342]: Python(49765) deny file-write-unlink /System/Library/Frameworks/Python.framework/Versions/2.7/lib/python2.7/distutils/errors.pyc
+        bar
+      EOS
+      allow(Utils).to receive(:popen_read).and_call_original
+      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(with_bogus_error)
 
-      it "ignores the error" do
-        expect { sandbox.run "false" }
-          .to raise_error(ErrorDuringExecution)
-          .and output(a_string_matching(/foo/).and(matching(/bar/).and(not_matching(/Python/)))).to_stdout
-      end
+      expect { sandbox.run "false" }
+        .to raise_error(ErrorDuringExecution)
+        .and output(a_string_matching(/foo/).and(matching(/bar/).and(not_matching(/Python/)))).to_stdout
     end
   end
 
@@ -747,23 +734,17 @@ RSpec.describe Sandbox, :needs_macos do
   describe "#allow_write_xcode" do
     let(:home) { mktmpdir }
 
-    let(:developer) { (home/"Library/Developer").mkpath }
-
-    let(:swiftpm) { (home/"Library/Caches/org.swift.swiftpm").mkpath }
-
-    let(:allow_rules) { sandbox.profile.rules.select { |rule| rule.operation == "file-write*" } }
-
     before do
       allow(Dir).to receive(:home).with(ENV.fetch("USER")).and_return(home)
-
-      developer
-
-      swiftpm
-
-      sandbox.allow_write_xcode
     end
 
     it "allows writing to directories used by Xcode", :aggregate_failures do
+      developer = (home/"Library/Developer").mkpath
+      swiftpm = (home/"Library/Caches/org.swift.swiftpm").mkpath
+
+      sandbox.allow_write_xcode
+
+      allow_rules = sandbox.profile.rules.select { |rule| rule.operation == "file-write*" }
       allow_paths = allow_rules.map { |rule| rule.filter&.path }
       expect(allow_paths).to eq [
         developer.to_s,

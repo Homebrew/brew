@@ -7,14 +7,11 @@ RSpec.describe GitHub::PatchInclusion do
   subject(:checker) { described_class.new }
 
   let(:patch_sha) { "a" * 40 }
-
   let(:release_sha) { "b" * 40 }
-
+  let(:patch_url) { "https://github.com/example/project/commit/#{patch_sha}.patch?full_index=1" }
   let(:source_url) { "https://github.com/example/project/archive/refs/tags/v2.0.tar.gz" }
-
   let(:comparison) { "https://api.github.com/repos/example/project/compare/#{patch_sha}...#{release_sha}?per_page=1" }
 
-  def patch_url = "https://github.com/example/project/commit/#{patch_sha}.patch?full_index=1"
   before do
     allow(GitHub::API).to receive(:open_rest).with(
       "https://api.github.com/repos/example/project/commits/refs%2Ftags%2Fv2.0",
@@ -22,16 +19,15 @@ RSpec.describe GitHub::PatchInclusion do
     allow(GitHub::API).to receive(:open_rest).with(comparison).and_return("status" => "ahead")
   end
 
-  test_each(%w[identical ahead]) do |status|
-    it "reports inclusion evidence when the release is #{status}" do
+  it "reports inclusion evidence for identical or descendant releases" do
+    expect(%w[identical ahead].map do |status|
       allow(GitHub::API).to receive(:open_rest).with(comparison).and_return("status" => status)
-      evidence = [
-        "https://github.com/example/project/commit/#{patch_sha}",
-        "https://github.com/example/project/compare/#{patch_sha}...#{release_sha}",
-        "v2.0",
-      ]
-      expect(described_class.new.removal_reason(patch_url, source_url:)).to include(*evidence)
-    end
+      described_class.new.removal_reason(patch_url, source_url:)
+    end).to all(include(
+                  "https://github.com/example/project/commit/#{patch_sha}",
+                  "https://github.com/example/project/compare/#{patch_sha}...#{release_sha}",
+                  "v2.0",
+                ))
   end
 
   it "retains patches for negative or unknown comparison statuses" do
@@ -41,39 +37,30 @@ RSpec.describe GitHub::PatchInclusion do
     end).to all(be_nil)
   end
 
-  context "with archive and release download URLs" do
-    before do
-      allow(GitHub::API).to receive(:open_rest).with(
-        "https://api.github.com/repos/example/project/commits/refs%2Ftags%2Frelease%2Fv2.0",
-      ).and_return("sha" => release_sha)
-    end
+  it "resolves archive and release download tags, including encoded slashes" do
+    allow(GitHub::API).to receive(:open_rest).with(
+      "https://api.github.com/repos/example/project/commits/refs%2Ftags%2Frelease%2Fv2.0",
+    ).and_return("sha" => release_sha)
 
-    it "resolves tags including encoded slashes" do
-      paths = %w[
-        archive/v2.0.tar.gz
-        archive/refs/tags/v2.0.zip
-        releases/download/v2.0/project.tar.xz
-        archive/refs/tags/release%2Fv2.0.tar.gz
-      ]
-      expect(paths.map do |path|
-        checker.removal_reason(patch_url, source_url: "https://github.com/example/project/#{path}")
-      end).to all(be_a(String))
-    end
+    paths = %w[
+      archive/v2.0.tar.gz
+      archive/refs/tags/v2.0.zip
+      releases/download/v2.0/project.tar.xz
+      archive/refs/tags/release%2Fv2.0.tar.gz
+    ]
+    expect(paths.map do |path|
+      checker.removal_reason(patch_url, source_url: "https://github.com/example/project/#{path}")
+    end).to all(be_a(String))
   end
 
-  context "with a pinned Git revision" do
-    before do
-      allow(GitHub::API).to receive(:open_rest)
-        .with("https://api.github.com/repos/example/project/commits/#{release_sha}")
-        .and_return("sha" => release_sha)
-    end
+  it "uses a pinned Git revision instead of the tag" do
+    allow(GitHub::API).to receive(:open_rest).with(
+      "https://api.github.com/repos/example/project/commits/#{release_sha}",
+    ).and_return("sha" => release_sha)
 
-    it "uses it instead of the tag" do
-      expect(checker.removal_reason(
-               patch_url, source_url: "https://github.com/example/project.git",
-               tag: "unresolved", revision: release_sha
-             )).not_to be_nil
-    end
+    expect(checker.removal_reason(
+             patch_url, source_url: "https://github.com/example/project.git", tag: "unresolved", revision: release_sha
+           )).not_to be_nil
   end
 
   it "retains patches for unsupported sources and other repositories" do
@@ -109,18 +96,12 @@ RSpec.describe GitHub::PatchInclusion do
     expect { 2.times { checker.removal_reason(patch_url, source_url:) } }.to output(/Retaining patch/).to_stderr
   end
 
-  context "with an authentication failure" do
-    let(:api_request) do
-      receive(:open_rest).once do
-        raise GitHub::API::AuthenticationFailedError.new(:none, "Bad credentials")
-      end
+  it "stops making requests after an authentication failure" do
+    expect(GitHub::API).to receive(:open_rest).once do
+      raise GitHub::API::AuthenticationFailedError.new(:none, "Bad credentials")
     end
-
-    it "stops making requests" do
-      expect(GitHub::API).to api_request
-      allow(checker).to receive(:opoo)
-      checker.removal_reason(patch_url, source_url:)
-      checker.removal_reason(patch_url, source_url: source_url.sub("v2.0", "v3.0"))
-    end
+    allow(checker).to receive(:opoo)
+    checker.removal_reason(patch_url, source_url:)
+    checker.removal_reason(patch_url, source_url: source_url.sub("v2.0", "v3.0"))
   end
 end

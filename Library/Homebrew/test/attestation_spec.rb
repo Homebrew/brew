@@ -109,19 +109,15 @@ RSpec.describe Homebrew::Attestation do
         .to raise_error(Homebrew::Attestation::MissingAttestationError, /none published/)
     end
 
-    context "with bottles from other taps" do
-      before do
-        allow(fake_bottle.resource).to receive(:owner)
-          .and_return(formula("fformula-name", tap: Tap.fetch("thirdparty", "tap")) do
-            T.bind(self, T.class_of(Formula))
-            url "https://brew.sh/fformula-name-1.0.tar.gz"
-          end)
-      end
+    it "does not verify bottles from other taps" do
+      allow(fake_bottle.resource).to receive(:owner)
+        .and_return(formula("fformula-name", tap: Tap.fetch("thirdparty", "tap")) do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/fformula-name-1.0.tar.gz"
+        end)
 
-      it "does not verify them" do
-        expect { described_class.check_formula_attestation fake_bottle }
-          .to raise_error(Homebrew::Attestation::UnsupportedTapError, %r{not from Homebrew/core})
-      end
+      expect { described_class.check_formula_attestation fake_bottle }
+        .to raise_error(Homebrew::Attestation::UnsupportedTapError, %r{not from Homebrew/core})
     end
   end
 
@@ -384,21 +380,19 @@ RSpec.describe Homebrew::Attestation do
       end
     end
 
-    context "without their message" do
-      subject(:error) do
+    it "reports unexpected exceptions by class without their message" do
+      require "attestation/verifier"
+      allow(Homebrew::Attestation::Verifier).to receive(:verify).and_raise(ArgumentError, "signature bytes")
+      error = begin
         described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo)
       rescue Homebrew::Attestation::InvalidAttestationError => e
         e
       end
 
-      before do
-        require "attestation/verifier"
-        allow(Homebrew::Attestation::Verifier).to receive(:verify).and_raise(ArgumentError, "signature bytes")
-      end
-
-      it "reports unexpected exceptions by class" do
-        expect(error).to have_attributes(message: "attestation verification failed: ArgumentError", cause: nil)
-      end
+      expect(error).to have_attributes(
+        message: "attestation verification failed: ArgumentError",
+        cause:   nil,
+      )
     end
 
     def proof = entry.inclusion_proof

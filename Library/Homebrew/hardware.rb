@@ -28,13 +28,39 @@ module Hardware
     x86_64_levels = Hash.new { |_levels, cpu_family| cpu_family }.merge!({
       "x86_64-v1" => %w[amd_k8 amd_k8_k10_hybrid amd_k10 amd_k10_llano atom bobcat core2 merom penryn prescott
                         presler],
-      "x86_64-v2" => %w[bulldozer goldmont goldmont_plus ivybridge jaguar nehalem sandybridge tremont westmere],
-      "x86_64-v3" => %w[alderlake arrowlake broadwell cometlake haswell kabylake pantherlake sierraforest skylake
-                        zen zen2 zen3],
+      "x86_64-v2" => %w[bulldozer goldmont goldmont_plus ivybridge jaguar lujiazui nehalem sandybridge silvermont
+                        tremont westmere],
+      "x86_64-v3" => %w[alderlake arrowlake broadwell cometlake haswell kabylake pantherlake shijidadao sierraforest
+                        skylake yongfeng zen zen2 zen3],
       "x86_64-v4" => %w[cannonlake graniterapids icelake rocketlake sapphirerapids skylake_avx512
                         tigerlake zen4 zen5],
     }.flat_map { |level, cpu_families| cpu_families.product([level]) }.to_h)
     X86_64_LEVELS = T.let(x86_64_levels.freeze, T::Hash[T.nilable(String), T.nilable(String)])
+
+    # Maps Apple silicon families to their macOS `hw.cpufamily` and Linux
+    # `CPU part` IDs. Linux VMs on Apple silicon report part `0x000`.
+    # When adding new families, please also update test/hardware/cpu_spec.rb.
+    APPLE_SILICON_FAMILIES = T.let({
+      arm_typhoon:            { cpufamily: [0x2c91a47e] },             # ARMv8.0-A (Typhoon)
+      arm_twister:            { cpufamily: [0x92fb37c8] },             # ARMv8.0-A (Twister)
+      arm_hurricane_zephyr:   { cpufamily: [0x67ceee93] },             # ARMv8.1-A (Hurricane, Zephyr)
+      arm_monsoon_mistral:    { cpufamily: [0xe81e7ef6] },             # ARMv8.2-A (Monsoon, Mistral)
+      arm_vortex_tempest:     { cpufamily: [0x07d34b9f] },             # ARMv8.3-A (Vortex, Tempest)
+      arm_lightning_thunder:  { cpufamily: [0x462504d2] },             # ARMv8.4-A (Lightning, Thunder)
+      arm_firestorm_icestorm: { cpufamily: [0x573b5eec, 0x1b588bb3],   # ARMv8.4-A (M1, Firestorm, Icestorm)
+                                parts:     [0x022, 0x023, 0x024, 0x025, 0x028, 0x029] },
+      arm_blizzard_avalanche: { cpufamily: [0xda33d83d],               # ARMv8.5-A (M2, Blizzard, Avalanche)
+                                parts:     [0x032, 0x033, 0x034, 0x035, 0x038, 0x039] },
+      # Linux can't tell the M3 variants apart as they share cores.
+      arm_ibiza:              { cpufamily: [0xfa33415e], parts: [0x048, 0x049] }, # ARMv8.6-A (M3, Ibiza)
+      arm_lobos:              { cpufamily: [0x5f4dea93] },             # ARMv8.6-A (M3 Pro, Lobos)
+      arm_palma:              { cpufamily: [0x72015832] },             # ARMv8.6-A (M3 Max, Palma)
+      arm_donan:              { cpufamily: [0x6f5129ac] },             # ARMv9.2-A (M4, Donan)
+      arm_brava:              { cpufamily: [0x17d5b93a] },             # ARMv9.2-A (M4 Pro / M4 Max, Brava)
+      arm_hidra:              { cpufamily: [0x1d5a87e8] },             # ARMv9.2-A (M5, Hidra)
+      arm_sotra:              { cpufamily: [0xf76c5b1a] },             # ARMv9.2-A (M5 Pro / M5 Max, Sotra)
+      arm_komodo:             { cpufamily: [0x6d0ccb0c] },             # ARMv9.2-A (M6, Komodo)
+    }.freeze, T::Hash[Symbol, T::Hash[Symbol, T::Array[Integer]]])
 
     ROSETTA_RUNTIME_PATH = "/Library/Apple/usr/libexec/oah/libRosettaRuntime"
 
@@ -61,6 +87,56 @@ module Hardware
     end
 
     sig { returns(Symbol) }
+    def self.arch_32_bit
+      if arm?
+        :arm
+      elsif intel?
+        :i386
+      elsif ppc32?
+        :ppc32
+      else
+        :dunno
+      end
+    end
+
+    sig { returns(Symbol) }
+    def self.arch_64_bit
+      if arm?
+        :arm64
+      elsif intel?
+        :x86_64
+      elsif ppc64le?
+        :ppc64le
+      elsif ppc64?
+        :ppc64
+      else
+        :dunno
+      end
+    end
+
+    sig { returns(Symbol) }
+    def self.arch
+      case bits
+      when 32
+        arch_32_bit
+      when 64
+        arch_64_bit
+      else
+        :dunno
+      end
+    end
+
+    sig { returns(Symbol) }
+    def self.type
+      case RUBY_PLATFORM
+      when /x86_64/, /i\d86/ then :intel
+      when /arm/, /aarch64/ then :arm
+      when /ppc|powerpc/ then :ppc
+      else :dunno
+      end
+    end
+
+    sig { returns(Symbol) }
     def self.family
       :dunno
     end
@@ -84,6 +160,55 @@ module Hardware
     sig { returns(T::Boolean) }
     def self.sse4?
       RUBY_PLATFORM.to_s.include?("x86_64")
+    end
+
+    sig { returns(T::Boolean) }
+    def self.is_32_bit?
+      bits == 32
+    end
+
+    sig { returns(T::Boolean) }
+    def self.is_64_bit?
+      bits == 64
+    end
+
+    sig { returns(T::Boolean) }
+    def self.intel?
+      type == :intel
+    end
+
+    sig { returns(T::Boolean) }
+    def self.ppc?
+      type == :ppc
+    end
+
+    sig { returns(T::Boolean) }
+    def self.ppc32?
+      ppc? && is_32_bit?
+    end
+
+    sig { returns(T::Boolean) }
+    def self.ppc64le?
+      ppc? && is_64_bit? && little_endian?
+    end
+
+    sig { returns(T::Boolean) }
+    def self.ppc64?
+      ppc? && is_64_bit? && big_endian?
+    end
+
+    # Check whether the CPU architecture is ARM.
+    #
+    # @api internal
+    sig { returns(T::Boolean) }
+    def self.arm?
+      type == :arm
+    end
+
+    # Check whether the CPU architecture is 64-bit ARM.
+    sig { returns(T::Boolean) }
+    def self.arm64?
+      arm? && is_64_bit?
     end
 
     sig { returns(T::Boolean) }
@@ -128,8 +253,6 @@ module Hardware
       false
     end
   end
-
-  require_relative "hardware/architecture"
 
   @target_cpu = T.let(nil, T.nilable(Symbol))
 

@@ -6,20 +6,13 @@ RSpec.describe Cask::DSL, :cask, :no_api do
   let(:token) { "basic-cask" }
 
   describe "#initialize" do
-    let(:dsl) { described_class.new(cask) }
-
-    before do
+    it "defines every instance variable that stanzas set later" do
+      dsl = described_class.new(cask)
       Homebrew::SimulateSystem.with(os: :tahoe) do
         dsl.on_tahoe { dsl.homepage "https://brew.sh/", browsed: "2026-01-01" }
       end
-      dsl.livecheck do
-        T.bind(self, Livecheck)
-        url "https://brew.sh/"
-      end
+      dsl.livecheck { url "https://brew.sh/" }
       dsl.no_autobump! because: "some reason"
-    end
-
-    it "defines every instance variable that stanzas set later" do
       dsl.deprecate! date: "2020-01-01", because: :discontinued
       dsl.disable! date: "2020-01-01", because: :discontinued
 
@@ -174,7 +167,9 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     context "with a checksum for only one architecture" do
       it "stores a lone intel checksum" do
         Homebrew::SimulateSystem.with(os: :macos, arch: :intel) do
-          cask = Cask::Cask.new("checksum-cask") { sha256 intel: "imasha2intel" }
+          cask = Cask::Cask.new("checksum-cask") do
+            sha256 intel: "imasha2intel"
+          end
 
           expect(cask.sha256).to eq("imasha2intel")
         end
@@ -182,7 +177,9 @@ RSpec.describe Cask::DSL, :cask, :no_api do
 
       it "stores a lone x86_64 checksum" do
         Homebrew::SimulateSystem.with(os: :macos, arch: :intel) do
-          cask = Cask::Cask.new("checksum-cask") { sha256 x86_64: "imasha2intel" }
+          cask = Cask::Cask.new("checksum-cask") do
+            sha256 x86_64: "imasha2intel"
+          end
 
           expect(cask.sha256).to eq("imasha2intel")
         end
@@ -272,31 +269,23 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       expect(cask.no_autobump_message).to eq(:bumped_by_upstream)
     end
 
-    context "when automatic exclusions appear later" do
-      let(:test_cask) do
-        Cask::Cask.new("test-cask") do
-          no_autobump! because: :bumped_by_upstream
-          version :latest
-          livecheck { strategy :extract_plist }
-        end
+    it "preserves an explicit reason when automatic exclusions appear later" do
+      cask = Cask::Cask.new("test-cask") do
+        no_autobump! because: :bumped_by_upstream
+        version :latest
+        livecheck { strategy :extract_plist }
       end
 
-      it "preserves an explicit reason" do
-        expect(test_cask.no_autobump_message).to eq(:bumped_by_upstream)
-      end
+      expect(cask.no_autobump_message).to eq(:bumped_by_upstream)
     end
 
-    context "with duplicate explicit reasons" do
-      let(:test_cask) do
+    it "rejects duplicate explicit reasons" do
+      expect do
         Cask::Cask.new("test-cask") do
           no_autobump! because: :bumped_by_upstream
           no_autobump! because: :incompatible_version_format
         end
-      end
-
-      it "rejects the cask" do
-        expect { test_cask }.to raise_error(Cask::CaskInvalidError, /'no_autobump!' stanza may only appear once/)
-      end
+      end.to raise_error(Cask::CaskInvalidError, /'no_autobump!' stanza may only appear once/)
     end
 
     it "rejects the disabled reason in a current cask" do
@@ -341,6 +330,29 @@ RSpec.describe Cask::DSL, :cask, :no_api do
 
       it "returns false" do
         expect(cask).to have_attributes(autobump?: be(false), no_autobump_message: "some reason")
+      end
+    end
+
+    context "when used in an unofficial tap" do
+      it "raises an error" do
+        expect do
+          Cask::Cask.new("test-cask", tap: Tap.fetch("someone", "repo")) do
+            no_autobump! because: "some reason"
+          end
+        end.to raise_error(Cask::CaskInvalidError, /official Homebrew taps/)
+      end
+
+      it "does not raise for internal no_autobump! usage from common DSL stanzas" do
+        expect do
+          Cask::Cask.new("test-cask", tap: Tap.fetch("someone", "repo")) do
+            version :latest
+            url "https://brew.sh/TestCask.dmg"
+            livecheck do
+              url "https://brew.sh/TestCask.plist"
+              strategy :extract_plist
+            end
+          end
+        end.not_to raise_error
       end
     end
   end
@@ -501,24 +513,20 @@ RSpec.describe Cask::DSL, :cask, :no_api do
   end
 
   describe "caveats stanza" do
-    let(:cask_with_caveats) do
-      Cask::Cask.new("cask-with-caveats") do
+    it "allows caveats to be specified via a method define", :aggregate_failures do
+      cask = Cask::Cask.new("plain-cask")
+
+      expect(cask.caveats).to be_empty
+
+      cask = Cask::Cask.new("cask-with-caveats") do
         def caveats
           <<~EOS
             When you install this Cask, you probably want to know this.
           EOS
         end
       end
-    end
 
-    it "has no caveats by default" do
-      cask = Cask::Cask.new("plain-cask")
-
-      expect(cask.caveats).to be_empty
-    end
-
-    it "allows caveats to be defined by a method" do
-      expect(cask_with_caveats.caveats).to eq("When you install this Cask, you probably want to know this.\n")
+      expect(cask.caveats).to eq("When you install this Cask, you probably want to know this.\n")
     end
   end
 
@@ -552,18 +560,13 @@ RSpec.describe Cask::DSL, :cask, :no_api do
   describe "homepage stanza" do
     let(:token) { "invalid-two-homepage" }
 
-    context "with a platform-specific homepage" do
-      let(:homepage_cask) do
-        Cask::Cask.new("homepage-override") do
+    it "clears the browser check when a platform overrides the homepage" do
+      Homebrew::SimulateSystem.with(os: :macos) do
+        cask = Cask::Cask.new("homepage-override") do
           homepage "https://brew.sh/", browsed: "2026-07-26"
           on_macos { homepage "https://docs.brew.sh/" }
         end
-      end
-
-      it "clears the browser check" do
-        Homebrew::SimulateSystem.with(os: :macos) do
-          expect(homepage_cask.homepage_browsed).to be_nil
-        end
+        expect(cask.homepage_browsed).to be_nil
       end
     end
 
@@ -700,17 +703,17 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     end
 
     context "when bare macOS and a block-scoped macOS version are used" do
-      let(:intel_cask) do
-        Cask::Cask.new("with-block-scoped-macos-version") do
-          depends_on :macos
-
-          on_intel { depends_on macos: :ventura }
-        end
-      end
-
       it "allows the active block to provide the macOS version" do
         Homebrew::SimulateSystem.with(os: :tahoe, arch: :intel) do
-          expect(intel_cask.depends_on).to have_attributes(
+          cask = Cask::Cask.new("with-block-scoped-macos-version") do
+            depends_on :macos
+
+            on_intel do
+              depends_on macos: :ventura
+            end
+          end
+
+          expect(cask.depends_on).to have_attributes(
             macos:           eq(MacOSRequirement.new([:ventura], comparator: ">=")),
             requires_macos?: be(true),
           )
@@ -735,18 +738,13 @@ RSpec.describe Cask::DSL, :cask, :no_api do
   end
 
   describe "depends_on linux" do
-    context "with a top-level Linux requirement" do
-      let(:linux_cask) do
-        Cask::Cask.new("linux-only") do
+    it "allows an OS-scoped Linux requirement alongside a top-level one" do
+      Homebrew::SimulateSystem.with(os: :linux) do
+        cask = Cask::Cask.new("linux-only") do
           depends_on :linux
           on_linux { depends_on :linux }
         end
-      end
-
-      it "allows an OS-scoped Linux requirement too" do
-        Homebrew::SimulateSystem.with(os: :linux) do
-          expect(linux_cask.supports_macos?).to be(false)
-        end
+        expect(cask.supports_macos?).to be(false)
       end
     end
 
