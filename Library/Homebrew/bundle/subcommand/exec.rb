@@ -165,7 +165,7 @@ module Homebrew
               # Skip exporting Homebrew internal variables that won't be used by other tools.
               # Those Homebrew needs have already been set to global constants and/or are exported again later.
               # Setting these globally can interfere with nested Homebrew invocations/environments.
-              if key.start_with?("HOMEBREW_", "PORTABLE_RUBY_")
+              if key != "HOMEBREW_INSIDE_BUNDLE" && key.start_with?("HOMEBREW_", "PORTABLE_RUBY_")
                 ENV.delete(key)
                 next
               end
