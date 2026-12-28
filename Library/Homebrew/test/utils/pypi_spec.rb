@@ -1190,6 +1190,43 @@ RSpec.describe PyPI do
         expect(path.read).to eq(contents)
       end
     end
+
+    context "with extra and excluded packages" do
+      let(:test_formula) do
+        path.write <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+
+            pypi_packages extra_packages: "bar<3.5", exclude_packages: "baz<2.5"
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+        Formulary.from_contents("foo", path, path.read)
+      end
+
+      let(:requested) { [] }
+
+      before do
+        foo, bar, baz = %w[foo bar baz].map { |name| PyPI::Package.new("#{name}==1.0") }
+        allow(bar).to receive(:pypi_info).and_return(["bar", "https://example.com/bar-1.0.tar.gz", "b" * 64, "1.0"])
+        allow(described_class).to receive(:pip_report) do |requirements, **|
+          requested << requirements
+          requirements.include?("foo==1.0") ? [foo, bar, baz] : [bar, baz]
+        end
+        described_class.update_python_resources!(test_formula, quiet: true)
+      end
+
+      it "passes version specifiers to pip unchanged" do
+        expect(requested).to eq([["foo==1.0", "bar<3.5"], ["baz<2.5"]])
+      end
+
+      it "keeps extra packages that excluded packages depend on" do
+        expect(path.read.scan(/resource "(.+)"/)).to eq([["bar"]])
+      end
+    end
   end
 
   describe "resolver failures" do

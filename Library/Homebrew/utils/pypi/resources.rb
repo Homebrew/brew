@@ -174,17 +174,14 @@ module PyPI
 
     python_name, newest_python = python_interpreter(formula)
 
-    extra_packages = Array(extra_packages).map { |p| Package.new package_requirement(p) }
+    extra_packages = Array(extra_packages).map { |package| package_requirement(package) }
     exclude_packages = (Array(exclude_packages) + %w[argparse pip wsgiref])
-                       .map { |p| Package.new package_requirement(p) }
+                       .map { |package| package_requirement(package) }
     if newest_python && newest_python.version < Version.new("3.12")
-      exclude_packages.append(Package.new("setuptools"))
+      exclude_packages.append("setuptools")
     end
-    # remove packages from the exclude list if we've explicitly requested them as an extra package
-    exclude_packages -= extra_packages
 
-    extra_requirements = extra_packages.map(&:to_s)
-    input_packages = self.input_packages(main_package, extra_requirements)
+    input_packages = self.input_packages(main_package, extra_packages)
 
     section = ResourceSection.new(formula)
 
@@ -198,7 +195,7 @@ module PyPI
     print_stderr = verbose && show_info
 
     found_packages = pip_report(input_packages, python_name:, print_stderr:)
-    found_main_package = resolved_main_package(main_package, extra_requirements, found_packages)
+    found_main_package = resolved_main_package(main_package, extra_packages, found_packages)
 
     # Resolve the dependency tree of excluded packages to prune the above
     populate_resources(section, found_packages, exclude_packages, extra_packages, found_main_package,
@@ -222,31 +219,34 @@ module PyPI
   private_class_method :python_interpreter
 
   sig {
-    params(section: ResourceSection, found_packages: T::Array[Package], exclude_packages: T::Array[Package],
-           extra_packages: T::Array[Package], main_package: T.nilable(Package), python_name: String,
+    params(section: ResourceSection, found_packages: T::Array[Package], exclude_packages: T::Array[String],
+           extra_packages: T::Array[String], main_package: T.nilable(Package), python_name: String,
            print_stderr: T::Boolean, show_info: T::Boolean, ignore_errors: T::Boolean)
       .void
   }
   def self.populate_resources(section, found_packages, exclude_packages, extra_packages, main_package,
                               python_name:, print_stderr:, show_info:, ignore_errors:)
-    exclude_packages.delete_if { |package| found_packages.exclude? package }
+    extra_names = extra_packages.map { |requirement| requirement_name(requirement) }
+    exclude_names = [main_package&.name].compact
+
+    # Keep packages we've explicitly requested as an extra package
+    excludable_names = found_packages.map(&:name) - extra_names
+    exclude_packages.select! { |requirement| excludable_names.include?(requirement_name(requirement)) }
     if exclude_packages.present?
       ohai "Retrieving PyPI dependencies for excluded \"#{exclude_packages.join(" ")}\"..." if show_info
-      exclude_packages = pip_report(exclude_packages.map(&:to_s), python_name:, print_stderr:)
+      # Keep extra_packages even if they are dependencies of exclude_packages
+      exclude_names |= pip_report(exclude_packages, python_name:, print_stderr:).map(&:name) - extra_names
     end
-    # Keep extra_packages even if they are dependencies of exclude_packages
-    exclude_packages -= extra_packages
-    exclude_packages |= [main_package].compact
 
-    found_packages.sort.each do |package|
-      if exclude_packages.delete(package)
+    found_packages.each do |package|
+      if exclude_names.delete(package.name)
         ohai "Excluding \"#{package}\"" if show_info
         next
       end
       section.add(package, show_info:, ignore_errors:)
     end
 
-    odie "Excluded superfluous packages: #{exclude_packages.join(", ")}" if exclude_packages.any?
+    odie "Excluded superfluous packages: #{exclude_names.join(", ")}" if exclude_names.any?
   end
   private_class_method :populate_resources
 

@@ -93,7 +93,7 @@ module PyPI
         #{[*pip_errors, "Please update the resources manually."].join("\n")}
       EOS
     end
-    pip_report_to_packages(JSON.parse(pip_output)).uniq
+    pip_report_to_packages(JSON.parse(pip_output)).sort_by(&:name)
   end
 
   # Check whether a non-PyPI main package fails by itself or conflicts with the extra packages.
