@@ -2467,7 +2467,8 @@ class Formula # rubocop:disable Metrics/ClassLength
   # @api public
   sig { returns(T::Array[String]) }
   def std_swift_args
-    ["--configuration", "release", "--jobs", ENV.make_jobs.to_s]
+    # Swift Build, the default from Swift 6.4, does not work reliably with our compiler shims.
+    ["--build-system", "native", "--configuration", "release", "--jobs", ENV.make_jobs.to_s]
   end
 
   # Standard parameters for Zig builds.

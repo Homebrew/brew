@@ -410,7 +410,7 @@ class Foo < Formula
 end
 ```
 
-[`std_swift_args`](/rubydoc/Formula.html#std_swift_args-instance_method) selects a release build, sets parallelism and adds platform-specific arguments for Homebrew's build environment.
+[`std_swift_args`](/rubydoc/Formula.html#std_swift_args-instance_method) selects a release build with SwiftPM's native build system, sets parallelism and adds platform-specific arguments for Homebrew's build environment.
 Install any resource bundles required by the executable alongside it in the layout expected by upstream.
 
 ## Haskell
