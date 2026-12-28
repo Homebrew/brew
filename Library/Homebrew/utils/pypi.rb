@@ -18,79 +18,43 @@ module PyPI
   PYTHONHOSTED_URL_PREFIX = "https://files.pythonhosted.org/packages/"
   private_constant :PYTHONHOSTED_URL_PREFIX
 
-  # Represents a Python package.
-  # This package can be a PyPI package (either by name/version or PyPI distribution URL),
-  # or it can be a non-PyPI URL.
+  # Represents a PyPI package by name, extras and version.
   class Package
-    include Utils::Output::Mixin
+    sig { returns(String) }
+    attr_reader :name
+
+    sig { returns(T::Array[String]) }
+    attr_reader :extras
+
+    sig { returns(T.nilable(String)) }
+    attr_reader :version
 
     # Whether the package was requested as a URL or local source instead of from PyPI.
     sig { returns(T::Boolean) }
     attr_reader :direct
 
     sig {
-      params(package_string: String, is_url: T::Boolean, resource: T.nilable(Resource),
-             reported_archive: T.nilable([String, String]), direct: T::Boolean).void
+      params(package_string: String, reported_archive: T.nilable([String, String]), direct: T::Boolean).void
     }
-    def initialize(package_string, is_url: false, resource: nil, reported_archive: nil, direct: false)
+    def initialize(package_string, reported_archive: nil, direct: false)
+      name, _, version = package_string.partition("==")
+      extras = name[/\[(.+)\]$/, 1]&.split(",") || []
+      name = PyPI.normalize_python_package(name.sub(/\[.+\]$/, ""))
+
+      @name = T.let(name, String)
+      @extras = T.let(extras, T::Array[String])
+      @version = T.let(version.presence, T.nilable(String))
       @pypi_info = T.let(nil, T.nilable(T::Array[String]))
-      @package_string = package_string
-      @is_url = is_url
-      @is_pypi_url = T.let(package_string.start_with?(PYTHONHOSTED_URL_PREFIX), T::Boolean)
-      @resource = resource
       @reported_archive = reported_archive
       @direct = direct
     end
 
-    sig { returns(T.nilable(String)) }
-    def name
-      basic_metadata if @name.blank?
-      @name
-    end
-
-    sig { returns(T.nilable(T::Array[String])) }
-    def extras
-      basic_metadata if @extras.blank?
-      @extras
-    end
-
-    sig { returns(T.nilable(String)) }
-    def version
-      basic_metadata if @version.blank?
-      @version
-    end
-
-    sig { params(new_version: String).void }
-    def version=(new_version)
-      raise ArgumentError, "can't update version for non-PyPI packages" unless valid_pypi_package?
-
-      @version = T.let(new_version, T.nilable(String))
-    end
-
-    sig { returns(T::Boolean) }
-    def valid_pypi_package?
-      @is_pypi_url || !@is_url
-    end
-
     sig { returns(String) }
     def to_s
-      if valid_pypi_package? && (out = name)
-        if (pypi_extras = extras.presence)
-          out += "[#{pypi_extras.join(",")}]"
-        end
-        out += "==#{version}" if version.present?
-        out
-      else
-        @package_string
-      end
-    end
-
-    # The source resource or package requirement to inspect with pip.
-    sig { returns(T.any(String, Resource)) }
-    def requirement
-      return to_s if valid_pypi_package?
-
-      @resource || @package_string
+      out = name
+      out += "[#{extras.join(",")}]" if extras.present?
+      out += "==#{version}" if version.present?
+      out
     end
 
     sig { params(other: Package).returns(T::Boolean) }
@@ -121,53 +85,28 @@ module PyPI
       name <=> other.name
     end
 
-    # Get name, URL, SHA-256 checksum and latest version for a given package.
-    # This only works for packages from PyPI or from a PyPI URL; packages
-    # derived from non-PyPI URLs will produce `nil` here.
+    # Get name, URL, SHA-256 checksum and version for a given package.
     sig {
-      params(new_version: T.nilable(T.any(String, Version)), ignore_errors: T::Boolean,
-             existing_resource: T.nilable(Resource))
-        .returns(T.nilable(T::Array[String]))
+      params(ignore_errors: T::Boolean, existing_resource: T.nilable(Resource)).returns(T.nilable(T::Array[String]))
     }
-    def pypi_info(new_version: nil, ignore_errors: false, existing_resource: nil)
-      return unless valid_pypi_package?
-      return @pypi_info if @pypi_info.present? && new_version.blank?
+    def pypi_info(ignore_errors: false, existing_resource: nil)
+      return @pypi_info if @pypi_info.present?
 
-      new_version ||= version
       if (resource_name = existing_resource&.name) && (url = existing_resource.url) &&
          (checksum = existing_resource.checksum&.hexdigest) &&
-         @reported_archive == [url, checksum] && existing_resource.version.to_s == new_version.to_s
-        return [resource_name, url, checksum, new_version.to_s]
+         @reported_archive == [url, checksum] && existing_resource.version.to_s == version
+        return [resource_name, url, checksum, existing_resource.version.to_s]
       end
 
-      @pypi_info = PyPI.release_info(name.to_s, new_version, ignore_errors:)
+      @pypi_info = PyPI.release_info(name, version, ignore_errors:)
     end
+  end
 
-    private
-
-    # Returns [name, [extras], version] for this package.
-    sig { returns(T.nilable(T.any(String, T::Array[String]))) }
-    def basic_metadata
-      if @is_pypi_url
-        if (match = File.basename(@package_string).match(/^(.+)-([a-z\d.]+?)(?:.tar.gz|.zip)$/))
-          name = match[1]
-          version = match[2]
-        end
-        raise ArgumentError, "Package should be a valid PyPI URL" if name.nil? || version.nil?
-
-        @name ||= T.let(PyPI.normalize_python_package(name), T.nilable(String))
-        @extras ||= T.let([], T.nilable(T::Array[String]))
-        @version ||= T.let(version, T.nilable(String))
-      elsif !@is_url
-        name, _, version = @package_string.partition("==")
-        extras = name[/\[(.+)\]$/, 1]&.split(",") || []
-        name = name.sub(/\[.+\]$/, "")
-
-        @name ||= T.let(PyPI.normalize_python_package(name), T.nilable(String))
-        @extras ||= extras
-        @version ||= version.presence
-      end
-    end
+  # Get the normalised package name from a pip requirement.
+  # Extras, version specifiers and environment markers are left for pip to parse.
+  sig { params(requirement: String).returns(String) }
+  def self.requirement_name(requirement)
+    normalize_python_package(requirement[/\A[\w.-]+/].to_s)
   end
 
   # Get name, URL, SHA-256 checksum and version for a release on PyPI.
@@ -216,70 +155,95 @@ module PyPI
     ]
   end
 
+  sig { params(url: String).returns([String, String]) }
+  private_class_method def self.name_and_version_from_url(url)
+    name, version = File.basename(url).match(/^(.+)-([a-z\d.]+?)(?:.tar.gz|.zip)$/)&.captures
+    raise ArgumentError, "Package should be a valid PyPI URL" if name.nil? || version.nil?
+
+    [normalize_python_package(name), version]
+  end
+
+  # Get the pip requirement for a package, which can also be a PyPI distribution URL.
+  sig { params(package: String).returns(String) }
+  def self.package_requirement(package)
+    return package unless package.start_with?(PYTHONHOSTED_URL_PREFIX)
+
+    name_and_version_from_url(package).join("==")
+  end
+
   sig { params(url: String, version: T.any(String, Version)).returns(T.nilable(String)) }
   def self.update_pypi_url(url, version)
-    package = Package.new url, is_url: true
+    return unless url.start_with?(PYTHONHOSTED_URL_PREFIX)
 
-    return unless package.valid_pypi_package?
-
-    _, url = package.pypi_info(new_version: version)
-    url
+    name, = name_and_version_from_url(url)
+    release_info(name, version)&.fetch(1)
   rescue ArgumentError
     nil
   end
 
   # Combine resolver inputs while rejecting ambiguous versions before invoking pip.
   sig {
-    params(main_package: T.nilable(Package), extra_packages: T::Array[Package], ignore_non_pypi_packages: T::Boolean)
-      .returns(T::Array[Package])
+    params(main_package: T.nilable(T.any(String, Resource)), extra_packages: T::Array[String])
+      .returns(T::Array[T.any(String, Resource)])
   }
-  def self.input_packages(main_package, extra_packages, ignore_non_pypi_packages:)
-    input_packages = Array(main_package)
-    extra_packages.each do |extra_package|
-      if !extra_package.valid_pypi_package? && !ignore_non_pypi_packages
-        odie "\"#{extra_package}\" is not available on PyPI."
+  def self.input_packages(main_package, extra_packages)
+    # Leave parsing requirements to pip, which would accept URLs too.
+    url_package = extra_packages.find { |package| package.include?("@") || package.include?("://") }
+    odie "\"#{url_package}\" is not available on PyPI." if url_package
+
+    versions = T.let({}, T::Hash[String, String])
+    [main_package, *extra_packages].compact.select do |requirement|
+      # Only compare names and `==` versions, as pip handles other specifiers and markers.
+      next true if requirement.to_s.match?(/[<>!~;(]/)
+
+      name, _, version = requirement.to_s.partition("==")
+      name = normalize_python_package(name.sub(/\[.+\]$/, ""))
+      existing_version = versions[name]
+      if existing_version && existing_version != version
+        odie "Conflicting versions specified for the `#{name}` package: #{existing_version}, #{version}"
       end
 
-      input_packages.each do |existing_package|
-        if existing_package.same_package?(extra_package) && existing_package.version != extra_package.version
-          odie "Conflicting versions specified for the `#{extra_package.name}` package: " \
-               "#{existing_package.version}, #{extra_package.version}"
-        end
-      end
-
-      input_packages << extra_package unless input_packages.include? extra_package
+      versions[name] = version
+      existing_version.nil?
     end
-
-    input_packages
   end
 
+  # Get the pip requirement for the main package, using the stable source if it is not on PyPI.
   sig {
-    params(formula: Formula, package_name: T.nilable(String), version: T.nilable(String))
-      .returns(T.nilable(Package))
+    params(formula: Formula, package_name: T.nilable(String), version: T.nilable(String), ignore_cooldown: T::Boolean)
+      .returns(T.nilable(T.any(String, Resource)))
   }
-  def self.main_package(formula, package_name: nil, version: nil)
+  def self.main_package(formula, package_name: nil, version: nil, ignore_cooldown: false)
+    return if package_name == ""
+
     stable = formula.stable
     stable_url = stable&.url
     if package_name.present?
-      package_string = package_name
-      package_string += "==#{formula.version}" if version.blank? && formula.version.present?
-      package = Package.new(package_string)
-      if stable && stable_url && package_string != package_name &&
-         !stable_url.start_with?(PYTHONHOSTED_URL_PREFIX) && !stable.downloader.is_a?(VCSDownloadStrategy) &&
-         package.pypi_info(ignore_errors: true).nil?
-        Package.new("#{package_name} @ #{stable_url}", is_url: true)
-      else
-        package
-      end
-    elsif package_name == ""
-      nil
-    else
-      if stable.nil? || stable_url.nil?
-        odie "#{formula.full_name} has no stable URL to determine the main Python package from."
-      end
+      pinned_version = version.presence || formula.version.to_s.presence
+      return package_name if pinned_version.nil?
 
-      Package.new(stable_url, is_url:   true,
-                              resource: (stable.resource if stable.downloader.is_a?(VCSDownloadStrategy)))
+      stable_fallback = version.blank? && stable && stable_url &&
+                        !stable_url.start_with?(PYTHONHOSTED_URL_PREFIX) &&
+                        !stable.downloader.is_a?(VCSDownloadStrategy)
+    elsif stable.nil? || stable_url.nil?
+      odie "#{formula.full_name} has no stable URL to determine the main Python package from."
+    elsif stable_url.start_with?(PYTHONHOSTED_URL_PREFIX)
+      package_name, url_version = name_and_version_from_url(stable_url)
+      pinned_version = version.presence || url_version
+    else
+      return stable.downloader.is_a?(VCSDownloadStrategy) ? stable.resource : stable_url
     end
+
+    requirement_name = self.requirement_name(package_name)
+    if stable_fallback && release_info(requirement_name, pinned_version, ignore_errors: true).nil?
+      source_url = stable_url
+    elsif ignore_cooldown
+      # A cooldown-exempt main package (third-party taps only) is passed by its direct
+      # sdist URL so pip's index upload-time filter cannot hide a just-published release;
+      # its dependencies stay index-resolved and cooled.
+      source_url = release_info(requirement_name, pinned_version)&.fetch(1)
+    end
+
+    source_url.present? ? "#{package_name} @ #{source_url}" : "#{package_name}==#{pinned_version}"
   end
 end

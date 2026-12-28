@@ -160,32 +160,31 @@ module PyPI
 
     ensure_dependencies(formula.name, Array(dependencies), install_dependencies:)
 
-    main_package = self.main_package(formula, package_name:, version:)
-
+    main_package = self.main_package(formula, package_name:, version:,
+                                              ignore_cooldown: ignore_main_package_cooldown)
+    main_is_source = main_package.is_a?(Resource) || main_package == formula.stable&.url
     if main_package.nil?
       odie "The main package was skipped but no PyPI `extra_packages` were provided." if extra_packages.blank?
-    elsif version.present?
-      if main_package.valid_pypi_package?
-        main_package.version = version
-      elsif pypi_packages_info.nil? || formula.version.to_s != version
-        return false if ignore_non_pypi_packages
+    elsif version.present? && main_is_source && (pypi_packages_info.nil? || formula.version.to_s != version)
+      return false if ignore_non_pypi_packages
 
-        odie "The main package is not a PyPI package, meaning that version-only updates cannot be \
-          performed. Please update its URL manually."
-      end
+      odie "The main package is not a PyPI package, meaning that version-only updates cannot be \
+        performed. Please update its URL manually."
     end
 
     python_name, newest_python = python_interpreter(formula)
 
-    extra_packages = Array(extra_packages).map { |p| Package.new p }
-    exclude_packages = (Array(exclude_packages) + %w[argparse pip wsgiref]).map { |p| Package.new p }
+    extra_packages = Array(extra_packages).map { |p| Package.new package_requirement(p) }
+    exclude_packages = (Array(exclude_packages) + %w[argparse pip wsgiref])
+                       .map { |p| Package.new package_requirement(p) }
     if newest_python && newest_python.version < Version.new("3.12")
       exclude_packages.append(Package.new("setuptools"))
     end
     # remove packages from the exclude list if we've explicitly requested them as an extra package
     exclude_packages -= extra_packages
 
-    input_packages = self.input_packages(main_package, extra_packages, ignore_non_pypi_packages:)
+    extra_requirements = extra_packages.map(&:to_s)
+    input_packages = self.input_packages(main_package, extra_requirements)
 
     section = ResourceSection.new(formula)
 
@@ -194,14 +193,12 @@ module PyPI
 
     # Resolve the dependency tree of all input packages
     show_info = !print_only && !quiet
-    ohai "Retrieving PyPI dependencies for \"#{input_packages.join(" ")}\"..." if show_info
+    ohai "Retrieving PyPI dependencies for \"#{format_pip_command(input_packages)}\"..." if show_info
 
     print_stderr = verbose && show_info
 
-    found_packages = pip_report(input_packages, python_name:, print_stderr:,
-                                ignore_cooldown_package: ignore_main_package_cooldown ? main_package : nil)
-    found_main_package = resolved_main_package(main_package, extra_packages, found_packages,
-                                               ignore_non_pypi_packages:)
+    found_packages = pip_report(input_packages, python_name:, print_stderr:)
+    found_main_package = resolved_main_package(main_package, extra_requirements, found_packages)
 
     # Resolve the dependency tree of excluded packages to prune the above
     populate_resources(section, found_packages, exclude_packages, extra_packages, found_main_package,
@@ -235,11 +232,11 @@ module PyPI
     exclude_packages.delete_if { |package| found_packages.exclude? package }
     if exclude_packages.present?
       ohai "Retrieving PyPI dependencies for excluded \"#{exclude_packages.join(" ")}\"..." if show_info
-      exclude_packages = pip_report(exclude_packages, python_name:, print_stderr:)
+      exclude_packages = pip_report(exclude_packages.map(&:to_s), python_name:, print_stderr:)
     end
     # Keep extra_packages even if they are dependencies of exclude_packages
     exclude_packages -= extra_packages
-    exclude_packages << main_package if main_package
+    exclude_packages |= [main_package].compact
 
     found_packages.sort.each do |package|
       if exclude_packages.delete(package)
@@ -253,17 +250,21 @@ module PyPI
   end
   private_class_method :populate_resources
 
-  # Get the main package from pip's result if it is not on PyPI, as only pip knows its name and version.
+  # Get the main package from pip's result, as only pip knows the name and version of a non-PyPI package.
   sig {
-    params(main_package: T.nilable(Package), extra_packages: T::Array[Package], found_packages: T::Array[Package],
-           ignore_non_pypi_packages: T::Boolean).returns(T.nilable(Package))
+    params(main_package: T.nilable(T.any(String, Resource)), extra_packages: T::Array[String],
+           found_packages: T::Array[Package]).returns(T.nilable(Package))
   }
-  private_class_method def self.resolved_main_package(main_package, extra_packages, found_packages,
-                                                      ignore_non_pypi_packages:)
-    return main_package if main_package.nil? || main_package.valid_pypi_package?
+  private_class_method def self.resolved_main_package(main_package, extra_packages, found_packages)
+    return if main_package.nil?
 
-    package = found_packages.find(&:direct)
-    input_packages(package, extra_packages, ignore_non_pypi_packages:)
+    main_name = requirement_name(main_package.to_s)
+    # Extra packages cannot be URLs, so only the main package can be direct.
+    package = found_packages.find(&:direct) || found_packages.find { |found| found.name == main_name }
+    odie "Excluded superfluous packages: #{main_name}" if package.nil?
+
+    # The version of a non-PyPI package is only known now, so check for conflicts again.
+    input_packages(package.to_s, extra_packages) if package.direct
     package
   end
 

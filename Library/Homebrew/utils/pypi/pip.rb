@@ -58,40 +58,20 @@ module PyPI
   end
 
   sig {
-    params(
-      packages: T::Array[Package], python_name: String, print_stderr: T::Boolean,
-      ignore_cooldown_package: T.nilable(Package)
-    ).returns(T::Array[Package])
+    params(packages: T::Array[T.any(String, Resource)], python_name: String, print_stderr: T::Boolean)
+      .returns(T::Array[Package])
   }
-  def self.pip_report(packages, python_name: "python", print_stderr: false, ignore_cooldown_package: nil)
+  def self.pip_report(packages, python_name: "python", print_stderr: false)
     return [] if packages.blank?
 
     # Delay packages published in the last day so resource resolution is less
-    # likely to pick a freshly compromised PyPI release. A cooldown-exempt main
-    # package (third-party taps only) is passed by its direct sdist URL so pip's
-    # index upload-time filter cannot hide a just-published release; its
-    # dependencies stay index-resolved and cooled.
-    requirements = packages.map do |package|
-      exempt = ignore_cooldown_package && package == ignore_cooldown_package && package.valid_pypi_package?
-      next package.requirement unless exempt
-
-      name, sdist_url = package.pypi_info
-      next package.to_s if sdist_url.blank?
-
-      # PEP 508 direct reference. Any extras are preserved so their dependencies
-      # still resolve, while the URL bypasses the index upload-time filter.
-      extras = package.extras.presence
-      next sdist_url unless extras
-
-      "#{name}[#{extras.join(",")}] @ #{sdist_url}"
-    end
-
+    # likely to pick a freshly compromised PyPI release.
     command = [
       Utils::Path.formula_opt_libexec(python_name)/"bin/python",
       "-m", "pip", "install", "-q", "--disable-pip-version-check",
       "--dry-run", "--ignore-installed",
       "--uploaded-prior-to=P#{Homebrew::RELEASE_COOLDOWN_DAYS}D",
-      "--report=/dev/stdout", *requirements
+      "--report=/dev/stdout", *packages
     ]
     pip_output = begin
       PyPI.pip_output(command, print_stderr:)
@@ -108,7 +88,7 @@ module PyPI
         pip_errors << "PyPI releases uploaded in the last #{cooldown} are skipped."
       end
       odie <<~EOS
-        Unable to determine dependencies for "#{packages.join(" ")}" because of a failure when running
+        Unable to determine dependencies for "#{format_pip_command(packages)}" because of a failure when running
         `#{format_pip_command(command)}`.
         #{[*pip_errors, "Please update the resources manually."].join("\n")}
       EOS
@@ -117,25 +97,24 @@ module PyPI
   end
 
   # Check whether a non-PyPI main package fails by itself or conflicts with the extra packages.
-  sig { params(packages: T::Array[Package], python_name: String).void }
+  sig { params(packages: T::Array[T.any(String, Resource)], python_name: String).void }
   private_class_method def self.check_main_source(packages, python_name:)
     main_package, *extra_packages = packages
     return if main_package.nil? || extra_packages.empty?
-    return if main_package.valid_pypi_package?
+    return if main_package.is_a?(String) && main_package.exclude?("://")
 
     command =
       [Utils::Path.formula_opt_libexec(python_name)/"bin/python", "-m", "pip", "install", "-q", "--no-deps",
-       "--dry-run", "--ignore-installed", "--report", "/dev/stdout", main_package.requirement]
+       "--dry-run", "--ignore-installed", "--report", "/dev/stdout", main_package]
     pip_output = begin
       PyPI.pip_output(command)
     rescue ErrorDuringExecution
       raise ArgumentError, <<~EOS
-        Unable to determine metadata for "#{main_package}" because of a failure when running
+        Unable to determine metadata for "#{format_pip_command([main_package])}" because of a failure when running
         `#{format_pip_command(command)}`.
       EOS
     end
-    input_packages(pip_report_to_packages(JSON.parse(pip_output)).first, extra_packages,
-                   ignore_non_pypi_packages: true)
+    input_packages(pip_report_to_packages(JSON.parse(pip_output)).first&.to_s, extra_packages.grep(String))
   end
 
   sig { params(report: T::Hash[String, T.untyped]).returns(T::Array[Package]) }
