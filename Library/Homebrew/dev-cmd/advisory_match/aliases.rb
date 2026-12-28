@@ -54,6 +54,13 @@ module Homebrew
           []
         end
 
+        sig { override.params(record_id: String).returns(T::Boolean) }
+        def alias_protected?(record_id)
+          @protected_aliases.fetch(record_id, false)
+        end
+
+        private
+
         sig {
           params(path: String, canonical_id: String, formula_name: String, errors: T::Array[String])
             .returns(T.nilable(String))
@@ -89,7 +96,6 @@ module Homebrew
                     "#{source.inspect}; leaving family unchanged"
           nil
         end
-        private :alias_source
 
         sig {
           params(keys: T::Array[String], canonical_id: String, owners: T::Hash[String, String],
@@ -102,12 +108,6 @@ module Homebrew
 
             errors << "#{canonical_id}: #{kind} also belongs to #{owner}; leaving both unchanged"
           end
-        end
-        private :check_alias_owners
-
-        sig { override.params(record_id: String).returns(T::Boolean) }
-        def alias_protected?(record_id)
-          @protected_aliases.fetch(record_id, false)
         end
       end
     end

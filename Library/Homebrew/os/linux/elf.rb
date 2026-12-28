@@ -478,12 +478,6 @@ module ELFShim
     ::PatchELF::Patcher.new to_s, on_error: :silent
   end
 
-  sig { returns(Metadata) }
-  def metadata
-    @metadata ||= Metadata.new(self)
-  end
-  private :metadata
-
   sig { returns(T.nilable(String)) }
   def dylib_id
     metadata.dylib_id
@@ -492,6 +486,13 @@ module ELFShim
   sig { params(except: Symbol, resolve_variable_references: T::Boolean).returns(T::Array[String]) }
   def dynamically_linked_libraries(except: :none, resolve_variable_references: true)
     metadata.dylibs
+  end
+
+  private
+
+  sig { returns(Metadata) }
+  def metadata
+    @metadata ||= Metadata.new(self)
   end
 end
 require "os/linux/elf/os"

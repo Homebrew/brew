@@ -139,36 +139,6 @@ module Utils
         }
       end
 
-      sig { params(target: String, start_year: T.nilable(Integer)).returns(Checkpoint) }
-      def load_checkpoint(target, start_year)
-        saved = JSON.parse(@cache.read) if @cache.exist?
-        start_year ||= saved&.fetch("start_year", nil) || (Time.now.utc.year - 5)
-        generator_files = %w[utils/analytics/formula_history formula_versions version resource software_spec
-                             vulns/platform_independence].flat_map do |name|
-          HOMEBREW_LIBRARY_PATH.glob("#{name}{.rb,/*.rb}")
-        end
-        signature = Digest::SHA256.hexdigest(
-          generator_files.map { |file| Digest::SHA256.file(file).hexdigest }.join + targets.to_s + start_year.to_s,
-        )
-        if saved && saved["signature"] == signature
-          # Sorbet's nested deserialiser resolves Utils against T::Props::Utils.
-          saved.fetch("packages").transform_values! do |package|
-            package.fetch("builds").transform_values! { |build| Build.from_hash(build) }
-            Package.new(**package.transform_keys(&:to_sym))
-          end
-          state = Checkpoint.new(**saved.transform_keys(&:to_sym))
-          begin
-            git("merge-base", "--is-ancestor", state.head.presence || state.baseline.presence || target, target)
-          rescue ErrorDuringExecution
-            state = nil
-          end
-        end
-        state || Checkpoint.new(signature:, start_year:, baseline: git(
-          "rev-list", "--first-parent", "-1", "--before=#{start_year}-01-01T00:00:00Z", target
-        ))
-      end
-      private :load_checkpoint
-
       sig { params(state: Checkpoint).void }
       def save(state)
         @cache.dirname.mkpath
@@ -262,32 +232,6 @@ module Utils
         state.packages[change.path] = package
       end
 
-      sig { params(state: Checkpoint, deadline: T.any(Float, Integer)).void }
-      def seed(state, deadline)
-        entries = if state.baseline.empty?
-          []
-        else
-          git("ls-tree", "-rz", state.baseline).split("\0")
-        end
-        pending = entries.filter_map do |entry|
-          metadata, path = entry.split("\t", 2)
-          next if path.nil? || !formula_path?(path) || state.packages.key?(path)
-          next unless metadata&.start_with?("100644 blob ", "100755 blob ")
-
-          Change.new(path:, old_path: path, blob: metadata.split.fetch(2), regular: true)
-        end
-        pending.each_slice(BATCH_SIZE) do |changes|
-          break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-
-          sources = sources(changes.map(&:blob))
-          changes.each { |change| apply(state, change, sources.fetch(change.blob), timestamp: 0) }
-          save(state)
-        end
-        state.seeded = pending.all? { |change| state.packages.key?(change.path) }
-        state.head = state.baseline if state.seeded
-      end
-      private :seed
-
       sig { returns(T::Array[[Symbol, Symbol]]) }
       def targets
         macos = MacOSVersion.new((HOMEBREW_MACOS_NEWEST_UNSUPPORTED.to_i - 1).to_s).to_sym
@@ -348,6 +292,62 @@ module Utils
       sig { params(path: String).returns(T::Boolean) }
       def formula_path?(path)
         path.match?(%r{\A(?:Library/)?Formula/(?:[^/]+/)?[^/]+\.rb\z})
+      end
+
+      private
+
+      sig { params(target: String, start_year: T.nilable(Integer)).returns(Checkpoint) }
+      def load_checkpoint(target, start_year)
+        saved = JSON.parse(@cache.read) if @cache.exist?
+        start_year ||= saved&.fetch("start_year", nil) || (Time.now.utc.year - 5)
+        generator_files = %w[utils/analytics/formula_history formula_versions version resource software_spec
+                             vulns/platform_independence].flat_map do |name|
+          HOMEBREW_LIBRARY_PATH.glob("#{name}{.rb,/*.rb}")
+        end
+        signature = Digest::SHA256.hexdigest(
+          generator_files.map { |file| Digest::SHA256.file(file).hexdigest }.join + targets.to_s + start_year.to_s,
+        )
+        if saved && saved["signature"] == signature
+          # Sorbet's nested deserialiser resolves Utils against T::Props::Utils.
+          saved.fetch("packages").transform_values! do |package|
+            package.fetch("builds").transform_values! { |build| Build.from_hash(build) }
+            Package.new(**package.transform_keys(&:to_sym))
+          end
+          state = Checkpoint.new(**saved.transform_keys(&:to_sym))
+          begin
+            git("merge-base", "--is-ancestor", state.head.presence || state.baseline.presence || target, target)
+          rescue ErrorDuringExecution
+            state = nil
+          end
+        end
+        state || Checkpoint.new(signature:, start_year:, baseline: git(
+          "rev-list", "--first-parent", "-1", "--before=#{start_year}-01-01T00:00:00Z", target
+        ))
+      end
+
+      sig { params(state: Checkpoint, deadline: T.any(Float, Integer)).void }
+      def seed(state, deadline)
+        entries = if state.baseline.empty?
+          []
+        else
+          git("ls-tree", "-rz", state.baseline).split("\0")
+        end
+        pending = entries.filter_map do |entry|
+          metadata, path = entry.split("\t", 2)
+          next if path.nil? || !formula_path?(path) || state.packages.key?(path)
+          next unless metadata&.start_with?("100644 blob ", "100755 blob ")
+
+          Change.new(path:, old_path: path, blob: metadata.split.fetch(2), regular: true)
+        end
+        pending.each_slice(BATCH_SIZE) do |changes|
+          break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+          sources = sources(changes.map(&:blob))
+          changes.each { |change| apply(state, change, sources.fetch(change.blob), timestamp: 0) }
+          save(state)
+        end
+        state.seeded = pending.all? { |change| state.packages.key?(change.path) }
+        state.head = state.baseline if state.seeded
       end
     end
   end

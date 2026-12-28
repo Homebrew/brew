@@ -142,12 +142,6 @@ module Homebrew
         !Homebrew::Bundle.extension(method_name).nil? || super
       end
 
-      sig { params(value: Object, type: T.any(T.class_of(Hash), T.class_of(String)), description: String).void }
-      def validate_type!(value, type, description)
-        raise "#{description} must be a #{type}" unless value.is_a?(type)
-      end
-      private :validate_type!
-
       sig { params(name: String).returns(String) }
       def self.sanitize_brew_name(name)
         name = name.downcase
@@ -172,6 +166,13 @@ module Homebrew
       def self.sanitize_cask_name(name)
         require "utils"
         Utils.name_from_full_name(name).downcase
+      end
+
+      private
+
+      sig { params(value: Object, type: T.any(T.class_of(Hash), T.class_of(String)), description: String).void }
+      def validate_type!(value, type, description)
+        raise "#{description} must be a #{type}" unless value.is_a?(type)
       end
     end
   end

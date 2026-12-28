@@ -443,55 +443,6 @@ class Formula # rubocop:disable Metrics/ClassLength
   sig { returns(T::Boolean) }
   def preserve_rpath? = self.class.preserve_rpath?
 
-  private
-
-  # Allow full name logic to be re-used between names, aliases and installed aliases.
-  sig { params(name: String).returns(String) }
-  def full_name_with_optional_tap(name)
-    if @tap.nil? || @tap.core_tap?
-      name
-    else
-      "#{@tap}/#{name}"
-    end
-  end
-
-  sig { params(class_spec: SoftwareSpec, name: Symbol).returns(T.nilable(SoftwareSpec)) }
-  def spec_eval(class_spec, name)
-    spec = class_spec.dup
-    return unless spec.url
-
-    spec.owner = self
-    spec.declared_deps.reject(&:implicit?).group_by(&:name).each do |dep_name, declarations|
-      next if declarations.none?(&:no_linkage?)
-      next if declarations.all?(&:no_linkage?)
-
-      raise FormulaSpecificationError,
-            "#{full_name}: conflicting :no_linkage declarations for #{dep_name.inspect} in the #{name} spec"
-    end
-    add_global_deps_to_spec(spec)
-    spec
-  end
-
-  sig { params(spec: SoftwareSpec).void }
-  def add_global_deps_to_spec(spec); end
-
-  sig { void }
-  def validate_attributes!
-    if name.blank? || name.match?(/\s/) || !Utils.safe_filename?(name)
-      raise FormulaValidationError.new(full_name, :name, name)
-    end
-
-    url = active_spec.url
-    raise FormulaValidationError.new(full_name, :url, url) if url.blank? || url.match?(/\s/)
-
-    val = active_spec.version&.to_s
-    return if val.present? && !val.match?(/\s/) && Utils.safe_filename?(val)
-
-    raise FormulaValidationError.new(full_name, :version, val)
-  end
-
-  public
-
   # The alias path that was used to install this formula, if it exists.
   # Can differ from {#alias_path}, which is the alias used to find the formula,
   # and is specified to this instance.
@@ -750,27 +701,6 @@ class Formula # rubocop:disable Metrics/ClassLength
 
     name.sub(/@[\d.]+(?=-full$|$)/, "")
   end
-
-  sig { params(glob: String).returns(T::Array[String]) }
-  def formula_names_for_glob(glob)
-    @formula_names_for_glob ||= T.let({}, T.nilable(T::Hash[String, T::Array[String]]))
-    @formula_names_for_glob[glob] ||= if (formula_tap = tap)
-      formula_name = File.basename(glob, ".rb")
-      if formula_tap.formula_files_by_name.key?(formula_name)
-        [formula_name]
-      else
-        []
-      end
-    elsif path.exist?
-      Pathname.glob((path.dirname/glob).to_s)
-              .map { |path| path.basename(".rb").to_s }
-              .sort
-    else
-      # A local bottle's formula path in the Cellar does not exist until it is poured.
-      Formula.installed_formula_names.select { |sibling| File.fnmatch?(glob, "#{sibling}.rb") }.sort
-    end
-  end
-  private :formula_names_for_glob
 
   # Returns the sibling `-full` or non-`-full` formula names for any Formula.
   sig { returns(T::Array[String]) }
@@ -2614,27 +2544,21 @@ class Formula # rubocop:disable Metrics/ClassLength
 
     targets.compact.each do |target|
       target = MachOPathname.wrap(target)
-      extract_macho_slice_from(target, Hardware::CPU.arch)
+      odebug "Extracting #{Hardware::CPU.arch} slice from #{target}"
+      ensure_writable(target.to_path) do
+        macho = MachO::FatFile.new(target)
+        native_slice = macho.extract(Hardware::CPU.arch)
+        native_slice.write target
+        MachO.codesign! target if Hardware::CPU.arm?
+      rescue MachO::MachOBinaryError
+        onoe "#{target} is not a universal binary"
+        raise
+      rescue NoMethodError
+        onoe "#{target} does not contain an #{Hardware::CPU.arch} slice"
+        raise
+      end
     end
   end
-
-  sig { params(file: MachOShim, arch: T.nilable(Symbol)).void }
-  def extract_macho_slice_from(file, arch = Hardware::CPU.arch)
-    odebug "Extracting #{arch} slice from #{file}"
-    ensure_writable(file.to_path) do
-      macho = MachO::FatFile.new(file)
-      native_slice = macho.extract(Hardware::CPU.arch)
-      native_slice.write file
-      MachO.codesign! file if Hardware::CPU.arm?
-    rescue MachO::MachOBinaryError
-      onoe "#{file} is not a universal binary"
-      raise
-    rescue NoMethodError
-      onoe "#{file} does not contain an #{arch} slice"
-      raise
-    end
-  end
-  private :extract_macho_slice_from
 
   # Generate shell completions for a formula for `bash`, `zsh`, `fish`, and
   # optionally `pwsh` using the formula's executable.
@@ -3247,22 +3171,6 @@ class Formula # rubocop:disable Metrics/ClassLength
     end.to_h
   end
 
-  sig { params(dependables: T::Hash[Symbol, T.untyped]).returns(T::Array[T::Hash[Symbol, T.untyped]]) }
-  def merge_spec_dependables(dependables)
-    # We have a hash of specs names (stable/head) to dependency lists.
-    # Merge all of the dependency lists together, removing any duplicates.
-    all_dependables = dependables.values.flat_map(&:to_a).uniq
-
-    all_dependables.map do |dependable|
-      {
-        dependable:,
-        # Now find the list of specs each dependency was a part of.
-        specs:      dependables.filter_map { |spec, spec_deps| spec if spec_deps&.include?(dependable) },
-      }
-    end
-  end
-  private :merge_spec_dependables
-
   sig { returns(T::Hash[String, T.untyped]) }
   def to_hash
     kegs = installed_kegs(from_tap: true)
@@ -3498,8 +3406,7 @@ class Formula # rubocop:disable Metrics/ClassLength
   def serialized_requirements
     requirements = { stable: stable&.requirements, head: head&.requirements }
 
-    merge_spec_dependables(requirements).map do |data|
-      req = data[:dependable]
+    requirements.values.flat_map(&:to_a).uniq.map do |req|
       req_name = req.name.dup
       req_name.prepend("maximum_") if req.respond_to?(:comparator) && req.comparator == "<="
       req_version = if req.respond_to?(:version)
@@ -3513,7 +3420,7 @@ class Formula # rubocop:disable Metrics/ClassLength
         "download" => req.download,
         "version"  => req_version,
         "contexts" => req.tags,
-        "specs"    => data[:specs],
+        "specs"    => requirements.filter_map { |spec, spec_reqs| spec if spec_reqs&.include?(req) },
       }
     end
   end
@@ -3703,61 +3610,6 @@ class Formula # rubocop:disable Metrics/ClassLength
     raise BuildError.new(self, "inreplace", Array(paths), {})
   end
 
-  protected
-
-  sig { params(home: Pathname).void }
-  def setup_home(home)
-    # Don't let bazel write to tmp directories we don't control or clean.
-    (home/".bazelrc").write "startup --output_user_root=#{home}/_bazel"
-  end
-
-  # Returns a list of {Dependency} objects that are declared in the formula.
-  sig { params(stop_at_untrusted: T::Boolean).returns(T::Array[Dependency]) }
-  def declared_runtime_dependencies(stop_at_untrusted: false)
-    cache_key = "Formula#declared_runtime_dependencies"
-    cache_key += "-stop-at-untrusted" if stop_at_untrusted
-    if build.any_args_or_options?
-      cache_key += "-#{full_name}"
-      cache_timestamp = Time.now
-    end
-    Dependency.expand(self, cache_key:, cache_timestamp:) do |_, dependency|
-      next Dependable::PRUNE if dependency.build?
-
-      unless dependency.required?
-        if build.any_args_or_options?
-          next Dependable::PRUNE if build.without?(dependency)
-        elsif !dependency.recommended?
-          next Dependable::PRUNE
-        end
-      end
-
-      next unless stop_at_untrusted
-      next unless dependency.untrusted?
-
-      Dependable::KEEP_BUT_PRUNE_RECURSIVE_DEPS
-    end
-  ensure
-    Dependency.delete_timestamped_cache_entry(cache_key, cache_timestamp) if build.any_args_or_options?
-  end
-
-  # Returns a list of {Dependency} objects that are not declared in the formula
-  # but the formula links to.
-  sig {
-    params(keg: T.nilable(Keg), stop_at_untrusted: T::Boolean).returns(T::Array[Dependency])
-  }
-  def undeclared_runtime_dependencies(keg: nil, stop_at_untrusted: false)
-    keg ||= any_installed_keg
-    return [] unless keg
-
-    CacheStoreDatabase.use(:linkage) do |db|
-      typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]])
-      linkage_checker = LinkageChecker.new(keg, self, cache_db: typed_db, stop_at_untrusted:)
-      linkage_checker.undeclared_deps.map { |n| Dependency.new(n) }
-    end
-  end
-
-  public
-
   sig { returns([T::Array[String], T::Set[String]]) }
   def missing_library_linkage
     keg = any_installed_keg
@@ -3890,41 +3742,6 @@ class Formula # rubocop:disable Metrics/ClassLength
       end
     end
   end
-
-  sig {
-    params(cmd: T.any(String, Pathname), args: T::Array[T.any(String, Integer, Pathname, Symbol)], log: File,
-           verbose_using_dots: T::Boolean)
-      .returns(Integer)
-  }
-  def exec_with_output(cmd, args, log, verbose_using_dots)
-    log_filename = log.path
-    rd, wr = IO.pipe
-    pid = fork do
-      rd.close
-      log.close
-      exec_cmd(cmd, args, wr, log_filename)
-    end
-    wr.close
-
-    last_dot = Time.at(0)
-    rd.each_line do |buf|
-      log.puts buf
-      if verbose_using_dots
-        next if (Time.now - last_dot) <= 60
-
-        print "."
-        $stdout.flush
-        last_dot = Time.now
-      else
-        puts buf
-      end
-    end
-    puts if verbose_using_dots
-    pid
-  ensure
-    rd&.close
-  end
-  private :exec_with_output
 
   sig { params(quiet: T::Boolean).returns(T::Array[Keg]) }
   def eligible_kegs_for_cleanup(quiet: false)
@@ -4073,82 +3890,6 @@ class Formula # rubocop:disable Metrics/ClassLength
   sig { params(testpath: Pathname).returns(T::Hash[Symbol, String]) }
   def test_sandbox_env(testpath)
     common_sandbox_env(testpath).merge(GIT_CONFIG_GLOBAL: (testpath/".gitconfig").to_s)
-  end
-
-  private
-
-  sig { void }
-  def prepare_patches
-    patchlist.grep(DATAPatch) { |p| p.path = path }
-  end
-
-  sig {
-    params(
-      cmd:          T.any(String, Pathname),
-      args:         T::Array[T.any(String, Integer, Pathname, Symbol)],
-      out:          IO,
-      log_filename: T.nilable(String),
-    ).void
-  }
-  def exec_cmd(cmd, args, out, log_filename)
-    ENV["HOMEBREW_CC_LOG_PATH"] = log_filename
-
-    ENV.remove_cc_etc if cmd.to_s.start_with? "xcodebuild"
-
-    # Turn on argument filtering in the superenv compiler wrapper.
-    # We should probably have a better mechanism for this than adding
-    # special cases to this method.
-    if cmd.to_s == "python"
-      setup_py_in_args = %w[setup.py build.py].include?(args.first)
-      setuptools_shim_in_args = args.any? { |a| a.to_s.start_with? "import setuptools" }
-      ENV.refurbish_args if setup_py_in_args || setuptools_shim_in_args
-    end
-
-    $stdout.reopen(out)
-    $stderr.reopen(out)
-    out.close
-    args.map!(&:to_s)
-    begin
-      Kernel.exec(cmd, *args)
-    rescue
-      nil
-    end
-    puts "Failed to execute: #{cmd}"
-    exit! 1 # never gets here unless exec threw or failed
-  end
-
-  sig {
-    params(interactive: T::Boolean, debug_symbols: T::Boolean, staging_path: T.nilable(Pathname), staged: T::Boolean,
-           _block: T.proc.params(arg0: ResourceStageContext).void).void
-  }
-  def stage(interactive: false, debug_symbols: false, staging_path: nil, staged: false, &_block)
-    active_spec.stage(debug_symbols:, staging_path:, staged:) do |staging|
-      @source_modified_time = T.let(active_spec.source_modified_time, T.nilable(Time))
-      buildpath = Pathname.pwd
-      @buildpath = T.let(buildpath, T.nilable(Pathname))
-      env_home = buildpath/".brew_home"
-      mkdir_p env_home
-
-      stage_env = {
-        HOMEBREW_PATH: nil,
-      }
-
-      stage_env.merge!(common_sandbox_env(env_home)) unless interactive
-
-      setup_home env_home
-      # Don't dirty the git tree for git clones.
-      (env_home/".gitignore").write "*"
-
-      ENV.clear_sensitive_environment!
-
-      begin
-        with_env(stage_env) do
-          yield staging
-        end
-      ensure
-        @buildpath = T.let(nil, T.nilable(Pathname))
-      end
-    end
   end
 
   # The methods below define the formula DSL.
@@ -4629,22 +4370,11 @@ class Formula # rubocop:disable Metrics/ClassLength
     def build = stable.build
 
     # Get the `BUILD_FLAGS` from the formula's namespace set in `Formulary::load_formula`.
-    # The namespace is derived dynamically from the formula's own name.
-    # rubocop:disable Sorbet/ConstantsFromStrings
     sig { returns(T::Array[String]) }
     def build_flags
-      formula_namespace&.const_get(:BUILD_FLAGS) || []
+      # `Formulary` sets this constant dynamically.
+      formula_namespace&.const_get(:BUILD_FLAGS) || [] # rubocop:disable Sorbet/ConstantsFromStrings
     end
-
-    sig { returns(T.nilable(T::Module[T.anything])) }
-    def formula_namespace
-      namespace = Utils.deconstantize(to_s)
-      return if namespace.empty?
-
-      const_get(namespace)
-    end
-    private :formula_namespace
-    # rubocop:enable Sorbet/ConstantsFromStrings
 
     # Allows adding {.depends_on} and {Patch}es just to the {.stable} {SoftwareSpec}.
     # This is required instead of using a conditional.
@@ -5396,6 +5126,245 @@ class Formula # rubocop:disable Metrics/ClassLength
     sig { params(python: T.any(String, Pathname)).returns(T.nilable(Version)) }
     def python_major_minor_version(python)
       Language::Python.major_minor_version(python)
+    end
+
+    private
+
+    sig { returns(T.nilable(T::Module[T.anything])) }
+    def formula_namespace
+      namespace = Utils.deconstantize(to_s)
+      return if namespace.empty?
+
+      # The namespace is derived dynamically from the formula's own name.
+      const_get(namespace) # rubocop:disable Sorbet/ConstantsFromStrings
+    end
+  end
+
+  protected
+
+  sig { params(home: Pathname).void }
+  def setup_home(home)
+    # Don't let bazel write to tmp directories we don't control or clean.
+    (home/".bazelrc").write "startup --output_user_root=#{home}/_bazel"
+  end
+
+  # Returns a list of {Dependency} objects that are declared in the formula.
+  sig { params(stop_at_untrusted: T::Boolean).returns(T::Array[Dependency]) }
+  def declared_runtime_dependencies(stop_at_untrusted: false)
+    cache_key = "Formula#declared_runtime_dependencies"
+    cache_key += "-stop-at-untrusted" if stop_at_untrusted
+    if build.any_args_or_options?
+      cache_key += "-#{full_name}"
+      cache_timestamp = Time.now
+    end
+    Dependency.expand(self, cache_key:, cache_timestamp:) do |_, dependency|
+      next Dependable::PRUNE if dependency.build?
+
+      unless dependency.required?
+        if build.any_args_or_options?
+          next Dependable::PRUNE if build.without?(dependency)
+        elsif !dependency.recommended?
+          next Dependable::PRUNE
+        end
+      end
+
+      next unless stop_at_untrusted
+      next unless dependency.untrusted?
+
+      Dependable::KEEP_BUT_PRUNE_RECURSIVE_DEPS
+    end
+  ensure
+    Dependency.delete_timestamped_cache_entry(cache_key, cache_timestamp) if build.any_args_or_options?
+  end
+
+  # Returns a list of {Dependency} objects that are not declared in the formula
+  # but the formula links to.
+  sig {
+    params(keg: T.nilable(Keg), stop_at_untrusted: T::Boolean).returns(T::Array[Dependency])
+  }
+  def undeclared_runtime_dependencies(keg: nil, stop_at_untrusted: false)
+    keg ||= any_installed_keg
+    return [] unless keg
+
+    CacheStoreDatabase.use(:linkage) do |db|
+      typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]])
+      linkage_checker = LinkageChecker.new(keg, self, cache_db: typed_db, stop_at_untrusted:)
+      linkage_checker.undeclared_deps.map { |n| Dependency.new(n) }
+    end
+  end
+
+  private
+
+  # Allow full name logic to be re-used between names, aliases and installed aliases.
+  sig { params(name: String).returns(String) }
+  def full_name_with_optional_tap(name)
+    if @tap.nil? || @tap.core_tap?
+      name
+    else
+      "#{@tap}/#{name}"
+    end
+  end
+
+  sig { params(class_spec: SoftwareSpec, name: Symbol).returns(T.nilable(SoftwareSpec)) }
+  def spec_eval(class_spec, name)
+    spec = class_spec.dup
+    return unless spec.url
+
+    spec.owner = self
+    spec.declared_deps.reject(&:implicit?).group_by(&:name).each do |dep_name, declarations|
+      next if declarations.none?(&:no_linkage?)
+      next if declarations.all?(&:no_linkage?)
+
+      raise FormulaSpecificationError,
+            "#{full_name}: conflicting :no_linkage declarations for #{dep_name.inspect} in the #{name} spec"
+    end
+    add_global_deps_to_spec(spec)
+    spec
+  end
+
+  sig { params(spec: SoftwareSpec).void }
+  def add_global_deps_to_spec(spec); end
+
+  sig { void }
+  def validate_attributes!
+    if name.blank? || name.match?(/\s/) || !Utils.safe_filename?(name)
+      raise FormulaValidationError.new(full_name, :name, name)
+    end
+
+    url = active_spec.url
+    raise FormulaValidationError.new(full_name, :url, url) if url.blank? || url.match?(/\s/)
+
+    val = active_spec.version&.to_s
+    return if val.present? && !val.match?(/\s/) && Utils.safe_filename?(val)
+
+    raise FormulaValidationError.new(full_name, :version, val)
+  end
+
+  sig { params(glob: String).returns(T::Array[String]) }
+  def formula_names_for_glob(glob)
+    @formula_names_for_glob ||= T.let({}, T.nilable(T::Hash[String, T::Array[String]]))
+    @formula_names_for_glob[glob] ||= if (formula_tap = tap)
+      formula_name = File.basename(glob, ".rb")
+      if formula_tap.formula_files_by_name.key?(formula_name)
+        [formula_name]
+      else
+        []
+      end
+    elsif path.exist?
+      Pathname.glob((path.dirname/glob).to_s)
+              .map { |path| path.basename(".rb").to_s }
+              .sort
+    else
+      # A local bottle's formula path in the Cellar does not exist until it is poured.
+      Formula.installed_formula_names.select { |sibling| File.fnmatch?(glob, "#{sibling}.rb") }.sort
+    end
+  end
+
+  sig {
+    params(cmd: T.any(String, Pathname), args: T::Array[T.any(String, Integer, Pathname, Symbol)], log: File,
+           verbose_using_dots: T::Boolean)
+      .returns(Integer)
+  }
+  def exec_with_output(cmd, args, log, verbose_using_dots)
+    log_filename = log.path
+    rd, wr = IO.pipe
+    pid = fork do
+      rd.close
+      log.close
+      exec_cmd(cmd, args, wr, log_filename)
+    end
+    wr.close
+
+    last_dot = Time.at(0)
+    rd.each_line do |buf|
+      log.puts buf
+      if verbose_using_dots
+        next if (Time.now - last_dot) <= 60
+
+        print "."
+        $stdout.flush
+        last_dot = Time.now
+      else
+        puts buf
+      end
+    end
+    puts if verbose_using_dots
+    pid
+  ensure
+    rd&.close
+  end
+
+  sig { void }
+  def prepare_patches
+    patchlist.grep(DATAPatch) { |p| p.path = path }
+  end
+
+  sig {
+    params(
+      cmd:          T.any(String, Pathname),
+      args:         T::Array[T.any(String, Integer, Pathname, Symbol)],
+      out:          IO,
+      log_filename: T.nilable(String),
+    ).void
+  }
+  def exec_cmd(cmd, args, out, log_filename)
+    ENV["HOMEBREW_CC_LOG_PATH"] = log_filename
+
+    ENV.remove_cc_etc if cmd.to_s.start_with? "xcodebuild"
+
+    # Turn on argument filtering in the superenv compiler wrapper.
+    # We should probably have a better mechanism for this than adding
+    # special cases to this method.
+    if cmd.to_s == "python"
+      setup_py_in_args = %w[setup.py build.py].include?(args.first)
+      setuptools_shim_in_args = args.any? { |a| a.to_s.start_with? "import setuptools" }
+      ENV.refurbish_args if setup_py_in_args || setuptools_shim_in_args
+    end
+
+    $stdout.reopen(out)
+    $stderr.reopen(out)
+    out.close
+    args.map!(&:to_s)
+    begin
+      Kernel.exec(cmd, *args)
+    rescue
+      nil
+    end
+    puts "Failed to execute: #{cmd}"
+    exit! 1 # never gets here unless exec threw or failed
+  end
+
+  sig {
+    params(interactive: T::Boolean, debug_symbols: T::Boolean, staging_path: T.nilable(Pathname), staged: T::Boolean,
+           _block: T.proc.params(arg0: ResourceStageContext).void).void
+  }
+  def stage(interactive: false, debug_symbols: false, staging_path: nil, staged: false, &_block)
+    active_spec.stage(debug_symbols:, staging_path:, staged:) do |staging|
+      @source_modified_time = T.let(active_spec.source_modified_time, T.nilable(Time))
+      buildpath = Pathname.pwd
+      @buildpath = T.let(buildpath, T.nilable(Pathname))
+      env_home = buildpath/".brew_home"
+      mkdir_p env_home
+
+      stage_env = {
+        HOMEBREW_PATH: nil,
+      }
+
+      stage_env.merge!(common_sandbox_env(env_home)) unless interactive
+
+      setup_home env_home
+      # Don't dirty the git tree for git clones.
+      (env_home/".gitignore").write "*"
+
+      ENV.clear_sensitive_environment!
+
+      begin
+        with_env(stage_env) do
+          yield staging
+        end
+      ensure
+        @buildpath = T.let(nil, T.nilable(Pathname))
+      end
     end
   end
 end

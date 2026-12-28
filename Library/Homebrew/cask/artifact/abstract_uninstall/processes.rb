@@ -153,7 +153,6 @@ module Cask
         system_command "osascript", args:         ["-l", "JavaScript", "-e", script, bundle_id],
                                     print_stderr: false
       end
-      private :quit
     end
   end
 end

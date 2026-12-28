@@ -45,6 +45,15 @@ module Homebrew
           nil
         end
 
+        sig { params(ranges: T.untyped).returns(T::Array[T.untyped]) }
+        def homebrew_ranges(ranges)
+          Array(ranges).select do |range|
+            range.is_a?(Hash) && range["type"] == "ECOSYSTEM"
+          end
+        end
+
+        private
+
         sig {
           params(existing: T::Hash[String, T.anything], candidate: T::Hash[Symbol, T.anything], revalidated: T::Boolean)
             .returns(T::Boolean)
@@ -76,14 +85,6 @@ module Homebrew
           @basis_changed += 1
           Homebrew.failed = true
           false
-        end
-        private :compatible_ranges?
-
-        sig { params(ranges: T.untyped).returns(T::Array[T.untyped]) }
-        def homebrew_ranges(ranges)
-          Array(ranges).select do |range|
-            range.is_a?(Hash) && range["type"] == "ECOSYSTEM"
-          end
         end
       end
     end

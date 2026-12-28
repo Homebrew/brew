@@ -4,6 +4,11 @@
 module Homebrew
   module InstallSteps
     class Runner
+      sig { params(lib_cellar: Pathname).void }
+      def make_cpython_venv_activation_scripts_writable(lib_cellar)
+        FileUtils.chmod "u+w", lib_cellar.glob("venv/scripts/**/*").select(&:file?)
+      end
+
       private
 
       sig { params(step: Step).void }
@@ -332,13 +337,6 @@ module Homebrew
           prefix_links << (context_path("bin")/"pip_pypy3")
         end
         (HOMEBREW_PREFIX/"bin").install_symlink prefix_links
-      end
-
-      public
-
-      sig { params(lib_cellar: Pathname).void }
-      def make_cpython_venv_activation_scripts_writable(lib_cellar)
-        FileUtils.chmod "u+w", lib_cellar.glob("venv/scripts/**/*").select(&:file?)
       end
     end
   end

@@ -127,6 +127,8 @@ module Homebrew
           end
         end
 
+        private
+
         sig { params(go: Pathname).returns(T::Hash[String, String]) }
         def discovered_binaries(go)
           ENV["GOBIN"] = ENV.fetch("HOMEBREW_GOBIN", nil)
@@ -153,7 +155,6 @@ module Homebrew
             binaries[binary] = path if path
           end
         end
-        private :discovered_binaries
 
         sig { params(go: Pathname, binary: String).returns(T.nilable(String)) }
         def binary_package_path(go, binary)
@@ -178,7 +179,6 @@ module Homebrew
 
           path
         end
-        private :binary_package_path
       end
     end
   end

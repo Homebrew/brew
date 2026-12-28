@@ -105,6 +105,8 @@ module Homebrew
         meta
       end
 
+      private
+
       sig {
         params(url: String, regex: T.nilable(Regexp), strategy_url: T.nilable(String), final_url: T.nilable(String),
                strategy_regex: T.nilable(Regexp), cached: T.nilable(T::Boolean)).void
@@ -115,7 +117,6 @@ module Homebrew
         puts "Regex (strategy): #{strategy_regex.inspect}" if strategy_regex.present? && strategy_regex != regex
         puts "Cached?:          Yes" if cached == true
       end
-      private :print_strategy_result
 
       sig {
         params(original_url: String, url: String, url_spec: T.nilable(T.any(String, Symbol)),
@@ -140,7 +141,6 @@ module Homebrew
         puts "Strategy:         #{livecheck_strategy_names(strategy)}" if strategy
         puts "Regex:            #{regex.inspect}" if regex.present?
       end
-      private :print_strategy_info
 
       sig { params(matches: T::Hash[String, Version], verbose: T::Boolean, heading: String).void }
       def print_matches(matches, verbose:, heading: "Matched Versions")
@@ -154,9 +154,6 @@ module Homebrew
           puts Tty.strip_ansi(matches.values.join(", "))
         end
       end
-      private :print_matches
-
-      private
 
       # Formats and prints the livecheck result for a formula/cask/resource.
       sig { params(info: T::Hash[Symbol, T.untyped], verbose: T::Boolean, ambiguous_cask: T::Boolean).void }

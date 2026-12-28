@@ -95,6 +95,16 @@ module Homebrew
       nice_parts.join(",")
     end
 
+    sig { returns(T::Hash[Symbol, String]) }
+    def to_h
+      {
+        short_version:,
+        version:,
+      }.compact
+    end
+
+    private
+
     sig { returns(T::Array[String]) }
     def nice_parts
       short_version = self.short_version
@@ -116,15 +126,6 @@ module Homebrew
       end
 
       [short_version, version].compact
-    end
-    private :nice_parts
-
-    sig { returns(T::Hash[Symbol, String]) }
-    def to_h
-      {
-        short_version:,
-        version:,
-      }.compact
     end
   end
 end

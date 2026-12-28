@@ -54,7 +54,8 @@ class ForwardablesTest
   def_delegator :nested, :nested, :renamed_nested
 
   delegate secret: :@target
-  private :secret
+  # A `private` section does not apply to methods defined by `delegate`.
+  private :secret # rubocop:disable Style/AccessModifierDeclarations
 end
 
 RSpec.describe Tapioca::Compilers::Forwardables do

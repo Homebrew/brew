@@ -4,6 +4,41 @@
 module Homebrew
   module DevCmd
     class Bump
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T::Boolean)
+      }
+      def skip_ineligible_package!(formula_or_cask)
+        disabled = DeprecateDisable.disabled_on_all_platforms?(formula_or_cask)
+        if formula_or_cask.is_a?(Formula)
+          skip = disabled || formula_or_cask.head_only?
+          name = formula_or_cask.name
+          formula_status = disabled ? "disabled" : "HEAD-only"
+          text = "Formula is #{formula_status} so not accepting updates.\n"
+        else
+          version = formula_or_cask.version
+          skip = disabled || version.nil? || version.latest?
+          name = formula_or_cask.token
+          text = if disabled
+            "Cask is disabled so not accepting updates.\n"
+          elsif version.nil?
+            "Cask has no version for the current platform so `brew bump` cannot check it.\n"
+          else
+            "Cask uses `version :latest` so `brew bump` cannot check it.\n"
+          end
+        end
+        if !skip && (tap = formula_or_cask.tap) && !tap.allow_bump?(name)
+          skip = true
+          text = "#{text.split.first} is autobumped so will have bump PRs opened by BrewTestBot every ~3 hours.\n"
+        end
+        return false unless skip
+
+        ohai name
+        puts text
+        true
+      end
+
+      private
+
       sig { returns(T::Array[T.any(Formula, Cask::Cask)]) }
       def packages_to_bump
         if args.auto?
@@ -49,42 +84,6 @@ module Homebrew
           formulae + casks
         end
       end
-      private :packages_to_bump
-
-      sig {
-        params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T::Boolean)
-      }
-      def skip_ineligible_package!(formula_or_cask)
-        disabled = DeprecateDisable.disabled_on_all_platforms?(formula_or_cask)
-        if formula_or_cask.is_a?(Formula)
-          skip = disabled || formula_or_cask.head_only?
-          name = formula_or_cask.name
-          formula_status = disabled ? "disabled" : "HEAD-only"
-          text = "Formula is #{formula_status} so not accepting updates.\n"
-        else
-          version = formula_or_cask.version
-          skip = disabled || version.nil? || version.latest?
-          name = formula_or_cask.token
-          text = if disabled
-            "Cask is disabled so not accepting updates.\n"
-          elsif version.nil?
-            "Cask has no version for the current platform so `brew bump` cannot check it.\n"
-          else
-            "Cask uses `version :latest` so `brew bump` cannot check it.\n"
-          end
-        end
-        if !skip && (tap = formula_or_cask.tap) && !tap.allow_bump?(name)
-          skip = true
-          text = "#{text.split.first} is autobumped so will have bump PRs opened by BrewTestBot every ~3 hours.\n"
-        end
-        return false unless skip
-
-        ohai name
-        puts text
-        true
-      end
-
-      private
 
       sig {
         params(

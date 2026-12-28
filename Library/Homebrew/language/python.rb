@@ -307,22 +307,6 @@ module Language
         %w[python python3 pypy pypy3] + Formula.names.select { |name| name.start_with? "python@" }
       end
 
-      private
-
-      sig {
-        params(
-          resources_hash: T::Hash[String, Resource],
-          resource_names: T::Array[String],
-        ).returns(T::Array[Resource])
-      }
-      def slice_resources!(resources_hash, resource_names)
-        resource_names.map do |resource_name|
-          resources_hash.delete(resource_name) do
-            raise ArgumentError, "Resource \"#{resource_name}\" is not defined in formula or is already used."
-          end
-        end
-      end
-
       # Convenience wrapper for creating and installing packages into Python
       # virtualenvs.
       class Virtualenv
@@ -482,6 +466,22 @@ module Language
           targets = Array(targets)
           args = @formula.std_pip_args(prefix: false, build_isolation:)
           @formula.system @python, "-m", "pip", "--python=#{@venv_root}/bin/python", "install", *args, *targets
+        end
+      end
+
+      private
+
+      sig {
+        params(
+          resources_hash: T::Hash[String, Resource],
+          resource_names: T::Array[String],
+        ).returns(T::Array[Resource])
+      }
+      def slice_resources!(resources_hash, resource_names)
+        resource_names.map do |resource_name|
+          resources_hash.delete(resource_name) do
+            raise ArgumentError, "Resource \"#{resource_name}\" is not defined in formula or is already used."
+          end
         end
       end
     end
