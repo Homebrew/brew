@@ -215,7 +215,9 @@ module Homebrew
         ENV["HOMEBREW_VERBOSE_TESTS"] = "1" if args.debug? || args.verbose?
 
         if args.coverage?
-          ENV["HOMEBREW_TESTS_COVERAGE"] = "1"
+          # Only a run of every test can reach the minimum in `.simplecov`.
+          partial_run = args.changed? || args.load_only? || args.only || args.shard
+          ENV["HOMEBREW_TESTS_COVERAGE"] = partial_run ? "partial" : "full"
           FileUtils.rm_f "test/coverage/.resultset.json"
         end
 
@@ -238,8 +240,7 @@ module Homebrew
         odebug "No files have been changed from the default branch." if changed_files.empty?
         return [] if changed_files.empty?
 
-        filestub_regex = %r{Library/Homebrew/([\w/-]+).rb}
-        changed_files.filter_map { |file| file[filestub_regex, 1] }
+        changed_files.filter_map { |file| file[%r{Library/Homebrew/([\w/-]+).rb}, 1] }
                      .flat_map do |filestub|
           shared_context_tests = case filestub
           when "test/support/helper/spec/shared_context/integration_test"

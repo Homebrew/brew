@@ -487,6 +487,8 @@ jobs:
           working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
           files: Library/Homebrew/test/coverage/coverage.xml
           disable_search: true
+          # The `codecov/project` check would otherwise only use the reports that arrived.
+          fail_ci_if_error: true
 
   test-bot:
     name: ${{ matrix.name }}
