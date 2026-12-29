@@ -10,6 +10,7 @@ require "utils/output"
 # * removes `.tbd` files
 # * removes `perllocal.pod` files
 # * removes `.packlist` files
+# * removes cached `.gem` files of gems installed into `libexec`
 # * removes empty directories
 # * sets permissions on executables
 # * removes unresolved symlinks
@@ -94,6 +95,8 @@ class Cleaner
 
     rewrite_shebangs
 
+    # Remove unneeded cached copies of installed gems. Those built locally are also
+    # non-reproducible as their compression depends on the platform's zlib.
     # Remove non-reproducible pip direct_url.json which records the /tmp build directory.
     # Remove RECORD files to prevent changes to the installed Python package.
     # Modify INSTALLER to provide information that files are managed by brew.
@@ -103,6 +106,13 @@ class Cleaner
       Find.prune if @formula.skip_clean?(path)
 
       next if path.directory? || path.symlink?
+
+      if path.extname == ".gem" && path.parent == @formula.prefix.realpath/"libexec/cache"
+        gemspec = @formula.libexec/"specifications/#{path.basename(".gem")}.gemspec"
+        observe_file_removal path if gemspec.exist?
+        next
+      end
+
       next if path.parent.extname != ".dist-info"
 
       case path.basename.to_s

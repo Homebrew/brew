@@ -216,6 +216,31 @@ RSpec.describe Cleaner do
       end
     end
 
+    context "with cached gems" do
+      let(:installed_gem) { f.libexec/"cache/foo-1.0.gem" }
+
+      let(:uninstalled_gem) { f.libexec/"cache/bar-1.0.gem" }
+
+      let(:bundled_gem) { f.lib/"ruby/gems/4.0.0/cache/foo-1.0.gem" }
+
+      before do
+        [installed_gem, uninstalled_gem, bundled_gem].each do |file|
+          file.dirname.mkpath
+          touch file
+        end
+        [f.libexec, f.lib/"ruby/gems/4.0.0"].each do |gem_home|
+          (gem_home/"specifications").mkpath
+          touch gem_home/"specifications/foo-1.0.gemspec"
+        end
+      end
+
+      it "only removes 'libexec/cache/*.gem' files for installed gems" do
+        cleaner.clean
+
+        expect([installed_gem, uninstalled_gem, bundled_gem]).to match([not_to_exist, exist, exist])
+      end
+    end
+
     it "modifies '*.dist-info/INSTALLER' files" do
       file = f.lib/"python3.12/site-packages/test.dist-info/INSTALLER"
       file.dirname.mkpath
@@ -304,6 +329,21 @@ RSpec.describe Cleaner do
 
       f.lib.mkpath
       touch file
+
+      described_class.new(f).clean
+
+      expect(file).to exist
+    end
+
+    it "allows skipping cached gems" do
+      f = stub_formula_skip_clean("libexec/cache")
+
+      file = f.libexec/"cache/foo-1.0.gem"
+
+      [file, f.libexec/"specifications/foo-1.0.gemspec"].each do |path|
+        path.dirname.mkpath
+        touch path
+      end
 
       described_class.new(f).clean
 
