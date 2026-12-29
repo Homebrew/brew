@@ -51,54 +51,56 @@ class Keg
       raise ArgumentError, "Cannot relocate build prefix #{old_prefix} to longer prefix #{new_prefix}"
     end
 
+    require "macho"
+
     inode_groups = relocation_inode_groups(old_prefix, files)
     patched_groups = T.let([], T::Array[T::Array[Pathname]])
+    files_to_sign = T.let([], T::Array[Pathname])
     inode_groups.each do |group|
       file = group.fetch(0)
       # Text files do not need length-preserving replacement and patching can break sharballs.
       next if !keg.binary_file?(file) || Utils::Path.text_executable?(file)
 
-      Utils::Path.ensure_writable(file) do
-        binary = File.binread file
-        patched_binary = binary.split(NULL_BYTE, -1).map! do |binary_string|
-          next binary_string if binary_string.exclude?(old_prefix)
+      binary = File.binread file
+      patched_binary = binary.split(NULL_BYTE, -1).map! do |binary_string|
+        next binary_string if binary_string.exclude?(old_prefix)
 
-          if binary_string.bytesize > MAX_C_STRING_BYTESIZE
-            binary_string.scan(Keg.prefix_assignment_regex(old_prefix.b)) do |assignment|
-              opoo <<~EOS
-                Cannot relocate `#{assignment.strip}` in #{file}
-                The enclosing string exceeds #{MAX_C_STRING_BYTESIZE} bytes.
-              EOS
-            end
-            next binary_string
+        if binary_string.bytesize > MAX_C_STRING_BYTESIZE
+          binary_string.scan(Keg.prefix_assignment_regex(old_prefix.b)) do |assignment|
+            opoo <<~EOS
+              Cannot relocate `#{assignment.strip}` in #{file}
+              The enclosing string exceeds #{MAX_C_STRING_BYTESIZE} bytes.
+            EOS
           end
-
-          text = String.new(binary_string, encoding: Encoding::UTF_8)
-          next binary_string if !text.valid_encoding? || !text.match?(C_STRING_REGEX)
-
-          Keg.replace_prefix_preserving_length(binary_string, old_prefix, new_prefix)
-        end.join(NULL_BYTE)
-
-        Keg.replace_x86_64_prefix!(patched_binary, old_prefix, new_prefix)
-        next if patched_binary == binary
-
-        odebug "Replacing build prefix in: #{file}"
-        if patched_binary.bytesize != binary.bytesize
-          raise <<~EOS
-            Patching failed!  Original and patched binary sizes do not match.
-            Original size: #{binary.bytesize}
-            Patched size: #{patched_binary.bytesize}
-          EOS
+          next binary_string
         end
 
-        file.atomic_write patched_binary
-        patched_groups << group
+        text = String.new(binary_string, encoding: Encoding::UTF_8)
+        next binary_string if !text.valid_encoding? || !text.match?(C_STRING_REGEX)
+
+        Keg.replace_prefix_preserving_length(binary_string, old_prefix, new_prefix)
+      end.join(NULL_BYTE)
+
+      Keg.replace_x86_64_prefix!(patched_binary, old_prefix, new_prefix)
+      next if patched_binary == binary
+
+      odebug "Replacing build prefix in: #{file}"
+      if patched_binary.bytesize != binary.bytesize
+        raise <<~EOS
+          Patching failed!  Original and patched binary sizes do not match.
+          Original size: #{binary.bytesize}
+          Patched size: #{patched_binary.bytesize}
+        EOS
       end
+
+      Utils::Path.ensure_writable(file) { file.atomic_write patched_binary }
+      patched_groups << group
+      # Binary data such as terminfo entries and static archives also contain build paths.
+      files_to_sign << file if MachO::Utils.magic?(binary.unpack1("N"))
     end
 
-    # Each patch broke the file's signature, so re-sign each patched file
-    # exactly once, parallelised across files.
-    codesign_patched_binaries(patched_groups.map { |group| group.fetch(0) })
+    # Sign each patched Mach-O file once before restoring its hardlinks.
+    codesign_patched_binaries(files_to_sign)
 
     patched_groups.each do |group|
       first = group.fetch(0)

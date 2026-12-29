@@ -64,6 +64,7 @@ class Keg
       # Everything else the program itself can reach: the contents of the
       # remaining sections. Loader-owned string regions are covered above and
       # bytes outside every section are deliberately excluded from relocation.
+      movabs = movabs_prefix_pattern(string) if elf.header.e_machine.to_i == ELFTools::Constants::EM::EM_X86_64
       elf.sections.each do |section|
         header = section.header
         # SHT_NOBITS sections (e.g. `.bss`) occupy no file bytes.
@@ -75,6 +76,12 @@ class Keg
         next if string_table_range&.cover?(section_start)
 
         data = section.data
+        # The patcher can reconstruct the prefix and trailing slash from instruction operands.
+        if movabs && header.sh_flags.to_i.anybits?(ELFTools::Constants::SHF::SHF_EXECINSTR) &&
+           (offset = data.index(movabs))
+          strings << [section_start + offset, "#{string}/"]
+        end
+
         # Cheap pre-check before extracting every printable run.
         next unless data.include?(string)
 

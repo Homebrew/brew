@@ -531,7 +531,9 @@ module Utils
       end
 
       tab ||= keg.tab
-      tab.runtime_dependencies = Tab.runtime_deps_hash(formula, formula.runtime_dependencies(read_from_tab: false))
+      # Let FormulaInstaller scan for undeclared dependencies after relocation to avoid caching placeholder paths.
+      dependencies = formula.runtime_dependencies(read_from_tab: false, undeclared: false)
+      tab.runtime_dependencies = Tab.runtime_deps_hash(formula, dependencies)
       tab
     end
 

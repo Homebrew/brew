@@ -135,10 +135,12 @@ RSpec.describe Keg do
       expect(binary_file.binread).to eq original
     end
 
-    specify "re-signs patched files" do
+    specify "only re-signs patched Mach-O files" do
       setup_binary_file
+      dylib = dir/"lib.dylib"
+      dylib.binwrite((TEST_FIXTURE_DIR/"mach/x86_64.dylib").binread + "\0#{dir}\0")
 
-      expect(keg).to receive(:codesign_patched_binaries).with([binary_file])
+      expect(keg).to receive(:codesign_patched_binaries).with([dylib])
 
       keg.relocate_build_prefix(keg, dir, newdir)
     end
@@ -277,6 +279,15 @@ RSpec.describe Keg do
         file.seek(text_offset)
         file.write(instructions)
       end
+    end
+
+    it "finds a split prefix when scanning a bottle" do
+      matches = []
+      keg.each_unique_file_matching(old_prefix, include_movabs: true) do |file|
+        described_class.each_candidate_string(file, old_prefix) { |candidate| matches << candidate }
+      end
+
+      expect(matches).to include([text_offset.to_s(16), "#{old_prefix}/"])
     end
 
     it "relocates instruction operands without changing other bytes" do

@@ -62,6 +62,16 @@ RSpec.describe Keg do
     expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil)).to eq [[assignment, "1"]]
   end
 
+  specify "::text_matches_in_file finds assigned vendor directories before installation", :aggregate_failures do
+    completions = HOMEBREW_PREFIX/"share/fish/vendor_completions.d"
+    assignment = "set __extra_completionsdir #{completions}"
+    file.binwrite("\0#{assignment}\0#{completions}\0set missing #{completions}/missing\0")
+    expect(completions).not_to exist
+
+    result = described_class.text_matches_in_file(file, HOMEBREW_PREFIX.to_s, [], [], ["foo"])
+    expect(result).to eq [[assignment, "1"]]
+  end
+
   specify "::text_matches_in_file finds a prefix assigned with an equals sign" do
     assignment = "qt_prfxpath=#{dir}"
     sibling = Pathname("#{dir}-other")
@@ -69,6 +79,35 @@ RSpec.describe Keg do
     file.binwrite("\0#{assignment}\0other=#{sibling}\0linked=#{file}\0")
 
     expect(described_class.text_matches_in_file(file, dir.to_s, [], [file.to_s], nil)).to eq [[assignment, "1"]]
+  end
+
+  test_each(%w[luajit-2.1/?.lua lua/5.5/?/init.lua lua/5.5/?.so]) do |template|
+    specify "::text_matches_in_file finds Lua module directories for #{template}" do
+      search_path = "./?.lua;#{dir}/share/#{template};/usr/share/lua/?.lua"
+      (dir/"share").mkpath
+      file.binwrite("\0#{search_path}\0#{dir}/missing/#{template}\0")
+
+      expect(described_class.text_matches_in_file(file, dir.to_s, [], [], ["foo"])).to eq [[search_path, "1"]]
+    end
+  end
+
+  test_each(["file://#{HOMEBREW_PREFIX}/etc/xml/catalog", "#{HOMEBREW_PREFIX}/etc/sgml/catalog"]) do |catalogue|
+    specify "::text_matches_in_file finds the default catalogue at #{catalogue} before installation" do
+      file.binwrite("\0#{catalogue}\0#{catalogue}.bak\0See #{catalogue}\0")
+
+      result = described_class.text_matches_in_file(file, HOMEBREW_PREFIX.to_s, [], [], ["foo"])
+      expect(result).to eq [[catalogue, "1"]]
+    end
+  end
+
+  test_each(%w[var/locate/locatedb var/run/pcscd.comm]) do |path|
+    specify "::text_matches_in_file finds #{path} before it is created at runtime" do
+      runtime_path = HOMEBREW_PREFIX/path
+      file.binwrite("\0#{runtime_path}\0See #{runtime_path}\0#{runtime_path} is missing\0")
+
+      result = described_class.text_matches_in_file(file, HOMEBREW_PREFIX.to_s, [], [], ["foo"])
+      expect(result).to eq [[runtime_path.to_s, "1"]]
+    end
   end
 
   specify "::text_matches_in_file finds a path containing non-ASCII characters" do
