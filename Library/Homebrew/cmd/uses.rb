@@ -180,7 +180,7 @@ module Homebrew
       }
       def core_names_naming(used_formulae, recursive, core_tap, &names_including)
         return if recursive || !dependencies_in_api_data?(core_tap)
-        return if DependencyCollector.new.implicit_dependency_names.intersect?(used_formulae.to_set(&:name))
+        return if implicit_dependency_names.intersect?(used_formulae.to_set(&:name))
 
         aliases = Homebrew::API::Internal.formula_aliases
         renames = Homebrew::API::Internal.formula_renames
@@ -215,7 +215,7 @@ module Homebrew
           end
           names
         end
-        implicit_names = DependencyCollector.new.implicit_dependency_names
+        implicit_names = implicit_dependency_names
         return if name_sets.any? { |names| names.intersect?(implicit_names) }
 
         [formula_dependents, cask_dependents].map do |dependents|
@@ -239,7 +239,7 @@ module Homebrew
       end
 
       # Every string in the API's dependency data, so a few aren't names, leaving out
-      # dependencies that are only for building or testing.
+      # dependencies that are only for building or testing unless they are included.
       sig { params(data: T.anything).returns(T::Array[String]) }
       def dependency_names(data)
         case data
@@ -248,7 +248,9 @@ module Homebrew
         when Hash
           data.flat_map do |name, value|
             tags = Array(value)
-            next [] if tags.any? && (tags - [":build", ":test"]).empty?
+            next [] if tags.any? && tags.all? do |tag|
+              (tag == ":build" && !args.include_build?) || (tag == ":test" && !args.include_test?)
+            end
 
             [name, *dependency_names(value)]
           end
@@ -256,13 +258,17 @@ module Homebrew
         end
       end
 
-      # Implicit dependencies aren't in the API data: download ones are also build
-      # and test dependencies, and some systems add one to every formula. A tapped
-      # core tap is read instead.
+      # Names of dependencies that aren't in the API data because some systems add one
+      # to every formula or, as build and test dependencies, some downloads need them.
+      sig { returns(T::Set[String]) }
+      def implicit_dependency_names
+        DependencyCollector.new.implicit_dependency_names(downloads: args.include_build? || args.include_test?)
+      end
+
+      # A tapped core tap is read instead of the API data.
       sig { params(core_tap: Tap).returns(T::Boolean) }
       def dependencies_in_api_data?(core_tap)
-        !args.include_implicit? && !args.include_build? && !args.include_test? &&
-          !core_tap.installed? && !Homebrew::EnvConfig.no_install_from_api?
+        !args.include_implicit? && !core_tap.installed? && !Homebrew::EnvConfig.no_install_from_api?
       end
 
       sig {

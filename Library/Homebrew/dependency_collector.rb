@@ -116,14 +116,19 @@ class DependencyCollector
   sig { params(related_formula_names: T::Set[String]).returns(T.nilable(Dependency)) }
   def glibc_dep_if_needed(related_formula_names); end
 
-  # Names implicitly added to any formula's deps right now, reusing the same checks
-  # `Formula#add_global_deps_to_spec` uses to inject them onto a real formula.
-  sig { returns(T::Set[String]) }
-  def implicit_dependency_names
-    [
-      gcc_dep_if_needed(Set.new),
-      glibc_dep_if_needed(Set.new),
-    ].compact.to_set(&:name)
+  # Dependencies that `Formula#add_global_deps_to_spec` adds to every formula.
+  sig { params(related_formula_names: T::Set[String]).returns(T::Array[Dependency]) }
+  def global_deps_if_needed(related_formula_names)
+    [gcc_dep_if_needed(related_formula_names), glibc_dep_if_needed(related_formula_names)].compact
+  end
+
+  # Names implicitly added to any formula's deps right now. `downloads` includes the
+  # names that are only added to formulae with downloads that need them.
+  sig { params(downloads: T::Boolean).returns(T::Set[String]) }
+  def implicit_dependency_names(downloads: false)
+    deps = global_deps_if_needed(Set.new)
+    deps += [strategy_deps([]), extension_deps([])].flat_map(&:values).filter_map(&:call) if downloads
+    deps.to_set(&:name)
   end
 
   sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
@@ -209,26 +214,16 @@ class DependencyCollector
     strategy = spec.download_strategy
     return if strategy.nil?
 
+    strategy_dep = strategy_deps(tags).find { |needs_dep, _| strategy <= needs_dep }&.last&.call
     if strategy <= HomebrewCurlDownloadStrategy
-      [curl_dep_if_needed(tags), parse_url_spec(resource_url(spec), tags)]
+      [strategy_dep, parse_url_spec(resource_url(spec), tags)]
     elsif strategy <= NoUnzipCurlDownloadStrategy
       # ensure NoUnzip never adds any dependencies
     elsif strategy <= CurlDownloadStrategy
       parse_url_spec(resource_url(spec), tags)
-    elsif strategy <= GitDownloadStrategy
-      git_dep_if_needed(tags)
-    elsif strategy <= SubversionDownloadStrategy
-      subversion_dep_if_needed(tags)
-    elsif strategy <= MercurialDownloadStrategy
-      Dependency.new("mercurial", [*tags, :implicit])
-    elsif strategy <= FossilDownloadStrategy
-      Dependency.new("fossil", [*tags, :implicit])
-    elsif strategy <= BazaarDownloadStrategy
-      Dependency.new("breezy", [*tags, :implicit])
-    elsif strategy <= CVSDownloadStrategy
-      cvs_dep_if_needed(tags)
     elsif strategy < AbstractDownloadStrategy
       # allow unknown strategies to pass through
+      strategy_dep
     else
       raise TypeError, "#{strategy.inspect} is not an AbstractDownloadStrategy subclass"
     end
@@ -244,16 +239,44 @@ class DependencyCollector
 
   sig { params(url: String, tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
   def parse_url_spec(url, tags)
-    case File.extname(url)
-    when ".xz"          then xz_dep_if_needed(tags)
-    when ".zst"         then zstd_dep_if_needed(tags)
-    when ".zip"         then unzip_dep_if_needed(tags)
-    when ".bz2"         then bzip2_dep_if_needed(tags)
-    when ".lha", ".lzh" then Dependency.new("lha", [*tags, :implicit])
-    when ".lz"          then Dependency.new("lzip", [*tags, :implicit])
-    when ".rar"         then Dependency.new("libarchive", [*tags, :implicit])
-    when ".7z"          then Dependency.new("p7zip", [*tags, :implicit])
-    end
+    extension_deps(tags)[File.extname(url)]&.call
+  end
+
+  # Dependencies to download with each strategy. These are procs as checking whether
+  # one is needed can be slow.
+  sig {
+    params(tags: T::Array[T.any(String, Symbol)])
+      .returns(T::Hash[T.class_of(AbstractDownloadStrategy), T.proc.returns(T.nilable(Dependency))])
+  }
+  def strategy_deps(tags)
+    {
+      HomebrewCurlDownloadStrategy => -> { curl_dep_if_needed(tags) },
+      GitDownloadStrategy          => -> { git_dep_if_needed(tags) },
+      SubversionDownloadStrategy   => -> { subversion_dep_if_needed(tags) },
+      MercurialDownloadStrategy    => -> { Dependency.new("mercurial", [*tags, :implicit]) },
+      FossilDownloadStrategy       => -> { Dependency.new("fossil", [*tags, :implicit]) },
+      BazaarDownloadStrategy       => -> { Dependency.new("breezy", [*tags, :implicit]) },
+      CVSDownloadStrategy          => -> { cvs_dep_if_needed(tags) },
+    }
+  end
+
+  # Dependencies to unpack downloads with each file extension.
+  sig {
+    params(tags: T::Array[T.any(String, Symbol)])
+      .returns(T::Hash[String, T.proc.returns(T.nilable(Dependency))])
+  }
+  def extension_deps(tags)
+    {
+      ".xz"  => -> { xz_dep_if_needed(tags) },
+      ".zst" => -> { zstd_dep_if_needed(tags) },
+      ".zip" => -> { unzip_dep_if_needed(tags) },
+      ".bz2" => -> { bzip2_dep_if_needed(tags) },
+      ".lha" => -> { Dependency.new("lha", [*tags, :implicit]) },
+      ".lzh" => -> { Dependency.new("lha", [*tags, :implicit]) },
+      ".lz"  => -> { Dependency.new("lzip", [*tags, :implicit]) },
+      ".rar" => -> { Dependency.new("libarchive", [*tags, :implicit]) },
+      ".7z"  => -> { Dependency.new("p7zip", [*tags, :implicit]) },
+    }
   end
 end
 
