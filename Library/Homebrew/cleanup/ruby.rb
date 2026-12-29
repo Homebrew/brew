@@ -1,6 +1,8 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "system_command"
+
 module Homebrew
   class Cleanup
     sig { void }
@@ -10,7 +12,7 @@ module Homebrew
 
       portable_rubies_to_remove = []
       Pathname.glob(vendor_dir/"portable-ruby/*.*").select(&:directory?).each do |path|
-        next if !use_system_ruby? && portable_ruby_latest_version == path.basename.to_s
+        next if portable_ruby_latest_version == path.basename.to_s && !use_system_ruby?
 
         portable_rubies_to_remove << path
       end
@@ -45,8 +47,19 @@ module Homebrew
 
     sig { returns(T::Boolean) }
     def use_system_ruby?
-      false
+      return false if Homebrew::EnvConfig.force_vendor_ruby?
+
+      system_ruby_candidates.uniq.any? do |ruby|
+        # A Ruby installed by Homebrew can disappear during an upgrade.
+        next false if child_of?(resolve_symlinks(HOMEBREW_CELLAR), ruby.realpath)
+
+        SystemCommand.quiet_system ruby, "--enable-frozen-string-literal", "--disable=gems,did_you_mean,rubyopt",
+                                   HOMEBREW_LIBRARY_PATH/"utils/ruby_check_version_script.rb", RUBY_VERSION
+      end
     end
+
+    sig { returns(T::Array[Pathname]) }
+    def system_ruby_candidates = []
 
     sig { void }
     def cleanup_bootsnap

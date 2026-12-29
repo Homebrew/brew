@@ -97,6 +97,18 @@ RSpec.describe Homebrew::Attestation do
         .to eq([{ "timestamp" => "2026-09-02T14:33:41Z" }])
     end
 
+    it "reports when local JSON prevents verification without blaming the bottle", :aggregate_failures do
+      stub_const("HOMEBREW_USING_PORTABLE_RUBY", false)
+      stub_const("JSON::VERSION", "2.19.1")
+
+      expect { Utils::Attestation.check_attestation(fake_bottle, quiet: true) }
+        .to raise_error(CannotInstallFormulaError) do |error|
+          expect(error.message).to include("cannot verify the build provenance attestation for gmp",
+                                           "JSON 2.19.1", "`brew vendor-install ruby`")
+          expect(error.message).not_to include("maliciously inserted")
+        end
+    end
+
     test_each_hash({
       "another platform"         => "gmp--6.3.0.arm64_tahoe.bottle.1.tar.gz",
       "an older version"         => "gmp--6.2.1.arm64_linux.bottle.1.tar.gz",
@@ -465,18 +477,27 @@ RSpec.describe Homebrew::Attestation do
         .to raise_error(Homebrew::Attestation::InvalidAttestationError)
     end
 
-    test_each(%w[2.13.0 2.14.0 2.18.0 2.19.0 2.19.1 2.19.2.pre]) do |json_version|
+    it "skips the JSON version check on Portable Ruby" do
+      stub_const("HOMEBREW_USING_PORTABLE_RUBY", true)
+      hide_const("JSON::VERSION")
+
+      expect(verified_digests("publish-commit-bottles", digest, signing_repo)).to include(digest)
+    end
+
+    test_each(%w[2.13.0 2.14.0 2.18.0 2.18.2 2.18.3.pre 2.19.0 2.19.1 2.19.2.pre]) do |json_version|
       it "refuses JSON #{json_version} before parsing untrusted input" do
+        stub_const("HOMEBREW_USING_PORTABLE_RUBY", false)
         stub_const("JSON::VERSION", json_version)
         allow(JSON).to receive(:parse).and_raise("untrusted input reached the parser")
 
         expect { described_class.verify_bundle('{"%%":1,"%%":2}', digest, signing_repo) }
-          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /requires JSON >= 2\.19\.2/)
+          .to raise_error(Homebrew::Attestation::VerificationUnavailableError, /JSON #{Regexp.escape(json_version)}/)
       end
     end
 
-    test_each(%w[2.19.2 2.20.0 3.0.0 3.1.0]) do |json_version|
+    test_each(%w[2.18.3 2.19.2 2.20.0 3.0.0 3.1.0]) do |json_version|
       it "allows verification with JSON #{json_version}" do
+        stub_const("HOMEBREW_USING_PORTABLE_RUBY", false)
         stub_const("JSON::VERSION", json_version)
 
         expect(verified_digests("publish-commit-bottles", digest, signing_repo)).to include(digest)

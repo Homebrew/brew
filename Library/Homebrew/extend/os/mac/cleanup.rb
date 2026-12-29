@@ -4,11 +4,15 @@
 module OS
   module Mac
     module Cleanup
-      sig { returns(T::Boolean) }
-      def use_system_ruby?
-        return false if Homebrew::EnvConfig.force_vendor_ruby?
+      extend T::Helpers
 
-        ::Homebrew::EnvConfig.developer? && ENV["HOMEBREW_USE_RUBY_FROM_PATH"].present?
+      requires_ancestor { ::Homebrew::Cleanup }
+
+      sig { returns(T::Array[::Pathname]) }
+      def system_ruby_candidates
+        return [] if !::Homebrew::EnvConfig.developer? || ENV["HOMEBREW_USE_RUBY_FROM_PATH"].blank?
+
+        [which("ruby", ORIGINAL_PATHS)].compact
       end
     end
   end

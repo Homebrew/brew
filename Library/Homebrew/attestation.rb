@@ -50,6 +50,11 @@ module Homebrew
     # @api private
     class InvalidAttestationError < RuntimeError; end
 
+    # Raised when the local runtime cannot verify attestations.
+    #
+    # @api private
+    class VerificationUnavailableError < RuntimeError; end
+
     # Raised when bottle attestation verification is unsupported for a tap.
     #
     # @api private
@@ -175,7 +180,8 @@ module Homebrew
     #
     # @return [Hash] the verified statement and signing time, shaped like a
     #   `gh attestation verify --format json` result
-    # @raise [InvalidAttestationError] on any verification failures
+    # @raise [InvalidAttestationError] if verification fails
+    # @raise [VerificationUnavailableError] if the local runtime cannot verify attestations
     #
     # @api private
     sig { params(bundle: String, digest: String, signing_repo: String).returns(T::Hash[String, T.untyped]) }
@@ -191,7 +197,7 @@ module Homebrew
       }
     rescue NoMatchingPatternError
       raise InvalidAttestationError.new("attestation verification failed: unsupported bundle form"), cause: nil
-    rescue InvalidAttestationError
+    rescue InvalidAttestationError, VerificationUnavailableError
       raise
     rescue => e
       # Parser and OpenSSL messages can contain signature bytes.
