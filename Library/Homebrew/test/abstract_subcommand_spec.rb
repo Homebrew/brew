@@ -66,6 +66,15 @@ RSpec.describe Homebrew::AbstractSubcommand do
         expect(described_class.subcommands_for(SubcommandTestCmd)).to include(nested_subcommand)
         expect(described_class.subcommands_for(SubcommandTestCmd)).not_to include(other_subcommand)
       end
+
+      it "sorts subcommands by name in descending order, whatever order they were defined in" do
+        command = stub_const("OrderTestCmd", Class.new(Homebrew::AbstractCommand))
+        %w[Second Third First].each do |name|
+          stub_const("OrderTestCmd::#{name}Subcommand", Class.new(Homebrew::AbstractSubcommand))
+        end
+
+        expect(described_class.subcommands_for(command).map(&:subcommand_name)).to eq(%w[third second first])
+      end
     end
 
     context "with a command class containing subcommands" do
