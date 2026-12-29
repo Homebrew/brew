@@ -100,9 +100,7 @@ class Keg
   attr_reader :name
 
   sig { returns(Pathname) }
-  attr_reader :path, :linked_keg_record, :opt_record
-
-  protected :path
+  attr_reader :linked_keg_record, :opt_record
 
   extend Forwardable
 
@@ -205,6 +203,11 @@ class Keg
 
   sig { params(files: T::Array[Pathname]).void }
   def codesign_patched_binaries(files); end
+
+  protected
+
+  sig { returns(Pathname) }
+  attr_reader :path
 end
 
 require_relative "keg/directories"

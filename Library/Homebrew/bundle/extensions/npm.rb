@@ -170,6 +170,8 @@ module Homebrew
           end
         end
 
+        private
+
         sig {
           params(npm: Pathname, command: String, names: T.nilable(T::Array[String]))
             .returns([SystemCommand::Result, T::Hash[String, Object]])
@@ -194,7 +196,6 @@ module Homebrew
 
           [result, json]
         end
-        private :inventory_json
 
         sig { params(npm: Pathname).returns(T::Array[String]) }
         def listed_package_names(npm)
@@ -218,7 +219,6 @@ module Homebrew
 
           dependencies.keys.reject { |name| name == "npm" }
         end
-        private :listed_package_names
 
         sig { params(npm: Pathname, names: T.nilable(T::Array[String])).returns(T::Array[String]) }
         def outdated_package_names(npm, names)
@@ -243,7 +243,6 @@ module Homebrew
             name
           end
         end
-        private :outdated_package_names
       end
     end
   end

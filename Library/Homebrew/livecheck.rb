@@ -144,7 +144,9 @@ class Livecheck
   delegate arch: :@package_or_resource
   delegate os: :@package_or_resource
   delegate version: :@package_or_resource
-  private :arch, :os, :version
+  # `delegate` ignores `private` sections.
+  private :arch, :os, :version # rubocop:disable Style/AccessModifierDeclarations
+
   # Returns a `Hash` of all instance variable values.
   # @return [Hash]
   sig { returns(T::Hash[String, T.untyped]) }

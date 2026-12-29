@@ -103,6 +103,8 @@ module Homebrew
         opoo "Failed to determine dependency impact for #{formula.full_name}: #{e}"
       end
 
+      private
+
       sig { params(formula_name: String).returns(T.nilable(Integer)) }
       def dependency_installed_size(formula_name)
         installed_sizes = @dependency_impact_installed_sizes ||=
@@ -116,7 +118,6 @@ module Homebrew
         end
         installed_sizes[formula_name]
       end
-      private :dependency_installed_size
     end
   end
 end

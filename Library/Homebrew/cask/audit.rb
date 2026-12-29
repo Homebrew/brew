@@ -687,17 +687,6 @@ module Cask
       end
     end
 
-    sig { params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)).returns(Pathname) }
-    def artifact_source(artifact)
-      case artifact
-      when Artifact::Pkg, Artifact::Installer
-        artifact.path
-      else
-        artifact.source
-      end
-    end
-    private :artifact_source
-
     sig {
       params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated), tmpdir: Pathname,
              expected: T::Boolean).returns(T::Boolean)
@@ -776,27 +765,6 @@ module Cask
 
       true
     end
-
-    sig { params(found: Pathname, bundle_extnames: T::Array[String]).returns(T::Boolean) }
-    def signable_bundle?(found, bundle_extnames)
-      return false unless found.directory?
-
-      extension = found.extname.downcase
-      return false unless bundle_extnames.include?(extension)
-      return true if extension != ".bundle"
-      return true if (found/"Contents/Info.plist").file? || (found/"Info.plist").file?
-
-      # Gatekeeper can reject quarantined resource-only bundles, so traverse them as plain folders.
-      found.find.any? do |child|
-        # The outer traversal assesses nested bundles separately.
-        Find.prune if child != found && child.directory? && bundle_extnames.include?(child.extname.downcase)
-        next false unless child.file?
-
-        binary = BinaryPathname.wrap(child)
-        binary.binary_executable? || binary.dylib? || binary.mach_o_bundle?
-      end
-    end
-    private :signable_bundle?
 
     sig { void }
     def audit_artifact_case
@@ -1270,6 +1238,36 @@ module Cask
     end
 
     private
+
+    sig { params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)).returns(Pathname) }
+    def artifact_source(artifact)
+      case artifact
+      when Artifact::Pkg, Artifact::Installer
+        artifact.path
+      else
+        artifact.source
+      end
+    end
+
+    sig { params(found: Pathname, bundle_extnames: T::Array[String]).returns(T::Boolean) }
+    def signable_bundle?(found, bundle_extnames)
+      return false unless found.directory?
+
+      extension = found.extname.downcase
+      return false unless bundle_extnames.include?(extension)
+      return true if extension != ".bundle"
+      return true if (found/"Contents/Info.plist").file? || (found/"Info.plist").file?
+
+      # Gatekeeper can reject quarantined resource-only bundles, so traverse them as plain folders.
+      found.find.any? do |child|
+        # The outer traversal assesses nested bundles separately.
+        Find.prune if child != found && child.directory? && bundle_extnames.include?(child.extname.downcase)
+        next false unless child.file?
+
+        binary = BinaryPathname.wrap(child)
+        binary.binary_executable? || binary.dylib? || binary.mach_o_bundle?
+      end
+    end
 
     sig {
       params(artifact: T.any(Artifact::App, Artifact::Binary), tmpdir: Pathname, url: URL)

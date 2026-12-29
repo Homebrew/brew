@@ -375,6 +375,11 @@ class Requirement
     end
   end
 
+  sig { override.params(cmd: String, path: PATH::Elements).returns(T.nilable(Pathname)) }
+  def which(cmd, path = PATH.new(ORIGINAL_PATHS))
+    super
+  end
+
   private
 
   sig { returns(String) }
@@ -388,10 +393,4 @@ class Requirement
 
     ""
   end
-
-  sig { override.params(cmd: String, path: PATH::Elements).returns(T.nilable(Pathname)) }
-  def which(cmd, path = PATH.new(ORIGINAL_PATHS))
-    super
-  end
-  public :which
 end

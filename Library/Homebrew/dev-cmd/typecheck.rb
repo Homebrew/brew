@@ -179,6 +179,7 @@ module Homebrew
           RuboCop::Cop::IgnoredMethods
           RuboCop::Cop::IgnoredNode
           RuboCop::Cop::IgnoredPattern
+          RuboCop::Cop::Layout::ClassStructure
           RuboCop::Cop::LazyLoader
           RuboCop::Cop::MethodComplexity
           RuboCop::Cop::MethodPreference
@@ -190,6 +191,7 @@ module Homebrew
           RuboCop::Cop::ProjectIndexHelp
           RuboCop::Cop::RangeHelp
           RuboCop::Cop::Registry
+          RuboCop::Cop::Style::AccessModifierDeclarations
           RuboCop::Cop::Util
           RuboCop::DirectiveComment
           RuboCop::Error

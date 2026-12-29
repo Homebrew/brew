@@ -52,6 +52,8 @@ module RuboCop
         ].freeze
 
         # Expose RuboCop's own complexity scoring so inlining is checked against the same limits.
+        # These methods are inherited, so there are no definitions to move into a `public` section.
+        # rubocop:disable Style/AccessModifierDeclarations
         class CyclomaticComplexityScore < Metrics::CyclomaticComplexity
           exclude_from_registry
           public :complexity, :reset_repeated_csend
@@ -70,6 +72,7 @@ module RuboCop
           sig { returns(T::Hash[String, T.anything]) }
           def cop_config = config.for_cop("Metrics/BlockNesting")
         end
+        # rubocop:enable Style/AccessModifierDeclarations
 
         class << self
           # Counting names across the project index is shared by every file checked against it.

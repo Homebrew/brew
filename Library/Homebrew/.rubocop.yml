@@ -58,6 +58,21 @@ InternalAffairs/UselessMessageAssertion:
 Layout/HeredocArgumentClosingParenthesis:
   Enabled: true
 
+# Private methods should come last.
+Layout/ClassStructure:
+  Enabled: true
+  Categories:
+    public_section:
+      - constants
+      - public_class_methods
+      - private_class_methods
+      - initializer
+      - public_methods
+  ExpectedOrder:
+    - public_section
+    - protected_methods
+    - private_methods
+
 # The project index does not model explicit removal or isolated entry points.
 Lint/ConstantReassignment:
   Exclude:
@@ -225,6 +240,10 @@ Sorbet/HasSigil:
 
 Sorbet/SingleLineRbiClassModuleDefinitions:
   Enabled: true
+
+# Use e.g. a `private` section rather than `private :name`.
+Style/AccessModifierDeclarations:
+  AllowModifiersOnSymbols: false
 
 Style/ClassMethodsDefinitions:
   Enabled: true

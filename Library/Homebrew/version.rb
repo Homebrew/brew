@@ -619,51 +619,6 @@ class Version
     compare_version(other)
   end
 
-  sig { params(other: Version).returns(T.nilable(Integer)) }
-  def compare_version(other)
-    if other.null?
-      # Cannot compare `NULL` to `NULL`.
-      return if null?
-
-      return 1
-    end
-    return -1 if null?
-
-    return 0 if version == other.version
-    return 1 if head? && !other.head?
-    return -1 if !head? && other.head?
-    return 0 if head? && other.head?
-
-    ltokens = tokens(for_comparison: true)
-    rtokens = other.tokens(for_comparison: true)
-    max = max(ltokens.length, rtokens.length)
-    l = r = 0
-
-    while l < max || r < max
-      a = ltokens[l] || NULL_TOKEN
-      b = rtokens[r] || NULL_TOKEN
-
-      if a == b
-        l += 1
-        r += 1
-        next
-      elsif a.numeric? && !b.numeric?
-        return 1 if a > NULL_TOKEN
-
-        l += 1
-      elsif !a.numeric? && b.numeric?
-        return -1 if b > NULL_TOKEN
-
-        r += 1
-      else
-        return a <=> b
-      end
-    end
-
-    0
-  end
-  private :compare_version
-
   sig { override.params(other: T.anything).returns(T::Boolean) }
   def ==(other)
     # Makes sure that the same instance of Version::NULL
@@ -843,9 +798,54 @@ class Version
   # Represents the absence of a version.
   #
   # NOTE: Constructor needs to called with an arbitrary non-empty version which is then set to `nil`.
-  NULL = T.let(null_version.freeze, Version)
+  #       `freeze` calls `tokens`, so this has to follow its definition.
+  NULL = T.let(null_version.freeze, Version) # rubocop:disable Layout/ClassStructure
 
   private
+
+  sig { params(other: Version).returns(T.nilable(Integer)) }
+  def compare_version(other)
+    if other.null?
+      # Cannot compare `NULL` to `NULL`.
+      return if null?
+
+      return 1
+    end
+    return -1 if null?
+
+    return 0 if version == other.version
+    return 1 if head? && !other.head?
+    return -1 if !head? && other.head?
+    return 0 if head? && other.head?
+
+    ltokens = tokens(for_comparison: true)
+    rtokens = other.tokens(for_comparison: true)
+    max = max(ltokens.length, rtokens.length)
+    l = r = 0
+
+    while l < max || r < max
+      a = ltokens[l] || NULL_TOKEN
+      b = rtokens[r] || NULL_TOKEN
+
+      if a == b
+        l += 1
+        r += 1
+        next
+      elsif a.numeric? && !b.numeric?
+        return 1 if a > NULL_TOKEN
+
+        l += 1
+      elsif !a.numeric? && b.numeric?
+        return -1 if b > NULL_TOKEN
+
+        r += 1
+      else
+        return a <=> b
+      end
+    end
+
+    0
+  end
 
   sig { params(first: Integer, second: Integer).returns(Integer) }
   def max(first, second)

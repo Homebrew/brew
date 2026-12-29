@@ -22,17 +22,6 @@ class AbstractDownloadStrategy
   sig { returns(Pathname) }
   attr_reader :cache
 
-  sig { returns(T::Hash[Symbol, T.untyped]) }
-  attr_reader :meta
-
-  sig { returns(String) }
-  attr_reader :name
-
-  sig { returns(T.nilable(T.any(String, Version))) }
-  attr_reader :version
-
-  private :meta, :name, :version
-
   # Formula `url` specs reach download strategies as arbitrary options.
   sig {
     params(
@@ -164,6 +153,15 @@ class AbstractDownloadStrategy
   end
 
   private
+
+  sig { returns(T::Hash[Symbol, T.untyped]) }
+  attr_reader :meta
+
+  sig { returns(String) }
+  attr_reader :name
+
+  sig { returns(T.nilable(T.any(String, Version))) }
+  attr_reader :version
 
   sig { params(args: T.anything).void }
   def puts(*args)

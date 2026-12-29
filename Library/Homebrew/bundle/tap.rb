@@ -95,6 +95,8 @@ module Homebrew
           @installed_taps ||= T.let(tap_names, T.nilable(T::Array[String]))
         end
 
+        private
+
         sig { returns(T::Array[::Tap]) }
         def taps
           @taps ||= begin
@@ -102,7 +104,6 @@ module Homebrew
             ::Tap.select(&:installed?).to_a
           end
         end
-        private :taps
       end
 
       sig {

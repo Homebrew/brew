@@ -31,6 +31,8 @@ module Homebrew
         end
       end
 
+      private
+
       sig { returns(T::Hash[String, T::Array[String]]) }
       def trust_store
         trust_path = if Homebrew.running_as_root? &&
@@ -61,7 +63,6 @@ module Homebrew
       rescue Errno::ENOENT, JSON::ParserError
         {}
       end
-      private :trust_store
 
       sig { params(store: T::Hash[String, T::Array[String]]).void }
       def write_trust_store(store)
@@ -109,7 +110,6 @@ module Homebrew
       rescue Errno::ENOENT
         raise InsecureTrustStoreError, "Refusing to write insecure trust store: target directory does not exist."
       end
-      private :write_trust_store
 
       sig { params(path: Pathname, description: String).void }
       def ensure_secure_trust_store_directory!(path, description)
@@ -118,7 +118,6 @@ module Homebrew
         path.chmod(0700) unless existed
         assert_secure_trust_store_path!(path, path.stat, description)
       end
-      private :ensure_secure_trust_store_directory!
 
       sig { params(path: Pathname, stat: File::Stat, description: String).void }
       def assert_secure_trust_store_path!(path, stat, description)
@@ -132,7 +131,6 @@ module Homebrew
         raise InsecureTrustStoreError,
               "Refusing to write insecure trust store: #{description} #{path} is group or world writable."
       end
-      private :assert_secure_trust_store_path!
 
       # Serialises trust store mutations so concurrent processes or threads
       # (e.g. parallel `brew bundle` installs) cannot lose entries in the
@@ -148,7 +146,6 @@ module Homebrew
           yield
         end
       end
-      private :with_trust_store_lock
     end
   end
 end

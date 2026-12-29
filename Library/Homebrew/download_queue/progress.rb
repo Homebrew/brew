@@ -3,6 +3,28 @@
 
 module Homebrew
   class DownloadQueue
+    # Animated spinner for download progress display.
+    class Spinner
+      FRAMES = %w[⠋ ⠙ ⠚ ⠞ ⠖ ⠦ ⠴ ⠲ ⠳ ⠓].freeze
+
+      sig { void }
+      def initialize
+        @start = T.let(Time.now, Time)
+        @i = T.let(0, Integer)
+      end
+
+      sig { returns(String) }
+      def to_s
+        now = Time.now
+        if @start + 0.1 < now
+          @start = now
+          @i = (@i + 1) % FRAMES.count
+        end
+
+        FRAMES.fetch(@i)
+      end
+    end
+
     private
 
     sig { params(state: Symbol).returns(T.nilable(String)) }
@@ -75,39 +97,6 @@ module Homebrew
 
       padded_message = message[0, message_length].to_s.ljust(message_length)
       "#{padded_message}#{progress}"
-    end
-
-    # Animated spinner for download progress display.
-    class Spinner
-      FRAMES = [
-        "⠋",
-        "⠙",
-        "⠚",
-        "⠞",
-        "⠖",
-        "⠦",
-        "⠴",
-        "⠲",
-        "⠳",
-        "⠓",
-      ].freeze
-
-      sig { void }
-      def initialize
-        @start = T.let(Time.now, Time)
-        @i = T.let(0, Integer)
-      end
-
-      sig { returns(String) }
-      def to_s
-        now = Time.now
-        if @start + 0.1 < now
-          @start = now
-          @i = (@i + 1) % FRAMES.count
-        end
-
-        FRAMES.fetch(@i)
-      end
     end
   end
 end

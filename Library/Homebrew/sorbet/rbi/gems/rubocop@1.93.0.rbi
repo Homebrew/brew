@@ -1213,6 +1213,58 @@ RuboCop::Cop::Layout::BlockEndNewline::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Layout::CaseIndentation::MSG = T.let(T.unsafe(nil), String)
 
+class RuboCop::Cop::Layout::ClassStructure < ::RuboCop::Cop::Base
+  include ::RuboCop::Cop::VisibilityHelp
+  include ::RuboCop::Cop::CommentsHelp
+  extend ::RuboCop::Cop::AutoCorrector
+
+  def class_method_visibility_modifier?(param0 = T.unsafe(nil), method_name:); end
+  def on_class(class_node); end
+  def on_sclass(class_node); end
+
+  private
+
+  def autocorrect(corrector, node, collapsing_nodes); end
+  def barrier?(node, sibling); end
+  def begin_pos_with_comment(node); end
+  def blank_between?(first, second); end
+  def blank_line_above?(node); end
+  def buffer; end
+  def categories; end
+  def class_elements(class_node); end
+  def class_method_category(node); end
+  def classify(node); end
+  def collapsing_nodes(nodes); end
+  def directly_followed?(node); end
+  def dynamic_constant?(node); end
+  def end_position_for(node); end
+  def expected_order; end
+  def find_category(name); end
+  def find_send_node_category(node); end
+  def flatten_class_elements(node); end
+  def heredocs(node); end
+  def humanize_node(node); end
+  def ignore?(node, classification); end
+  def insertion_anchor(node); end
+  def marked_as_private_constant?(node, name); end
+  def movable_group(node); end
+  def movable_span(node); end
+  def moved_group(node); end
+  def moved_runs(moved_nodes); end
+  def out_of_order_elements(class_node); end
+  def private_constant?(node); end
+  def separators(moved_nodes); end
+  def start_line_position(node); end
+  def vacated_range(node, range, collapsing_nodes); end
+  def visibility_dependent?(node); end
+  def walk_over_nested_class_definition(class_node); end
+  def whole_line_comment_at_line?(line); end
+
+  class << self
+    def autocorrect_incompatible_with; end
+  end
+end
+
 RuboCop::Cop::Layout::ClassStructure::HUMANIZED_NODE_TYPE = T.let(T.unsafe(nil), Hash)
 
 RuboCop::Cop::Layout::ClassStructure::MSG = T.let(T.unsafe(nil), String)
@@ -2802,6 +2854,57 @@ RuboCop::Cop::SpaceBeforePunctuation::MSG = T.let(T.unsafe(nil), String)
 RuboCop::Cop::SpaceBeforePunctuation::SPACE_INSIDE_PARENS_STYLES = T.let(T.unsafe(nil), Array)
 
 RuboCop::Cop::StatementModifier::SPACE_INSIDE_PARENS_STYLES = T.let(T.unsafe(nil), Array)
+
+class RuboCop::Cop::Style::AccessModifierDeclarations < ::RuboCop::Cop::Base
+  include ::RuboCop::Cop::ConfigurableEnforcedStyle
+  include ::RuboCop::Cop::EndlessMethodBodyHelp
+  include ::RuboCop::Cop::RangeHelp
+  extend ::RuboCop::Cop::AutoCorrector
+
+  def access_modifier_with_alias_method?(param0 = T.unsafe(nil)); end
+  def access_modifier_with_attr?(param0 = T.unsafe(nil)); end
+  def access_modifier_with_symbol?(param0 = T.unsafe(nil)); end
+  def on_send(node); end
+
+  private
+
+  def access_modifier_is_inlined?(node); end
+  def access_modifier_is_not_inlined?(node); end
+  def allow_modifiers_on_alias_method?(node); end
+  def allow_modifiers_on_attrs?(node); end
+  def allow_modifiers_on_symbols?(node); end
+  def allowed?(node); end
+  def autocorrect(corrector, node); end
+  def autocorrect_group_style(corrector, node); end
+  def autocorrect_inline_style(corrector, node); end
+  def body_unsafe_to_inline?(body); end
+  def command_body?(body); end
+  def correctable_group_offense?(node); end
+  def def_source(node, def_nodes); end
+  def do_end_block?(block); end
+  def dynamic_method_list?(node); end
+  def find_argument_less_modifier_node(node); end
+  def find_corresponding_def_nodes(node); end
+  def first_comment_or_node_start(node); end
+  def group_style?; end
+  def inlinable?(def_nodes); end
+  def inline_style?; end
+  def insert_before_end(corrector, ancestor, source); end
+  def insert_inline_modifier(corrector, node, modifier_name); end
+  def message(range); end
+  def offense?(node); end
+  def on_own_lines?(node); end
+  def percent_symbol_array?(node); end
+  def remove_modifier_node_within_begin(corrector, modifier_node, begin_node); end
+  def remove_nodes(corrector, *nodes); end
+  def replace_defs(corrector, node, def_nodes); end
+  def right_siblings_same_inline_method?(node); end
+  def select_grouped_def_nodes(node); end
+
+  class << self
+    def autocorrect_incompatible_with; end
+  end
+end
 
 RuboCop::Cop::Style::AccessModifierDeclarations::GROUP_STYLE_MESSAGE = T.let(T.unsafe(nil), String)
 

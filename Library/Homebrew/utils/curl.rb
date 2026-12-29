@@ -7,13 +7,13 @@ require "open3"
 require "timeout"
 
 require "utils/timer"
-require "utils/curl/responses"
 require "system_command"
 require "utils/curl/args"
 require "utils/curl/checksum"
 require "utils/curl/content"
 require "utils/curl/download"
 require "utils/curl/headers"
+require "utils/curl/responses"
 
 module Utils
   # Helper function for interacting with `curl`.
@@ -83,13 +83,6 @@ module Utils
                      :ETAG_VALUE_REGEX, :HTTP_RESPONSE_BODY_SEPARATOR,
                      :HTTP_STATUS_LINE_REGEX,
                      :HTTPS_REDIRECT_CURL_ARGS, :PROGRESS_BAR_REGEX
-
-    include Responses
-    extend Responses
-
-    private :http_status_ok?, :parse_curl_output, :curl_response_last_location,
-            :curl_response_follow_redirections, :parse_curl_response,
-            :url_protected_by_cloudflare?, :url_protected_by_incapsula?
 
     module_function
 

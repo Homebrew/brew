@@ -146,16 +146,6 @@ module Utils
     module Groups
       include Kernel
 
-      def gemfile
-        File.join(ENV.fetch("HOMEBREW_LIBRARY"), "Homebrew", "Gemfile")
-      end
-      private :gemfile
-
-      def bundler_definition
-        @bundler_definition ||= Bundler::Definition.build(Bundler.default_gemfile, Bundler.default_lockfile, false)
-      end
-      private :bundler_definition
-
       def valid_gem_groups
         require "bundler"
 
@@ -167,12 +157,26 @@ module Utils
         end
       end
 
+      def forget_user_gem_groups!
+        GEM_GROUPS_FILE.truncate(0) if GEM_GROUPS_FILE.exist?
+        @user_gem_groups = []
+      end
+
+      private
+
+      def gemfile
+        File.join(ENV.fetch("HOMEBREW_LIBRARY"), "Homebrew", "Gemfile")
+      end
+
+      def bundler_definition
+        @bundler_definition ||= Bundler::Definition.build(Bundler.default_gemfile, Bundler.default_lockfile, false)
+      end
+
       def find_in_path(executable)
         ENV.fetch("PATH").split(":").find do |path|
           File.executable?(File.join(path, executable))
         end
       end
-      private :find_in_path
 
       def user_gem_groups
         @user_gem_groups ||= if GEM_GROUPS_FILE.exist?
@@ -181,7 +185,6 @@ module Utils
           []
         end
       end
-      private :user_gem_groups
 
       def write_user_gem_groups(groups)
         return if @user_gem_groups == groups && GEM_GROUPS_FILE.exist?
@@ -204,12 +207,6 @@ module Utils
 
         @user_gem_groups = groups
       end
-      private :write_user_gem_groups
-
-      def forget_user_gem_groups!
-        GEM_GROUPS_FILE.truncate(0) if GEM_GROUPS_FILE.exist?
-        @user_gem_groups = []
-      end
 
       def user_vendor_version
         @user_vendor_version ||= if VENDOR_VERSION_FILE.exist?
@@ -218,7 +215,6 @@ module Utils
           0
         end
       end
-      private :user_vendor_version
     end
     extend Groups
 

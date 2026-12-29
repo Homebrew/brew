@@ -70,36 +70,6 @@ module Utils
         numbers.uniq
       end
 
-      sig { params(mode: T.nilable(String), path: String).returns(T::Boolean) }
-      def cask_entry?(mode, path)
-        %w[100644 100755].include?(mode) && path.match?(%r{\ACasks?/(?:[^/]+/)*[^/]+\.rb\z})
-      end
-      private :cask_entry?
-
-      sig { params(timestamp: T.nilable(String)).returns(String) }
-      def timestamp_year(timestamp)
-        Time.at(timestamp.to_i).utc.year.to_s
-      end
-      private :timestamp_year
-
-      sig { params(counts: T::Hash[String, Integer], period: String).returns(Integer) }
-      def period_count(counts, period)
-        return counts.values.sum if period == "current"
-
-        counts.fetch(period, 0)
-      end
-      private :period_count
-
-      sig { params(changes: T::Hash[String, T::Hash[String, Integer]], period: String, metric: String).returns(Integer) }
-      def change_count(changes, period, metric)
-        if period == "current"
-          changes.values.sum { |counts| counts.fetch(metric, 0) }
-        else
-          changes.fetch(period, {}).fetch(metric, 0)
-        end
-      end
-      private :change_count
-
       sig { params(args: String).returns(String) }
       def git(*args)
         Utils.safe_popen_read("git", "-C", @path.to_s, args:).strip
@@ -254,6 +224,32 @@ module Utils
       end
 
       private
+
+      sig { params(mode: T.nilable(String), path: String).returns(T::Boolean) }
+      def cask_entry?(mode, path)
+        %w[100644 100755].include?(mode) && path.match?(%r{\ACasks?/(?:[^/]+/)*[^/]+\.rb\z})
+      end
+
+      sig { params(timestamp: T.nilable(String)).returns(String) }
+      def timestamp_year(timestamp)
+        Time.at(timestamp.to_i).utc.year.to_s
+      end
+
+      sig { params(counts: T::Hash[String, Integer], period: String).returns(Integer) }
+      def period_count(counts, period)
+        return counts.values.sum if period == "current"
+
+        counts.fetch(period, 0)
+      end
+
+      sig { params(changes: T::Hash[String, T::Hash[String, Integer]], period: String, metric: String).returns(Integer) }
+      def change_count(changes, period, metric)
+        if period == "current"
+          changes.values.sum { |counts| counts.fetch(metric, 0) }
+        else
+          changes.fetch(period, {}).fetch(metric, 0)
+        end
+      end
 
       sig { params(revisions: T::Hash[String, T.nilable(String)], year: Integer).void }
       def fill_year_end_revisions(revisions, year)
