@@ -48,7 +48,13 @@ module OS
             return @optimization_flags if @optimization_flags
 
             flags = super.dup
-            flags[:native] = arch_flag(Homebrew::EnvConfig.arch)
+            # Some GCC versions fail or build programs that crash with `-march=native`
+            # on ARM CPUs, so use the same flags as bottles by default.
+            flags[:native] = if arm? && ENV["HOMEBREW_ARCH"].blank?
+              flags.fetch(::Hardware.oldest_cpu)
+            else
+              arch_flag(Homebrew::EnvConfig.arch)
+            end
             @optimization_flags = T.let(flags, T.nilable(T::Hash[Symbol, String]))
             flags
           end

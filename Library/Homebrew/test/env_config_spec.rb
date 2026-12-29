@@ -192,7 +192,7 @@ RSpec.describe Homebrew::EnvConfig do
       ENV["HOMEBREW_ARCH"] = "haswell"
 
       expect { env_config.arch }
-        .to raise_error(MethodDeprecatedError, /HOMEBREW_ARCH.*deprecated.*native/)
+        .to raise_error(MethodDeprecatedError, /HOMEBREW_ARCH.*deprecated.*default/)
     end
 
     it "preserves the default native architecture" do

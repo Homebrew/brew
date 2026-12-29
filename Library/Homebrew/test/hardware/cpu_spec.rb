@@ -25,6 +25,24 @@ RSpec.describe Hardware::CPU do
     end
   end
 
+  describe "::optimization_flags", :needs_linux do
+    test_each_hash({
+      "uses the bottle flags on ARM"   => [true, nil, "-march=armv8-a"],
+      "uses `HOMEBREW_ARCH` on ARM"    => [true, "native", "-march=native"],
+      "uses the native flags on Intel" => [false, nil, "-march=native"],
+    }) do |description, (arm, arch, flag)|
+      it description do
+        ENV["HOMEBREW_ARCH"] = arch
+        allow(Homebrew::EnvConfig).to receive(:odeprecated)
+        allow(Hardware).to receive(:oldest_cpu).and_return(:armv8)
+        cpu_class = Class.new(described_class)
+        allow(cpu_class).to receive(:arm?).and_return(arm)
+
+        expect(cpu_class.optimization_flags.fetch(:native)).to eq(flag)
+      end
+    end
+  end
+
   describe "::family" do
     let(:cpu_families) do
       [

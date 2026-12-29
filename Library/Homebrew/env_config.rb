@@ -71,7 +71,7 @@ module Homebrew
       HOMEBREW_ARCH:                             {
         description: "Linux only: Pass this value to a type name representing the compiler's `-march` option.",
         default:     "native",
-        replacement: "the default native CPU optimisation",
+        replacement: "the default CPU optimisation",
         odeprecated: true,
       },
       HOMEBREW_ARTIFACT_DOMAIN:                  {
