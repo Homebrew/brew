@@ -63,16 +63,10 @@ class CaskDependent
     dsl_reqs = @cask.depends_on
 
     dsl_reqs.arch&.each do |arch|
-      arch = if arch[:bits] == 64
-        if arch[:type] == :intel
-          :x86_64
-        else
-          :"#{arch[:type]}64"
-        end
-      elsif arch[:type] == :intel && arch[:bits] == 32
-        :i386
+      arch = if arch[:type] == :intel
+        :x86_64
       else
-        arch[:type]
+        :"#{arch[:type]}64"
       end
       requirements << ArchRequirement.new([arch])
     end

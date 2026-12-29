@@ -12,17 +12,9 @@ module Homebrew
 
         private
 
-        sig { params(from: T.nilable(String), to: T.nilable(String)).returns(String) }
+        sig { params(from: String, to: String).returns(String) }
         def time_period(from:, to:)
-          if from && to
-            "between #{from} and #{to}"
-          elsif from
-            "after #{from}"
-          elsif to
-            "before #{to}"
-          else
-            "in all time"
-          end
+          "between #{from} and #{to}"
         end
 
         sig {

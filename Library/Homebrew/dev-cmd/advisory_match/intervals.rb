@@ -41,8 +41,6 @@ module Homebrew
             end
           end
           Homebrew::Vulns::Match::Interval.union(intervals)
-        rescue ArgumentError
-          nil
         end
 
         sig { params(ranges: T.untyped).returns(T::Array[T.untyped]) }

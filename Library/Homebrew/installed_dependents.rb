@@ -5,8 +5,6 @@ require "cask_dependent"
 
 # Helper functions for installed dependents.
 module InstalledDependents
-  module_function
-
   # Given an array of kegs, this method will try to find some other kegs
   # or casks that depend on them. If it does, it returns:
   #
@@ -27,7 +25,7 @@ module InstalledDependents
       formulae: T::Array[Formula],
     ).returns(T.nilable([T::Array[Keg], T::Array[String]]))
   }
-  def find_some_installed_dependents(kegs, casks: [], formulae: Formula.installed)
+  def self.find_some_installed_dependents(kegs, casks: [], formulae: Formula.installed)
     keg_names = kegs.select(&:optlinked?).map(&:name)
     keg_formulae = []
     kegs_by_source = kegs.group_by do |keg|
@@ -83,7 +81,7 @@ module InstalledDependents
     params(dependency: Dependency, kegs_by_source: T::Hash[[String, T.nilable(Tap)], T::Array[Keg]])
       .returns(T::Array[Keg])
   }
-  def required_kegs_for(dependency, kegs_by_source)
+  def self.required_kegs_for(dependency, kegs_by_source)
     begin
       formula = dependency.to_installed_formula
     rescue FormulaUnavailableError, Homebrew::UntrustedTapError, TapFormulaAmbiguityError => e
@@ -121,7 +119,7 @@ module InstalledDependents
   #
   # If there are none, it returns nil.
   sig { params(kegs: T::Array[Keg]).returns(T.nilable([T::Array[Keg], T::Array[String]])) }
-  def find_installed_build_dependents(kegs)
+  def self.find_installed_build_dependents(kegs)
     # An older keg can go while another one stays, unless `opt` points to it.
     last_or_linked_kegs = kegs.select do |keg|
       keg.optlinked? || keg.rack.subdirs.all? { |dir| kegs.include?(Keg.new(dir)) }
@@ -147,7 +145,7 @@ module InstalledDependents
   # The names of the runtime dependencies of `formulae` and of the build
   # dependencies in {build_dependents_by_name}.
   sig { params(formulae: T::Array[Formula], installed: T::Array[Formula]).returns(T::Set[String]) }
-  def names_of_dependencies_to_keep(formulae, installed)
+  def self.names_of_dependencies_to_keep(formulae, installed)
     build_dependents_by_name(formulae, installed).keys
                                                  .to_set
                                                  .merge(formulae.flat_map(&:installed_runtime_dependency_names))
@@ -162,7 +160,7 @@ module InstalledDependents
     params(formulae: T::Array[Formula], installed: T::Array[Formula], removed_kegs: T::Array[Keg])
       .returns(T::Hash[String, T::Array[String]])
   }
-  def build_dependents_by_name(formulae, installed, removed_kegs: [])
+  def self.build_dependents_by_name(formulae, installed, removed_kegs: [])
     dependents = T.let({}, T::Hash[String, T::Array[String]])
     names_by_dependency = T.let({}, T::Hash[String, T::Array[String]])
     built_from_source_names = installed.reject { |f| f.any_installed_keg&.tab&.poured_from_bottle }
@@ -198,7 +196,7 @@ module InstalledDependents
   # Filters out the dependencies of everything that stays installed, including
   # earlier removal candidates.
   sig { params(removable: T::Array[Formula], installed: T::Array[Formula]).returns(T::Array[Formula]) }
-  def formulae_safe_to_remove(removable, installed)
+  def self.formulae_safe_to_remove(removable, installed)
     # Each pass keeps at least one more formula or is the last one.
     removable.length.times do
       names_to_keep = names_of_dependencies_to_keep(installed - removable, installed)
@@ -217,7 +215,7 @@ module InstalledDependents
            required_by: T.nilable(T::Array[String]))
       .returns(T::Array[String])
   }
-  def commands_to_drop_dependencies(dependency_names, formulae = Formula.installed, required_by: nil)
+  def self.commands_to_drop_dependencies(dependency_names, formulae = Formula.installed, required_by: nil)
     kept_dependencies = T.let([], T::Array[String])
     droppers = T.let([], T::Array[[Formula, T::Array[String]]])
     full_names = ->(deps) { deps.filter_map { |dep| dependency_names[Utils.name_from_full_name(dep.name)] } }
@@ -266,7 +264,7 @@ module InstalledDependents
   # Remove installed dependencies that a fresh receipt for the same keg would omit.
   # Check explicit uninstall targets even when another formula still requires them.
   sig { params(formulae: T::Array[Formula], dry_run: T::Boolean, removed_names: T::Array[String]).void }
-  def prune_stale_dependencies(formulae, dry_run: false, removed_names: [])
+  def self.prune_stale_dependencies(formulae, dry_run: false, removed_names: [])
     declared_names = formulae.to_h { |f| [f.name, f.deps.map { |dep| Utils.name_from_full_name(dep.name) }] }
     declared_somewhere = Set.new
     receipt_name = ->(dep) { Utils.name_from_full_name(dep["full_name"]) if dep.is_a?(Hash) && dep["full_name"] }
@@ -327,7 +325,7 @@ module InstalledDependents
   end
 
   sig { params(keg: Keg, rack: Pathname, opt_links: T::Array[Pathname]).returns(T::Boolean) }
-  def references_rack?(keg, rack, opt_links)
+  def self.references_rack?(keg, rack, opt_links)
     directories = [HOMEBREW_CELLAR/rack.basename, *opt_links]
     paths_one_per_line = directories.map { |directory| "#{directory}/" }.join("\n")
     keg.find.any? { |file| file.symlink? && file.exist? && file.realpath.to_s.start_with?("#{rack}/") } ||

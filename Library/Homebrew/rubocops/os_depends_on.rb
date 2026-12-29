@@ -211,11 +211,6 @@ module RuboCop
                 range_by_whole_lines(full_stanza_source_range(preceding_stanza), include_final_newline: true),
                 "\n  depends_on :#{os}\n",
               )
-            else
-              corrector.insert_before(
-                range_by_whole_lines(os_stanza.source_range, include_final_newline: false),
-                "  depends_on :#{os}\n\n",
-              )
             end
           end
         end

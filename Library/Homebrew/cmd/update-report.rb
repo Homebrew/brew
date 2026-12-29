@@ -156,6 +156,5 @@ module Homebrew
   end
 end
 
-require "extend/os/cmd/update-report"
 require "cmd/update_report/reporter"
 require "cmd/update_report/reporter_hub"

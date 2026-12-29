@@ -52,31 +52,29 @@ module SPDX
     @latest_tag ||= GitHub::API.open_rest(API_URL)["tag_name"]
   end
 
-  module_function
-
   sig { params(to: Pathname).void }
-  def download_latest_license_data!(to: DATA_PATH)
+  def self.download_latest_license_data!(to: DATA_PATH)
     data_url = "https://raw.githubusercontent.com/spdx/license-list-data/refs/tags/#{SPDX.latest_tag}/json/"
     Utils::Curl.curl_download("#{data_url}licenses.json", to: to/"spdx_licenses.json")
     Utils::Curl.curl_download("#{data_url}exceptions.json", to: to/"spdx_exceptions.json")
   end
 
   sig { params(license: T.any(String, Symbol)).returns(T::Boolean) }
-  def valid_license?(license)
+  def self.valid_license?(license)
     return ALLOWED_LICENSE_SYMBOLS.include? license if license.is_a? Symbol
 
     SPDX.license_index.key?(license.delete_suffix("+").downcase)
   end
 
   sig { params(license: T.any(String, Symbol)).returns(T::Boolean) }
-  def deprecated_license?(license)
+  def self.deprecated_license?(license)
     return false if license.is_a? Symbol
 
     SPDX.license_index.fetch(license.delete_suffix("+").downcase, false)
   end
 
   sig { params(exception: String).returns(T::Boolean) }
-  def valid_license_exception?(exception)
+  def self.valid_license_exception?(exception)
     SPDX.exception_index.key?(exception.downcase)
   end
 
@@ -84,7 +82,7 @@ module SPDX
     params(license_expression: T.nilable(T.any(String, Symbol, T::Hash[T.any(Symbol, String), T.untyped])),
            forbidden_licenses: T::Hash[T.any(Symbol, String), T.untyped]).returns(T::Boolean)
   }
-  def licenses_forbid_installation?(license_expression, forbidden_licenses)
+  def self.licenses_forbid_installation?(license_expression, forbidden_licenses)
     case license_expression
     when String, Symbol
       forbidden_licenses_include? license_expression, forbidden_licenses
@@ -111,7 +109,7 @@ module SPDX
       forbidden_licenses: T::Hash[T.any(Symbol, String), T.untyped],
     ).returns(T::Boolean)
   }
-  def forbidden_licenses_include?(license, forbidden_licenses)
+  def self.forbidden_licenses_include?(license, forbidden_licenses)
     return true if forbidden_licenses.key? license
 
     name, version, = license_version_info license
@@ -130,7 +128,7 @@ module SPDX
   sig {
     params(
       license_expression: T.nilable(
-        T.any(String, Symbol, T::Hash[T.any(Symbol, String), T.untyped], T::Array[String]),
+        T.any(String, Symbol, T::Hash[T.any(Symbol, String), T.untyped], T::Array[LicenseExpression]),
       ),
     ).returns(
       [
@@ -138,7 +136,7 @@ module SPDX
       ],
     )
   }
-  def parse_license_expression(license_expression)
+  def self.parse_license_expression(license_expression)
     licenses = T.let([], T::Array[T.any(String, Symbol)])
     exceptions = T.let([], T::Array[String])
 
@@ -174,7 +172,7 @@ module SPDX
       hash_type:          T.nilable(T.any(String, Symbol)),
     ).returns(T.nilable(String))
   }
-  def license_expression_to_string(license_expression, bracket: false, hash_type: nil)
+  def self.license_expression_to_string(license_expression, bracket: false, hash_type: nil)
     case license_expression
     when String
       license_expression
@@ -223,7 +221,7 @@ module SPDX
   end
 
   sig { params(string: T.nilable(String)).returns(T.nilable(LicenseExpression)) }
-  def string_to_license_expression(string)
+  def self.string_to_license_expression(string)
     return if string.blank?
 
     result = string
@@ -267,7 +265,7 @@ module SPDX
   # a prefix of "A AND B AND ..." still holds, whereas dropping `OR` alternatives
   # would change the licence, so those fall back to `:cannot_represent`.
   sig { params(license: String, limit: Integer).returns(String) }
-  def truncate_license(license, limit: 255)
+  def self.truncate_license(license, limit: 255)
     return license if license.length <= limit
 
     fallback = license_expression_to_string(:cannot_represent) || license
@@ -308,7 +306,7 @@ module SPDX
       ),
     )
   }
-  def license_version_info(license)
+  def self.license_version_info(license)
     return [license] if ALLOWED_LICENSE_SYMBOLS.include? license
 
     match = license.match(/-(?<version>[0-9.]+)(?:-.*?)??(?<or_later>\+|-only|-or-later)?$/)

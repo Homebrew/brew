@@ -96,11 +96,7 @@ class LocalPatch < EmbeddedPatch
 
   sig { params(path: Pathname).returns(T.nilable(Pathname)) }
   def api_source_repository_path(path)
-    source_root = if defined?(Homebrew::API::HOMEBREW_CACHE_API_SOURCE)
-      Homebrew::API::HOMEBREW_CACHE_API_SOURCE
-    else
-      HOMEBREW_CACHE/"api-source"
-    end.expand_path
+    source_root = Homebrew::API::HOMEBREW_CACHE_API_SOURCE.expand_path
     relative_path = path.expand_path.relative_path_from(source_root)
     return if relative_path.to_s.start_with?("../")
 

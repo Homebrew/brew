@@ -46,18 +46,6 @@ module RuboCop
             corrector.replace(@offensive_node, "\"#{reason.chop}\"")
           end
         end
-
-        sig { params(node: RuboCop::AST::Node).void }
-        def autocorrect(node)
-          lambda do |corrector|
-            reason = string_content(node)
-            raise "unexpected empty reason" if reason.empty?
-
-            reason[0] = reason.chr.downcase
-            reason = reason.delete_suffix(".")
-            corrector.replace(node, "\"#{reason}\"")
-          end
-        end
       end
     end
   end

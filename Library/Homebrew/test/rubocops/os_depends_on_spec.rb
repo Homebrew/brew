@@ -466,6 +466,33 @@ RSpec.describe RuboCop::Cop::Homebrew::OSDependsOn, :config do
     RUBY
   end
 
+  it "autocorrects missing bare macOS dependencies after a stanza following an architecture block" do
+    expect_offense(<<~RUBY)
+      cask "basic" do
+        on_intel do
+          version "1.0"
+          app "Basic.app"
+          ^^^^^^^^^^^^^^^ Add `depends_on :macos` for macOS-only casks.
+        end
+
+        name "Basic"
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      cask "basic" do
+        on_intel do
+          version "1.0"
+          app "Basic.app"
+        end
+
+        name "Basic"
+
+        depends_on :macos
+      end
+    RUBY
+  end
+
   it "autocorrects missing bare Linux dependencies for Linux-only cask stanzas" do
     expect_offense(<<~RUBY)
       cask "basic" do

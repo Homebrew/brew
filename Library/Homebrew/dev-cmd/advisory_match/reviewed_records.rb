@@ -54,10 +54,6 @@ module Homebrew
           end
 
           paths = alias_target_paths(id)
-          unless paths.one?
-            skip_reconciliation(id, [:ambiguous_alias_paths])
-            return
-          end
           return unless File.file?(paths.fetch(0))
 
           path = paths.fetch(0)

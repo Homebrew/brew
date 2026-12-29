@@ -72,13 +72,7 @@ module Cask
         raise CaskInvalidError.new(cask, "No default language specified.")
       end
 
-      locales = cask.config
-                    .languages
-                    .filter_map do |language|
-                      Locale.parse(language)
-                    rescue Locale::ParserError
-                      nil
-                    end
+      locales = cask.config.languages.map { |language| Locale.parse(language) }
 
       locales.each do |locale|
         key = T.cast(locale.detect(@language_blocks.keys), T.nilable(T::Array[String]))

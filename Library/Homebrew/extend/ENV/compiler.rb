@@ -116,9 +116,4 @@ module SharedEnvExtension
       end
     end
   end
-
-  sig { void }
-  def check_for_compiler_universal_support
-    raise "Non-Apple GCC can't build universal binaries" if homebrew_cc&.match?(GNU_GCC_REGEXP)
-  end
 end

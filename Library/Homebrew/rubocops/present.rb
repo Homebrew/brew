@@ -50,17 +50,6 @@ module RuboCop
           end
         end
 
-        sig { params(node: RuboCop::AST::OrNode).void }
-        def on_or(node)
-          exists_and_not_empty?(node) do |var1, var2|
-            return if var1 != var2
-
-            add_offense(node) do |corrector|
-              autocorrect(corrector, node)
-            end
-          end
-        end
-
         sig { params(corrector: RuboCop::Cop::Corrector, node: RuboCop::AST::Node).void }
         def autocorrect(corrector, node)
           variable1, _variable2 = exists_and_not_empty?(node)

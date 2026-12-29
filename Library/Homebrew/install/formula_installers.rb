@@ -115,13 +115,5 @@ module Homebrew
         nil
       end
     end
-
-    sig { params(formula: Formula).returns(T::Array[Keg]) }
-    def self.outdated_kegs(formula)
-      [formula, *formula.old_installed_formulae].map(&:linked_keg)
-                                                .select(&:directory?)
-                                                .map { |k| Keg.new(Utils::Path.resolved_path(k)) }
-    end
-    private_class_method :outdated_kegs
   end
 end
