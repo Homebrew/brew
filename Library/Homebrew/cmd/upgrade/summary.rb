@@ -30,11 +30,14 @@ module Homebrew
           dependent_version_changes || formula_version_changes(dependent_formulae, include_sizes:),
         )
         summary.pinned_formulae.concat((context.pinned_formulae + context.dependants.pinned).map do |formula|
-          Upgrade.formula_version_change(formula)
+          unchanged_version(formula)
         end)
 
         formulae = context.formulae_to_install + context.pinned_formulae +
                    context.dependants.upgradeable + context.dependants.pinned
+        summary.pin_blocked_formulae.concat(formulae.filter_map do |formula|
+          unchanged_version(formula) if FormulaInstaller.blocked_by_pinned_dependencies.include?(formula)
+        end)
         summary.deprecated.concat(formulae.filter_map do |formula|
           formula.full_specified_name if formula.deprecated?
         end)
@@ -73,11 +76,21 @@ module Homebrew
             summary.dependent_version_changes.uniq,
           ]
         end
-        { "formula" => summary.pinned_formulae, "cask" => summary.pinned_casks }.each do |type, pinned|
-          next if pinned.empty?
-
-          changes = pinned.uniq
-          sections << ["#{changes.size} Pinned #{Utils.pluralize(type, changes.size)}", changes]
+        pinned = (summary.pinned_formulae + summary.pinned_casks).uniq
+        if pinned.present?
+          pinned_count = pinned.count
+          sections << [
+            "#{pinned_count} Pinned #{Utils.pluralize("package", pinned_count)} not upgraded",
+            pinned,
+          ]
+        end
+        if summary.pin_blocked_formulae.present?
+          blocked_count = summary.pin_blocked_formulae.uniq.count
+          noun = Utils.pluralize("package", blocked_count).capitalize
+          sections << [
+            "#{blocked_count} #{noun} not upgraded because of pinned dependencies",
+            summary.pin_blocked_formulae.uniq,
+          ]
         end
         sections.reject! { |title, changes| @displayed_upgrade_summary_sections[title] == changes }
         aligned_with = summary.dependencies.values.flatten + sections.flat_map(&:last)
@@ -101,6 +114,13 @@ module Homebrew
       end
 
       private
+
+      sig { params(formula: Formula).returns(VersionChange) }
+      def unchanged_version(formula)
+        version_change = Upgrade.formula_version_change(formula)
+        VersionChange.new(name:        version_change.name,
+                          new_version: version_change.old_version || version_change.new_version)
+      end
 
       sig { params(title: String, items: T::Array[String]).void }
       def show_final_upgrade_summary_section(title, items)

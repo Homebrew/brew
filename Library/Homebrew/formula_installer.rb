@@ -234,6 +234,11 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     @fetched ||= T.let(Set.new, T.nilable(T::Set[Formula]))
   end
 
+  sig { returns(T::Set[Formula]) }
+  def self.blocked_by_pinned_dependencies
+    @blocked_by_pinned_dependencies ||= T.let(Set.new, T.nilable(T::Set[Formula]))
+  end
+
   sig { returns(T::Boolean) }
   def build_from_source?
     @build_from_source_formulae.include?(formula.full_name)
@@ -465,6 +470,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     pinned_deps = deps.select { |dep| dep.to_formula.pinned? }
     return if pinned_deps.empty?
 
+    self.class.blocked_by_pinned_dependencies << formula
     raise CannotInstallFormulaError,
           "You must `brew unpin #{pinned_deps.join(" ")}` as installing " \
           "#{formula.full_name} requires the latest version of pinned dependencies."

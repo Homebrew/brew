@@ -332,6 +332,7 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
     FormulaInstaller.attempted.clear
     FormulaInstaller.installed.clear
     FormulaInstaller.fetched.clear
+    FormulaInstaller.blocked_by_pinned_dependencies.clear
     Utils::Curl.clear_path_cache
 
     TEST_DIRECTORIES.each(&:mkpath)

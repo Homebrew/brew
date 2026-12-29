@@ -325,7 +325,7 @@ RSpec.describe Cask::Upgrade, :cask do
         end
       end
 
-      let(:pinned_warning) { /Not upgrading 1 pinned package:.*local-caffeine 1\.2\.2 -> 1\.2\.3/m }
+      let(:pinned_warning) { /Not upgrading 1 pinned package:.*local-caffeine 1\.2\.2$/m }
     end
 
     describe "without --greedy" do
@@ -409,7 +409,7 @@ RSpec.describe Cask::Upgrade, :cask do
         summary_pinned = []
         expect_dry_run(exclude: "local-caffeine")
         described_class.upgrade_casks!(dry_run: true, quiet: true, summary_pinned:, args:)
-        expect(summary_pinned).to include(version_change("local-caffeine", "1.2.2", "1.2.3"))
+        expect(summary_pinned).to include(version_change("local-caffeine", "1.2.2"))
       end
 
       it "fails and skips an explicitly named pinned Cask", :aggregate_failures do

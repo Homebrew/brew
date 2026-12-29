@@ -86,8 +86,7 @@ module Cask
     def self.exclude_pinned_casks(outdated_casks, summary_pinned:, quiet:, named:)
       pinned_casks, outdated_casks = outdated_casks.partition(&:pinned?)
       pinned_versions = pinned_casks.map do |cask|
-        VersionChange.new(name: cask.full_name, old_version: cask.installed_version.to_s,
-                          new_version: cask.version.to_s)
+        VersionChange.new(name: cask.full_name, new_version: cask.installed_version.to_s)
       end
       summary_pinned&.concat(pinned_versions)
 

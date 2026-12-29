@@ -2185,6 +2185,9 @@ RSpec.describe FormulaInstaller do
 
       expect { installer.install_dependencies(installer.compute_dependencies(use_cache: false)) }
         .to raise_error(CannotInstallFormulaError, /brew unpin #{runtime_dep_formula.name}/)
+        .and change(described_class, :blocked_by_pinned_dependencies)
+        .from(be_empty)
+        .to(contain_exactly(f))
     end
   end
 
