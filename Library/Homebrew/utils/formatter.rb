@@ -130,9 +130,12 @@ module Formatter
   private_class_method :prefix
 
   # Align version changes into columns: `name  old -> new` or `name  version`, followed by the download size
-  # like `(2.4MB)` in its own column.
-  sig { params(changes: T::Array[VersionChange]).returns(T::Array[String]) }
-  def self.version_changes(changes)
+  # like `(2.4MB)` in its own column. The columns are wide enough for `aligned_with` too, so that lists printed
+  # separately line up.
+  sig { params(changes: T::Array[VersionChange], aligned_with: T::Array[VersionChange]).returns(T::Array[String]) }
+  def self.version_changes(changes, aligned_with: [])
+    changes_count = changes.count
+    changes += aligned_with - changes
     name_width = changes.map { |change| change.name.length }.max || 0
     separator = (changes.one? ? " " : "  ")
     old_width = changes.map { |change| (change.old_version || change.new_version).length }.max || 0
@@ -166,7 +169,7 @@ module Formatter
     changes.each_with_index.map do |change, index|
       size = "(#{change.size})" if change.size
       [change.name.ljust(name_width), versions.fetch(index).ljust(versions_width), size].join(separator).rstrip
-    end
+    end.first(changes_count)
   end
 
   # Layout objects in columns that fit the current terminal width.

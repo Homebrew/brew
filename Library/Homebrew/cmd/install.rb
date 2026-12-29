@@ -356,11 +356,17 @@ module Homebrew
         end
         shared_download_queue&.shutdown
 
+        planned_version_changes = if dry_run
+          dependants.upgradeable.map { |formula| Upgrade.formula_version_change(formula) }
+        else
+          []
+        end
         installed_or_upgraded_formulae = Install.install_formulae(
           formulae_installer,
           dry_run:,
           verbose: args.verbose?,
           cleanup: false,
+          planned_version_changes:,
         )
 
         installed_or_upgraded_formulae |= Upgrade.upgrade_dependents(
@@ -377,7 +383,8 @@ module Homebrew
           quiet:                         args.quiet?,
           verbose:                       args.verbose?,
           cleanup:                       false,
-          prefetched_formula_installers: dependent_formulae_installer
+          prefetched_formula_installers: dependent_formulae_installer,
+          planned_version_changes:
         )
 
         Install.finish_installation(

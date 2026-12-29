@@ -81,16 +81,34 @@ module Homebrew
       "#{count} homebrew/core #{Utils.pluralize("formula", count)} #{build_status} from source"
     end
 
-    sig { params(summary: DependencySummary, formula: T.nilable(Formula)).void }
-    def self.print_dry_run_dependency_summary(summary, formula: nil)
-      { install: summary.fetch(:install), upgrade: summary.fetch(:upgrade) }.each do |verb, group|
+    sig {
+      params(summary: DependencySummary, formula: T.nilable(Formula)).returns(T::Array[VersionChangeSection])
+    }
+    def self.dry_run_dependency_sections(summary, formula: nil)
+      { install: summary.fetch(:install), upgrade: summary.fetch(:upgrade) }.filter_map do |verb, group|
         group = group.uniq
         next if group.empty?
 
         dependency_count = Utils.pluralize("dependency", group.count, include_count: true)
         dependent_suffix = formula ? " for #{formula.name}" : ""
-        ohai "Would #{verb} #{dependency_count}#{dependent_suffix}:"
-        puts Formatter.version_changes(group)
+        ["Would #{verb} #{dependency_count}#{dependent_suffix}:", group]
+      end
+    end
+
+    sig {
+      params(summary: DependencySummary, formula: T.nilable(Formula), aligned_with: T::Array[VersionChange]).void
+    }
+    def self.print_dry_run_dependency_summary(summary, formula: nil, aligned_with: summary.values.flatten)
+      print_version_change_sections(dry_run_dependency_sections(summary, formula:), aligned_with:)
+    end
+
+    # Print titled lists of version changes with columns aligned across the lists.
+    sig { params(sections: T::Array[VersionChangeSection], aligned_with: T::Array[VersionChange]).void }
+    def self.print_version_change_sections(sections, aligned_with:)
+      lines = Formatter.version_changes(sections.flat_map(&:last), aligned_with:)
+      sections.each do |title, version_changes|
+        ohai title
+        puts lines.shift(version_changes.count)
       end
     end
 

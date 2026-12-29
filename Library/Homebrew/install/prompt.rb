@@ -38,7 +38,9 @@ module Homebrew
       return if formulae_installer.empty?
       return if prompt && !formulae_ask_prompt_needed?(formulae_installer, dependants)
 
-      install_formulae(formulae_installer, dry_run: true, dry_run_action: dry_run_action(action))
+      planned_version_changes = dependants.upgradeable.map { |formula| Upgrade.formula_version_change(formula) }
+      install_formulae(formulae_installer, dry_run: true, dry_run_action: dry_run_action(action),
+                       planned_version_changes:)
 
       Upgrade.upgrade_dependents(
         Homebrew::Upgrade::Dependents.new(
@@ -58,6 +60,7 @@ module Homebrew
         debug:,
         quiet:,
         verbose:,
+        planned_version_changes:,
       )
 
       ask_input(action:) if prompt

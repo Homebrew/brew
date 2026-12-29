@@ -50,6 +50,13 @@ RSpec.describe Formatter do
       ])
     end
 
+    it "aligns entries with those of another list" do
+      another_list = [version_change("libgit2", "1.9.7_3", "1.9.8", size: "1MB")]
+
+      expect(described_class.version_changes([version_change("b4", "0.15", "0.16")], aligned_with: another_list))
+        .to eq(["b4       0.15    -> 0.16"])
+    end
+
     it "aligns a large mixed list of package names and versions" do
       upgrades = [
         version_change("sqlite", "3.53.1", "3.53.2", size: "2.4MB"),

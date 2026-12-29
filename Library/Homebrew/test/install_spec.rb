@@ -342,7 +342,7 @@ RSpec.describe Homebrew::Install do
           described_class.install_formulae([installer], dry_run: true)
         end.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
-          testball 0.2 (500B)
+          testball            0.2  (500B)
           ==> Would install 2 dependencies for testball:
           bottled-dependency  1.0
           source-dependency   1.0

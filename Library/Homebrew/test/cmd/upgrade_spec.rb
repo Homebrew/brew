@@ -547,9 +547,9 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         show_upgrade_summaries("installed-dependency", "reinstalled-dependent")
       end.to output(<<~EOS * 2).to_stdout
         ==> 1 Pinned formula
-        pinnedball 1.0 -> 2.0
+        pinnedball   1.0 -> 2.0
         ==> 1 Pinned cask
-        pinned-cask 2.0 -> 3.0
+        pinned-cask  2.0 -> 3.0
         ==> 1 Deprecated or disabled package
         pinnedball (deprecated)
       EOS
@@ -1034,7 +1034,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         bottled-dependency  1.0
         source-dependency   1.0
         ==> Would upgrade 1 outdated package
-        testball 0.1 -> 0.2 (500B)
+        testball            0.1 -> 0.2  (500B)
         ==> 1 homebrew/core formula that would build from source
         source-dependency
       EOS
@@ -1221,7 +1221,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
       ==> Would upgrade 1 requested outdated package
-      z3 4.16.0 -> 5.1.0
+      z3    4.16.0 -> 5.1.0
       ==> Would upgrade 2 dependents
       llvm  22.1.8 -> 22.1.8_2
       rust  1.97.1 -> 1.98.0
@@ -1676,11 +1676,11 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
       ==> Upgraded 1 outdated package
-      testball 0.1 -> 0.2
+      testball     0.1 -> 0.2
       ==> 1 Pinned formula
-      pinnedball 1.0
+      pinnedball   1.0
       ==> 1 Pinned cask
-      pinned-cask 2.0
+      pinned-cask  2.0
       ==> 2 Deprecated or disabled packages
       oldball (deprecated)
       disabledball (disabled)
