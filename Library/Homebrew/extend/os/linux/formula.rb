@@ -36,10 +36,7 @@ module OS
             related_formula_names.merge(aliases)
             related_formula_names.merge(versioned_formulae_names)
           end
-          [
-            dependency_collector.gcc_dep_if_needed(related_formula_names),
-            dependency_collector.glibc_dep_if_needed(related_formula_names),
-          ].compact.freeze
+          dependency_collector.global_deps_if_needed(related_formula_names).freeze
         end
         @global_deps.each { |dep| spec.dependency_collector.add(dep) }
       end

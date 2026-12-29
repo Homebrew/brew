@@ -82,6 +82,7 @@ RSpec.describe Homebrew::Cmd::Uses do
             "baz"       => { "stable_uses_from_macos" => [["homebrew/core/oldbar"]] },
             "head"      => { "head_dependencies" => ["baz"] },
             "unrelated" => { "desc" => "foo", "stable_dependencies" => ["other", { "foo" => ":build" }] },
+            "tested"    => { "stable_dependencies" => [{ "foo" => ":test" }] },
           },
           cask_hashes:     {
             "app"       => { "depends_on_args" => { ":formula" => ["foo", "baz"] } },
@@ -108,6 +109,15 @@ RSpec.describe Homebrew::Cmd::Uses do
         cmd.run
       end
 
+      it "also loads packages that need the used formula to test when included" do
+        cmd = described_class.new(["--recursive", "--formula", "--include-test", "foo"])
+        allow(cmd.args.named).to receive(:to_formulae)
+          .and_return([instance_double(Formula, name: "foo", full_name: "foo")])
+
+        expect(Formula).to receive(:all).with(core_names: %w[bar tested baz head]).and_return([])
+        cmd.run
+      end
+
       it "loads every core formula when a dependent can be an implicit dependency", :aggregate_failures do
         allow(DependencyCollector).to receive(:new)
           .and_return(instance_double(DependencyCollector, implicit_dependency_names: Set["baz"]))
@@ -120,6 +130,15 @@ RSpec.describe Homebrew::Cmd::Uses do
 
     it "loads every core formula when including build dependencies that downloads can need" do
       cmd = described_class.new(["--formula", "--include-build", "lzip"])
+      allow(cmd.args.named).to receive(:to_formulae)
+        .and_return([instance_double(Formula, name: "lzip", full_name: "lzip")])
+
+      expect(Formula).to receive(:all).with(core_names: %w[bar baz foo]).and_return([])
+      cmd.run
+    end
+
+    it "loads every core formula when including test dependencies that downloads can need" do
+      cmd = described_class.new(["--formula", "--include-test", "lzip"])
       allow(cmd.args.named).to receive(:to_formulae)
         .and_return([instance_double(Formula, name: "lzip", full_name: "lzip")])
 
