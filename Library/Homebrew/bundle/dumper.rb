@@ -91,7 +91,12 @@ module Homebrew
 
       sig { params(file: Pathname, content: String).void }
       def self.write_file(file, content)
-        file.open("w") { |io| io.write content }
+        # Replacing a hard link would leave the other names pointing at stale content.
+        if file.to_s != "/dev/stdout" && file.file? && file.writable? && file.stat.nlink == 1
+          file.realpath.atomic_write(content)
+        else
+          file.open("w") { |io| io.write content }
+        end
       end
     end
   end

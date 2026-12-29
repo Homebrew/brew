@@ -104,6 +104,41 @@ RSpec.describe Homebrew::Bundle::Dumper do
     end
   end
 
+  describe ".write_file" do
+    let(:file) { mktmpdir/"Brewfile" }
+
+    it "preserves the original Brewfile if replacement fails", :aggregate_failures do
+      file.write("original")
+      allow(File).to receive(:rename).and_raise(Errno::ENOSPC)
+
+      expect { dumper.write_file(file, "replacement") }.to raise_error(Errno::ENOSPC)
+      expect(file.read).to eq("original")
+    end
+
+    it "updates a symlink target and preserves its permissions", :aggregate_failures do
+      target = file.dirname/"target"
+      target.write("original")
+      target.chmod(0600)
+      file.make_symlink(target.basename)
+
+      dumper.write_file(file, "replacement")
+
+      expect(file).to be_a_symlink
+      expect(target.read).to eq("replacement")
+      expect(target.stat.mode & 0777).to eq(0600)
+    end
+
+    it "updates all hard links to the Brewfile" do
+      file.write("original")
+      link = file.dirname/"link"
+      File.link(file, link)
+
+      dumper.write_file(file, "replacement")
+
+      expect(link.read).to eq("replacement")
+    end
+  end
+
   it "determines the brewfile correctly" do
     expect(dumper.brewfile_path).to eql(Pathname.new(Dir.pwd).join("Brewfile"))
   end
