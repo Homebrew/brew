@@ -426,6 +426,14 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         expect(events).to eq([{ "introduced" => "1.0" }, { "fixed" => "2.0" }])
       end
     end
+
+    it "replaces an existing record that is not a JSON object" do
+      path = File.join(mktmpdir.to_s, "BREW-x-CVE-1.json")
+      File.write(path, "[]")
+      incoming = { id: "BREW-x-CVE-1" }
+
+      expect(described_class.merge_existing(path, incoming)).to eq incoming
+    end
   end
 
   describe ".record_for" do
@@ -682,6 +690,18 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         )
 
         expect([written, Dir.children(dir)]).to eq [[], []]
+      end
+
+      it "keeps an existing file that is not a JSON object" do
+        path = "#{dir}/BREW-nvi-CVE-2015-2305.json"
+        File.write(path, "[]")
+
+        written = described_class.run(
+          [[nvi, nvi.serialized_patches]], dir,
+          first_fixed: ->(_f, _id) { :history_unavailable }, now: report_time
+        )
+
+        expect([written, File.read(path)]).to eq [[], "[]"]
       end
     end
 

@@ -48,6 +48,24 @@ RSpec.describe Cask::TokenGenerator do
     it "converts middots to hyphens" do
       expect(described_class.generate("Foo·Bar")).to eq "foo-bar"
     end
+
+    it "reads the English name from a strings file that starts with a byte order mark" do
+      app = mktmpdir/"Café.app"
+      strings_file = app/"Contents/Resources/en.lproj/InfoPlist.strings"
+      strings_file.dirname.mkpath
+      strings_file.binwrite(%Q(\uFEFFCFBundleName = "Coffee Shop";\n).encode(Encoding::UTF_16LE))
+
+      expect(described_class.generate(app.to_s)).to eq "coffee-shop"
+    end
+
+    it "ignores a strings file that is not UTF-16 text" do
+      app = mktmpdir/"Café.app"
+      strings_file = app/"Contents/Resources/en.lproj/InfoPlist.strings"
+      strings_file.dirname.mkpath
+      strings_file.binwrite("bplist00\xD1")
+
+      expect(described_class.generate(app.to_s)).to eq "cafe"
+    end
   end
 
   describe "::warnings" do

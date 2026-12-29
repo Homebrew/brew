@@ -70,7 +70,8 @@ module Homebrew
           Scanner.resolved_ids(patches).each do |vuln_id|
             upstream = upstream_cache.fetch(vuln_id) { upstream_cache[vuln_id] = fetch_upstream(vuln_id) }
             path = File.join(dir, "#{record_id(formula, vuln_id)}.json")
-            existing = File.file?(path)
+            # A file that is not a record has no boundary to keep, so it is a new record.
+            existing = File.file?(path) && JSON.parse(File.read(path)).is_a?(Hash)
             # A transient OSV outage would otherwise strip summary/severity/etc.
             # from an existing enriched record; leave it untouched instead.
             next if upstream == :failed && existing
@@ -117,6 +118,8 @@ module Homebrew
         return record unless File.file?(path)
 
         existing = JSON.parse(File.read(path))
+        return record unless existing.is_a?(Hash)
+
         # Records written before `published` was introduced only have
         # `modified`; use it as the migration value so `published` does not
         # jump forward to today on first rewrite.

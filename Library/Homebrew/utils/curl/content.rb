@@ -87,9 +87,7 @@ module Utils
           return "The #{url_type} #{url} is not reachable (HTTP status code #{details[:status_code]})"
         end
 
-        if SharedAudits.github_repo_data(user, repo).nil?
-          "Unable to find homepage"
-        end
+        return "Unable to find homepage" if SharedAudits.github_repo_data(user, repo).nil?
       end
 
       if details[:final_url].present? && insecure_redirect?(url:, resolved_url: details[:final_url])

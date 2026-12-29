@@ -23,7 +23,7 @@ class SystemCommand
     err_r, err_w = IO.pipe
     options[:err] = err_w
 
-    exec_env = env.merge({ "COLUMNS" => Tty.width.to_s })
+    exec_env = env.transform_values { |value| value&.to_s }.merge({ "COLUMNS" => Tty.width.to_s })
     if (inheritance = @sandbox_inheritance)
       options = options.merge(Sandbox::INHERITANCE_FD => inheritance)
     end

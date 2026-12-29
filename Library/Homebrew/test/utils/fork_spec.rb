@@ -47,6 +47,17 @@ RSpec.describe Utils do
       end
     end
 
+    it "preserves a BuildError with a PATH in its environment" do
+      error = BuildError.new(nil, "make", [], { "PATH" => PATH.new("/bin", "/usr/bin") })
+
+      IO.pipe do |reader, writer|
+        described_class.report_forked_child_error(writer, error)
+
+        expect(described_class.rewrite_child_error(JSON.parse(reader.read)))
+          .to have_attributes(class: BuildError, env: { "PATH" => "/bin:/usr/bin" })
+      end
+    end
+
     it "preserves an ErrorDuringExecution with a Pathname command" do
       error = ErrorDuringExecution.new([Pathname("/usr/bin/false"), "arg"], status: 1)
 

@@ -140,6 +140,8 @@ module Homebrew
               nil
             end
           end
+        else
+          sha256 = last_sha256
         end
 
         if version

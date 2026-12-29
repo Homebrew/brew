@@ -60,7 +60,7 @@ module Homebrew
         return {} unless parsed_store.is_a?(Hash)
 
         parsed_store.transform_values { |entries| Array(entries).map { |entry| normalise_name(entry.to_s) } }
-      rescue Errno::ENOENT, JSON::ParserError
+      rescue Errno::ENOENT, Errno::EISDIR, JSON::ParserError
         {}
       end
 

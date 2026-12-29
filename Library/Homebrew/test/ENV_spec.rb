@@ -289,6 +289,17 @@ RSpec.describe "ENV" do
         env.libxml2
       end
     end
+
+    describe "#remove_macosxsdk", :needs_macos do
+      it "removes a deployment target without a minor version" do
+        allow(MacOS).to receive(:sdk_path).and_return(nil)
+        env["CFLAGS"] = "-O2 -mmacosx-version-min=14"
+
+        env.remove_macosxsdk
+
+        expect(env["CFLAGS"]).to eq("-O2")
+      end
+    end
   end
 
   describe Superenv do

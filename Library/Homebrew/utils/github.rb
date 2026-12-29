@@ -56,6 +56,8 @@ module GitHub
     return false if json["message"] == "Not Found"
 
     true
+  rescue API::HTTPNotFoundError
+    false
   end
 
   sig { params(repo: String, title: String, head: String, base: String, body: String).returns(T::Hash[String, T.untyped]) }

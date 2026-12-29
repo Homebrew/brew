@@ -596,6 +596,32 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
         expect { command.run }.to raise_error(FormulaValidationError)
       end
     end
+
+    context "with a version containing backslash sequences" do
+      let!(:formula_path) do
+        write_test_file(CoreTap.instance.new_formula_path("versionball"), <<~RUBY)
+          class Versionball < Formula
+            url "https://brew.sh/v1/versionball_1_0/versionball-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+          end
+        RUBY
+      end
+
+      before do
+        command = described_class.new(["--write-only", "--no-audit", "--version=2\\0.0", "versionball"])
+        clear_formula_caches
+        formula = Formulary.from_contents("versionball", formula_path, formula_path.read)
+        resource_path = write_test_file(mktmpdir/"versionball.tar.gz", "versionball")
+        stub_resource_bump(command, formula, resource_path, forced: true)
+
+        command.run
+      end
+
+      it "substitutes the version into the URL literally" do
+        expect(formula_path.read)
+          .to include("https://brew.sh/v2\\0/versionball_2\\0_0/versionball-2\\0.0.tar.gz".inspect)
+      end
+    end
   end
 
   shared_context "with a patch in the formula being bumped" do
@@ -1008,6 +1034,49 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
 
       it "adds the version as a string literal" do
         expect(formula_path.read).to include("version #{payload.inspect}")
+      end
+    end
+
+    context "with an explicit resource version that the new URL also contains" do
+      let(:resource_path) { mktmpdir/"foo.tar.gz" }
+
+      before do
+        resource_path.write("foo")
+        allow_any_instance_of(Resource).to receive(:fetch).and_return(resource_path)
+        allow(Utils::Tar).to receive(:validate_file).with(resource_path)
+      end
+
+      def updated_formula(resource_stanzas)
+        formula_path = write_test_file(CoreTap.instance.new_formula_path("versionedresourceball"), <<~RUBY)
+          class Versionedresourceball < Formula
+            url "https://brew.sh/versionedresourceball-1.0.tar.gz"
+
+            resource "foo" do
+              #{resource_stanzas}
+            end
+          end
+        RUBY
+        clear_formula_caches
+        formula = Formulary.from_contents("versionedresourceball", formula_path, formula_path.read)
+        resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "1.3.0" } }
+        bump_formula_pr.update_resources!(formula, resource_versions:)
+        formula_path.read
+      end
+
+      it "updates the version of an archive resource" do
+        archive = %Q(url "https://brew.sh/foo-1.2.3.tar.gz"\nversion "1.2.3"\nsha256 "#{"b" * 64}")
+
+        expect(updated_formula(archive)).to include('version "1.3.0"')
+      end
+
+      it "updates the version of a Git resource" do
+        allow(Utils).to receive(:popen_read).and_call_original
+        allow(Utils).to receive(:popen_read)
+          .with("git", "-C", resource_path.to_s, "rev-parse", "-q", "--verify", "HEAD")
+          .and_return("#{"b" * 40}\n")
+        git = %Q(url "https://brew.sh/foo.git", tag: "v1.2.3", revision: "#{"a" * 40}"\nversion "1.2.3")
+
+        expect(updated_formula(git)).to include('version "1.3.0"')
       end
     end
 

@@ -239,6 +239,23 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
       expect { loader.load(config: nil) }.to raise_error(ArgumentError, /'because' argument/)
     end
 
+    it "ignores only macOS versions this brew does not know in internal API data" do
+      struct = Homebrew::API::CaskStruct.new(version: "1.0", url_args: ["https://brew.sh/test.zip"],
+                                             depends_on_args: { macos:   [:future_cat, :another_cat],
+                                                                formula: ["foo"] })
+      loader = described_class.new("test-cask", from_json: struct.serialize, from_internal_json: true)
+
+      expect(loader.load(config: nil).depends_on).to eq({ formula: ["foo"] })
+    end
+
+    it "rejects other invalid macOS dependencies in internal API data" do
+      struct = Homebrew::API::CaskStruct.new(version: "1.0", url_args: ["https://brew.sh/test.zip"],
+                                             depends_on_args: { maximum_macos: [:sonoma, :sequoia] })
+      loader = described_class.new("test-cask", from_json: struct.serialize, from_internal_json: true)
+
+      expect { loader.load(config: nil) }.to raise_error(Cask::CaskInvalidError, /only a single macOS version/)
+    end
+
     it "infers the autobump exclusion from older API data with a latest version" do
       cask = described_class.new("test-cask", from_json: {
         "version" => "latest",

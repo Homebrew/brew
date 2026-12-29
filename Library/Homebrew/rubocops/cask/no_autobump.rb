@@ -30,6 +30,7 @@ module RuboCop
 
             next if reason_found
 
+            offending_node(no_autobump_node)
             problem 'Add a reason for exclusion from autobump: `no_autobump! because: "..."`'
           end
         end

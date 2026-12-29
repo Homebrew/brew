@@ -1001,6 +1001,12 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     end
   end
 
+  describe "#os_version" do
+    it "returns the full macOS version", :needs_macos do
+      expect(described_class.new(cask).os_version).to eq(MacOS.full_version)
+    end
+  end
+
   describe "#artifacts" do
     let(:test_cask) do
       Cask::Cask.new("appdir-trailing-slash") do

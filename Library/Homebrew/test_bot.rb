@@ -133,7 +133,7 @@ module Homebrew
       Homebrew.failed = true unless TestRunner.run!(tap, git: GIT, args:)
     end
 
-    HOMEBREW_TAP_REGEX = %r{^([\w-]+)/homebrew-([\w-]+)$}
+    HOMEBREW_TAP_REGEX = %r{\A([\w-]+)/homebrew-([\w-]+)\z}
 
     sig { params(tap: T.nilable(Tap)).void }
     def trust_test_tap!(tap)

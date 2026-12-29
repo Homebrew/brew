@@ -326,6 +326,15 @@ RSpec.describe Pathname do
       expect([File.read(dst/file.basename), File.read(dst/"#{file.basename}.default")]).to eq(["a", "b"])
     end
 
+    it "renames an installed broken symlink if the file already exists" do
+      (dst/file.basename).write "a"
+      file.make_symlink "missing"
+
+      dst.install file
+
+      expect(dst/"#{file.basename}.default").to be_a_symlink
+    end
+
     it "renames the installed directory" do
       file.write "a"
       dst.install src

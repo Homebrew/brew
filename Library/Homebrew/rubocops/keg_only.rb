@@ -31,9 +31,9 @@ module RuboCop
           @offensive_node = reason
           name = Regexp.new(formula_name, Regexp::IGNORECASE)
           reason = string_content(reason).sub(name, "")
-          first_word = reason.split.fetch(0)
 
           if /\A[A-Z]/.match?(reason) && !reason.start_with?(*allowlist)
+            first_word = reason.split.fetch(0)
             problem "'#{first_word}' from the `keg_only` reason should be '#{first_word.downcase}'." do |corrector|
               reason.sub!(/\A[A-Z]/, &:downcase)
               corrector.replace(@offensive_node, "\"#{reason}\"")

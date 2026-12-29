@@ -156,5 +156,12 @@ RSpec.describe Cask::Artifact::AbstractArtifact, :cask do
 
       expect(arguments).to eq(clone)
     end
+
+    it "names the arguments that are overridden" do
+      arguments = { executable: "something", print_stdout: false }
+
+      expect { described_class.read_script_arguments(arguments, stanza, {}, { print_stdout: true }) }
+        .to output("Error: Some arguments to installer will be ignored -- [:print_stdout] (overridden).\n").to_stderr
+    end
   end
 end

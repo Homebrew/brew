@@ -29,13 +29,9 @@ module Homebrew
         title_name = ambiguous_cask ? "#{name} (cask)" : name
         display_versions(formula_or_cask, title_name, version_info)
         if formula_or_cask.is_a?(Formula) && formula_or_cask.synced_with_other_formulae?
+          # `bump-formula-pr --bump-synced` expects this list to include the formula itself.
           outdated_synced_formulae = synced_with(formula_or_cask, new_version.general)
-          if !args.bump_synced? && outdated_synced_formulae.present?
-            puts <<~EOS
-              Version syncing:          #{title_name} version should be kept in sync with
-                                        #{outdated_synced_formulae.join(", ")}.
-            EOS
-          end
+          display_version_syncing(title_name, outdated_synced_formulae - [formula_or_cask.name])
         end
 
         # Display resource version info for formulae
@@ -112,6 +108,16 @@ module Homebrew
       end
 
       private
+
+      sig { params(title_name: String, formulae: T::Array[String]).void }
+      def display_version_syncing(title_name, formulae)
+        return if args.bump_synced? || formulae.empty?
+
+        puts <<~EOS
+          Version syncing:          #{title_name} version should be kept in sync with
+                                    #{formulae.join(", ")}.
+        EOS
+      end
 
       sig { params(resource_versions: T::Array[ResourceVersionInfo]).void }
       def display_resource_versions(resource_versions)

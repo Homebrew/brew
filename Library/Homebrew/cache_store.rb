@@ -156,16 +156,18 @@ class CacheStoreDatabase
   # corresponding to the `@type` instance variable.
   sig { returns(T::Hash[Key, Value]) }
   def db
-    @db ||= T.let({}, T.nilable(T::Hash[Key, Value]))
-    return @db if !@db.empty? || !created?
+    return @db if @db
 
+    # Only assigned once loaded so that no other reader sees an empty database.
+    db = T.let({}, T::Hash[Key, Value])
     begin
-      result = JSON.parse(cache_path.read)
-      @db = result if result.is_a?(Hash)
+      result = JSON.parse(cache_path.read) if created?
+      db = result if result.is_a?(Hash)
     rescue JSON::ParserError
       # Ignore parse errors
     end
-    @db
+    @db = T.let(db, T.nilable(T::Hash[Key, Value]))
+    db
   end
 
   # The path where the database resides in the `HOMEBREW_CACHE` for the given

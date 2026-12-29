@@ -1,6 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
+require "plist"
 require "services/cli"
 require "services/system"
 require "services/formula_wrapper"
@@ -476,6 +477,38 @@ RSpec.describe Homebrew::Services::Cli do
       expect(services_cli).not_to receive(:service_load)
       services_cli.start([service])
     end
+
+    context "with a target whose service file is only in its keg" do
+      let(:keg_path) { mktmpdir }
+      let(:keg_only_service) do
+        instance_double(
+          Homebrew::Services::FormulaWrapper,
+          name:                 "keg",
+          service_name:         "sh.brew.keg",
+          loaded_service_names: [],
+          pid?:                 false,
+          installed?:           true,
+          service_file:         Pathname("homebrew.mxcl.keg.plist"),
+          source_service_file:  instance_double(Pathname, exist?: false),
+          formula:              instance_double(Formula, opt_prefix: keg_path),
+        )
+      end
+
+      before do
+        FileUtils.touch keg_path/"homebrew.mxcl.keg.plist"
+        allow(Homebrew::Services::System).to receive_messages(root?: false, systemctl?: false)
+        allow(services_cli).to receive_messages(take_root_ownership?: false, service_load: "")
+        allow(Keg).to receive(:for).with(keg_path)
+                                   .and_return(instance_double(Keg, plist_installed?: true, to_s: keg_path.to_s))
+      end
+
+      it "does not install that file for the next target", :aggregate_failures do
+        expect(services_cli).to receive(:install_service_file)
+          .with(keg_only_service, keg_path/"homebrew.mxcl.keg.plist")
+        expect(services_cli).to receive(:install_service_file).with(service, nil)
+        services_cli.start([keg_only_service, service])
+      end
+    end
   end
 
   describe "#stop" do
@@ -912,11 +945,46 @@ RSpec.describe Homebrew::Services::Cli do
         )
       end
 
+      let(:dest) { mktmpdir/"sh.brew.name.plist" }
+      let(:file) { mktmpdir/"org.example.name.plist" }
+
+      before do
+        allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
+        allow(service).to receive_messages(service_name: "sh.brew.name", dest:, destinations: [dest],
+                                           dest_dir: dest.dirname)
+      end
+
       it "checks that the service file exists" do
         expect { services_cli.install_service_file(service, nil) }.to raise_error(
           UsageError,
           "Invalid usage: Formula `name` has not implemented #plist, #service or provided a locatable service file.",
         )
+      end
+
+      it "installs a given service file when the formula provides none" do
+        file.write("keg service")
+
+        services_cli.install_service_file(service, file)
+
+        expect(dest.read).to eq("keg service")
+      end
+
+      it "sets the service user in a given service file", :aggregate_failures do
+        allow(services_cli).to receive(:sudo_service_user).and_return("_serviced")
+        file.write({ "Label" => "org.example.name" }.to_plist)
+
+        expect { services_cli.install_service_file(service, file) }
+          .to output(/Setting username in sh\.brew\.name to: _serviced/).to_stdout
+        expect(Plist.parse_xml(dest.read, marshal: false))
+          .to eq({ "Label" => "org.example.name", "UserName" => "_serviced" })
+      end
+
+      it "rejects a given service file that the service user cannot be set in" do
+        allow(services_cli).to receive(:sudo_service_user).and_return("_serviced")
+        file.write("keg service")
+
+        expect { services_cli.install_service_file(service, file) }
+          .to raise_error(UsageError, /`--sudo-service-user` needs `--file` to be an XML property list\./)
       end
     end
 

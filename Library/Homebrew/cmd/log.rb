@@ -63,7 +63,7 @@ module Homebrew
             name = "Homebrew/brew"
             git_cd = "$(brew --repo)"
           else
-            name, git_cd = cd_dir
+            name = git_cd = cd_dir
           end
 
           if File.exist? "#{repo}/.git/shallow"

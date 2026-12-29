@@ -39,6 +39,15 @@ class ArchRequirement < Requirement
     "The #{@arch} architecture is required for this software."
   end
 
+  sig { override.params(other: BasicObject).returns(T::Boolean) }
+  def ==(other)
+    case other
+    when ArchRequirement then super && arch == other.arch
+    else false
+    end
+  end
+  alias eql? ==
+
   sig { returns(String) }
   def inspect
     "#<#{self.class.name}: arch=#{@arch.to_s.inspect} #{tags.inspect}>"

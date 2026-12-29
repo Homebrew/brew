@@ -832,6 +832,26 @@ RSpec.describe RuboCop::Cop::Cask::OnSystemConditionals, :config do
       expect_no_corrections
     end
 
+    it "reports but does not correct when an architecture dependency is not a symbol" do
+      expect_offense <<~RUBY
+        cask "foo" do
+          version "1.2.3"
+
+          on_macos do
+            sha256 "macos"
+          end
+          on_linux do
+          ^^^^^^^^^^^ Don't nest `sha256` stanzas in `on_macos` and `on_linux` blocks
+            sha256 "linux"
+
+            depends_on arch: "x86_64"
+          end
+        end
+      RUBY
+
+      expect_no_corrections
+    end
+
     it "preserves grouping after removing a non-leading nested checksum" do
       expect_offense <<~RUBY
         cask "foo" do

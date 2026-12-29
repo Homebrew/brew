@@ -42,4 +42,24 @@ RSpec.describe Homebrew::Cmd::Log do
       expect_log("--cask", "local-caffeine", message: "local-caffeine")
     end
   end
+
+  context "with a formula file in a shallow repository outside a tap" do
+    sig { returns(Pathname) }
+    let(:repository) { mktmpdir }
+
+    before do
+      FileUtils.touch repository/"foo.rb"
+      git = ["git", "-C", repository.to_s]
+      system(*git, "init", "--quiet")
+      system(*git, "add", "--all")
+      system(*git, "commit", "--quiet", "--message", "Add foo")
+      (repository/".git/shallow").write Utils.popen_read(*git, "rev-parse", "HEAD")
+    end
+
+    it "suggests unshallowing that repository" do
+      expect { described_class.new(["--oneline", (repository/"foo.rb").to_s]).run }
+        .to output(/git -C "#{Regexp.escape(repository.to_s)}" fetch --unshallow/).to_stderr
+        .and output(/Add foo/).to_stdout_from_any_process
+    end
+  end
 end

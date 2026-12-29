@@ -151,7 +151,8 @@ module Homebrew
       response = GitHub.create_fork(tap_remote_repo, org:)
       # GitHub API responds immediately but fork takes a few seconds to be ready.
       sleep 1 until GitHub.fork_exists?(tap_remote_repo, org:)
-      remote_url = if system("git", "config", "--local", "--get-regexp", "remote..*.url", "git@github.com:.*")
+      remote_url = if SystemCommand.quiet_system("git", "config", "--local", "--get-regexp", "remote..*.url",
+                                                 "git@github.com:.*")
         response.fetch("ssh_url")
       else
         response.fetch("clone_url")

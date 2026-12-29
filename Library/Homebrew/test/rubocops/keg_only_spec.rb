@@ -84,4 +84,14 @@ RSpec.describe RuboCop::Cop::FormulaAudit::KegOnly, :config do
       end
     RUBY
   end
+
+  it "reports no offenses if a `keg_only` reason is only the formula's name" do
+    expect_no_offenses(<<~RUBY, "/homebrew-core/Formula/foo.rb")
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        keg_only "foo"
+      end
+    RUBY
+  end
 end

@@ -106,6 +106,6 @@ class Keg
     keepme = path/KEEPME_FILE
     return [] if !keepme.exist? || !keepme.readable?
 
-    keepme.each_line.select { |ref| File.exist?(ref.strip) }
+    keepme.each_line.map(&:strip).select { |ref| File.exist?(ref) }
   end
 end

@@ -84,7 +84,7 @@ module RuboCop
               elsif value.is_a?(RuboCop::AST::ArrayNode) && value.values.all?(&:sym_type?)
                 value.values.map(&:value)
               else
-                false
+                value.source
               end
             end
           end.flatten

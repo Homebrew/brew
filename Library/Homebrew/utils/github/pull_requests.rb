@@ -58,15 +58,15 @@ module GitHub
     pull_requests = []
     API.paginate_graphql(graphql_query, variables:) do |result|
       data = result["search"]
-      pull_requests.concat(data["nodes"].select { |pr| regex.match?(pr["title"]) })
+      pull_requests.concat(data["nodes"].select { |pr| regex.match?(pr["title"]) }.map do |pr|
+        pr.merge({
+          "html_url" => pr.delete("url"),
+          "state"    => pr.fetch("state").downcase,
+        })
+      end)
       data["pageInfo"]
     end
-    pull_requests.map! do |pr|
-      pr.merge({
-        "html_url" => pr.delete("url"),
-        "state"    => pr.fetch("state").downcase,
-      })
-    end
+    pull_requests
   rescue API::RateLimitExceededError => e
     opoo e.message
     pull_requests || []
@@ -74,7 +74,7 @@ module GitHub
 
   sig {
     params(name: String, tap_remote_repo: String, version: T.nilable(String))
-      .returns(T::Array[T::Hash[String, String]])
+      .returns(T::Array[T::Hash[String, T.any(Integer, String)]])
   }
   def self.fetch_open_pull_requests(name, tap_remote_repo, version: nil)
     return [] if tap_remote_repo.blank?
@@ -85,7 +85,8 @@ module GitHub
     cache_key = "#{tap_remote_repo}_#{cache_epoch.to_i}"
 
     @open_pull_requests ||= T.let({}, T.nilable(T::Hash[String, T.untyped]))
-    @open_pull_requests[cache_key] ||= begin
+    pull_requests = @open_pull_requests[cache_key]
+    if pull_requests.nil?
       query = <<~EOS
         query($owner: String!, $repo: String!, $states: [PullRequestState!], $after: String) {
           repository(owner: $owner, name: $repo) {
@@ -107,20 +108,22 @@ module GitHub
       variables = { owner:, repo:, states: ["OPEN"] }
 
       pull_requests = []
-      API.paginate_graphql(query, variables:) do |result|
-        data = result.dig("repository", "pullRequests")
-        pull_requests.concat(data["nodes"])
-        data["pageInfo"]
+      begin
+        API.paginate_graphql(query, variables:) do |result|
+          data = result.dig("repository", "pullRequests")
+          pull_requests.concat(data["nodes"])
+          data["pageInfo"]
+        end
+        @open_pull_requests[cache_key] = pull_requests
+      rescue API::RateLimitExceededError => e
+        # Use the pages fetched so far but do not cache them so the next lookup retries.
+        opoo e.message
       end
-      pull_requests
     end
 
     regex = pull_request_title_regex(name, version)
-    @open_pull_requests[cache_key].select { |pr| regex.match?(pr["title"]) }
-                                  .map { |pr| pr.merge("html_url" => pr.delete("url")) }
-  rescue API::RateLimitExceededError => e
-    opoo e.message
-    pull_requests || []
+    pull_requests.select { |pr| regex.match?(pr["title"]) }
+                 .map { |pr| pr.except("url").merge("html_url" => pr["url"]) }
   end
 
   # Check for duplicate pull requests that modify the same file.

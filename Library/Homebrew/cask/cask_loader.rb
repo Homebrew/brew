@@ -376,12 +376,12 @@ module Cask
         end
 
         if data.depends_on?
-          args = data.depends_on_args
-          begin
-            dsl.depends_on(**args)
-          rescue MacOSVersion::Error => e
-            odebug "Ignored invalid macOS version dependency in cask '#{token}': #{args.inspect} (#{e.message})"
-            nil
+          data.depends_on_args.each do |key, value|
+            dsl.depends_on(key => value)
+          rescue CaskInvalidError => e
+            raise unless e.cause&.cause.is_a?(MacOSVersion::Error)
+
+            odebug "Ignored invalid macOS version dependency in cask '#{token}': #{value.inspect} (#{e.message})"
           end
         end
 

@@ -106,7 +106,7 @@ module Context
   def with_context(debug: debug?, quiet: quiet?, verbose: verbose?,
                    deferred_environment_expansion: deferred_environment_expansion?,
                    tolerate_formula_load_errors: Context.current.tolerate_formula_load_errors?, &_block)
-    old_context = Context.current
+    old_context = Thread.current[:context]
     Thread.current[:context] = ContextStruct.new(debug:, quiet:, verbose:, deferred_environment_expansion:,
                                                  tolerate_formula_load_errors:)
 

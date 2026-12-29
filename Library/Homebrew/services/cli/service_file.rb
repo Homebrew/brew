@@ -80,27 +80,27 @@ module Homebrew
       def self.install_service_file(service, file)
         raise UsageError, "Formula `#{service.name}` is not installed." unless service.installed?
 
-        unless service.source_service_file.exist?
+        if file.nil? && !service.source_service_file.exist?
           raise UsageError,
                 "Formula `#{service.name}` has not implemented #plist, #service or provided a locatable service file."
         end
 
+        contents = file&.read || service.service_contents
         temp = Tempfile.new(service.service_name)
-        temp << if file.nil?
-          contents = service.service_contents
-
-          if sudo_service_user && System.launchctl?
-            # set the username in the new plist file
-            ohai "Setting username in #{service.service_name} to: #{sudo_service_user}"
-            require "plist"
-            plist_data = Plist.parse_xml(contents, marshal: false)
-            plist_data["UserName"] = sudo_service_user
-            plist_data.to_plist
-          else
-            contents
+        temp << if sudo_service_user && System.launchctl?
+          # set the username in the new plist file
+          ohai "Setting username in #{service.service_name} to: #{sudo_service_user}"
+          require "plist"
+          plist_data = Plist.parse_xml(contents, marshal: false)
+          # Without the username a given service file would run as root.
+          unless plist_data.is_a?(Hash)
+            raise UsageError, "`--sudo-service-user` needs `--file` to be an XML property list."
           end
+
+          plist_data["UserName"] = sudo_service_user
+          plist_data.to_plist
         else
-          file.read
+          contents
         end
         temp.flush
 

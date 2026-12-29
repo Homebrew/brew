@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "bundle_version"
+require "plist"
 
 RSpec.describe Homebrew::BundleVersion do
   describe "#<=>" do
@@ -57,6 +58,29 @@ RSpec.describe Homebrew::BundleVersion do
       it "includes only non-nil values for #{[short_version, version]}" do
         expect(described_class.new(short_version, version).to_h).to eq(expected)
       end
+    end
+  end
+
+  describe "::from_info_plist_content" do
+    it "converts numeric versions to strings" do
+      plist = Plist.parse_xml(<<~XML, marshal: false)
+        <plist version="1.0">
+        <dict>
+          <key>CFBundleShortVersionString</key>
+          <real>1.2</real>
+          <key>CFBundleVersion</key>
+          <integer>3000</integer>
+        </dict>
+        </plist>
+      XML
+
+      expect(described_class.from_info_plist_content(plist)&.to_h).to eq({ short_version: "1.2", version: "3000" })
+    end
+
+    it "ignores versions that are empty collections" do
+      plist = { "CFBundleShortVersionString" => [], "CFBundleVersion" => {} }
+
+      expect(described_class.from_info_plist_content(plist)).to be_nil
     end
   end
 end

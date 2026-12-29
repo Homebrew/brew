@@ -165,6 +165,37 @@ RSpec.describe Homebrew::TestBot::Formulae do
       end
     end
 
+    context "when the formula has not changed since the cached bottle was built" do
+      let(:dry_run) { false }
+      let(:tap) { instance_double(Tap, path: repository, core_tap?: true) }
+      let(:repository) { mktmpdir }
+      let(:foo) do
+        formula("foo", path: write_test_file(repository/"foo.rb", "formula\n")) do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+        end
+      end
+
+      before do
+        system "git", "-C", repository.to_s, "init", "--quiet"
+        system "git", "-C", repository.to_s, "add", "."
+        system "git", "-C", repository.to_s, "commit", "--quiet", "-m", "initial"
+        revision = Utils.safe_popen_read("git", "-C", repository, "rev-parse", "HEAD").chomp
+        bottle_json = JSON.generate("foo" => { "formula" => { "tap_git_revision" => revision } })
+        stub_cached_artifacts(%w[json tar.gz].to_h do |extension|
+          ["foo--1.0.#{Utils::Bottles.tag}.bottle.#{extension}", bottle_json]
+        end)
+        # `brew` would install into this checkout and no remote has the revision of the bottle to fetch.
+        allow(SystemCommand).to receive(:run)
+          .and_return(instance_double(SystemCommand::Result, success?: true, merged_output: ""))
+      end
+
+      it "names the commit that built the bottle without its diff" do
+        expect { run_formulae }
+          .to output(/^Bottle for foo built at \h+ \(initial, \d{4}-\d{2}-\d{2}\)\n(?!\ndiff --git)/).to_stdout
+      end
+    end
+
     context "for the bottle build" do
       before do
         allow(formulae).to receive_messages(bottled?: true, build_bottle?: true, cleanup?: false,
@@ -393,6 +424,20 @@ RSpec.describe Homebrew::TestBot::Formulae do
           Added: `bar`, `baz`, `recommended`.
         EOS
       end
+
+      it "annotates the line of a dependency added in place of a line starting with `--`" do
+        allow(Utils).to receive(:safe_popen_read)
+          .with("git", "-C", repository, "diff", "--no-ext-diff", "--unified=0",
+                "origin/HEAD", "HEAD", "--", test_formula.path.relative_path_from(repository).to_s).and_return <<~DIFF
+                  @@ -7 +7,2 @@
+                  --- a/Makefile
+                  +  depends_on "bar"
+                  +  depends_on "baz"
+                DIFF
+
+        expect { formulae.annotate_added_dependencies(test_formula) }
+          .to output(/\A::warning file=[^,]+,line=7,/).to_stdout
+      end
     end
   end
 
@@ -476,6 +521,18 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
       expect { formulae.annotate_added_dependencies(Formulary.factory("foo")) }
         .to output(/Installed size change: at least \+24MB \(1 unknown size\)\./).to_stdout
+    end
+
+    it "annotates the line of a dependency added after a line without a trailing newline" do
+      formula_path = repository/"Formula/foo.rb"
+      formula_path.write(formula_path.read.chomp)
+      commit_impact_formulae
+      Utils.safe_popen_read(*git, "update-ref", "refs/remotes/origin/HEAD", "HEAD")
+      write_impact_formula("foo", %w[libssh2 openssl@3 openssl@4])
+      commit_impact_formulae
+
+      expect { formulae.annotate_added_dependencies(Formulary.factory("foo")) }
+        .to output(%r{\A::warning file=Formula/foo\.rb,line=5,}).to_stdout
     end
 
     context "with explicitly enabled optional dependencies" do

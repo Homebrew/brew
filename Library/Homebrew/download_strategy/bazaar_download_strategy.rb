@@ -30,8 +30,9 @@ class BazaarDownloadStrategy < VCSDownloadStrategy
   # @api public
   sig { override.returns(Time) }
   def source_modified_time
-    timestamp = silent_command("bzr", args: ["log", "-l", "1", "--timezone=utc", cached_location]).stdout.chomp
-    raise "Could not get any timestamps from bzr!" if timestamp.blank?
+    timestamp = silent_command("bzr", args: ["log", "-l", "1", "--timezone=utc", cached_location])
+                .stdout[/^timestamp: (.+)$/, 1]
+    raise "Could not get any timestamps from bzr!" unless timestamp
 
     Time.parse(timestamp)
   end

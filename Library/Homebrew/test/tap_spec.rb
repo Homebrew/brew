@@ -1522,6 +1522,18 @@ RSpec.describe Tap do
       expect(tap).not_to be_installed
     end
 
+    it "explains which restrictions refuse the tap" do
+      allow(Homebrew::EnvConfig).to receive_messages(allowed_taps: "other/repo", forbidden_taps: "user/repo")
+
+      expect { described_class.fetch("user", "repo").install }
+        .to raise_error(SystemExit)
+        .and output(<<~EOS).to_stderr
+          Error: The installation of the user/homebrew-repo was requested but this tap
+          was not allowed by you in `$HOMEBREW_ALLOWED_TAPS` and
+          was forbidden by you in `$HOMEBREW_FORBIDDEN_TAPS`.
+        EOS
+    end
+
     it "raises an error when the remote doesn't match", :aggregate_failures do
       setup_git_repo
       already_tapped_tap = described_class.fetch("Homebrew", "foo")

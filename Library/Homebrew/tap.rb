@@ -1427,12 +1427,13 @@ class Tap # rubocop:disable Metrics/ClassLength
 
   sig { params(remote: String).returns(T.nilable(String)) }
   def remote_restriction(remote:)
+    owner = Homebrew::EnvConfig.forbidden_owner
     reasons = []
-    reasons << "has not allowed this tap in `$HOMEBREW_ALLOWED_TAPS`" unless allowed_by_env?(remote:)
-    reasons << "has forbidden this tap in `$HOMEBREW_FORBIDDEN_TAPS`" if forbidden_by_env?(remote:)
+    reasons << "was not allowed by #{owner} in `$HOMEBREW_ALLOWED_TAPS`" unless allowed_by_env?(remote:)
+    reasons << "was forbidden by #{owner} in `$HOMEBREW_FORBIDDEN_TAPS`" if forbidden_by_env?(remote:)
     return if reasons.empty?
 
-    message = "#{Homebrew::EnvConfig.forbidden_owner}\n#{reasons.join(" and\n")}."
+    message = "this tap\n#{reasons.join(" and\n")}."
     if (contact = Homebrew::EnvConfig.forbidden_owner_contact.presence)
       message << "\n#{contact}"
     end

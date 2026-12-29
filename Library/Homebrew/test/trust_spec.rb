@@ -648,6 +648,15 @@ RSpec.describe Homebrew::Trust, :trust_store do
     end
   end
 
+  context "with a directory in place of the trust store" do
+    before { trust_file.mkpath }
+
+    it "rejects writes that read the store first" do
+      expect { described_class.trust!(:tap, "thirdparty/foo") }
+        .to raise_error(Homebrew::InsecureTrustStoreError, /trust store is not a regular file/)
+    end
+  end
+
   context "with a symlinked trust store" do
     sig { returns(Pathname) }
     let(:target_dir) { Pathname(TEST_TMPDIR)/"trust-target" }
