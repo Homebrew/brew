@@ -68,8 +68,27 @@ module Homebrew
 
       require "utils/ast"
 
+      changes = prepared_changes(tap, packages, version, alias_prefix, casks:)
+      tap.path.cd do
+        SystemCommand.safe_system "git", "switch", "-c", branch
+        changes.each do |path, contents, aliases|
+          path.atomic_write(contents)
+          source, destination = aliases
+          FileUtils.mv source, destination if source && destination
+          commit_files([path, *aliases], title || "#{path.basename(".rb")} #{version}")
+        end
+      end
+      pr = proposal.slice("title", "body")
+      File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |io| io.puts "branch=#{branch}", "pr=#{pr.to_json}" }
+    end
+
+    sig {
+      params(tap: Tap, packages: T::Hash[String, String], version: String, alias_prefix: String,
+             casks: T::Boolean).returns(T::Array[[Pathname, String, T::Array[Pathname]]])
+    }
+    def self.prepared_changes(tap, packages, version, alias_prefix, casks:)
       destinations = Set.new
-      changes = packages.map do |package_name, contents|
+      packages.map do |package_name, contents|
         path = (casks ? tap.cask_files_by_name : tap.formula_files_by_name).fetch(package_name)
         unless (casks ? Utils::AST::CaskAST : Utils::AST::FormulaAST).valid_bump?(path.read, contents, version:)
           odie "Unexpected changes in the prepared bump for #{package_name}."
@@ -85,18 +104,8 @@ module Homebrew
 
         [path, contents, rename]
       end
-      tap.path.cd do
-        SystemCommand.safe_system "git", "switch", "-c", branch
-        changes.each do |path, contents, aliases|
-          path.atomic_write(contents)
-          source, destination = aliases
-          FileUtils.mv source, destination if source && destination
-          commit_files([path, *aliases], title || "#{path.basename(".rb")} #{version}")
-        end
-      end
-      pr = proposal.slice("title", "body")
-      File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |io| io.puts "branch=#{branch}", "pr=#{pr.to_json}" }
     end
+    private_class_method :prepared_changes
 
     sig {
       params(tap: Tap, requested: T::Array[String], alias_prefix: String, casks: T::Boolean)

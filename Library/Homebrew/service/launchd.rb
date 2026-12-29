@@ -30,16 +30,8 @@ module Homebrew
         base[:EnvironmentVariables] = env_vars
       end
 
-      if keep_alive?
-        if (always = @keep_alive[:always].presence)
-          base[:KeepAlive] = always
-        elsif @keep_alive.key?(:successful_exit)
-          base[:KeepAlive] = { SuccessfulExit: @keep_alive[:successful_exit] }
-        elsif @keep_alive.key?(:crashed)
-          base[:KeepAlive] = { Crashed: @keep_alive[:crashed] }
-        elsif @keep_alive.key?(:path) && @keep_alive[:path].present?
-          base[:KeepAlive] = { PathState: @keep_alive[:path].to_s }
-        end
+      if (keep_alive = launchd_keep_alive)
+        base[:KeepAlive] = keep_alive
       end
 
       unless @sockets.empty?
@@ -67,6 +59,23 @@ module Homebrew
 
       require "plist"
       base.to_plist
+    end
+
+    private
+
+    sig { returns(T.nilable(T.any(T::Boolean, T::Hash[Symbol, Object]))) }
+    def launchd_keep_alive
+      return unless keep_alive?
+
+      if (always = @keep_alive[:always].presence)
+        always
+      elsif @keep_alive.key?(:successful_exit)
+        { SuccessfulExit: @keep_alive[:successful_exit] }
+      elsif @keep_alive.key?(:crashed)
+        { Crashed: @keep_alive[:crashed] }
+      elsif @keep_alive.key?(:path) && @keep_alive[:path].present?
+        { PathState: @keep_alive[:path].to_s }
+      end
     end
   end
 end

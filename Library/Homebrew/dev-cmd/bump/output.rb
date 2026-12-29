@@ -23,18 +23,7 @@ module Homebrew
           title_name
         end
 
-        # Conditionally format output based on type of formula_or_cask
-        current_versions = if multiple_versions[:current] &&
-                              (current_version.linux_arm || current_version.linux_intel)
-          architecture_versions(current_version, notes: version_info)
-        elsif multiple_versions[:current]
-          arm_version = current_version.arm || current_version.general
-          intel_version = current_version.intel || current_version.general
-          "arm:   #{arm_version}#{version_info.version_notes(:arm)}" \
-            "\n                          intel: #{intel_version}#{version_info.version_notes(:intel)}"
-        else
-          "#{current_version.general}#{version_info.version_notes(:general)}"
-        end
+        current_versions = format_current_versions(version_info)
 
         new_versions = if multiple_versions[:new] && (new_version.linux_arm || new_version.linux_intel)
           architecture_versions(new_version, notes: nil)
@@ -65,6 +54,22 @@ module Homebrew
       end
 
       private
+
+      sig { params(version_info: VersionBumpInfo).returns(String) }
+      def format_current_versions(version_info)
+        current_version = version_info.current_version
+        if version_info.multiple_versions[:current] &&
+           (current_version.linux_arm || current_version.linux_intel)
+          architecture_versions(current_version, notes: version_info)
+        elsif version_info.multiple_versions[:current]
+          arm_version = current_version.arm || current_version.general
+          intel_version = current_version.intel || current_version.general
+          "arm:   #{arm_version}#{version_info.version_notes(:arm)}" \
+            "\n                          intel: #{intel_version}#{version_info.version_notes(:intel)}"
+        else
+          "#{current_version.general}#{version_info.version_notes(:general)}"
+        end
+      end
 
       sig { params(versions: BumpVersionParser, notes: T.nilable(VersionBumpInfo)).returns(String) }
       def architecture_versions(versions, notes:)

@@ -40,21 +40,13 @@ module Homebrew
           :stable
         end
         # homebrew/core formulae cannot define options, so defer their inflation until command execution.
-        install_from_api = !Homebrew::EnvConfig.no_install_from_api?
-        api_formula_cache_contents = if install_from_api && named_args.any?
-          %w[formula_names.txt formula_aliases.txt].filter_map do |file|
-            path = Homebrew::API::HOMEBREW_CACHE_API/file
-            path.read if path.file?
-          end
-        else
-          []
-        end
+        api_formula_cache_contents = cached_formula_names unless named_args.empty?
 
         # Only lowercase names, not paths, bottle filenames or URLs
         named_args.filter_map do |arg|
           next if arg.match?(HOMEBREW_CASK_TAP_CASK_REGEX)
 
-          next if install_from_api && api_formula?(arg, api_formula_cache_contents)
+          next if api_formula_cache_contents && api_formula?(arg, api_formula_cache_contents)
 
           if @formula_options_bottles && HOMEBREW_BOTTLES_EXTNAME_REGEX.match?(arg)
             Formulary.from_bottle(arg, spec, flags:)
@@ -73,6 +65,16 @@ module Homebrew
         rescue FormulaUnavailableError, FormulaSpecificationError
           nil
         end.uniq(&:name)
+      end
+
+      sig { returns(T.nilable(T::Array[String])) }
+      def cached_formula_names
+        return if Homebrew::EnvConfig.no_install_from_api?
+
+        %w[formula_names.txt formula_aliases.txt].filter_map do |file|
+          path = Homebrew::API::HOMEBREW_CACHE_API/file
+          path.read if path.file?
+        end
       end
 
       sig { params(arg: String, api_formula_cache_contents: T::Array[String]).returns(T::Boolean) }

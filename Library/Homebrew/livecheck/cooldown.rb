@@ -52,12 +52,9 @@ module Homebrew
         when "Npm"
           npm_releases(url, current: current_str, custom_block: !block.nil?)
         when "Pypi"
-          suffix = original_url.to_s[Strategy::Pypi::URL_MATCH_REGEX, :suffix]
-          return [latest, nil] unless suffix
-          return [latest, nil] if (content = cooldown_content(url, version_info[:content])).blank?
-
-          history, registry_latest = pypi_releases(content, suffix, current: current_str, latest: latest_str,
-                                                   custom_block: !block.nil?, regex:)
+          history, registry_latest = pypi_release_history(original_url, url, version_info[:content],
+                                                          current: current_str, latest: latest_str,
+                                                          custom_block: !block.nil?, regex:)
           block ||= Strategy::Pypi::DEFAULT_BLOCK if regex
           history
         when "RubyGems"
@@ -68,7 +65,7 @@ module Homebrew
         cutoff = DateTime.now - Homebrew::RELEASE_COOLDOWN_DAYS
         # Check the already-matched release before running blocks on older metadata.
         releases.select! { |_, date, _| date && DateTime.parse(date) < cutoff }
-        return [latest, nil] if releases.any? { |raw,| raw == registry_latest }
+        return [latest, nil] if releases.assoc(registry_latest)
 
         versions = releases.flat_map do |raw, _, data|
           next [raw] unless data
@@ -89,6 +86,21 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(original_url: T.nilable(String), url: T.nilable(String), content: T.nilable(String),
+               current: String, latest: String, custom_block: T::Boolean, regex: T.nilable(Regexp))
+          .returns([T.nilable(T::Array[Release]), T.nilable(String)])
+      }
+      def pypi_release_history(original_url, url, content, current:, latest:, custom_block:, regex:)
+        suffix = original_url.to_s[Strategy::Pypi::URL_MATCH_REGEX, :suffix]
+        return [nil, nil] unless suffix
+
+        content = cooldown_content(url, content)
+        return [nil, nil] if content.blank?
+
+        pypi_releases(content, suffix, current:, latest:, custom_block:, regex:)
+      end
 
       sig {
         params(original_url: T.nilable(String), url: T.nilable(String), current_str: String,

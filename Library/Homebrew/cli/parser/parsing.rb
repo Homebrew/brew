@@ -20,21 +20,7 @@ module Homebrew
           else
             formulae(argv, help: ignore_invalid_options || args.help?)
           end
-          option_formulae.each do |f|
-            next if f.options.empty?
-
-            f.options.each do |o|
-              name = o.flag
-              description = "`#{f.name}`: #{o.description}"
-              if name.end_with? "="
-                flag(name, description:)
-              else
-                switch name, description:
-              end
-
-              conflicts "--cask", name
-            end
-          end
+          add_formula_options(option_formulae)
         end
 
         remaining, non_options = parse_remaining(argv, ignore_invalid_options:)
@@ -86,6 +72,23 @@ module Homebrew
       end
 
       private
+
+      T::Sig::WithoutRuntime.sig { params(option_formulae: T::Array[Formula]).void }
+      def add_formula_options(option_formulae)
+        option_formulae.each do |f|
+          f.options.each do |o|
+            name = o.flag
+            description = "`#{f.name}`: #{o.description}"
+            if name.end_with? "="
+              flag(name, description:)
+            else
+              switch name, description:
+            end
+
+            conflicts "--cask", name
+          end
+        end
+      end
 
       T::Sig::WithoutRuntime.sig { params(named_args: T::Array[String]).returns(T::Array[String]) }
       def parse_subcommand(named_args)

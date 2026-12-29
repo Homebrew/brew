@@ -78,17 +78,12 @@ module Cask
 
       return false if upgradable_casks.empty? && !failed
 
-      cask_upgrades = upgradable_casks.map do |(old_cask, new_cask)|
-        VersionChange.new(name: new_cask.full_name, old_version: old_cask.version.to_s,
-                          new_version: new_cask.version.to_s)
-      end
-      summary_upgrades&.concat(cask_upgrades) if dry_run
-      summary_deprecated&.concat(upgradable_casks.filter_map do |(_, new_cask)|
-        new_cask.full_name if new_cask.deprecated?
-      end)
-
+      cask_upgrades = upgrade_summary(upgradable_casks, summary_deprecated)
       show_upgrade_summary(cask_upgrades, dry_run:) if show_upgrade_summary
-      return true if dry_run
+      if dry_run
+        summary_upgrades&.concat(cask_upgrades)
+        return true
+      end
 
       download_queue ||= Homebrew::DownloadQueue.default
 
@@ -123,6 +118,19 @@ module Cask
 
       !failed
     end
+
+    sig {
+      params(upgradable_casks: T::Array[[Cask, Cask]], summary_deprecated: T.nilable(T::Array[String]))
+        .returns(T::Array[VersionChange])
+    }
+    def self.upgrade_summary(upgradable_casks, summary_deprecated)
+      upgradable_casks.map do |old_cask, new_cask|
+        summary_deprecated << new_cask.full_name if summary_deprecated && new_cask.deprecated?
+        VersionChange.new(name: new_cask.full_name, old_version: old_cask.version.to_s,
+                          new_version: new_cask.version.to_s)
+      end
+    end
+    private_class_method :upgrade_summary
 
     sig {
       params(upgradable_casks: T::Array[[Cask, Cask]], prefetched_cask_installers: T::Array[Installer],

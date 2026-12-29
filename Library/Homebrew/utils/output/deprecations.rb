@@ -39,21 +39,7 @@ module Utils
         # - Location of caller of deprecated method (if all else fails).
         backtrace = caller
 
-        # Don't throw deprecations at all for cached, .brew or .metadata files.
-        return if backtrace.any? do |line|
-          next true if line.include?(HOMEBREW_CACHE.to_s)
-          next true if line.include?("/.brew/")
-          next true if line.include?("/.metadata/")
-
-          next false unless line.match?(HOMEBREW_TAP_PATH_REGEX)
-
-          path = Pathname(line.split(":", 2).first)
-          next false unless path.file?
-          next false unless path.readable?
-
-          formula_contents = path.read
-          formula_contents.include?(" deprecate! ") || formula_contents.include?(" disable! ")
-        end
+        return if ignore_deprecation?(backtrace)
 
         tap_message = T.let(nil, T.nilable(String))
 
@@ -100,6 +86,27 @@ module Utils
                     caller:                 send(:caller))
         # This odeprecated should stick around indefinitely.
         odeprecated(method, replacement, disable: true, disable_on:, disable_for_developers:, caller:)
+      end
+
+      private
+
+      sig { params(backtrace: T::Array[String]).returns(T::Boolean) }
+      def ignore_deprecation?(backtrace)
+        # Don't throw deprecations at all for cached, .brew or .metadata files.
+        backtrace.any? do |line|
+          next true if line.include?(HOMEBREW_CACHE.to_s)
+          next true if line.include?("/.brew/")
+          next true if line.include?("/.metadata/")
+
+          next false unless line.match?(HOMEBREW_TAP_PATH_REGEX)
+
+          path = Pathname(line.split(":", 2).fetch(0))
+          next false unless path.file?
+          next false unless path.readable?
+
+          formula_contents = path.read
+          formula_contents.include?(" deprecate! ") || formula_contents.include?(" disable! ")
+        end
       end
     end
   end

@@ -23,14 +23,7 @@ module Utils
 
         children = body_children(node.body)
         calls = scoped_nodes(children)
-        unsupported_calls = calls.reject do |call|
-          case call
-          when SendNode
-            call.receiver.nil? && [:url, :sha256, :directory, :type, :resolves].include?(call.method_name)
-          when BlockNode
-            call.send_node.receiver.nil? && call.arguments.empty? && OnSystem::BLOCK_NAMES.include?(call.method_name)
-          end
-        end
+        unsupported_calls = calls.reject { |call| supported_patch_call?(call) }
 
         if unsupported_calls.empty?
           urls = calls.grep(SendNode).select { |call| call.method_name == :url }.map do |call|
@@ -92,6 +85,21 @@ module Utils
       end
 
       private
+
+      sig { params(call: Node).returns(T::Boolean) }
+      def supported_patch_call?(call)
+        case call
+        when SendNode
+          call.receiver.nil? && [:url, :sha256, :directory, :type, :resolves].include?(call.method_name)
+        when BlockNode
+          return false unless call.send_node.receiver.nil?
+          return false unless call.arguments.empty?
+
+          OnSystem::BLOCK_NAMES.include?(call.method_name)
+        else
+          false
+        end
+      end
 
       sig { params(node: BlockNode).returns(T::Boolean) }
       def supported_patch_scope?(node)

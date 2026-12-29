@@ -63,17 +63,7 @@ module Homebrew
           counts[:reviews_skipped] = 1 if reviews_complete.call
         end
 
-        results.each do |user, user_results|
-          assessments = [false, true].freeze.map do |include_unverified|
-            activity_met(user_results.values.map do |counts|
-              contribution_count(counts.slice(*MAINTAINER_CONTRIBUTION_TYPES)) +
-                (include_unverified ? counts.fetch(:unverified_merges, 0) : 0)
-            end)
-          end
-          next if assessments.uniq.one?
-
-          odie "#{user}: unavailable PRs could change the activity assessment."
-        end
+        verify_activity_assessments(results)
         results
       end
 
@@ -94,6 +84,21 @@ module Homebrew
       end
 
       private
+
+      sig { params(results: T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]).void }
+      def verify_activity_assessments(results)
+        results.each do |user, user_results|
+          assessments = [false, true].freeze.map do |include_unverified|
+            activity_met(user_results.values.map do |counts|
+              contribution_count(counts.slice(*MAINTAINER_CONTRIBUTION_TYPES)) +
+                (include_unverified ? counts.fetch(:unverified_merges, 0) : 0)
+            end)
+          end
+          next if assessments.uniq.one?
+
+          odie "#{user}: unavailable PRs could change the activity assessment."
+        end
+      end
 
       sig {
         params(repository: String, github_user: String, merged_pull_requests: T::Set[String],

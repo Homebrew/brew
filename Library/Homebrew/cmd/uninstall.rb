@@ -68,7 +68,7 @@ module Homebrew
           end
         end
 
-        return if all_kegs.blank? && casks.blank? && unavailable_errors.blank?
+        return if [all_kegs, casks, unavailable_errors].all?(&:empty?)
 
         Cask::Uninstall.check_dependent_casks(*casks, named_args: args.named) unless args.ignore_dependencies?
 
@@ -84,25 +84,11 @@ module Homebrew
         return if dry_run && kegs_to_uninstall.nil?
         return if !dry_run && Homebrew.failed?
 
-        casks_to_uninstall = T.let([], T::Array[Cask::Cask])
-        begin
-          if args.zap?
-            zap_casks(casks, casks_to_uninstall, dry_run:)
-          else
-            casks_to_uninstall = Cask::Uninstall.uninstall_casks(
-              *casks,
-              verbose: args.verbose?,
-              force:   args.force?,
-              dry_run:,
-            )
-          end
-        rescue => e
-          ofail e
-        end
+        casks_to_uninstall = uninstall_casks(casks, dry_run:)
 
         # Pinned packages are skipped without stopping the others or autoremove,
         # which removes nothing once `Homebrew.failed` is set.
-        skipped = (all_kegs - kegs_to_uninstall.to_a) + (casks - casks_to_uninstall.to_a)
+        skipped = (all_kegs - kegs_to_uninstall.to_a) + (casks - casks_to_uninstall)
 
         if dry_run
           if (kegs_to_uninstall.present? || casks_to_uninstall.present?) && !Homebrew::EnvConfig.no_autoremove?
@@ -127,6 +113,26 @@ module Homebrew
       end
 
       private
+
+      sig { params(casks: T::Array[Cask::Cask], dry_run: T::Boolean).returns(T::Array[Cask::Cask]) }
+      def uninstall_casks(casks, dry_run:)
+        casks_to_uninstall = T.let([], T::Array[Cask::Cask])
+        begin
+          if args.zap?
+            zap_casks(casks, casks_to_uninstall, dry_run:)
+          else
+            casks_to_uninstall = Cask::Uninstall.uninstall_casks(
+              *casks,
+              verbose: args.verbose?,
+              force:   args.force?,
+              dry_run:,
+            )
+          end
+        rescue => e
+          ofail e
+        end
+        casks_to_uninstall.to_a
+      end
 
       sig { params(trusted_items_to_remove: T::Array[[Symbol, String]]).void }
       def untrust_packages(trusted_items_to_remove)

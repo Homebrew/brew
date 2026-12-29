@@ -40,52 +40,48 @@ module RuboCop
           message = "Do not use a `depends_on macos:` stanza inside an `on_{system}` block. " \
                     "Add it once to specify the oldest macOS supported by any version in the cask."
           names = T.let(Set.new, T::Set[Symbol])
-          method_nodes = on_system.map(&:method_node)
+          blocks = on_system.map(&:method_node).grep(RuboCop::AST::BlockNode)
 
           # Check if multiple `on_{system}` blocks have different `depends_on macos:` versions.
           # If so, this indicates architecture-specific requirements and is allowed.
           macos_versions = T.let([], T::Array[String])
-          method_nodes.select(&:block_type?).each do |node|
-            node.child_nodes.each do |child|
-              child.each_node(:send) do |send_node|
-                next if send_node.receiver || !send_node.method?(:depends_on)
+          blocks.each do |node|
+            node.each_descendant(:send) do |send_node|
+              next if send_node.receiver || !send_node.method?(:depends_on)
 
-                if (macos_pair = macos_dependency_pair(send_node))
-                  macos_versions << macos_pair.value.source.to_s
-                elsif (argument = send_node.first_argument)&.sym_type? && argument.value == :macos
-                  macos_versions << ":any"
-                end
+              if (macos_pair = macos_dependency_pair(send_node))
+                macos_versions << macos_pair.value.source.to_s
+              elsif (argument = send_node.first_argument)&.sym_type? && argument.value == :macos
+                macos_versions << ":any"
               end
             end
           end
           # Allow if there are multiple different macOS versions specified
-          allow_macos_depends_in_blocks = macos_versions.size > 1 && macos_versions.uniq.size > 1
+          allow_macos_depends_in_blocks = macos_versions.uniq.size > 1
 
-          method_nodes.select(&:block_type?).each do |node|
-            node.child_nodes.each do |child|
-              child.each_node(:send) do |send_node|
-                # Skip (nested) `livecheck` block as its `url` is different
-                # from a download `url`.
-                next if send_node.method?(:livecheck) || inside_livecheck_defined?(send_node)
-                # Skip string interpolations.
-                if send_node.ancestors.drop_while { |a| !a.begin_type? }.any? { |a| a.type?(:dstr, :regexp) }
-                  next
-                end
-                next if RuboCop::Cask::Constants::ON_SYSTEM_METHODS.include?(send_node.method_name)
-
-                macos_pair = macos_dependency_pair(send_node)
-                # `depends_on macos: :any` declares no minimum version to hoist.
-                if macos_pair && macos_pair.value != s(:sym, :any) &&
-                   OnSystemConditionalsHelper::ON_SYSTEM_OPTIONS.map do |m|
-                     :"on_#{m}"
-                   end.include?(T.cast(node, RuboCop::AST::BlockNode).method_name) &&
-                   !T.cast(node, RuboCop::AST::BlockNode).method?(:on_macos) && !allow_macos_depends_in_blocks
-                  # Allow `depends_on macos:` in multiple `on_{system}` blocks for architecture-specific requirements
-                  add_offense(send_node, message:)
-                end
-
-                names.add(send_node.method_name)
+          blocks.each do |node|
+            node.each_descendant(:send) do |send_node|
+              # Skip (nested) `livecheck` block as its `url` is different
+              # from a download `url`.
+              next if send_node.method?(:livecheck) || inside_livecheck_defined?(send_node)
+              # Skip string interpolations.
+              if send_node.ancestors.drop_while { |a| !a.begin_type? }.any? { |a| a.type?(:dstr, :regexp) }
+                next
               end
+              next if RuboCop::Cask::Constants::ON_SYSTEM_METHODS.include?(send_node.method_name)
+
+              macos_pair = macos_dependency_pair(send_node)
+              # `depends_on macos: :any` declares no minimum version to hoist.
+              if macos_pair && macos_pair.value != s(:sym, :any) &&
+                 OnSystemConditionalsHelper::ON_SYSTEM_OPTIONS.map do |m|
+                   :"on_#{m}"
+                 end.include?(node.method_name) &&
+                 !node.method?(:on_macos) && !allow_macos_depends_in_blocks
+                # Allow `depends_on macos:` in multiple `on_{system}` blocks for architecture-specific requirements
+                add_offense(send_node, message:)
+              end
+
+              names.add(send_node.method_name)
             end
           end
           names

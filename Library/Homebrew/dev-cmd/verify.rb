@@ -80,23 +80,7 @@ module Homebrew
         json = args.json?
         disabled_formulae = []
         bottles = if tap
-          raise TapUnavailableError, tap.name unless tap.installed?
-
-          check_api_revision(tap) if tap.core_tap?
-
-          # The JSON API has only this system's bottle of each formula and not the index that the tap pins.
-          Homebrew::API.with_no_api_env do
-            tap.formula_names.flat_map do |name|
-              formula = Formulary.factory(name)
-              # Nothing installs or rebottles a disabled formula: the only bottles that are left out.
-              if formula.disabled?
-                disabled_formulae << name
-                next []
-              end
-
-              formula.bottle_specification.collector.tags.filter_map { |tag| formula.bottle_for_tag(tag) }
-            end
-          end
+          tap_bottles(tap, disabled_formulae)
         else
           requested_bottles
         end
@@ -172,6 +156,27 @@ module Homebrew
       end
 
       private
+
+      sig { params(tap: Tap, disabled_formulae: T::Array[String]).returns(T::Array[::Bottle]) }
+      def tap_bottles(tap, disabled_formulae)
+        raise TapUnavailableError, tap.name unless tap.installed?
+
+        check_api_revision(tap) if tap.core_tap?
+
+        # The JSON API has only this system's bottle of each formula and not the index that the tap pins.
+        Homebrew::API.with_no_api_env do
+          tap.formula_names.flat_map do |name|
+            formula = Formulary.factory(name)
+            # Nothing installs or rebottles a disabled formula: the only bottles that are left out.
+            if formula.disabled?
+              disabled_formulae << name
+              next []
+            end
+
+            formula.bottle_specification.collector.tags.filter_map { |tag| formula.bottle_for_tag(tag) }
+          end
+        end
+      end
 
       sig {
         params(slice: T::Array[::Bottle], download_queue: Homebrew::DownloadQueue)

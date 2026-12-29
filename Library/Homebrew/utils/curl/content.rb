@@ -79,6 +79,14 @@ module Utils
       return unless secure_details
       return unless http_status_ok?(details[:status_code])
 
+      check_https_alternative(url, url_type, details, secure_details, strict:, check_content:)
+    end
+
+    sig {
+      params(url: String, url_type: String, details: T::Hash[Symbol, Object], secure_details: T::Hash[Symbol, Object],
+             strict: T::Boolean, check_content: T::Boolean).returns(T.nilable(String))
+    }
+    def check_https_alternative(url, url_type, details, secure_details, strict:, check_content:)
       metadata_match = [:etag, :content_length].any? do |key|
         details[key] && details[key] == secure_details[key]
       end
@@ -92,8 +100,13 @@ module Utils
 
       return unless check_content
 
-      compare_http_content(details[:file], secure_details[:file], url, url_type, http_with_https_available:, strict:)
+      http_file = details[:file]
+      https_file = secure_details[:file]
+      return if !http_file.is_a?(String) || !https_file.is_a?(String)
+
+      compare_http_content(http_file, https_file, url, url_type, http_with_https_available:, strict:)
     end
+    private_class_method :check_https_alternative
 
     sig { params(url: String, url_type: String, status_code: String).returns(T.nilable(String)) }
     def http_status_error(url, url_type, status_code)

@@ -25,14 +25,7 @@ module Homebrew
             reviewed = terminal_intervals(existing)
             return unless reviewed
 
-            if result.intervals.any? do |interval|
-              reviewed.none? do |old|
-                fixed = interval.fixed
-                old_fixed = old.fixed
-                fixed && old_fixed && PkgVersion.parse(interval.introduced) >= PkgVersion.parse(old.introduced) &&
-                PkgVersion.parse(fixed) <= PkgVersion.parse(old_fixed)
-              end
-            end
+            if expands_ranges?(result.intervals, reviewed)
               skip_reconciliation(id, [:range_expansion])
               return
             end
@@ -99,6 +92,23 @@ module Homebrew
           return if states.length != affected.length
 
           states
+        end
+
+        private
+
+        sig {
+          params(intervals: T::Array[Homebrew::Vulns::Match::Interval],
+                 reviewed:  T::Array[Homebrew::Vulns::Match::Interval]).returns(T::Boolean)
+        }
+        def expands_ranges?(intervals, reviewed)
+          intervals.any? do |interval|
+            reviewed.none? do |old|
+              fixed = interval.fixed
+              old_fixed = old.fixed
+              fixed && old_fixed && PkgVersion.parse(interval.introduced) >= PkgVersion.parse(old.introduced) &&
+                PkgVersion.parse(fixed) <= PkgVersion.parse(old_fixed)
+            end
+          end
         end
       end
     end

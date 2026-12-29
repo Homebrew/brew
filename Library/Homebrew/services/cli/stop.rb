@@ -22,20 +22,7 @@ module Homebrew
       def self.stop_service(service, no_wait: false, max_wait: 0, keep: false)
         loaded = service.loaded?
         if !loaded && !service.pid?
-          remove_service_files(service) unless keep
-          if service.service_file_present?
-            sudo = System.root? ? "" : "sudo "
-            odie <<~EOS
-              Service `#{service.name}` is started as `#{service.owner}`. Try:
-                #{sudo}#{bin} stop #{service.name}
-            EOS
-          elsif System.launchctl? && (stopped_name = service.service_names.find do |name|
-            SystemCommand.quiet_system(System.launchctl, "bootout", "#{System.domain_target}/#{name}")
-          end)
-            ohai "Successfully stopped `#{service.name}` (label: #{stopped_name})"
-          else
-            opoo "Service `#{service.name}` is not started."
-          end
+          stop_unloaded_service(service, keep:)
           return
         end
 
@@ -74,6 +61,25 @@ module Homebrew
           ohai "Successfully stopped `#{service.name}` (label: #{labels.join(", ")})"
         end
       end
+
+      sig { params(service: Services::FormulaWrapper, keep: T::Boolean).void }
+      def self.stop_unloaded_service(service, keep:)
+        remove_service_files(service) unless keep
+        if service.service_file_present?
+          sudo = System.root? ? "" : "sudo "
+          odie <<~EOS
+            Service `#{service.name}` is started as `#{service.owner}`. Try:
+              #{sudo}#{bin} stop #{service.name}
+          EOS
+        elsif System.launchctl? && (stopped_name = service.service_names.find do |name|
+          SystemCommand.quiet_system(System.launchctl, "bootout", "#{System.domain_target}/#{name}")
+        end)
+          ohai "Successfully stopped `#{service.name}` (label: #{stopped_name})"
+        else
+          opoo "Service `#{service.name}` is not started."
+        end
+      end
+      private_class_method :stop_unloaded_service
 
       sig {
         params(service: Services::FormulaWrapper, names: T::Array[String], args: T::Array[String], keep: T::Boolean)

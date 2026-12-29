@@ -42,28 +42,7 @@ module Homebrew
       sig { returns(T::Array[T.any(Formula, Cask::Cask)]) }
       def packages_to_bump
         if args.auto?
-          raise UsageError, "`--formula` or `--cask` must be passed with `--auto`." if !args.formula? && !args.cask?
-
-          tap_arg = args.tap
-          raise UsageError, "`--tap=` must be passed with `--auto`." if tap_arg.blank?
-
-          tap = Tap.fetch(tap_arg)
-          autobump_list = tap.autobump
-          what = args.cask? ? "casks" : "formulae"
-          raise UsageError, "No autobumped #{what} found." if autobump_list.blank?
-
-          # Only run bump on the first formula in each synced group
-          if args.bump_synced? && args.formula?
-            synced_formulae = Set.new(tap.synced_versions_formulae.flat_map { it.drop(1) })
-          end
-
-          autobump_list.filter_map do |name|
-            qualified_name = "#{tap.name}/#{name}"
-            next Cask::CaskLoader.load(qualified_name) if args.cask?
-            next if synced_formulae&.include?(name)
-
-            Formulary.factory(qualified_name)
-          end
+          autobump_packages
         elsif (tap_name = args.tap)
           tap = Tap.fetch(tap_name)
           raise UsageError, "`--tap` requires `--auto` for official taps." if tap.official?
@@ -82,6 +61,32 @@ module Homebrew
           formulae = args.cask? ? [] : Formula.all
           casks = args.formula? ? [] : Cask::Cask.all
           formulae + casks
+        end
+      end
+
+      sig { returns(T::Array[T.any(Formula, Cask::Cask)]) }
+      def autobump_packages
+        raise UsageError, "`--formula` or `--cask` must be passed with `--auto`." if !args.formula? && !args.cask?
+
+        tap_arg = args.tap
+        raise UsageError, "`--tap=` must be passed with `--auto`." if tap_arg.blank?
+
+        tap = Tap.fetch(tap_arg)
+        autobump_list = tap.autobump
+        what = args.cask? ? "casks" : "formulae"
+        raise UsageError, "No autobumped #{what} found." if autobump_list.blank?
+
+        # Only run bump on the first formula in each synced group
+        if args.bump_synced? && args.formula?
+          synced_formulae = Set.new(tap.synced_versions_formulae.flat_map { it.drop(1) })
+        end
+
+        autobump_list.filter_map do |name|
+          qualified_name = "#{tap.name}/#{name}"
+          next Cask::CaskLoader.load(qualified_name) if args.cask?
+          next if synced_formulae&.include?(name)
+
+          Formulary.factory(qualified_name)
         end
       end
 

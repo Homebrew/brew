@@ -32,13 +32,7 @@ module Homebrew
                                            maintainer_since_dates:, from:, to:)
           require "csv"
 
-          exempt_usernames = (args.maintainer_exempt || []).map do |username|
-            MAINTAINER_USER_RENAMES.fetch(username.downcase, username).downcase
-          end.uniq
-          unmatched_exempt = exempt_usernames - results.keys.map(&:downcase)
-          if unmatched_exempt.present?
-            opoo "Exempt usernames not listed in this maintainer report: #{Utils::Text.to_sentence(unmatched_exempt)}."
-          end
+          exempt_usernames = exempt_maintainers(results.keys)
 
           period_end = Date.iso8601(to)
           repository_totals = results.to_h do |user, repositories|
@@ -114,6 +108,18 @@ module Homebrew
             ]
             rows.each { |row| csv << row }
           end
+        end
+
+        sig { params(usernames: T::Array[String]).returns(T::Array[String]) }
+        def exempt_maintainers(usernames)
+          exempt_usernames = (args.maintainer_exempt || []).map do |username|
+            MAINTAINER_USER_RENAMES.fetch(username.downcase, username).downcase
+          end.uniq
+          unmatched_exempt = exempt_usernames - usernames.map(&:downcase)
+          if unmatched_exempt.present?
+            opoo "Exempt usernames not listed in this maintainer report: #{Utils::Text.to_sentence(unmatched_exempt)}."
+          end
+          exempt_usernames
         end
 
         sig { params(totals: T::Hash[String, T::Hash[Symbol, Integer]]).returns(String) }

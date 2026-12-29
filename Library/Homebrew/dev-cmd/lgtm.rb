@@ -48,70 +48,77 @@ module Homebrew
         puts
 
         if tap
-          added_files = Utils.popen_read("git", "diff", "--name-only", "--no-relative", "--diff-filter=A", "main")
-                             .split("\n")
-          changed_formulae = []
-          new_formulae = []
-          changed_casks = []
-          new_casks = []
-          changed_audit_args = ["--strict"]
-          changed_audit_args << "--online" if args.online?
-          new_audit_args = args.online? ? ["--new"] : ["--strict"]
-
-          Utils.popen_read("git", "diff", "--name-only", "--no-relative", "--diff-filter=AMR", "main")
-               .split("\n")
-               .each do |file|
-            next if file.blank?
-
-            tapped_name = "#{tap.name}/#{File.basename(file, ".rb")}"
-
-            if tap.formula_file?(file)
-              (added_files.include?(file) ? new_formulae : changed_formulae) << tapped_name
-            elsif tap.cask_file?(file)
-              (added_files.include?(file) ? new_casks : changed_casks) << tapped_name
-            end
-          end
-
-          if Utils.popen_read("git", "ls-files", "--others", "--exclude-standard", "--full-name")
-                  .split("\n")
-                  .any? { |file| tap.formula_file?(file) || tap.cask_file?(file) }
-            opoo "Untracked formula or cask files are not checked by `brew lgtm`; stage or commit them first."
-          end
-
-          if !args.online? && [*new_formulae, *new_casks].present?
-            opoo "New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks."
-          end
-
-          [
-            [changed_audit_args, "--formula", changed_formulae],
-            [new_audit_args, "--formula", new_formulae],
-            [changed_audit_args, "--cask", changed_casks],
-            [new_audit_args, "--cask", new_casks],
-          ].each do |audit_args, type, names|
-            next if names.empty?
-
-            command = ["audit", *audit_args, "--skip-style", type, *names]
-            ohai "brew #{command.join(" ")}"
-            Utils::BrewCommand.run!(*command)
-            puts
-          end
-
-          formulae_to_test = [*changed_formulae, *new_formulae].select do |formula_name|
-            next true if Formulary.factory(formula_name).latest_version_installed?
-
-            opoo "Skipping `brew test #{formula_name}`; the latest version is not installed."
-            false
-          end
-          return if formulae_to_test.empty?
-
-          ohai "brew test #{formulae_to_test.join(" ")}"
-          Utils::BrewCommand.run! "test", *formulae_to_test
+          check_tap(tap)
         else
           audit_or_tests_args = ["--changed"]
           audit_or_tests_args << "--online" if args.online?
           ohai "brew tests #{audit_or_tests_args.join(" ")}"
           Utils::BrewCommand.run! "tests", *audit_or_tests_args
         end
+      end
+
+      private
+
+      sig { params(tap: Tap).void }
+      def check_tap(tap)
+        added_files = Utils.popen_read("git", "diff", "--name-only", "--no-relative", "--diff-filter=A", "main")
+                           .split("\n")
+        changed_formulae = []
+        new_formulae = []
+        changed_casks = []
+        new_casks = []
+        changed_audit_args = ["--strict"]
+        changed_audit_args << "--online" if args.online?
+        new_audit_args = args.online? ? ["--new"] : ["--strict"]
+
+        Utils.popen_read("git", "diff", "--name-only", "--no-relative", "--diff-filter=AMR", "main")
+             .split("\n")
+             .each do |file|
+          next if file.blank?
+
+          tapped_name = "#{tap.name}/#{File.basename(file, ".rb")}"
+
+          if tap.formula_file?(file)
+            (added_files.include?(file) ? new_formulae : changed_formulae) << tapped_name
+          elsif tap.cask_file?(file)
+            (added_files.include?(file) ? new_casks : changed_casks) << tapped_name
+          end
+        end
+
+        if Utils.popen_read("git", "ls-files", "--others", "--exclude-standard", "--full-name")
+                .split("\n")
+                .any? { |file| tap.formula_file?(file) || tap.cask_file?(file) }
+          opoo "Untracked formula or cask files are not checked by `brew lgtm`; stage or commit them first."
+        end
+
+        if !args.online? && [*new_formulae, *new_casks].present?
+          opoo "New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks."
+        end
+
+        [
+          [changed_audit_args, "--formula", changed_formulae],
+          [new_audit_args, "--formula", new_formulae],
+          [changed_audit_args, "--cask", changed_casks],
+          [new_audit_args, "--cask", new_casks],
+        ].each do |audit_args, type, names|
+          next if names.empty?
+
+          command = ["audit", *audit_args, "--skip-style", type, *names]
+          ohai "brew #{command.join(" ")}"
+          Utils::BrewCommand.run!(*command)
+          puts
+        end
+
+        formulae_to_test = [*changed_formulae, *new_formulae].select do |formula_name|
+          next true if Formulary.factory(formula_name).latest_version_installed?
+
+          opoo "Skipping `brew test #{formula_name}`; the latest version is not installed."
+          false
+        end
+        return if formulae_to_test.empty?
+
+        ohai "brew test #{formulae_to_test.join(" ")}"
+        Utils::BrewCommand.run! "test", *formulae_to_test
       end
     end
   end

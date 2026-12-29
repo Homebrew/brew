@@ -109,14 +109,13 @@ module Homebrew
             Bundle.brew("upgrade", "--cask", full_name, verbose:)
           else
             args = cask_install_args(options, force:)
-
+            command = tap_changed ? "reinstall" : "install"
             with_args = " with #{args.join(" ")}" if args.present?
             if verbose
-              action = tap_changed ? "Reinstalling" : "Installing"
-              puts "#{action} #{full_name} cask#{with_args}."
+              puts "#{command.capitalize}ing #{full_name} cask#{with_args}."
             end
 
-            installed = Bundle.brew(tap_changed ? "reinstall" : "install", "--cask", full_name, *args, verbose:)
+            installed = Bundle.brew(command, "--cask", full_name, *args, verbose:)
             installed_casks << name if installed
             installed
           end

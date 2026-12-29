@@ -10,10 +10,7 @@ module Homebrew
       sig { params(formula: Formula, hit: Hit).returns(HistoricalObservation) }
       def reconciliation_observation(formula, hit)
         reasons = T.let([], T::Array[Symbol])
-        subjects = hit.evidence
-                      .reject { |ev| ev.strategy == :distro && ev.subject_version.nil? }
-                      .group_by(&:resource)
-                      .flat_map do |resource, evidence|
+        subjects = hit.versioned_evidence.group_by(&:resource).flat_map do |resource, evidence|
           unversioned, versioned = evidence.partition { |ev| ev.subject_version.nil? }
           states = subject_states(formula, versioned)
           states << :unknown if unversioned.any?
@@ -23,8 +20,7 @@ module Homebrew
             resource ? :fixed : :subject_changed
           end
           reasons << :uncomparable_source if states.include?(:unknown)
-          reasons << :subject_changed if states.include?(:subject_changed)
-          reasons << :prerelease_boundary if states.include?(:prerelease_boundary)
+          reasons.concat([:subject_changed, :prerelease_boundary].freeze & states)
           if states.include?(:affected) && states.intersect?([:fixed, :not_applicable])
             reasons << :conflicting_upstream
           end
@@ -57,26 +53,7 @@ module Homebrew
       # was present but had no comparable version (uncheckable).
       sig { params(formula: Formula, evidence: Evidence).returns([T::Boolean, T.nilable(String)]) }
       def subject_version_at(formula, evidence)
-        unless evidence.resource
-          stable = formula.stable
-          stable_url = stable&.url
-          if evidence.ecosystem == "GIT"
-            repo = Identify.repo_url(stable_url, formula.head&.url, formula.homepage)
-            return [true, nil] if repo.nil?
-            return [true, nil] if repo != evidence.name
-
-            version = Identify.tag(stable_url) || stable&.specs&.dig(:tag) || stable&.version&.to_s
-            return [true, version]
-          end
-
-          primary_package = primary_registry_package(formula, strict: false)
-          return [true, nil] if primary_package.nil?
-          if primary_package.ecosystem != evidence.ecosystem || primary_package.name != evidence.name
-            return [false, nil]
-          end
-
-          return [true, primary_package.version]
-        end
+        return primary_subject_version(formula, evidence) unless evidence.resource
 
         exact_resource = formula.resources.find { |resource| resource.name == evidence.resource }
         exact_identity_unknown = T.let(false, T::Boolean)
@@ -125,6 +102,28 @@ module Homebrew
         end
         states -= [:unknown] if states.intersect?([:affected, :fixed, :not_applicable])
         states
+      end
+
+      sig { params(formula: Formula, evidence: Evidence).returns([T::Boolean, T.nilable(String)]) }
+      def primary_subject_version(formula, evidence)
+        stable = formula.stable
+        stable_url = stable&.url
+        if evidence.ecosystem == "GIT"
+          repo = Identify.repo_url(stable_url, formula.head&.url, formula.homepage)
+          return [true, nil] if repo.nil?
+          return [true, nil] if repo != evidence.name
+
+          version = Identify.tag(stable_url) || stable&.specs&.dig(:tag) || stable&.version&.to_s
+          return [true, version]
+        end
+
+        primary_package = primary_registry_package(formula, strict: false)
+        return [true, nil] if primary_package.nil?
+        if primary_package.ecosystem != evidence.ecosystem || primary_package.name != evidence.name
+          return [false, nil]
+        end
+
+        [true, primary_package.version]
       end
     end
   end

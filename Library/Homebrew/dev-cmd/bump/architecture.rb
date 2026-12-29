@@ -46,30 +46,7 @@ module Homebrew
           end
         end
 
-        # Collapse identical platform results to `general`
-        # only when every platform returned a result.
-        if system_options.any? { |os,| os }
-          [new_versions, cooldown_skipped_versions].each do |versions|
-            values = versions.values.compact
-            next if values.size != system_options.size || !values.uniq.one?
-
-            versions.replace(general: values.first)
-          end
-        # Consolidate into a single general version when only one architecture
-        # has a version or when the arm and intel versions are identical, as
-        # happens with casks where only the checksums differ.
-        elsif current_versions.one? && !current_versions.key?(:general)
-          single_arch = current_versions.keys.fetch(0)
-          current_versions = { general: current_versions[single_arch] }
-          new_versions = { general: new_versions[single_arch] }
-          cooldown_skipped_versions = { general: cooldown_skipped_versions[single_arch] }.compact
-        else
-          [current_versions, new_versions, cooldown_skipped_versions].each do |versions|
-            next if versions[:arm].blank? || versions[:arm] != versions[:intel]
-
-            versions.replace(general: versions[:arm])
-          end
-        end
+        consolidate_versions!(current_versions, new_versions, cooldown_skipped_versions, system_options)
 
         current_version = parse_versions(current_versions)
 
@@ -91,7 +68,16 @@ module Homebrew
 
         if !args.no_pull_requests? &&
            !newer_than_upstream.all? { |_k, v| v == true }
-          pull_request_version = pull_request_version_for_bump(new_version, current_version)
+          # Prefer ARM for the pull request version, matching bump-cask-pr.
+          pull_request_version = [
+            [new_version.arm, current_version.arm],
+            [new_version.intel, current_version.intel],
+            [new_version.linux_arm, current_version.linux_arm],
+            [new_version.linux_intel, current_version.linux_intel],
+            [new_version.general, current_version.general],
+          ].find do |candidate, current|
+            candidate && !message?(candidate) && candidate != current
+          end&.first&.to_s
           if pull_request_version
             duplicate_pull_requests = retrieve_pull_requests(formula_or_cask, version: pull_request_version)
 
@@ -120,6 +106,39 @@ module Homebrew
       private
 
       sig {
+        params(current_versions:          T::Hash[Symbol, T.nilable(T.any(String, Version))],
+               new_versions:              T::Hash[Symbol, T.nilable(T.any(String, Version))],
+               cooldown_skipped_versions: T::Hash[Symbol, T.nilable(T.any(String, Version))],
+               system_options:            T::Array[[T.nilable(Symbol), Symbol, Symbol]]).void
+      }
+      def consolidate_versions!(current_versions, new_versions, cooldown_skipped_versions, system_options)
+        # Collapse identical platform results to `general`
+        # only when every platform returned a result.
+        if system_options.any? { |os,| os }
+          [new_versions, cooldown_skipped_versions].each do |versions|
+            values = versions.values.compact
+            next if values.size != system_options.size || !values.uniq.one?
+
+            versions.replace(general: values.first)
+          end
+        # Consolidate into a single general version when only one architecture
+        # has a version or when the arm and intel versions are identical, as
+        # happens with casks where only the checksums differ.
+        elsif current_versions.one? && !current_versions.key?(:general)
+          single_arch = current_versions.keys.fetch(0)
+          current_versions.replace(general: current_versions[single_arch])
+          new_versions.replace(general: new_versions[single_arch])
+          cooldown_skipped_versions.replace({ general: cooldown_skipped_versions[single_arch] }.compact)
+        else
+          [current_versions, new_versions, cooldown_skipped_versions].each do |versions|
+            next if versions[:arm].blank? || versions[:arm] != versions[:intel]
+
+            versions.replace(general: versions[:arm])
+          end
+        end
+      end
+
+      sig {
         params(formula_or_cask: T.any(Formula, Cask::Cask), current_version: BumpVersionParser,
                new_version: BumpVersionParser)
           .returns(T::Array[ResourceVersionInfo])
@@ -146,20 +165,6 @@ module Homebrew
 
           Version.new(loaded_version)
         end
-      end
-
-      sig { params(new_version: BumpVersionParser, current_version: BumpVersionParser).returns(T.nilable(String)) }
-      def pull_request_version_for_bump(new_version, current_version)
-        # Prefer ARM for the pull request version, matching bump-cask-pr.
-        [
-          [new_version.arm, current_version.arm],
-          [new_version.intel, current_version.intel],
-          [new_version.linux_arm, current_version.linux_arm],
-          [new_version.linux_intel, current_version.linux_intel],
-          [new_version.general, current_version.general],
-        ].find do |candidate, current|
-          candidate && !message?(candidate) && candidate != current
-        end&.first&.to_s
       end
 
       sig { params(versions: T::Hash[Symbol, T.nilable(T.any(String, Version))]).returns(BumpVersionParser) }

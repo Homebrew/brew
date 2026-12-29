@@ -126,8 +126,8 @@ module Homebrew
 
           command = args.first
           raise UsageError, "No command to execute was specified!" if command.blank?
-          raise UsageError, "`--sandbox` requires a writable path." if sandbox_path == ""
-          raise UsageError, "`--deny-network` requires `--sandbox`." if deny_network && sandbox_path.blank?
+
+          validate_sandbox_options!(sandbox_path, deny_network:)
 
           require "bundle/brewfile"
           @dsl ||= T.let(nil, T.nilable(Homebrew::Bundle::Dsl))
@@ -197,6 +197,13 @@ module Homebrew
             exec(*args)
           end
         end
+
+        sig { params(sandbox_path: T.nilable(String), deny_network: T::Boolean).void }
+        def self.validate_sandbox_options!(sandbox_path, deny_network:)
+          raise UsageError, "`--sandbox` requires a writable path." if sandbox_path == ""
+          raise UsageError, "`--deny-network` requires `--sandbox`." if deny_network && sandbox_path.blank?
+        end
+        private_class_method :validate_sandbox_options!
 
         sig { params(old_env: T::Hash[String, String]).void }
         def self.print_environment(old_env)

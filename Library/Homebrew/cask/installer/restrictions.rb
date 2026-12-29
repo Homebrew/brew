@@ -73,25 +73,22 @@ module Cask
 
       return if cask_only || skip_cask_deps?
 
-      cask_and_formula_dependencies.each do |dep_cask_or_formula|
-        dep_name, dep_type, variable = if dep_cask_or_formula.is_a?(Cask) && forbidden_casks.present?
-          dep_cask = dep_cask_or_formula
-          env_variable = "HOMEBREW_FORBIDDEN_CASKS"
-          dep_cask_name = if forbidden_casks.include?(dep_cask.token)
-            dep_cask.token
-          elsif forbidden_casks.include?(dep_cask.full_name)
-            dep_cask.full_name
+      cask_and_formula_dependencies.each do |dependency|
+        dep_name, dep_type, variable = case dependency
+        when Cask
+          next if forbidden_casks.empty?
+
+          name = [dependency.token, dependency.full_name].find { |candidate| forbidden_casks.include?(candidate) }
+          [name, "cask", "HOMEBREW_FORBIDDEN_CASKS"]
+        when Formula
+          next if forbidden_formulae.empty?
+
+          name = if forbidden_formulae.include?(dependency.name)
+            dependency.name
+          elsif dependency.tap.present? && forbidden_formulae.include?(dependency.full_name)
+            dependency.full_name
           end
-          [dep_cask_name, "cask", env_variable]
-        elsif dep_cask_or_formula.is_a?(Formula) && forbidden_formulae.present?
-          dep_formula = dep_cask_or_formula
-          formula_name = if forbidden_formulae.include?(dep_formula.name)
-            dep_formula.name
-          elsif dep_formula.tap.present? &&
-                forbidden_formulae.include?(dep_formula.full_name)
-            dep_formula.full_name
-          end
-          [formula_name, "formula", "HOMEBREW_FORBIDDEN_FORMULAE"]
+          [name, "formula", "HOMEBREW_FORBIDDEN_FORMULAE"]
         end
         next if dep_name.blank?
 

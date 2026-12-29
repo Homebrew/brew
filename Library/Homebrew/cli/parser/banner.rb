@@ -17,50 +17,7 @@ module Homebrew
             "`#{command_alias}`" if command == @command_name
           end.sort
 
-          options = if @non_global_processed_options.empty?
-            ""
-          elsif @non_global_processed_options.count > 2
-            " [<options>]"
-          else
-            required_argument_types = [:required_flag, :comma_array]
-            @non_global_processed_options.map do |option, type|
-              next " [`#{option}=`]" if required_argument_types.include? type
-
-              " [`#{option}`]"
-            end.join
-          end
-
-          named_args = ""
-          if @named_args_type.present? && @named_args_type != :none
-            arg_type = if @named_args_type.is_a? Array
-              types = @named_args_type.filter_map do |type|
-                next unless type.is_a? Symbol
-                next SYMBOL_TO_USAGE_MAPPING[type] if SYMBOL_TO_USAGE_MAPPING.key?(type)
-
-                "<#{type}>"
-              end
-              types << "<subcommand>" if @named_args_type.any?(String)
-              types.join("|")
-            elsif SYMBOL_TO_USAGE_MAPPING.key? @named_args_type
-              SYMBOL_TO_USAGE_MAPPING[@named_args_type]
-            else
-              "<#{@named_args_type}>"
-            end
-
-            named_args = if @min_named_args.nil? && @max_named_args == 1
-              " [#{arg_type}]"
-            elsif @min_named_args.nil?
-              " [#{arg_type} ...]"
-            elsif @min_named_args == 1 && @max_named_args == 1
-              " #{arg_type}"
-            elsif @min_named_args == 1
-              " #{arg_type} [...]"
-            else
-              " #{arg_type} ..."
-            end
-          end
-
-          "#{command_names.join(", ")}#{options}#{named_args}"
+          "#{command_names.join(", ")}#{options_usage}#{named_args_usage}"
         end
 
         description_parts = T.let([], T::Array[String])
@@ -78,6 +35,37 @@ module Homebrew
           #{description_parts.join("\n\n")}
 
         BANNER
+      end
+
+      sig { returns(String) }
+      def options_usage
+        return " [<options>]" if @non_global_processed_options.count > 2
+
+        @non_global_processed_options.map do |option, type|
+          next " [`#{option}=`]" if [:required_flag, :comma_array].include?(type)
+
+          " [`#{option}`]"
+        end.join
+      end
+
+      sig { returns(String) }
+      def named_args_usage
+        return "" if @named_args_type.blank? || @named_args_type == :none
+
+        types = Array(@named_args_type)
+        names = types.grep(Symbol).map { |type| SYMBOL_TO_USAGE_MAPPING.fetch(type) { "<#{type}>" } }
+        names << "<subcommand>" if types.any?(String)
+        arg_type = names.join("|")
+
+        single = @max_named_args == 1
+        case @min_named_args
+        when nil
+          single ? " [#{arg_type}]" : " [#{arg_type} ...]"
+        when 1
+          single ? " #{arg_type}" : " #{arg_type} [...]"
+        else
+          " #{arg_type} ..."
+        end
       end
 
       sig { params(desc: String).returns(T::Array[String]) }

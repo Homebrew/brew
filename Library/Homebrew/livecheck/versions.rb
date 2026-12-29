@@ -54,20 +54,18 @@ module Homebrew
 
     # Packages use the first matching URL. Resources can try further URLs after an error.
     sig {
-      params(package: T.any(Formula, Cask::Cask, Resource), reference_package: T.nilable(T.any(Formula, Cask::Cask)),
+      params(package: T.any(Formula, Cask::Cask, Resource), source: T.any(Formula, Cask::Cask, Resource),
+             reference: T.nilable(::Livecheck),
              formula_latest: T.nilable(String), json: T::Boolean, full_name: T::Boolean, quiet: T::Boolean,
-             debug: T::Boolean, verbose: T::Boolean,
+             debug: T::Boolean, verbose: T::Boolean, include_meta: T::Boolean,
              _block: T.proc.params(matches: T::Hash[String, Version], meta: T::Hash[Symbol, T.anything],
                                    registry: T::Hash[Symbol, T.anything]).void)
         .returns(T.nilable(T::Hash[Symbol, T.anything]))
     }
-    def self.find_versions(package, reference_package: nil, formula_latest: nil, json: false,
-                           full_name: false, quiet: false, debug: false, verbose: false, &_block)
+    def self.find_versions(package, source: package, reference: nil, formula_latest: nil, json: false,
+                           full_name: false, quiet: false, debug: false, verbose: false, include_meta: true, &_block)
       livecheck = package.livecheck
-      reference = reference_package&.livecheck
-      source = reference_package || package
-      resource = package.is_a?(Resource)
-      parent = resource && livecheck.formula == :parent
+      parent = package.is_a?(Resource) && livecheck.formula == :parent
       options, url_spec, remaining_urls, url_symbol = version_sources(source, livecheck, reference, parent:)
       url_options = options.url_options.compact
       regex, strategy_block, livecheck_strategy = matching_options(livecheck, reference)
@@ -76,11 +74,11 @@ module Homebrew
 
       while (original_url = remaining_urls.shift)
         begin
-          url = formula_latest ? original_url.gsub(Constants::LATEST_VERSION, formula_latest) : original_url
-          next if checked_urls.include?(url)
+          candidate = url_strategies(original_url, checked_urls, formula_latest:, livecheck_strategy:, regex:,
+                                     strategy_block:)
+          next unless candidate
 
-          strategies = Strategy.from_url(url, livecheck_strategy:, regex_provided: regex.present?,
-                                         block_provided: strategy_block.present?)
+          url, strategies = candidate
           strategy = Strategy.from_symbol(livecheck_strategy) || strategies.first
           next if !strategy && !parent
 
@@ -126,7 +124,7 @@ module Homebrew
 
           meta = {}
           registry = {}
-          if resource || (json && verbose)
+          if include_meta
             meta = strategy_metadata(data, strategy_name:, strategies:, original_url:, url:,
                                      url_symbol:, url_options:, formula:)
             registry = registry_metadata(strategy_name, data, matches, custom_block: !strategy_block.nil?)
@@ -140,6 +138,21 @@ module Homebrew
       nil
     end
     private_class_method :find_versions
+
+    sig {
+      params(original_url: String, checked_urls: T::Array[String], formula_latest: T.nilable(String),
+             livecheck_strategy: T.nilable(Symbol), regex: T.nilable(Regexp), strategy_block: T.nilable(Proc))
+        .returns(T.nilable([String, T::Array[T::Class[Strategic]]]))
+    }
+    def self.url_strategies(original_url, checked_urls, formula_latest:, livecheck_strategy:, regex:, strategy_block:)
+      url = formula_latest ? original_url.gsub(Constants::LATEST_VERSION, formula_latest) : original_url
+      return if checked_urls.include?(url)
+
+      strategies = Strategy.from_url(url, livecheck_strategy:, regex_provided: regex.present?,
+                                     block_provided: strategy_block.present?)
+      [url, strategies]
+    end
+    private_class_method :url_strategies
 
     sig {
       params(options: Options, source: T.any(Formula, Cask::Cask, Resource), url: String,

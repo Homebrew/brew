@@ -73,15 +73,22 @@ module Homebrew
 
           next allowed.include?(node.name) unless block
 
-          next false if !block.is_a?(Prism::BlockNode) || !block.parameters.nil?
-          next true if context == :formula && node.name == :test && arguments.empty?
-
-          nested = block_context(node.name, context, arguments)
-          next false unless nested
-
-          body?(block.body, nested)
+          allowed_block?(node, context, arguments)
         end
       end
+
+      sig { params(node: Prism::CallNode, context: Symbol, arguments: T::Array[Prism::Node]).returns(T::Boolean) }
+      def self.allowed_block?(node, context, arguments)
+        block = node.block
+        return false if !block.is_a?(Prism::BlockNode) || !block.parameters.nil?
+        return true if context == :formula && node.name == :test && arguments.empty?
+
+        nested = block_context(node.name, context, arguments)
+        return false unless nested
+
+        body?(block.body, nested)
+      end
+      private_class_method :allowed_block?
 
       sig { params(name: Symbol, context: Symbol, arguments: T::Array[Prism::Node]).returns(T.nilable(Symbol)) }
       def self.block_context(name, context, arguments)

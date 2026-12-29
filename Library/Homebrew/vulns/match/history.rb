@@ -19,11 +19,7 @@ module Homebrew
           return ReconciledHistory.new(state: :preserved, reasons: [])
         end
 
-        unseen = if require_resource_presence
-          hit.evidence.select(&:resource).dup
-        else
-          []
-        end
+        unseen = require_resource_presence ? hit.evidence.select(&:resource) : []
         # Matching metadata alone does not identify an observation: constraints
         # and the alias family (including patch annotations) must also agree.
         observation_key = [hit.identifiers, hit.evidence]

@@ -52,18 +52,7 @@ module Homebrew
         upgradeable = dependent_installers.map(&:formula)
       end
 
-      # Print the upgradable dependents.
-      if upgradeable.present?
-        installed_formulae = (dry_run ? formulae : FormulaInstaller.installed.to_a).dup
-        formula_plural = Utils.pluralize("formula", installed_formulae.count)
-        upgrade_verb = dry_run ? "Would upgrade" : "Upgrading"
-        dependent_count = Utils.pluralize("dependent", upgradeable.count,
-                                          include_count: true)
-        ohai "#{upgrade_verb} #{dependent_count} of upgraded #{formula_plural}:"
-        puts_no_installed_dependents_check_disable_message_if_not_already!
-        puts Formatter.version_changes(upgradeable.map { |f| formula_version_change(f) },
-                                       aligned_with: planned_version_changes).join("\n")
-      end
+      report_upgradeable_dependents(upgradeable, formulae, dry_run:, planned_version_changes:)
 
       if !dry_run && dependent_installers.present?
         upgraded = upgrade_formulae(dependent_installers, verbose:, cleanup:,
@@ -82,6 +71,31 @@ module Homebrew
         )
       end
 
+      reinstall_broken_dependents(reinstall_contexts, verbose:)
+      upgraded_formulae
+    end
+
+    sig {
+      params(upgradeable: T::Array[Formula], formulae: T::Array[Formula], dry_run: T::Boolean,
+             planned_version_changes: T::Array[VersionChange]).void
+    }
+    def self.report_upgradeable_dependents(upgradeable, formulae, dry_run:, planned_version_changes:)
+      return if upgradeable.empty?
+
+      installed_formulae = dry_run ? formulae : FormulaInstaller.installed
+      formula_plural = Utils.pluralize("formula", installed_formulae.count)
+      upgrade_verb = dry_run ? "Would upgrade" : "Upgrading"
+      dependent_count = Utils.pluralize("dependent", upgradeable.count,
+                                        include_count: true)
+      ohai "#{upgrade_verb} #{dependent_count} of upgraded #{formula_plural}:"
+      puts_no_installed_dependents_check_disable_message_if_not_already!
+      puts Formatter.version_changes(upgradeable.map { |f| formula_version_change(f) },
+                                     aligned_with: planned_version_changes).join("\n")
+    end
+    private_class_method :report_upgradeable_dependents
+
+    sig { params(reinstall_contexts: T::Array[Reinstall::InstallationContext], verbose: T::Boolean).void }
+    def self.reinstall_broken_dependents(reinstall_contexts, verbose:)
       valid_formula_installers = Install.fetch_formulae(reinstall_contexts.map(&:formula_installer))
 
       reinstall_contexts.each do |reinstall_context|
@@ -99,8 +113,8 @@ module Homebrew
       rescue => e
         ofail e
       end
-      upgraded_formulae
     end
+    private_class_method :reinstall_broken_dependents
 
     sig { params(deps: Dependents, show_pinned_summary: T::Boolean).void }
     def self.report_skipped_dependents(deps, show_pinned_summary:)

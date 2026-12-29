@@ -84,21 +84,12 @@ module Utils
         mailmap = git("ls-tree", "HEAD", "--", ".mailmap")
         cask_repository = @name == "Homebrew/homebrew-cask"
         formula_repository = ["Homebrew/homebrew-core", "Homebrew/legacy-homebrew"].include?(@name)
-        release_repository = ["Homebrew/brew", "Homebrew/legacy-homebrew"].include?(@name)
-        tags = if release_repository
-          git("for-each-ref", "--merged=HEAD",
-              "--format=%(refname:strip=2)%09%(*committerdate:unix)%09%(committerdate:unix)", "refs/tags")
-        else
-          ""
-        end
+        tags = release_tags
         cache = HOMEBREW_CACHE/"analytics/git/#{@name}.json"
-        data = cache.exist? ? JSON.parse(cache.read) : {}
         sources = HOMEBREW_LIBRARY_PATH.glob("utils/analytics/repository{.rb,/*.rb}")
         generator = Digest::SHA256.hexdigest(sources.map { |file| Digest::SHA256.file(file).hexdigest }.join)
-        if !data["head"] || data.values_at("mailmap", "generator") != [mailmap, generator] ||
-           !ancestor_of_head?(data.fetch("head"))
-          data = {}
-        end
+        data = cache.exist? ? JSON.parse(cache.read) : {}
+        data = {} unless cache_valid?(data, mailmap, generator)
         year = Time.now.utc.year
         if data.values_at("head", "year", "tags") == [head, year, tags]
           @author_identities = data.fetch("authors")
@@ -123,11 +114,8 @@ module Utils
         maintainers = data.fetch("maintainers", {})
         rows = ["current", *(2009..year).map(&:to_s).reverse].map do |period|
           current = period == "current"
-          revision = if current || period == year.to_s
-            head
-          else
-            revisions[period]
-          end
+          # `revisions` only covers past years.
+          revision = revisions.fetch(period, head)
           catalogue = if @name == "Homebrew/brew" || revision.nil?
             0
           else
@@ -152,7 +140,7 @@ module Utils
             end,
             "formulae"             => formula_repository ? catalogue : nil,
             "casks"                => cask_repository ? catalogue : nil,
-            "releases"             => (period_count(release_years, period) if release_repository),
+            "releases"             => (period_count(release_years, period) if release_repository?),
           }
         end
         cache.dirname.mkpath
@@ -214,6 +202,27 @@ module Utils
       end
 
       private
+
+      sig { returns(T::Boolean) }
+      def release_repository?
+        ["Homebrew/brew", "Homebrew/legacy-homebrew"].include?(@name)
+      end
+
+      sig { returns(String) }
+      def release_tags
+        return "" unless release_repository?
+
+        git("for-each-ref", "--merged=HEAD",
+            "--format=%(refname:strip=2)%09%(*committerdate:unix)%09%(committerdate:unix)", "refs/tags")
+      end
+
+      sig { params(data: T::Hash[String, Object], mailmap: String, generator: String).returns(T::Boolean) }
+      def cache_valid?(data, mailmap, generator)
+        head = data["head"]
+        return false unless head.is_a?(String)
+
+        data.values_at("mailmap", "generator") == [mailmap, generator] && ancestor_of_head?(head)
+      end
 
       sig { params(tags: String).returns(T::Hash[String, Integer]) }
       def releases_by_year(tags)

@@ -82,23 +82,13 @@ module Homebrew
 
         test "brew", "uninstall", "--force", "--ignore-dependencies", dependent.full_name
 
-        all_tests_passed = linkage_step.passed? && (!testable || test_step.passed?)
-        @tested_dependents_list&.write("#{dependent.full_name}\n", mode: "a") if all_tests_passed
+        return if !linkage_step.passed? || (testable && !test_step.passed?)
 
-        return unless GitHub::Actions.env_set?
+        @tested_dependents_list&.write("#{dependent.full_name}\n", mode: "a")
+        return if !GitHub::Actions.env_set? || !build_from_source
+        return if bottled_on_current_version || dependent_was_previously_installed
 
-        if build_from_source &&
-           !bottled_on_current_version &&
-           !dependent_was_previously_installed &&
-           all_tests_passed &&
-           dependent.deps.all? { |d| bottled?(d.to_formula, no_older_versions: true) }
-          puts GitHub::Actions::Annotation.new(
-            :notice,
-            "All tests passed.",
-            file:  dependent.path.to_s.delete_prefix("#{repository}/"),
-            title: "#{dependent} should be bottled for #{Homebrew::TestBot.runner_os_title}",
-          )
-        end
+        suggest_bottling_dependent(dependent)
       end
 
       sig { params(dependencies: T::Array[Dependency]).void }
@@ -111,6 +101,18 @@ module Homebrew
           unlink_conflicts dependency_f
           test "brew", "link", dependency_f.full_name
         end
+      end
+
+      sig { params(dependent: Formula).void }
+      def suggest_bottling_dependent(dependent)
+        return unless dependent.deps.all? { |d| bottled?(d.to_formula, no_older_versions: true) }
+
+        puts GitHub::Actions::Annotation.new(
+          :notice,
+          "All tests passed.",
+          file:  dependent.path.to_s.delete_prefix("#{repository}/"),
+          title: "#{dependent} should be bottled for #{Homebrew::TestBot.runner_os_title}",
+        )
       end
 
       sig { params(dependent: Formula, testable: T::Boolean).returns(T::Array[Dependency]) }

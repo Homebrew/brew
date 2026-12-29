@@ -6,27 +6,26 @@ module Homebrew
     class Bump
       sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T::Array[[T.nilable(Symbol), Symbol, Symbol]]) }
       def version_systems(formula_or_cask)
-        is_cask_with_blocks = formula_or_cask.is_a?(Cask::Cask) && formula_or_cask.on_system_blocks_exist?
         # When blocks are absent, arch is not relevant. For consistency, we
         # simulate the arm architecture.
-        arch_options = is_cask_with_blocks ? OnSystem::ARCH_OPTIONS : [:arm]
+        if !formula_or_cask.is_a?(Cask::Cask) || !formula_or_cask.on_system_blocks_exist?
+          return [[nil, :arm, :general]]
+        end
+
+        arch_options = OnSystem::ARCH_OPTIONS
 
         # If the cask restricts to specific architectures via
         # `depends_on arch:`, only simulate those architectures.
-        if is_cask_with_blocks && formula_or_cask.is_a?(Cask::Cask)
-          arch_deps = formula_or_cask.depends_on.arch
-          if arch_deps.present?
-            supported_archs = arch_deps.filter_map { |dep| dep[:type] } & arch_options
-            arch_options = supported_archs if supported_archs.present?
-          end
+        arch_deps = formula_or_cask.depends_on.arch
+        if arch_deps.present?
+          supported_archs = arch_deps.filter_map { |dep| dep[:type] } & arch_options
+          arch_options = supported_archs if supported_archs.present?
         end
 
         # Only resolve every platform for casks that already resolve to one version per operating system.
         # Casks with a shared version resolve versions by architecture only.
-        system_options = arch_options.map do |arch|
-          [nil, arch, is_cask_with_blocks ? arch : :general]
-        end
-        if formula_or_cask.is_a?(Cask::Cask) && formula_or_cask.on_os_blocks_exist?
+        system_options = arch_options.map { |arch| [nil, arch, arch] }
+        if formula_or_cask.on_os_blocks_exist?
           current_os = Homebrew::SimulateSystem.current_os
           macos = if MacOSVersion::SYMBOLS.include?(current_os)
             current_os

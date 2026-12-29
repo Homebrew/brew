@@ -19,23 +19,13 @@ module Homebrew
 
           emitter.skip_reconciliation(record.id, [:resource_not_rediscovered])
         end
-        groups = hits.to_h do |hit|
-          ids = matcher.record_ids(formula, hit)
-          [ids.fetch(0), ids]
-        end
-        errors = emitter.prepare_aliases(formula.name, groups)
-        if errors.any?
-          errors.each { |error| onoe error }
-          Homebrew.failed = true
-          return
-        end
+        return unless prepare_aliases?(matcher, formula, hits, emitter)
 
         candidates = hits.to_h { |hit| [matcher.record_id(formula, hit), matcher.to_brew_record(formula, hit)] }
         candidates.select! { |_, record| emitter.reconciliation_record(record) }
         return if candidates.empty?
 
-        outcomes = T.let({}, T::Hash[String, T::Array[Homebrew::Vulns::Match::ReconciledHistory]])
-        candidates.each_key { |id| outcomes[id] = [] }
+        outcomes = candidates.transform_values { T.let([], T::Array[Homebrew::Vulns::Match::ReconciledHistory]) }
         each_platform(matcher, formula, hits, outcomes, latest_macos:,
 resource_hits:) do |view, platform_hits, pending|
           pending.each do |id|
@@ -59,11 +49,9 @@ resource_hits:) do |view, platform_hits, pending|
         end
         candidates.each do |id, record|
           results = outcomes.fetch(id)
-          reasons = results.flat_map(&:reasons)
-          reasons << :preserved if results.any? { |result| result.state == :preserved }
-          reasons << :platform_unavailable if results.length != platforms(latest_macos).length
+          reasons = reconciliation_reasons(results, latest_macos)
           if reasons.any?
-            emitter.skip_reconciliation(id, reasons.uniq)
+            emitter.skip_reconciliation(id, reasons)
           else
             emitter.reconcile(record, Homebrew::Vulns::Match::ReconciledHistory.combine(results))
           end
@@ -110,6 +98,34 @@ resource_hits:) do |view, platform_hits, pending|
       end
 
       private
+
+      sig {
+        params(results: T::Array[Homebrew::Vulns::Match::ReconciledHistory], latest_macos: Symbol)
+          .returns(T::Array[Symbol])
+      }
+      def reconciliation_reasons(results, latest_macos)
+        reasons = results.flat_map(&:reasons)
+        reasons << :preserved if results.any? { |result| result.state == :preserved }
+        reasons << :platform_unavailable if results.length != platforms(latest_macos).length
+        reasons.uniq
+      end
+
+      sig {
+        params(matcher: Homebrew::Vulns::Match, formula: Formula, hits: T::Array[Homebrew::Vulns::Match::Hit],
+               emitter: DirEmitter).returns(T::Boolean)
+      }
+      def prepare_aliases?(matcher, formula, hits, emitter)
+        groups = hits.to_h do |hit|
+          ids = matcher.record_ids(formula, hit)
+          [ids.fetch(0), ids]
+        end
+        errors = emitter.prepare_aliases(formula.name, groups)
+        return true if errors.empty?
+
+        errors.each { |error| onoe error }
+        Homebrew.failed = true
+        false
+      end
 
       sig {
         params(matcher: Homebrew::Vulns::Match, formula: Formula, hits: T::Array[Homebrew::Vulns::Match::Hit],

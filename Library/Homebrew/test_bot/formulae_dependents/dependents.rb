@@ -57,7 +57,7 @@ module Homebrew
         info_header "Testable dependents:"
         puts testable_dependents
 
-        return if source_dependents.blank? && bottled_dependents.blank? && testable_dependents.blank?
+        return if source_dependents.blank? && bottled_dependents.blank?
 
         # If we installed this from a bottle, then the formula isn't linked.
         # If the formula isn't linked, `brew install --only-dependences` does

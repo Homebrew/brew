@@ -118,17 +118,7 @@ module Homebrew
         elsif args.no_named?
           list_installation_directories(one_per_line:)
         else
-          kegs, casks = args.named.to_kegs_to_casks
-
-          if args.verbose? || !$stdout.tty?
-            find_args = %w[-not -type d -not -name .DS_Store -print]
-            system_command! "find", args: kegs.map(&:to_s) + find_args, print_stdout: true if kegs.present?
-            casks.each { |cask| raise Cask::CaskNotInstalledError, cask unless cask.installed? }
-            system_command! "find", args: casks.map(&:caskroom_path) + find_args, print_stdout: true if casks.present?
-          else
-            kegs.each { |keg| PrettyListing.new keg }
-            Cask::List.list_casks(*casks, one: one_per_line) if casks.present?
-          end
+          list_package_files(one_per_line:)
         end
       end
 
@@ -185,6 +175,21 @@ module Homebrew
       end
 
       private
+
+      sig { params(one_per_line: T::Boolean).void }
+      def list_package_files(one_per_line:)
+        kegs, casks = args.named.to_kegs_to_casks
+
+        if args.verbose? || !$stdout.tty?
+          find_args = %w[-not -type d -not -name .DS_Store -print]
+          system_command! "find", args: kegs.map(&:to_s) + find_args, print_stdout: true if kegs.present?
+          casks.each { |cask| raise Cask::CaskNotInstalledError, cask unless cask.installed? }
+          system_command! "find", args: casks.map(&:caskroom_path) + find_args, print_stdout: true if casks.present?
+        else
+          kegs.each { |keg| PrettyListing.new keg }
+          Cask::List.list_casks(*casks, one: one_per_line) if casks.present?
+        end
+      end
 
       sig { params(one_per_line: T::Boolean).void }
       def list_installation_directories(one_per_line:)

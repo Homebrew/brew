@@ -75,24 +75,7 @@ module Homebrew
 
         return unless @online
 
-        user, repo = get_repo_data(%r{https?://github\.com/([^/]+)/([^/]+)/?.*})
-        return if user.blank? || repo.blank?
-
-        stable = formula.stable
-        raise "Stable is nil for formula #{formula.name}" if stable.nil?
-
-        url = stable.url
-        raise "Stable URL is nil for formula #{formula.name}" if url.nil?
-
-        tag = SharedAudits.github_tag_from_url(url)
-        tag ||= stable.specs[:tag]
-        github_license = GitHub.get_repo_license(user, repo, ref: tag)
-        return unless github_license
-        return if (licenses + ["NOASSERTION"]).include?(github_license)
-        return if PERMITTED_LICENSE_MISMATCHES[github_license]&.intersect?(licenses)
-        return if formula.tap&.audit_exception :permitted_formula_license_mismatches, formula.name
-
-        problem "Formula license #{licenses} does not match GitHub license #{Array(github_license)}."
+        check_github_license(licenses)
 
       elsif @core_tap && !formula.disabled?
         problem "Formulae in homebrew/core must specify a license."
@@ -109,6 +92,30 @@ module Homebrew
 
       problem "#{formula.name} was relicensed to a non-open-source license from version #{relicensed_version}. " \
               "It must not be upgraded to version #{relicensed_version} or newer."
+    end
+
+    private
+
+    sig { params(licenses: T::Array[T.any(String, Symbol)]).void }
+    def check_github_license(licenses)
+      user, repo = get_repo_data(%r{https?://github\.com/([^/]+)/([^/]+)/?.*})
+      return if user.blank? || repo.blank?
+
+      stable = formula.stable
+      raise "Stable is nil for formula #{formula.name}" if stable.nil?
+
+      url = stable.url
+      raise "Stable URL is nil for formula #{formula.name}" if url.nil?
+
+      tag = SharedAudits.github_tag_from_url(url)
+      tag ||= stable.specs[:tag]
+      github_license = GitHub.get_repo_license(user, repo, ref: tag)
+      return unless github_license
+      return if (licenses + ["NOASSERTION"]).include?(github_license)
+      return if PERMITTED_LICENSE_MISMATCHES[github_license]&.intersect?(licenses)
+      return if formula.tap&.audit_exception :permitted_formula_license_mismatches, formula.name
+
+      problem "Formula license #{licenses} does not match GitHub license #{Array(github_license)}."
     end
   end
 end

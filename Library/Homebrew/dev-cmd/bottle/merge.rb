@@ -20,7 +20,6 @@ module Homebrew
         bottle.rebuild metadata["rebuild"]
 
         formula = Utils::Bottles.formula_from_bottle_metadata(formula_name, formula_metadata.fetch("path"))
-        path = formula.path
 
         old_bottle_spec = formula.bottle_specification
         old_pkg_version = if formula.tap
@@ -68,6 +67,14 @@ module Homebrew
         consolidate_bottle_files(formula_name, bottle_hash, bottle, all_bottle:, no_bottle_changes:)
         return if no_bottle_changes
 
+        write_bottle(formula, formula_name, bottle_hash, bottle)
+      end
+
+      sig {
+        params(formula: Formula, formula_name: String, bottle_hash: BottleHash, bottle: BottleSpecification).void
+      }
+      def write_bottle(formula, formula_name, bottle_hash, bottle)
+        path = formula.path
         require "utils/ast"
         formula_ast = Utils::AST::FormulaAST.new(path.read)
         checksums = old_checksums(formula, formula_ast, bottle_hash)
@@ -88,6 +95,7 @@ module Homebrew
         Utils::Git.set_name_email!
         Utils::Git.setup_gpg!
 
+        pkg_version = bottle_hash.fetch("formula")["pkg_version"]
         short_name = Utils.name_from_full_name(formula_name)
 
         path.parent.cd do

@@ -75,9 +75,7 @@ module Homebrew
 
             hash["service_name_args"] = service_hash[:name]
 
-            hash["service_args"] = service_hash.filter_map do |key, arg|
-              [key.to_sym, arg] if key != :name && key != :run
-            end
+            hash["service_args"] = service_hash.except(:name, :run).map { |key, arg| [key.to_sym, arg] }
           end
 
           # Do dependency processing last because it's more involved and depends on other fields

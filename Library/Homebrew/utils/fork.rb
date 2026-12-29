@@ -139,6 +139,13 @@ module Utils
       reader.join
     end
 
+    check_child_status(data)
+  ensure
+    server&.close
+  end
+
+  sig { params(data: String).void }
+  def self.check_child_status(data)
     # 130 is the exit status for a process interrupted via Ctrl-C.
     raise Interrupt if $CHILD_STATUS.exitstatus == 130
     raise Interrupt if $CHILD_STATUS.termsig == Signal.list["INT"]
@@ -149,9 +156,8 @@ module Utils
     end
 
     raise ChildProcessError, $CHILD_STATUS unless $CHILD_STATUS.success?
-  ensure
-    server&.close
   end
+  private_class_method :check_child_status
 
   sig { returns(IO) }
   def self.forked_child_error_pipe

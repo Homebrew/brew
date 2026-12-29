@@ -97,13 +97,13 @@ module Homebrew
           # Not all kegs may belong to current formulae
           nil
         end
-        versioned_keg_only_formula = formula.present? && formula.keg_only_reason&.versioned_formula?
+        requires_force = keg_only && !formula&.keg_only_reason&.versioned_formula?
 
         if keg.linked?
           opoo "Already linked: #{keg}"
           name_and_flag = +""
           name_and_flag << "--HEAD " if args.HEAD?
-          name_and_flag << "--force " if keg_only && !versioned_keg_only_formula
+          name_and_flag << "--force " if requires_force
           name_and_flag << keg.name
           puts <<~EOS
             To relink, run:
@@ -115,7 +115,7 @@ module Homebrew
         if args.dry_run?
           puts(args.overwrite? ? "Would remove:" : "Would link:")
           keg.link(overwrite: args.overwrite?, dry_run: args.dry_run?, verbose: args.verbose?)
-          puts_keg_only_path_message(keg) if keg_only && !versioned_keg_only_formula
+          puts_keg_only_path_message(keg) if requires_force
           return
         end
 
@@ -129,7 +129,7 @@ module Homebrew
             return
           end
 
-          if !args.force? && !versioned_keg_only_formula
+          if requires_force && !args.force?
             opoo "#{keg.name} is keg-only and must be linked with `--force`."
             puts_keg_only_path_message(keg)
             return
@@ -151,7 +151,7 @@ module Homebrew
             puts "#{n} symlinks created."
           end
 
-          if keg_only && !versioned_keg_only_formula && !Homebrew::EnvConfig.developer?
+          if requires_force && !Homebrew::EnvConfig.developer?
             puts_keg_only_path_message(keg)
           end
         end

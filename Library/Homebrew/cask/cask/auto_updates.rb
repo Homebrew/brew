@@ -40,14 +40,7 @@ module Cask
       version = self.version
       return false if caskfile.nil? || version.nil?
 
-      installed_cask = begin
-        CaskLoader.load_from_installed_caskfile(caskfile, api_fallback: false)
-      rescue CaskInvalidError, CaskUnavailableError, MethodDeprecatedError, JSON::ParserError
-        # The receipt identifies the app but can omit installation artifacts such as pkg.
-        on_self_update = nil
-        receipt = CaskLoader.load_installed_tab(CaskLoader.token_from_path(caskfile))
-        CaskLoader.recover_from_installed_caskfile(caskfile, tab: receipt) if receipt.uninstall_artifacts.present?
-      end
+      installed_cask, can_refresh = installed_app_for_update(caskfile)
       return false if installed_cask.nil? || !installed_cask.artifacts.one?(Artifact::App)
 
       installed_short_version = usable_bundle_version(installed_cask.bundle_short_version)
@@ -65,7 +58,7 @@ module Cask
         exact_versions << [installed_short_version, installed_bundle_version].compact.join(",") if tap_builds.one?
       end
 
-      refresh = on_self_update && !pinned? && recorded_version_outdated?(installed_version)
+      refresh = can_refresh && on_self_update && !pinned? && recorded_version_outdated?(installed_version)
       if exact_versions.include?(version)
         yield self, installed_cask if refresh
         return false
@@ -73,20 +66,13 @@ module Cask
 
       tap_short_version = tap_versions.first.to_s.presence || version.to_s
       short_comparison = compare_version_strings(installed_short_version, tap_short_version)
-      if tap_builds.present? && short_comparison&.zero?
-        comparisons = compare_bundle_versions(installed_bundle_version, tap_builds)
-        return false if comparisons.intersect?([0, 1])
-        return true if comparisons.all?(-1)
-      end
+      build_outdated = compare_tap_builds(installed_bundle_version, tap_builds, short_comparison)
+      return build_outdated unless build_outdated.nil?
 
-      # An app still reporting the versions recorded at installation, or an exact match with the
-      # recorded short version and build, identifies the cask's version scheme.
-      app_unchanged = tab.source.values_at("bundle_short_version", "bundle_version") ==
-                      [installed_cask.bundle_short_version, installed_cask.bundle_long_version]
-      recorded_short_version, recorded_build = installed_version.split(",")
-      recorded_build_matches = recorded_short_version == installed_short_version &&
-                               [raw_bundle_version, installed_bundle_version].compact.include?(recorded_build)
-      return recorded_version_outdated?(installed_version) if app_unchanged || recorded_build_matches
+      if matches_recorded_bundle?(installed_cask, installed_version, installed_short_version, raw_bundle_version,
+                                  installed_bundle_version)
+        return recorded_version_outdated?(installed_version)
+      end
 
       # An app that updated itself past the cask cannot be reinstalled at its own version, so
       # its stale record moves to the cask's version, the newest one Homebrew can describe.
@@ -100,6 +86,48 @@ module Cask
                                tap_versions, tap_short_version, short_comparison:)
     rescue ErrorDuringExecution
       false
+    end
+
+    sig {
+      params(installed_bundle_version: T.nilable(String), tap_builds: T::Array[DSL::Version],
+             short_comparison: T.nilable(Integer)).returns(T.nilable(T::Boolean))
+    }
+    def compare_tap_builds(installed_bundle_version, tap_builds, short_comparison)
+      return if tap_builds.empty? || !short_comparison&.zero?
+
+      comparisons = compare_bundle_versions(installed_bundle_version, tap_builds)
+      return false if comparisons.intersect?([0, 1])
+      return true if comparisons.all?(-1)
+
+      nil
+    end
+
+    sig { params(caskfile: Pathname).returns([T.nilable(Cask), T::Boolean]) }
+    def installed_app_for_update(caskfile)
+      [CaskLoader.load_from_installed_caskfile(caskfile, api_fallback: false), true]
+    rescue CaskInvalidError, CaskUnavailableError, MethodDeprecatedError, JSON::ParserError
+      # The receipt identifies the app but can omit installation artifacts such as pkg.
+      receipt = CaskLoader.load_installed_tab(CaskLoader.token_from_path(caskfile))
+      return [nil, false] if receipt.uninstall_artifacts.blank?
+
+      [CaskLoader.recover_from_installed_caskfile(caskfile, tab: receipt), false]
+    end
+
+    sig {
+      params(installed_cask: Cask, installed_version: String, installed_short_version: T.nilable(String),
+             raw_bundle_version: T.nilable(String), installed_bundle_version: T.nilable(String)).returns(T::Boolean)
+    }
+    def matches_recorded_bundle?(installed_cask, installed_version, installed_short_version, raw_bundle_version,
+                                 installed_bundle_version)
+      # An app still reporting the versions recorded at installation, or an exact match with the
+      # recorded short version and build, identifies the cask's version scheme.
+      app_unchanged = tab.source.values_at("bundle_short_version", "bundle_version") ==
+                      [installed_cask.bundle_short_version, installed_cask.bundle_long_version]
+      return true if app_unchanged
+
+      recorded_short_version, recorded_build = installed_version.split(",")
+      recorded_short_version == installed_short_version &&
+        [raw_bundle_version, installed_bundle_version].compact.include?(recorded_build)
     end
 
     sig {

@@ -230,12 +230,7 @@ module Homebrew
             problem http_content_problem
           end
         elsif strategy <= GitDownloadStrategy
-          attempts = 0
-          remote_exists = T.let(false, T::Boolean)
-          while !remote_exists && attempts < Homebrew::EnvConfig.curl_retries.to_i
-            remote_exists = Utils::Git.remote_exists?(url)
-            attempts += 1
-          end
+          remote_exists = Homebrew::EnvConfig.curl_retries.to_i.times.any? { Utils::Git.remote_exists?(url) }
           problem "The URL #{url} is not a valid Git URL" unless remote_exists
         elsif strategy <= SubversionDownloadStrategy
           next unless Utils::Svn.available?

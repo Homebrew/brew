@@ -25,7 +25,16 @@ module Homebrew
         return contents unless bump_version
 
         version_scope = cask_stanza_scope(contents, :version, [system, arch])
-        check_version_scope(cask, version_scope, arch) unless new_version.general
+        unless new_version.general
+          if version_scope.nil?
+            raise Cask::CaskError,
+                  "Platform-specific bumps require existing platform-scoped `version` stanzas."
+          elsif version_scope == :"on_#{arch}" &&
+                cask.on_os_blocks_exist? && cask.supports_macos? && cask.supports_linux?
+            raise Cask::CaskError,
+                  "Cannot update one platform because its `version` stanza is shared across operating systems."
+          end
+        end
         contents = replace_cask_stanza_value(
           contents, :version,
           old_version.latest? ? :latest : old_version.to_s,
@@ -33,6 +42,18 @@ module Homebrew
           within: version_scope
         )
 
+        bump_checksum_for_tag(contents, cask, tag, system:, new_version:, new_hash:)
+      end
+
+      private
+
+      sig {
+        params(contents: String, cask: Cask::Cask, tag: Utils::Bottles::Tag, system: Symbol,
+               new_version: BumpVersionParser, new_hash: T.nilable(T.any(String, Symbol)))
+          .returns(String)
+      }
+      def bump_checksum_for_tag(contents, cask, tag, system:, new_version:, new_hash:)
+        arch = tag.arch
         tmp_cask = Cask::CaskLoader.from_content(contents)
         old_hash = tmp_cask.sha256
         if old_hash.nil?
@@ -63,8 +84,6 @@ module Homebrew
         end
         contents
       end
-
-      private
 
       sig {
         params(contents: String, cask: Cask::Cask, tmp_cask: Cask::Cask, checksum_scope: T.nilable(Symbol))
@@ -99,18 +118,6 @@ module Homebrew
         # Skip archs excluded by the cask's `depends_on arch:`.
         archs = old_cask.depends_on.arch&.filter_map { |a| a[:type] }&.uniq
         archs.blank? || archs.include?(tag.arch)
-      end
-
-      sig { params(cask: Cask::Cask, version_scope: T.nilable(Symbol), arch: Symbol).void }
-      def check_version_scope(cask, version_scope, arch)
-        if version_scope.nil?
-          raise Cask::CaskError,
-                "Platform-specific bumps require existing platform-scoped `version` stanzas."
-        elsif version_scope == :"on_#{arch}" &&
-              cask.on_os_blocks_exist? && cask.supports_macos? && cask.supports_linux?
-          raise Cask::CaskError,
-                "Cannot update one platform because its `version` stanza is shared across operating systems."
-        end
       end
 
       sig { params(contents: String, name: Symbol, systems: T::Array[Symbol]).returns(T.nilable(Symbol)) }

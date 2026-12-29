@@ -67,6 +67,22 @@ module Homebrew
                                   resource_version_info:, newer_only:)
       return unless info
 
+      report_package_version(info, resource_version_info, progress, json:, verbose:, debug:, ambiguous_cask:)
+    rescue => e
+      Homebrew.failed = true
+      progress.increment if json
+      report_error(formula_or_cask, e, json:, quiet:, debug:, full_name:, ambiguous_cask:).tap do
+        print_resources_info(resource_version_info, verbose:) if !json && !quiet && resource_version_info
+      end
+    end
+
+    sig {
+      params(info: T::Hash[Symbol, T.anything],
+             resource_version_info: T.nilable(T::Array[T::Hash[Symbol, T.anything]]),
+             progress: Progress, json: T::Boolean, verbose: T::Boolean, debug: T::Boolean, ambiguous_cask: T::Boolean)
+        .returns(T.any(T::Boolean, T::Hash[Symbol, T.anything]))
+    }
+    def self.report_package_version(info, resource_version_info, progress, json:, verbose:, debug:, ambiguous_cask:)
       if json
         progress.increment
         info.delete(:meta) unless verbose
@@ -76,13 +92,8 @@ module Homebrew
       print_latest_version(info, verbose:, ambiguous_cask:)
       print_resources_info(resource_version_info, verbose:) if resource_version_info
       true
-    rescue => e
-      Homebrew.failed = true
-      progress.increment if json
-      report_error(formula_or_cask, e, json:, quiet:, debug:, full_name:, ambiguous_cask:).tap do
-        print_resources_info(resource_version_info, verbose:) if !json && !quiet && resource_version_info
-      end
     end
+    private_class_method :report_package_version
 
     sig {
       params(formula_or_cask: T.any(Formula, Cask::Cask), name: String, current: Version,

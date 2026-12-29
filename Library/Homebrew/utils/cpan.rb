@@ -104,10 +104,8 @@ module CPAN
     ohai "Found #{cpan_resources.length} CPAN resources to update" if show_info
 
     require "utils/ast"
-    # The last resource with a repeated name, e.g. in `stable` and `head`, may be inactive.
-    existing_blocks = Utils::AST.resource_blocks_from_formula(formula.path.read).select do |name, block|
-      cpan_resources.any? { |resource| resource.name == name && block.include?(resource.url.to_s) }
-    end
+
+    existing_blocks = existing_resource_blocks(formula, cpan_resources)
     dropped_patches = cpan_resources.reject { |resource| resource.patches.empty? }.map(&:name)
     new_resource_blocks = ""
     package_errors = ""
@@ -151,18 +149,44 @@ module CPAN
       return true
     end
 
-    write_resources!(formula, resource_section, quiet:)
+    write_updated_resources(formula, resource_section, quiet:, updated_count:, errors: package_errors.present?)
 
-    if package_errors.present?
+    true
+  end
+
+  sig {
+    params(formula: Formula, resource_section: String, quiet: T::Boolean, updated_count: Integer, errors: T::Boolean)
+      .void
+  }
+  def self.write_updated_resources(formula, resource_section, quiet:, updated_count:, errors:)
+    ohai "Updating resource blocks" unless quiet
+    formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
+    if formula_ast.replace_resource_stanzas(
+      resource_section,
+      replace_existing: formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") },
+    ) == :multiple_groups
+      odie "Unable to update resource blocks for \"#{formula.name}\" automatically. Please update them manually."
+    end
+    formula.path.atomic_write(formula_ast.process)
+
+    if errors
       ofail "Unable to resolve some dependencies. Please check #{formula.path} for RESOURCE-ERROR comments."
     elsif updated_count.positive?
       unless quiet
         ohai "Updated #{updated_count} CPAN #{Utils.pluralize("resource", updated_count)}"
       end
     end
-
-    true
   end
+  private_class_method :write_updated_resources
+
+  sig { params(formula: Formula, cpan_resources: T::Array[Resource]).returns(T::Hash[String, String]) }
+  def self.existing_resource_blocks(formula, cpan_resources)
+    # The last resource with a repeated name, e.g. in `stable` and `head`, may be inactive.
+    Utils::AST.resource_blocks_from_formula(formula.path.read).select do |name, block|
+      cpan_resources.any? { |resource| resource.name == name && block.include?(resource.url.to_s) }
+    end
+  end
+  private_class_method :existing_resource_blocks
 
   sig { params(formula: Formula, cpan_resources: T::Array[Resource], other_resources: T::Array[Resource]).void }
   def self.validate_resources!(formula, cpan_resources, other_resources)
@@ -178,20 +202,6 @@ module CPAN
     EOS
   end
   private_class_method :validate_resources!
-
-  sig { params(formula: Formula, resource_section: String, quiet: T::Boolean).void }
-  def self.write_resources!(formula, resource_section, quiet:)
-    ohai "Updating resource blocks" unless quiet
-    formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
-    if formula_ast.replace_resource_stanzas(
-      resource_section,
-      replace_existing: formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") },
-    ) == :multiple_groups
-      odie "Unable to update resource blocks for \"#{formula.name}\" automatically. Please update them manually."
-    end
-    formula.path.atomic_write(formula_ast.process)
-  end
-  private_class_method :write_resources!
 
   sig {
     params(resource: Resource, block: T.nilable(String), url: String, checksum: String,

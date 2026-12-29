@@ -30,10 +30,23 @@ module Homebrew
         problem "Stable: non-HEAD version (#{version}) should not begin with `HEAD`"
       end
 
+      throttle_rate = formula.livecheck.throttle
+      throttle_days = formula.livecheck.throttle_days
+      if throttle_days.nil? &&
+         !throttle_rate.nil? &&
+         !Livecheck.throttle_allows_bump?(formula, version, throttle_rate:, throttle_days:)
+        problem "Should only be updated every #{throttle_rate} releases on multiples of #{throttle_rate}"
+      end
+
+      check_stable_url(stable, url, version)
+    end
+
+    private
+
+    sig { params(stable: SoftwareSpec, url: String, version: String).void }
+    def check_stable_url(stable, url, version)
       stable_url_version = Version.parse(url)
       stable_url_minor_version = stable_url_version.minor.to_i
-
-      check_version_throttle(version)
 
       case url
       when /[\d._-](alpha|beta|rc\d)/
@@ -61,19 +74,6 @@ module Homebrew
 
       else
         check_release(stable, url, version) if @online
-      end
-    end
-
-    private
-
-    sig { params(version: String).void }
-    def check_version_throttle(version)
-      throttle_rate = formula.livecheck.throttle
-      throttle_days = formula.livecheck.throttle_days
-      if throttle_days.nil? &&
-         !throttle_rate.nil? &&
-         !Livecheck.throttle_allows_bump?(formula, version, throttle_rate:, throttle_days:)
-        problem "Should only be updated every #{throttle_rate} releases on multiples of #{throttle_rate}"
       end
     end
 

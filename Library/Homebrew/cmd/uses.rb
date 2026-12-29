@@ -108,21 +108,22 @@ module Homebrew
       }
       def intersection_of_dependents(use_runtime_dependents, used_formulae)
         recursive = args.recursive?
-        show_formulae_and_casks = !args.formula? && !args.cask?
+        show_formulae = args.formula? || !args.cask?
+        show_casks = args.cask? || !args.formula?
         includes, ignores = args_includes_ignores(args)
 
         deps = []
         if use_runtime_dependents
           # We can only get here if `used_formulae_missing` is false, thus there are no UnavailableFormula.
           used_formulae = T.cast(used_formulae, T::Array[Formula])
-          if show_formulae_and_casks || args.formula?
+          if show_formulae
             all_dependents = used_formulae.map(&:runtime_installed_formula_dependents)
             common_dependents = all_dependents.drop(1).reduce(all_dependents.fetch(0)) do |common, dependents|
               common & dependents
             end
             deps += common_dependents.select(&:any_version_installed?)
           end
-          if show_formulae_and_casks || args.cask?
+          if show_casks
             deps += select_used_dependents(
               dependents(Cask::Caskroom.casks),
               used_formulae, recursive, includes, ignores
@@ -133,7 +134,7 @@ module Homebrew
         else
           names, tokens = recursive_core_dependents(used_formulae) if recursive && !args.installed?
 
-          if show_formulae_and_casks || args.formula?
+          if show_formulae
             formulae = if args.installed?
               Formula.installed
             else
@@ -145,7 +146,7 @@ module Homebrew
             end
             deps.concat(formulae)
           end
-          if show_formulae_and_casks || args.cask?
+          if show_casks
             casks = if args.installed?
               Cask::Caskroom.casks
             else

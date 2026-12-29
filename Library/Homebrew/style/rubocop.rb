@@ -53,19 +53,7 @@ module Homebrew
         end
       end
 
-      HOMEBREW_CACHE.mkpath
-      cache_dir = HOMEBREW_CACHE.realpath/"style"
-      cache_env = if (!cache_dir.exist? && cache_dir.parent.writable?) || cache_dir.writable?
-        args << "--parallel"
-
-        FileUtils.rm_rf cache_dir if reset_cache
-
-        { "XDG_CACHE_HOME" => cache_dir.to_s }
-      else
-        args << "--cache" << "false"
-
-        {}
-      end
+      cache_env = rubocop_cache_env(args, reset_cache:)
 
       args += files
 
@@ -92,6 +80,24 @@ module Homebrew
         end
       end
     end
+
+    sig { params(args: T::Array[String], reset_cache: T::Boolean).returns(T::Hash[String, String]) }
+    def self.rubocop_cache_env(args, reset_cache:)
+      HOMEBREW_CACHE.mkpath
+      cache_dir = HOMEBREW_CACHE.realpath/"style"
+      if (!cache_dir.exist? && cache_dir.parent.writable?) || cache_dir.writable?
+        args << "--parallel"
+
+        FileUtils.rm_rf cache_dir if reset_cache
+
+        { "XDG_CACHE_HOME" => cache_dir.to_s }
+      else
+        args << "--cache" << "false"
+
+        {}
+      end
+    end
+    private_class_method :rubocop_cache_env
 
     sig {
       params(files: T::Array[Pathname], args: T::Array[String],

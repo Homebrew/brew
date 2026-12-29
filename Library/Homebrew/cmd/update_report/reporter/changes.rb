@@ -19,11 +19,7 @@ class Reporter
       next unless paths.last&.end_with?(".rb")
 
       cask = paths.any? { |p| tap.cask_file?(p) }
-      formula = paths.any? do |p|
-        tap.formula_file?(p) ||
-          # Need to check for case where Formula directory was deleted
-          (status == "D" && File.fnmatch?("{Homebrew,}Formula/**/*.rb", p, File::FNM_EXTGLOB | File::FNM_PATHNAME))
-      end
+      formula = formula_change?(paths, status)
       next if !cask && !formula
 
       full_name = tap.formula_file_to_name(Pathname.new(paths.first))
@@ -59,6 +55,15 @@ class Reporter
   end
 
   private
+
+  sig { params(paths: T::Array[String], status: String).returns(T::Boolean) }
+  def formula_change?(paths, status)
+    paths.any? do |p|
+      tap.formula_file?(p) ||
+        # Need to check for case where Formula directory was deleted
+        (status == "D" && File.fnmatch?("{Homebrew,}Formula/**/*.rb", p, File::FNM_EXTGLOB | File::FNM_PATHNAME))
+    end
+  end
 
   sig {
     params(added: T::Array[String], deleted: T::Array[String], renamed: T::Array[[String, String]],

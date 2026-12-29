@@ -35,11 +35,9 @@ module Homebrew
       }
       def process_option(names, description, type:, hidden: false, subcommands: nil)
         option, = @parser.make_switch([*names, description])
-        @processed_options.reject! { |existing| existing.second == option.long.first } if option.long.first.present?
         if option.long.first.present?
-          @processed_option_summaries.reject! do |existing,|
-            existing.long.first == option.long.first
-          end
+          @processed_options.reject! { |existing| existing.second == option.long.first }
+          @processed_option_summaries.reject! { |existing,| existing.long.first == option.long.first }
         end
         @processed_options << [option.short.first, option.long.first, option.desc.first, hidden]
         @processed_option_summaries << [option, hidden]
@@ -54,13 +52,12 @@ module Homebrew
 
         subcommand_names.each do |subcommand_name|
           processed_options = @processed_options_by_subcommand[subcommand_name] ||= []
-          processed_options.reject! { |existing| existing.second == option.long.first } if option.long.first.present?
-          processed_options << [option.short.first, option.long.first, option.desc.first, hidden]
-
           processed_option_summaries = @processed_option_summaries_by_subcommand[subcommand_name] ||= []
           if option.long.first.present?
+            processed_options.reject! { |existing| existing.second == option.long.first }
             processed_option_summaries.reject! { |existing,| existing.long.first == option.long.first }
           end
+          processed_options << [option.short.first, option.long.first, option.desc.first, hidden]
           processed_option_summaries << [option, hidden]
         end
 

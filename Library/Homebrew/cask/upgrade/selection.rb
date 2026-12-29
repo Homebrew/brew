@@ -25,21 +25,7 @@ module Cask
       return [] if outdated_casks.empty?
 
       if !Homebrew::EnvConfig.no_env_hints? && !named && !greedy && greedy_casks.empty?
-        if !greedy_auto_updates && outdated_casks.any?(&:auto_updates)
-          puts "Also trying to upgrade casks that update themselves (`auto_updates true`)."
-          puts "To skip these upgrades, set `HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1`."
-        end
-        if !greedy_auto_updates && !greedy_latest
-          puts "Some self-updating apps and casks without a fixed version may still require"
-          puts "`--greedy`, `HOMEBREW_UPGRADE_GREEDY` or `HOMEBREW_UPGRADE_GREEDY_CASKS`."
-        elsif !greedy_latest
-          puts "To include casks without a fixed version, pass `--greedy-latest`."
-        elsif !greedy_auto_updates
-          puts "Some self-updating apps may still require `--greedy-auto-updates`."
-        end
-        if !greedy_latest || !greedy_auto_updates
-          puts "Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`)."
-        end
+        print_greedy_hints(outdated_casks, greedy_auto_updates:, greedy_latest:)
       end
 
       outdated_casks.filter_map do |c|
@@ -64,5 +50,28 @@ module Cask
         [loaded_cask, c]
       end
     end
+
+    sig {
+      params(outdated_casks: T::Array[Cask], greedy_auto_updates: T.nilable(T::Boolean),
+             greedy_latest: T.nilable(T::Boolean)).void
+    }
+    def self.print_greedy_hints(outdated_casks, greedy_auto_updates:, greedy_latest:)
+      if !greedy_auto_updates && outdated_casks.any?(&:auto_updates)
+        puts "Also trying to upgrade casks that update themselves (`auto_updates true`)."
+        puts "To skip these upgrades, set `HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1`."
+      end
+      if !greedy_auto_updates && !greedy_latest
+        puts "Some self-updating apps and casks without a fixed version may still require"
+        puts "`--greedy`, `HOMEBREW_UPGRADE_GREEDY` or `HOMEBREW_UPGRADE_GREEDY_CASKS`."
+      elsif !greedy_latest
+        puts "To include casks without a fixed version, pass `--greedy-latest`."
+      elsif !greedy_auto_updates
+        puts "Some self-updating apps may still require `--greedy-auto-updates`."
+      end
+      return if greedy_latest && greedy_auto_updates
+
+      puts "Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`)."
+    end
+    private_class_method :print_greedy_hints
   end
 end

@@ -213,26 +213,9 @@ module Homebrew
 
           ["PyPI", purl_for("PyPI", name:, version:)]
         when %r{\Ahttps://registry\.npmjs\.org/(?:((?:@|%40)[^/]+)/)?([^/@%][^/]*)/-/}
-          namespace = Regexp.last_match(1)
-          name = Regexp.last_match(2)
-          return if name.nil?
-
-          if namespace
-            decoded = decode(namespace)
-            namespace = "@#{decoded.delete_prefix("@")}"
-          end
-          name = decode(name)
-          return unless (version = version_after_prefix(basename, name))
-
-          ["npm", purl_for("npm", namespace:, name:, version:)]
+          prefixed_purl("npm", basename, Regexp.last_match(2), namespace: Regexp.last_match(1))
         when %r{\Ahttps://static\.crates\.io/crates/([^/]+)/}
-          name = Regexp.last_match(1)
-          return if name.nil?
-
-          name = decode(name)
-          return unless (version = version_after_prefix(basename, name))
-
-          ["crates.io", purl_for("crates.io", name:, version:)]
+          prefixed_purl("crates.io", basename, Regexp.last_match(1))
         when %r{\Ahttps://rubygems\.org/(?:downloads|gems)/}
           name, version = gem_name_version(basename)
           return if name.nil?
@@ -283,6 +266,24 @@ module Homebrew
           ["NuGet", purl_for("NuGet", name:, version: Regexp.last_match(2))]
         end
       end
+
+      sig {
+        params(ecosystem: String, basename: String, name: T.nilable(String), namespace: T.nilable(String))
+          .returns(T.nilable([String, Purl]))
+      }
+      def self.prefixed_purl(ecosystem, basename, name, namespace: nil)
+        return if name.nil?
+
+        if namespace
+          decoded = decode(namespace)
+          namespace = "@#{decoded.delete_prefix("@")}"
+        end
+        name = decode(name)
+        return unless (version = version_after_prefix(basename, name))
+
+        [ecosystem, purl_for(ecosystem, namespace:, name:, version:)]
+      end
+      private_class_method :prefixed_purl
 
       # Percent-decode a URL path segment. Unlike `decode_www_form_component`
       # this leaves `+` alone and unlike `decode_uri_component` (missing from

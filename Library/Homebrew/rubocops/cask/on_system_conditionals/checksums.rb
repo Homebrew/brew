@@ -27,14 +27,7 @@ module RuboCop
             return
           end
 
-          macos_argument = macos_sha256.first_argument
-          linux_argument = linux_sha256.first_argument
-          identical_sha256_source = if macos_argument && linux_argument &&
-                                       macos_argument.source == linux_argument.source &&
-                                       (macos_argument.str_type? ||
-                                         node_equals?(macos_argument, :no_check))
-            macos_argument.source
-          end
+          identical_sha256_source = shared_checksum_source(macos_sha256, linux_sha256)
 
           replacement = if identical_sha256_source
             "sha256 #{identical_sha256_source}"
@@ -75,6 +68,18 @@ module RuboCop
               corrector.remove(range.adjust(end_pos: following_blank_line.length))
             end
           end
+        end
+
+        sig {
+          params(macos_sha256: RuboCop::AST::SendNode, linux_sha256: RuboCop::AST::SendNode)
+            .returns(T.nilable(String))
+        }
+        def shared_checksum_source(macos_sha256, linux_sha256)
+          macos_argument = macos_sha256.first_argument
+          linux_argument = linux_sha256.first_argument
+          return if !macos_argument || !linux_argument || macos_argument.source != linux_argument.source
+
+          macos_argument.source if macos_argument.str_type? || node_equals?(macos_argument, :no_check)
         end
 
         sig { params(os: Symbol).returns(T.nilable([RuboCop::AST::BlockNode, RuboCop::AST::SendNode])) }

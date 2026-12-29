@@ -75,11 +75,8 @@ module Homebrew
           hash["ruby_source_path"] = hash["ruby_source_path"]&.to_s
 
           sha256 = hash["sha256"].to_s
-          hash["sha256"] = if sha256 == "no_check"
-            :no_check
-          else
-            sha256
-          end
+          sha256 = :no_check if sha256 == "no_check"
+          hash["sha256"] = sha256
 
           hash["tap_string"] = hash["tap"]
 

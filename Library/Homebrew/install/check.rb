@@ -17,17 +17,7 @@ module Homebrew
     def self.install_formula?(formula, head: false, fetch_head: false, only_dependencies: false, force: false,
                               quiet: false, skip_link: false, overwrite: false, installed_on_request: true,
                               dry_run: false)
-      # HEAD-only without --HEAD is an error
-      if !head && formula.stable.nil?
-        odie <<~EOS
-          #{formula.full_name} is a HEAD-only formula.
-          To install it, run:
-            brew install --HEAD #{formula.full_name}
-        EOS
-      end
-
-      # --HEAD, fail with no head defined
-      odie "No head is defined for #{formula.full_name}" if head && formula.head.nil?
+      check_requested_spec(formula, head:)
 
       installed_head_version = formula.latest_head_version
       new_head_installed = installed_head_version &&
@@ -82,6 +72,22 @@ module Homebrew
 
       false
     end
+
+    sig { params(formula: Formula, head: T::Boolean).void }
+    def self.check_requested_spec(formula, head:)
+      # HEAD-only without --HEAD is an error
+      if !head && formula.stable.nil?
+        odie <<~EOS
+          #{formula.full_name} is a HEAD-only formula.
+          To install it, run:
+            brew install --HEAD #{formula.full_name}
+        EOS
+      end
+
+      # --HEAD, fail with no head defined
+      odie "No head is defined for #{formula.full_name}" if head && formula.head.nil?
+    end
+    private_class_method :check_requested_spec
 
     sig { params(old_formula: Formula, quiet: T::Boolean).void }
     def self.warn_old_formula(old_formula, quiet:)

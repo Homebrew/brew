@@ -276,12 +276,19 @@ module Homebrew
 
         puts_full_output
 
-        unless GitHub::Actions.env_set?
+        if GitHub::Actions.env_set?
+          annotate_failures(@output)
+        else
           puts
-          exit 1 if fail_fast && failed?
-          return
         end
 
+        exit 1 if fail_fast && failed?
+      end
+
+      private
+
+      sig { params(output: String).void }
+      def annotate_failures(output)
         @named_args.each do |name|
           next if name.blank?
 
@@ -289,7 +296,7 @@ module Homebrew
           next if path.blank?
 
           # GitHub Actions has a 4KB maximum for annotations.
-          annotation_output = truncate_output(@output, max_kb: 4, context_lines: 5)
+          annotation_output = truncate_output(output, max_kb: 4, context_lines: 5)
 
           annotation_title = "`#{command_trimmed}` failed on #{Homebrew::TestBot.runner_os_title_with_arch}!"
           file = path.delete_prefix("#{@repository}/")
@@ -297,8 +304,6 @@ module Homebrew
             puts_github_actions_annotation(annotation_output, annotation_title, file, line)
           end
         end
-
-        exit 1 if fail_fast && failed?
       end
     end
   end

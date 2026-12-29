@@ -13,20 +13,9 @@ module Homebrew
       }
       def prepare_formula_bump(formula_name, formula, tap, tap_remote_repo, added_release_info:, patch_inclusion:,
                                undo: [])
-        commit_formula = Formula[formula_name]
-        raise FormulaUnspecifiedError if commit_formula.blank?
-
-        commit_formula_spec = commit_formula.stable
-        odie "#{commit_formula}: no stable specification found!" if commit_formula_spec.blank?
-
+        commit_formula, commit_formula_spec = formula_for_bump(formula_name, tap_remote_repo)
         new_url = args.url
         new_version = args.version
-
-        check_new_version(commit_formula, tap_remote_repo, version: new_version) if new_version.present?
-
-        if commit_formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") }
-          opoo "This formula has resources that may need to be updated."
-        end
 
         old_mirrors = commit_formula_spec.mirrors
         new_mirrors = updated_mirrors(commit_formula.name, old_mirrors, new_url)
@@ -99,6 +88,25 @@ module Homebrew
       end
 
       private
+
+      sig { params(formula_name: String, tap_remote_repo: String).returns([Formula, SoftwareSpec]) }
+      def formula_for_bump(formula_name, tap_remote_repo)
+        commit_formula = Formula[formula_name]
+        raise FormulaUnspecifiedError if commit_formula.blank?
+
+        commit_formula_spec = commit_formula.stable
+        odie "#{commit_formula}: no stable specification found!" if commit_formula_spec.blank?
+
+        new_version = args.version
+
+        check_new_version(commit_formula, tap_remote_repo, version: new_version) if new_version.present?
+
+        if commit_formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") }
+          opoo "This formula has resources that may need to be updated."
+        end
+
+        [commit_formula, commit_formula_spec]
+      end
 
       sig {
         params(commit_formula: Formula, old_url: String, old_version: String,

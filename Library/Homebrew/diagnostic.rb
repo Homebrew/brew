@@ -1073,7 +1073,6 @@ module Homebrew
         untrusted_tap_names = untrusted_taps.map(&:name)
         untrusted_tap_name_set = untrusted_tap_names.to_set
         installed_formulae_by_tap = {}
-        installed_casks_by_tap = {}
         Formula.racks.each do |rack|
           next unless (keg = Keg.from_rack(rack))
           next unless (tap = keg.tab.tap)
@@ -1084,11 +1083,7 @@ module Homebrew
         rescue
           nil
         end
-        installed_formula_message = installed_formulae_by_tap.sort_by(&:first).filter_map do |_tap_name, formulae|
-          next if formulae.empty?
-
-          "brew trust --formula #{formulae.sort.join(" ")}"
-        end
+        installed_casks_by_tap = {}
         Cask::Caskroom.casks.each do |cask|
           next unless (tap = cask.tab.tap)
           next unless untrusted_tap_name_set.include?(tap.name)
@@ -1096,11 +1091,8 @@ module Homebrew
           installed_casks = installed_casks_by_tap[tap.name] ||= []
           installed_casks << "#{tap.name}/#{cask.token}"
         end
-        installed_cask_message = installed_casks_by_tap.sort_by(&:first).filter_map do |_tap_name, casks|
-          next if casks.empty?
-
-          "brew trust --cask #{casks.sort.join(" ")}"
-        end
+        installed_formula_message = trust_commands("formula", installed_formulae_by_tap)
+        installed_cask_message = trust_commands("cask", installed_casks_by_tap)
         installed_items_from_untrusted_taps = installed_formula_message.present? || installed_cask_message.present?
         untap_command = ["brew untap #{untrusted_tap_names.join(" ")}"]
         untap_message = append_indented_list(untap_command, <<~EOS)
@@ -1531,10 +1523,7 @@ module Homebrew
 
       sig { returns(T.nilable(Finding)) }
       def check_deleted_formula
-        newest_kegs_first = Keg.all.select(&:deleted_formula?).sort_by(&:scheme_and_version).reverse
-        kegs_with_a_tap, kegs_without_a_tap = newest_kegs_first.partition { |keg| keg.tab.tap }
-        deleted_kegs = (kegs_with_a_tap + kegs_without_a_tap).uniq(&:name)
-        deleted_kegs.reject! { |keg| removed_automatically?([keg.name]) }
+        deleted_kegs = deleted_formula_kegs
 
         return if deleted_kegs.blank?
 
@@ -1919,6 +1908,21 @@ module Homebrew
       end
 
       private
+
+      sig { returns(T::Array[Keg]) }
+      def deleted_formula_kegs
+        newest_kegs_first = Keg.all.select(&:deleted_formula?).sort_by(&:scheme_and_version).reverse
+        kegs_with_a_tap, kegs_without_a_tap = newest_kegs_first.partition { |keg| keg.tab.tap }
+        deleted_kegs = (kegs_with_a_tap + kegs_without_a_tap).uniq(&:name)
+        deleted_kegs.reject { |keg| removed_automatically?([keg.name]) }
+      end
+
+      sig { params(type: String, items_by_tap: T::Hash[String, T::Array[String]]).returns(T::Array[String]) }
+      def trust_commands(type, items_by_tap)
+        items_by_tap.sort.map do |_, items|
+          "brew trust --#{type} #{items.sort.join(" ")}"
+        end
+      end
 
       sig { params(tap: T.nilable(Tap)).returns([Symbol, String]) }
       def deleted_formula_group(tap)

@@ -67,40 +67,7 @@ module Homebrew
           prune_if_needed(repo)
         end
 
-        if HOMEBREW_REPOSITORY != HOMEBREW_PREFIX
-          paths_to_delete = []
-
-          info_header "Determining #{HOMEBREW_PREFIX} files to purge..."
-          Keg.must_be_writable_directories.each(&:mkpath)
-          Pathname.glob("#{HOMEBREW_PREFIX}/**/*", File::FNM_DOTMATCH).each do |path|
-            next if Keg.must_be_writable_directories.include?(path)
-            next if path == HOMEBREW_PREFIX/"bin/brew"
-            next if path == HOMEBREW_PREFIX/"var"
-            next if path == HOMEBREW_PREFIX/"var/homebrew"
-
-            basename = path.basename.to_s
-            next if basename == "."
-            next if basename == ".keepme"
-
-            path_string = path.to_s
-            next if path_string.start_with?(HOMEBREW_REPOSITORY.to_s)
-            next if path_string.start_with?(Dir.pwd.to_s)
-
-            # allow deleting non-existent osxfuse symlinks.
-            if (!path.symlink? || Utils::Path.resolved_path_exists?(path)) &&
-               # don't try to delete other osxfuse files
-               path_string.match?("(include|lib)/(lib|osxfuse/|pkgconfig/)?(osx|mac)?fuse(.*.(dylib|h|la|pc))?$")
-              next
-            end
-
-            FileUtils.chmod("u+rw", path) if path.owned? && (!path.readable? || !path.writable?)
-            paths_to_delete << path
-          end
-
-          # Do this in a second pass so that all children have their permissions fixed before we delete the parent.
-          info_header "Purging..."
-          delete_or_move paths_to_delete
-        end
+        purge_prefix if HOMEBREW_REPOSITORY != HOMEBREW_PREFIX
 
         if tap
           checkout_branch_if_needed(HOMEBREW_REPOSITORY.to_s)
@@ -136,6 +103,42 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def purge_prefix
+        paths_to_delete = []
+
+        info_header "Determining #{HOMEBREW_PREFIX} files to purge..."
+        Keg.must_be_writable_directories.each(&:mkpath)
+        Pathname.glob("#{HOMEBREW_PREFIX}/**/*", File::FNM_DOTMATCH).each do |path|
+          next if Keg.must_be_writable_directories.include?(path)
+          next if path == HOMEBREW_PREFIX/"bin/brew"
+          next if path == HOMEBREW_PREFIX/"var"
+          next if path == HOMEBREW_PREFIX/"var/homebrew"
+
+          basename = path.basename.to_s
+          next if basename == "."
+          next if basename == ".keepme"
+
+          path_string = path.to_s
+          next if path_string.start_with?(HOMEBREW_REPOSITORY.to_s)
+          next if path_string.start_with?(Dir.pwd.to_s)
+
+          # allow deleting non-existent osxfuse symlinks.
+          if (!path.symlink? || Utils::Path.resolved_path_exists?(path)) &&
+             # don't try to delete other osxfuse files
+             path_string.match?("(include|lib)/(lib|osxfuse/|pkgconfig/)?(osx|mac)?fuse(.*.(dylib|h|la|pc))?$")
+            next
+          end
+
+          FileUtils.chmod("u+rw", path) if path.owned? && (!path.readable? || !path.writable?)
+          paths_to_delete << path
+        end
+
+        # Do this in a second pass so that all children have their permissions fixed before we delete the parent.
+        info_header "Purging..."
+        delete_or_move paths_to_delete
+      end
 
       sig { params(repository: String).returns(String) }
       def default_origin_ref(repository)
