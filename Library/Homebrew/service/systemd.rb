@@ -69,9 +69,15 @@ module Homebrew
     # Returns a `String` systemd unit timer.
     sig { returns(String) }
     def to_systemd_timer
+      unit = "#{service_name}.service"
+      install = ["WantedBy=timers.target"]
       options = []
       options << "Persistent=true" if @run_type == RUN_TYPE_CRON
-      options << "OnUnitActiveSec=#{@interval}" if @run_type == RUN_TYPE_INTERVAL
+      if @run_type == RUN_TYPE_INTERVAL
+        # OnUnitActiveSec needs an initial service start after each boot.
+        install << "Also=#{unit}"
+        options << "OnUnitActiveSec=#{@interval}"
+      end
 
       if @run_type == RUN_TYPE_CRON
         minutes = if @cron[:Minute] == "*"
@@ -93,10 +99,10 @@ module Homebrew
         Description=Homebrew generated timer for #{@formula.name}
 
         [Install]
-        WantedBy=timers.target
+        #{install.join("\n")}
 
         [Timer]
-        Unit=#{service_name}.service
+        Unit=#{unit}
         #{options.join("\n")}
       SYSTEMD
     end

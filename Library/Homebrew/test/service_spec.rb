@@ -1135,6 +1135,7 @@ RSpec.describe Homebrew::Service do
 
           [Install]
           WantedBy=timers.target
+          Also=sh.brew.formula_name.service
 
           [Timer]
           Unit=sh.brew.formula_name.service
