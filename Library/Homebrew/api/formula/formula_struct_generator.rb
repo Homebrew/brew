@@ -9,10 +9,8 @@ module Homebrew
     module Formula
       # Methods for generating FormulaStruct instances from API data.
       module FormulaStructGenerator
-        module_function
-
         sig { params(hash: T::Hash[String, T.untyped], bottle_tag: Utils::Bottles::Tag).returns(FormulaStruct) }
-        def generate_formula_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag)
+        def self.generate_formula_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag)
           hash = Homebrew::API.merge_variations(hash, bottle_tag:).deep_stringify_keys
 
           hash["bottle_checksums"] = begin
@@ -109,7 +107,7 @@ module Homebrew
         end
 
         sig { params(hash: T::Hash[String, Object]).void }
-        def process_urls(hash)
+        def self.process_urls(hash)
           urls = hash["urls"]
           urls = {} unless urls.is_a?(Hash)
           head = urls["head"] || {}
@@ -129,7 +127,7 @@ module Homebrew
         end
 
         sig { params(hash: T::Hash[String, Object]).void }
-        def process_predicates(hash)
+        def self.process_predicates(hash)
           urls = hash["urls"]
           service = hash["service"]
           FormulaStruct::PREDICATES.each do |name|
@@ -147,6 +145,7 @@ module Homebrew
           end
         end
 
+        # The API data has strings where the symbolised hash has symbols.
         DependencyHash = T.type_alias do
           T::Hash[
             # Keys are strings of the dependency type (e.g. "dependencies", "build_dependencies")
@@ -159,10 +158,10 @@ module Homebrew
                 # Hash like { "foo" => :build } or { "foo" => [:build, :test] }
                 T::Hash[
                   String,
-                  T.any(Symbol, T::Array[Symbol]),
+                  T.any(String, Symbol, T::Array[String], T::Array[Symbol]),
                 ],
                 # Hash like { since: :big_sur } for uses_from_macos_bounds
-                T::Hash[Symbol, Symbol],
+                T::Hash[T.any(String, Symbol), T.any(String, Symbol)],
               ),
             ],
           ]
@@ -172,7 +171,7 @@ module Homebrew
           params(deps_hash: T.nilable(DependencyHash), requirements_array: T.nilable(RequirementsArray), spec: Symbol)
             .returns([T::Array[FormulaStruct::DependsOnArgs], T::Array[FormulaStruct::UsesFromMacOSArgs]])
         }
-        def process_dependencies_and_requirements(deps_hash, requirements_array, spec)
+        def self.process_dependencies_and_requirements(deps_hash, requirements_array, spec)
           deps, uses_from_macos = if deps_hash.present?
             deps_hash = symbolize_dependency_hash(deps_hash)
             [process_dependencies(deps_hash), process_uses_from_macos(deps_hash)]
@@ -192,7 +191,7 @@ module Homebrew
         # Convert from { "dependencies" => ["foo", { "bar" => "build" }, { "baz" => ["build", "test"] }] }
         #           to { "dependencies" => ["foo", { "bar" => :build }, { "baz" => [:build, :test] }] }
         sig { params(hash: DependencyHash).returns(DependencyHash) }
-        def symbolize_dependency_hash(hash)
+        def self.symbolize_dependency_hash(hash)
           hash = hash.dup
 
           if (uses_from_macos_bounds = hash["uses_from_macos_bounds"])
@@ -220,7 +219,7 @@ module Homebrew
         end
 
         sig { params(deps_hash: DependencyHash).returns(T::Array[FormulaStruct::DependsOnArgs]) }
-        def process_dependencies(deps_hash)
+        def self.process_dependencies(deps_hash)
           no_linkage_names = deps_hash.fetch("no_linkage_dependencies", [])
           dependencies = deps_hash.fetch("dependencies", []).uniq.map do |dep|
             next dep unless no_linkage_names.include?(dep)
@@ -237,7 +236,7 @@ module Homebrew
         end
 
         sig { params(deps_hash: DependencyHash).returns(T::Array[FormulaStruct::UsesFromMacOSArgs]) }
-        def process_uses_from_macos(deps_hash)
+        def self.process_uses_from_macos(deps_hash)
           uses_from_macos = deps_hash.fetch("uses_from_macos", [])
 
           uses_from_macos_bounds = deps_hash.fetch("uses_from_macos_bounds", [])
@@ -268,7 +267,7 @@ module Homebrew
         end
 
         sig { params(requirements_array: RequirementsArray, spec: Symbol).returns(T::Array[FormulaStruct::DependsOnArgs]) }
-        def process_requirements(requirements_array, spec)
+        def self.process_requirements(requirements_array, spec)
           requirements_array.filter_map do |req|
             # API generators pass `Formula#to_hash` directly, without converting symbols and versions to strings.
             next unless req["specs"].map(&:to_sym).include?(spec)

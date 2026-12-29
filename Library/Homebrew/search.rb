@@ -64,10 +64,8 @@ module Homebrew
         [search_formulae(string_or_regex, loadable_only:), search_casks(string_or_regex, loadable_only:)]
       elsif args.formula?
         [search_formulae(string_or_regex, loadable_only:), []]
-      elsif args.cask?
-        [[], search_casks(string_or_regex, loadable_only:)]
       else
-        [[], []]
+        [[], search_casks(string_or_regex, loadable_only:)]
       end
     end
 

@@ -59,11 +59,6 @@ module Homebrew
             #{e}
         EOS
       end
-
-      sig { void }
-      def migrate_gcc_dependents_if_needed
-        # do nothing
-      end
     end
   end
 end

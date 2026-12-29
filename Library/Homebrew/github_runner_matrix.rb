@@ -290,9 +290,6 @@ class GitHubRunnerMatrix
          transition_test_dependency_bottled?(dependency.to_formula)
         next Dependable::PRUNE
       end
-      if dependency.is_a?(UsesFromMacOSDependency) && dependency.use_macos_install?
-        next Dependable::PRUNE
-      end
       next unless dependent.is_a?(Formula)
       next unless dependency.build?
       next if testing_names.include?(dependent.name)

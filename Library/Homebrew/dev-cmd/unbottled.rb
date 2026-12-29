@@ -186,10 +186,6 @@ module Homebrew
 
         formulae.each do |f|
           name = f.name.downcase
-          if f.disabled?
-            puts "#{Tty.bold}#{Tty.green}#{name}#{Tty.reset}: formula disabled" if args.named.present?
-            next
-          end
           if (reason = unsupported_reason(f))
             puts "#{Tty.bold}#{Tty.red}#{name}#{Tty.reset}: #{reason}" if args.named.present?
             next

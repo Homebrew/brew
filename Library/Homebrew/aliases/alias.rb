@@ -56,8 +56,6 @@ module Homebrew
       sig { returns(T::Boolean) }
       def valid_symlink?
         symlink.realpath.parent == HOMEBREW_ALIASES.realpath
-      rescue NameError
-        false
       end
 
       sig { void }

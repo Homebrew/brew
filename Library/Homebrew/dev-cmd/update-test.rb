@@ -159,5 +159,3 @@ module Homebrew
     end
   end
 end
-
-require "extend/os/dev-cmd/update-test"

@@ -59,9 +59,6 @@ module Homebrew
         end
       end
       kegs_to_uninstall
-    rescue MultipleVersionsInstalledError => e
-      ofail e
-      nil
     ensure
       # If we delete Cellar/newname, then Cellar/oldname symlink
       # can become broken and we have to remove it.

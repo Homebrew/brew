@@ -144,12 +144,6 @@ class SBOM
     @compiler.presence&.to_sym || DevelopmentTools.default_compiler
   end
 
-  sig { returns(T.nilable(Tap)) }
-  def tap
-    tap_name = source.tap_name
-    Tap.fetch(tap_name) if tap_name
-  end
-
   sig { returns(T.nilable(Version)) }
   def spec_version
     source.version

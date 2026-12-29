@@ -192,6 +192,15 @@ RSpec.describe Cask::Config, :cask do
     end
   end
 
+  describe "#languages" do
+    it "drops languages that cannot be parsed", :aggregate_failures do
+      languages = described_class.new(explicit: { languages: ["not a locale", "zh-TW"] }).languages
+
+      expect(languages).to start_with("zh-TW")
+      expect(languages).not_to include("not a locale")
+    end
+  end
+
   describe "#explicit" do
     let(:config) do
       described_class.new(explicit: { appdir:    "/explicit/path/to/apps",

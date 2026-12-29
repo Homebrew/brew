@@ -61,12 +61,7 @@ module Homebrew
       sig { params(dep: T.any(Requirement, Dependency)).returns(String) }
       def dep_display_name(dep)
         str = if dep.is_a? Requirement
-          if args.include_requirements?
-            ":#{dep.display_s}"
-          else
-            # This shouldn't happen, but we'll put something here to help debugging
-            "::#{dep.name}"
-          end
+          ":#{dep.display_s}"
         elsif args.full_name?
           dep.to_formula.full_name
         else

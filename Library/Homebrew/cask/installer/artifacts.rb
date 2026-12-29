@@ -56,11 +56,6 @@ module Cask
             odebug "Reverting installation of artifact of class #{artifact.class}"
             artifact.uninstall_phase(command: @command, verbose: verbose?, force: force?)
           end
-
-          next unless artifact.respond_to?(:post_uninstall_phase)
-
-          odebug "Reverting installation of artifact of class #{artifact.class}"
-          artifact.post_uninstall_phase(command: @command, verbose: verbose?, force: force?)
         end
       ensure
         purge_versioned_files

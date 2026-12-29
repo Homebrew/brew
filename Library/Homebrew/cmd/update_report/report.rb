@@ -46,8 +46,6 @@ module Homebrew
         migrate_caskroom_caskfiles_to_json
         return if Homebrew::EnvConfig.disable_load_formula?
 
-        migrate_gcc_dependents_if_needed
-
         hub = ReporterHub.new
 
         updated_taps = updated_taps(hub)

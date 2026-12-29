@@ -180,9 +180,6 @@ module Homebrew
         new_hash = new_checksum
         new_base_url = new_download_url
 
-        if new_version.blank? && new_base_url.nil? && new_hash.nil?
-          raise UsageError, "No `--version`, `--url` or `--sha256` argument specified!"
-        end
         raise UsageError, "`--write-pr-to` requires a new version." if args.write_pr_to && new_version.blank?
 
         [new_version, new_hash, new_base_url]

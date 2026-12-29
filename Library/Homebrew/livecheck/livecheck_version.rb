@@ -48,13 +48,9 @@ module Homebrew
             r += 1
             next
           elsif !a.null? && b.null?
-            return 1 if a > Version::NULL
-
-            l += 1
+            return 1
           elsif a.null? && !b.null?
-            return -1 if b > Version::NULL
-
-            r += 1
+            return -1
           else
             return a <=> b
           end

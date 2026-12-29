@@ -60,11 +60,6 @@ module Cask
         [trashed, untrashable]
       end
 
-      sig { params(directories: Pathname).returns(T::Boolean) }
-      def all_dirs?(*directories)
-        directories.all?(&:directory?)
-      end
-
       sig { params(directories: T::Array[Pathname], command: T.class_of(SystemCommand)).returns(T::Boolean) }
       def recursive_rmdir(directories, command:)
         directories.all? do |resolved_path|

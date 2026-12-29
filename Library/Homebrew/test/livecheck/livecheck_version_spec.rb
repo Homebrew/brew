@@ -37,4 +37,14 @@ RSpec.describe Homebrew::Livecheck::LivecheckVersion do
       end
     end
   end
+
+  describe "#<=>" do
+    it "ranks a cask version with additional components above its prefix", :aggregate_failures do
+      longer = described_class.create(cask, Version.new("1.0,2"))
+      shorter = described_class.create(cask, Version.new("1.0"))
+
+      expect(longer <=> shorter).to eq(1)
+      expect(shorter <=> longer).to eq(-1)
+    end
+  end
 end

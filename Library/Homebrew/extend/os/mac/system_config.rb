@@ -11,13 +11,6 @@ module OS
 
         requires_ancestor { T.class_of(::SystemConfig) }
 
-        sig { void }
-        def initialize
-          super
-          @xcode = T.let(nil, T.nilable(String))
-          @clt = T.let(nil, T.nilable(String))
-        end
-
         sig { returns(String) }
         def describe_clang
           return "N/A" if clang.null?
@@ -28,6 +21,7 @@ module OS
 
         sig { returns(T.nilable(String)) }
         def xcode
+          @xcode ||= T.let(nil, T.nilable(String))
           @xcode ||= if MacOS::Xcode.installed?
             xcode = MacOS::Xcode.version.to_s
             xcode += " => #{MacOS::Xcode.prefix}" unless MacOS::Xcode.default_prefix?
@@ -37,6 +31,7 @@ module OS
 
         sig { returns(T.nilable(String)) }
         def clt
+          @clt ||= T.let(nil, T.nilable(String))
           @clt ||= if MacOS::CLT.installed?
             MacOS::CLT.version.to_s.presence || "unknown"
           end
