@@ -31,6 +31,20 @@ RSpec.describe CurlDownloadStrategy do
     expect(strategy._curl_args).to eq(["--user", "download:123456"])
   end
 
+  test_each([
+    ["attachment; filename=plain.zip; filename*=UTF-8''dir%2Ffoo+bar.zip", "foo+bar.zip"],
+    ["attachment; filename=plain.zip; filename*=UTF-8''bad%00.zip", "plain.zip"],
+    ["attachment; filename=plain.zip; filename*=UTF-8''bad%FF.zip", "plain.zip"],
+    ["attachment; filename=plain.zip; creation-date=invalid", "plain.zip"],
+    ['attachment; filename="../a;b.zip";', "a;b.zip"],
+    ['attachment; filename=".."', "foo.tar.gz"],
+  ]) do |header, expected|
+    it "resolves a safe basename for #{header}" do
+      headers["content-disposition"] = header
+      expect(strategy.basename.to_s).to eq(expected)
+    end
+  end
+
   context "with header and headers set" do
     let(:specs) { { header: "foo", headers: ["bar"] } }
 

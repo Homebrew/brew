@@ -443,7 +443,6 @@ passed: true))
 
       expect(records).to eq [{
         "host"     => "analytics.brew.sh",
-        "org"      => Utils::Analytics::INFLUX_ORG,
         "database" => Utils::Analytics::INFLUX_BUCKET,
         "query"    => "SELECT 1",
       }]

@@ -2,12 +2,7 @@
 # frozen_string_literal: true
 
 require "downloadable"
-require "concurrent/promises"
-require "concurrent/executors"
-require "concurrent/atomic/atomic_boolean"
-require "concurrent/atomic/event"
 require "retryable_download"
-require "concurrent/set"
 require "resource"
 require "utils/output"
 
@@ -21,6 +16,12 @@ module Homebrew
 
     sig { params(retries: Integer, force: T::Boolean, pour: T::Boolean).void }
     def initialize(retries: 1, force: false, pour: false)
+      require "concurrent/atomic/atomic_boolean"
+      require "concurrent/atomic/event"
+      require "concurrent/executor/fixed_thread_pool"
+      require "concurrent/promises"
+      require "concurrent/set"
+
       @concurrency = T.let(EnvConfig.download_concurrency, Integer)
       quiet = @concurrency > 1
       @quiet = T.let(quiet, T::Boolean)

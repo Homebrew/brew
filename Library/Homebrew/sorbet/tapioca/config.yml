@@ -24,7 +24,6 @@ gem:
     - parallel_tests
     - rainbow
     - require-hooks
-    - rspec-github
     - rspec_junit_formatter
     - rubocop-md
     - rubocop-performance

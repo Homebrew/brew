@@ -1,0 +1,20 @@
+---
+layout: null
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  {% for page in site.html_pages -%}
+    {% unless page.sitemap == false or page.url == "/404.html" -%}
+      <url><loc>{{ page.url | replace: '/index.html', '/' | absolute_url | xml_escape }}</loc></url>
+    {% endunless -%}
+  {% endfor -%}
+  {% comment %}YARD generates static HTML pages under rubydoc/.{% endcomment -%}
+  {% for file in site.static_files -%}
+    {% if file.extname == ".html" and file.sitemap != false and file.name != "404.html" -%}
+      <url>
+        <loc>{{ file.path | replace: '/index.html', '/' | absolute_url | xml_escape }}</loc>
+        <lastmod>{{ file.modified_time | date_to_xmlschema }}</lastmod>
+      </url>
+    {% endif -%}
+  {% endfor -%}
+</urlset>

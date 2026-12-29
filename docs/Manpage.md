@@ -1,3 +1,5 @@
+---
+---
 # brew(1) -- The Package Manager for Everywhere
 
 ## SYNOPSIS

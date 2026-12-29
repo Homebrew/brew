@@ -9,13 +9,6 @@ require "system_command"
 require "utils/output"
 require "utils/path"
 
-# Need to define this before requiring Mechanize to avoid:
-#   uninitialized constant Mechanize
-# rubocop:disable Lint/EmptyClass
-class Mechanize; end
-require "vendor/gems/mechanize/lib/mechanize/http/content_disposition_parser"
-# rubocop:enable Lint/EmptyClass
-
 require "utils/curl"
 require "utils/github"
 require "utils/timer"

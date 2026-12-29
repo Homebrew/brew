@@ -16,7 +16,6 @@ module Utils
   module Analytics
     INFLUX_BUCKET = "analytics"
     INFLUX_HOST = "https://analytics.brew.sh"
-    INFLUX_ORG = "d81a3e6d582d485f"
     WSL_SUFFIX = " [WSL]"
     ENV_CONFIG_COMMANDS = %w[config fetch install reinstall update update-report upgrade].freeze
     # Linux limits a single `curl` argument (the request body) to 128KiB so stay well under it.

@@ -2,7 +2,7 @@
 name = "formula-analytics"
 version = "0"
 requires-python = ">=3.13"
-dependencies = ["influxdb3-python"]
+dependencies = ["pyarrow"]
 
 [tool.uv]
 package = false

@@ -9,7 +9,7 @@ Protocol:
 - The InfluxDB token is read from HOMEBREW_INFLUXDB_TOKEN in the
   environment so it never appears in the process arguments.
 - A single JSON object is read from standard input:
-  {"host": "...", "org": "...", "database": "...", "query": "..."}
+  {"host": "...", "database": "...", "query": "..."}
 - Each result row is written to standard output as a JSON object on its
   own line (JSON Lines).
 - Errors are written to standard error with a non-zero exit status.
@@ -21,23 +21,28 @@ import json
 import os
 import sys
 
-from influxdb_client_3 import InfluxDBClient3
+import pyarrow.flight as flight
 
 if "--check" in sys.argv[1:]:
     sys.exit(0)
 
 request = json.load(sys.stdin)
-client = InfluxDBClient3(
-    token=os.environ["HOMEBREW_INFLUXDB_TOKEN"],
-    host=request["host"],
-    org=request["org"],
-    database=request["database"],
+# InfluxDB Cloud Serverless accepts a single Flight DoGet for a SQL query.
+ticket = flight.Ticket(json.dumps({
+    "database": request["database"],
+    "sql_query": request["query"],
+    "query_type": "sql",
+}).encode())
+options = flight.FlightCallOptions(
+    headers=[(b"authorization", f"Bearer {os.environ['HOMEBREW_INFLUXDB_TOKEN']}".encode())],
+    timeout=300,
 )
-reader = client.query(query=request["query"], language="sql", mode="reader")
-for batch in reader:
-    for record in batch.to_pylist():
-        print(json.dumps(record, default=str))
-    # Stdout is block-buffered when piped: flush per batch, not per row,
-    # so rows stream to brew as Flight delivers them without a syscall
-    # per row.
-    sys.stdout.flush()
+with flight.FlightClient(f"grpc+tls://{request['host']}:443") as client:
+    reader = client.do_get(ticket, options).to_reader()
+    for batch in reader:
+        for record in batch.to_pylist():
+            print(json.dumps(record, default=str))
+        # Stdout is block-buffered when piped: flush per batch, not per row,
+        # so rows stream to brew as Flight delivers them without a syscall
+        # per row.
+        sys.stdout.flush()
