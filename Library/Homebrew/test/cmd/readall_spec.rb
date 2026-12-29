@@ -68,6 +68,19 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
     described_class.new(["--os=linux", "--arch=arm"]).run
   end
 
+  it "checks the syntax of Homebrew's own Ruby files with `--syntax`", :aggregate_failures do
+    allow(Tap).to receive(:installed).and_return([])
+    expect(Readall).to receive(:valid_ruby_syntax?) do |files|
+      expect(files).to include(HOMEBREW_LIBRARY_PATH/"cmd/readall.rb")
+      expect(files.grep(%r{/vendor/})).to be_empty
+      false
+    end
+
+    described_class.new(["--syntax"]).run
+
+    expect(Homebrew).to have_failed
+  end
+
   sig { params(files: T::Array[Pathname], intel: T::Boolean).returns(T::Boolean) }
   def valid_linux_tap?(files, intel: false)
     combinations = T.let([[:linux, :arm]], T::Array[[Symbol, Symbol]])

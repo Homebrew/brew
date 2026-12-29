@@ -54,6 +54,19 @@ RSpec.describe Utils do
         end
       end
 
+      context "with a process that has already been reaped" do
+        subject(:reap_process) do
+          described_class.popen([RbConfig.ruby, "-e", "exit"], "r") do |pipe|
+            Process.wait(pipe.pid)
+            raise Interrupt
+          end
+        end
+
+        it "preserves the exception" do
+          expect { reap_process }.to raise_error(Interrupt)
+        end
+      end
+
       context "with an active rescue clause" do
         before do
           raise "previous failure"
@@ -78,6 +91,31 @@ RSpec.describe Utils do
       before { ENV["HOMEBREW_SPAWN_SYSTEM"] = "1" }
 
       include_examples "interruptible popen"
+    end
+
+    # `IO.popen("-")` yields `nil` in the forked child. Nothing is forked or
+    # replaced here, so the child's side runs in the test process.
+    context "when it is the forked child and the command cannot be executed" do
+      before do
+        allow(IO).to receive(:popen).with("-", "r").and_yield(nil)
+        allow(Process).to receive(:setpgid)
+      end
+
+      it "reports a missing command and exits with status 127", :aggregate_failures do
+        allow(described_class).to receive(:exec).with("./nonexistent", { err: :out }).and_raise(Errno::ENOENT)
+        expect(described_class).to receive(:exit!).with(127)
+
+        expect { described_class.popen(["./nonexistent"], "r", { err: :out }) }
+          .to output("brew: command not found: ./nonexistent\n").to_stderr
+      end
+
+      it "reports any other system error and exits with status 1", :aggregate_failures do
+        allow(described_class).to receive(:exec).with("./nonexistent", { err: :out }).and_raise(Errno::EACCES)
+        expect(described_class).to receive(:exit!).with(1)
+
+        expect { described_class.popen(["./nonexistent"], "r", { err: :out }) }
+          .to output("brew: exec failed (EACCES): ./nonexistent\n").to_stderr
+      end
     end
   end
 

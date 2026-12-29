@@ -343,6 +343,18 @@ RSpec.describe Homebrew::CLI::Parser do
       end
       expect { parser.parse([]) }.to raise_error(Homebrew::CLI::OptionConflictError)
     end
+
+    it "names short switches in a conflict violation" do
+      parser = described_class.new(Cmd) do
+        switch "-a"
+        switch "-b"
+        conflicts "-a", "-b"
+      end
+
+      expect { parser.parse(%w[-a -b]) }
+        .to raise_error(Homebrew::CLI::OptionConflictError,
+                        "Invalid usage: Options -a and -b are mutually exclusive.")
+    end
   end
 
   describe "test immutability of args" do
@@ -412,6 +424,20 @@ RSpec.describe Homebrew::CLI::Parser do
     it "#flags_only" do
       args = parser.parse(["--foo", "--bar=value", "-v", "-s", "a", "b", "cdefg"])
       expect(args.flags_only).to eq %w[--verbose --foo --bar=value]
+    end
+
+    it "#value returns the value passed to a flag", :aggregate_failures do
+      args = parser.parse(["--foo", "--bar=value"])
+
+      expect(args.value("bar")).to eq "value"
+      expect(args.value("foo")).to be_nil
+    end
+
+    it "#include_test_formulae returns the named formulae when `--include-test` is passed" do
+      parser.switch "--include-test"
+      stub_formula_loader formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
+
+      expect(parser.parse(["--include-test", "foo"]).include_test_formulae).to eq ["foo"]
     end
 
     it "#named returns an array of non-option arguments" do
@@ -512,6 +538,22 @@ RSpec.describe Homebrew::CLI::Parser do
       parser.parse(%w[foo --with-foo])
     end
 
+    it "accepts a formula option that takes a value" do
+      allow(Homebrew::API::Internal).to receive(:formula_hashes_cached?).and_return(false)
+      option = instance_double(Option, flag: "--with-foo=", description: "Build with foo")
+      allow(Formulary).to receive(:factory).and_return(instance_double(Formula, name: "foo", options: [option]))
+
+      expect(parser.parse(%w[foo --with-foo=bar])).to have_attributes(with_foo: "bar")
+    end
+
+    it "inflates the head spec of formulae when `--HEAD` is not a declared option" do
+      allow(Homebrew::API::Internal).to receive(:formula_hashes_cached?).and_return(false)
+      formula = instance_double(Formula, name: "foo", options: [])
+
+      expect(Formulary).to receive(:factory).with("foo", :head, flags: ["--HEAD"]).and_return(formula)
+      parser.parse(%w[--HEAD foo], ignore_invalid_options: true)
+    end
+
     it "inflates formulae when API installs are disabled" do
       allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(true)
       formula = instance_double(Formula, name: "foo", options: [])
@@ -590,6 +632,26 @@ RSpec.describe Homebrew::CLI::Parser do
         EOS
       end
       expect(parser.generate_help_text).to include("test [foo] bar", "This command does something")
+    end
+
+    it "underlines URLs when colour is enabled" do
+      ENV["HOMEBREW_COLOR"] = "1"
+      parser = described_class.new(Cmd) do
+        description "See <https://brew.sh> for more."
+      end
+
+      expect(parser.generate_help_text).to match(%r{See (\e\[4m)+https://brew\.sh(\e\[\d+m)+ for more\.})
+    end
+
+    it "documents an environment variable that also needs another option to enable a switch" do
+      parser = described_class.new(Cmd) do
+        switch "--global"
+        switch "--cleanup", description: "Clean up.", env: [:foo, "--global"]
+      end
+
+      expect(parser.processed_options).to include(
+        [nil, "--cleanup", "Clean up. Enabled by default if `$HOMEBREW_FOO` is set and `--global` is passed.", false],
+      )
     end
 
     it "shows the correct usage for no named argument" do
@@ -884,6 +946,56 @@ RSpec.describe Homebrew::CLI::Parser do
     it "rejects options from other subcommands" do
       expect { subcommand_parser.parse(%w[info foo --force]) }
         .to raise_error(UsageError, /`info` subcommand does not accept the `--force` switch/)
+    end
+
+    it "lists a subcommand without a summary by its name only" do
+      parser = described_class.new(Cmd) do
+        usage_banner "`test` [<subcommand>]"
+        subcommand "install" do
+          named_args :none
+        end
+      end
+
+      expect(parser.generate_help_text(remaining_args: [])).to include("Subcommands:\n  install\n\n")
+    end
+
+    it "requires the exact number of named arguments set for a subcommand", :aggregate_failures do
+      parser = lambda do
+        described_class.new(Cmd) do
+          subcommand "info" do
+            named_args :formula, number: 1
+          end
+        end
+      end
+
+      expect(parser.call.parse(%w[info foo]).named).to eq ["foo"]
+      expect { parser.call.parse(%w[info foo bar]) }
+        .to raise_error(Homebrew::CLI::NumberOfNamedArgumentsError, /requires exactly 1 formula argument/)
+    end
+
+    context "with an option limited to a subcommand by its alias" do
+      let(:parser) do
+        lambda do
+          described_class.new(Cmd) do
+            subcommand "install", aliases: ["i"] do
+              named_args :none
+            end
+
+            subcommand "cleanup" do
+              named_args :none
+            end
+
+            switch "--force", subcommands: "i"
+          end
+        end
+      end
+
+      it "accepts the option only for that subcommand", :aggregate_failures do
+        expect(parser.call.subcommands_for_option("--force")).to eq(["install"])
+        expect(parser.call.parse(%w[install --force])).to have_attributes(subcommand: "install", force?: true)
+        expect { parser.call.parse(%w[cleanup --force]) }
+          .to raise_error(UsageError, /`cleanup` subcommand does not accept the `--force` switch/)
+      end
     end
 
     context "with a global option redeclared in a subcommand" do

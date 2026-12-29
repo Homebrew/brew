@@ -8,6 +8,33 @@ RSpec.describe AbstractFileDownloadStrategy do
 
   let(:url) { "https://example.com/foo.tar.gz" }
 
+  describe "#cached_location" do
+    it "is named after the URL's digest and file name" do
+      expect(strategy.cached_location)
+        .to eq(HOMEBREW_CACHE/"downloads/#{Digest::SHA256.hexdigest(url)}--foo.tar.gz")
+    end
+  end
+
+  describe "#fetched_size" do
+    before { strategy.cached_location.dirname.mkpath }
+
+    it "is nil before anything is downloaded" do
+      expect(strategy.fetched_size).to be_nil
+    end
+
+    it "is the size of an incomplete download" do
+      strategy.temporary_path.write("partial")
+
+      expect(strategy.fetched_size).to eq(7)
+    end
+
+    it "is the size of a completed download" do
+      strategy.cached_location.write("complete")
+
+      expect(strategy.fetched_size).to eq(8)
+    end
+  end
+
   describe "#parse_basename" do
     it "returns the final path segment for simple URLs" do
       expect(strategy.parse_basename("https://example.com/foo.tar.gz")).to eq("foo.tar.gz")

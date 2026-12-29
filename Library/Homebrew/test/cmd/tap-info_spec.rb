@@ -56,6 +56,12 @@ RSpec.describe Homebrew::Cmd::TapInfo do
       .and not_to_output.to_stderr
   end
 
+  it "fails for a tap that is not installed", :aggregate_failures do
+    expect { described_class.new(["thirdparty/missing"]).run }
+      .to output("thirdparty/missing: Not installed\n").to_stdout
+    expect(Homebrew).to have_failed
+  end
+
   context "when tap trust is required" do
     let!(:test_tap) do
       require "trust"

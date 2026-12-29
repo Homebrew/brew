@@ -90,6 +90,16 @@ RSpec.describe Homebrew::Bundle do
         expect(tab).to receive(:write)
         mark_installed!
       end
+
+      it "marks the formula through `brew tab` when the receipt is not writable" do
+        allow(tab).to receive(:installed_on_request=)
+        allow(tab).to receive(:write).and_raise(Errno::EACCES)
+
+        expect(described_class).to receive(:system)
+          .with(HOMEBREW_BREW_FILE, "tab", "--installed-on-request", "myformula", verbose: false)
+          .and_return(true)
+        mark_installed!
+      end
     end
 
     context "when formula is not installed" do

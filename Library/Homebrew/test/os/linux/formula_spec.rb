@@ -104,6 +104,50 @@ RSpec.describe Formula do
     end
   end
 
+  describe "implicit glibc dependency" do
+    sig { void }
+    def clear_global_dep_tree
+      allow(DevelopmentTools).to receive_messages(needs_build_formulae?: false, needs_libc_formula?: false)
+      collector = DependencyCollector.new
+      # Sorbet does not know that Linux prepends this method.
+      collector.global_dep_tree.clear if collector.is_a?(OS::Linux::DependencyCollector)
+    end
+
+    before do
+      clear_global_dep_tree
+      glibc = formula("glibc") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/glibc-2.39.tar.gz"
+        depends_on "linux-headers@5.15" => :build
+      end
+      allow(described_class).to receive(:[]) { |name| raise FormulaUnavailableError, name }
+      allow(described_class).to receive(:[]).with("glibc").and_return(glibc)
+      allow(DevelopmentTools).to receive_messages(needs_build_formulae?: true, needs_libc_formula?: true)
+    end
+
+    after { clear_global_dep_tree }
+
+    it "is added to a formula when the host glibc is too old" do
+      f = formula("testball", url: "https://brew.sh/testball-0.1.tar.gz")
+
+      expect(f.deps).to eq([Dependency.new("glibc", [:implicit])])
+    end
+
+    it "is not added to another version of a formula that glibc itself depends on" do
+      allow(CoreTap.instance).to receive(:prefix_to_versioned_formulae_names)
+        .and_return("linux-headers" => ["linux-headers@5.15", "linux-headers@6.1"])
+
+      expect(formula("linux-headers@6.1", url: "https://brew.sh/linux-headers-6.1.tar.gz").deps).to be_empty
+    end
+
+    it "is not added to a formula that glibc itself depends on under an alias" do
+      allow(CoreTap.instance).to receive(:alias_reverse_table)
+        .and_return("kernel-headers" => ["linux-headers@5.15"])
+
+      expect(formula("kernel-headers", url: "https://brew.sh/kernel-headers-5.15.tar.gz").deps).to be_empty
+    end
+  end
+
   describe "#common_sandbox_env" do
     it "does not force Java headless" do
       f = Testball.new
@@ -131,6 +175,12 @@ RSpec.describe Formula do
       expect(f.shared_library("*", 2)).to eq("*.so.2")
       expect(f.shared_library("*", nil)).to eq("*.so{,.*}")
       expect(f.shared_library("*", "*")).to eq("*.so{,.*}")
+    end
+  end
+
+  describe "#loader_path" do
+    it "is the dynamic linker's placeholder for the directory of the binary" do
+      expect(Testball.new.loader_path).to eq("$ORIGIN")
     end
   end
 end

@@ -8,8 +8,8 @@ RSpec.describe Homebrew::DevCmd::VendorGems do
   it_behaves_like "parseable arguments"
   it_behaves_like "a documented command", "vendor-gems"
 
-  sig { returns(Homebrew::DevCmd::VendorGems) }
-  def vendor_gems_command
+  sig { void }
+  def stub_vendor_directory
     ENV["BUNDLE_GEMFILE"] = (HOMEBREW_LIBRARY_PATH/"Gemfile").to_s
     stub_const("HOMEBREW_LIBRARY_PATH", mktmpdir)
     allow(Gem).to receive(:dir).and_return((HOMEBREW_LIBRARY_PATH/"vendor/bundle").to_s)
@@ -18,13 +18,55 @@ RSpec.describe Homebrew::DevCmd::VendorGems do
     setup_rb.write <<~RUBY
       $LOAD_PATH.unshift File.expand_path("\#{__dir__}/../\#{RUBY_ENGINE}/\#{Gem.ruby_api_version}/extensions/#{Gem::Platform.local}/\#{Gem.extension_api_version}/json-3.0.2")
     RUBY
+    allow(Utils::GemSetup).to receive(:setup_gem_environment!)
+    allow(Utils::GemSetup).to receive(:valid_gem_groups).and_return([])
+  end
 
+  sig { returns(Homebrew::DevCmd::VendorGems) }
+  def vendor_gems_command
+    stub_vendor_directory
     described_class.new(["--no-commit"]).tap do |command|
       allow(command).to receive(:run_bundle)
       allow(command).to receive(:ohai)
-      allow(Utils::GemSetup).to receive(:setup_gem_environment!)
-      allow(Utils::GemSetup).to receive(:valid_gem_groups).and_return([])
     end
+  end
+
+  # Runs the command with every external command stubbed and returns the commands it would have run.
+  sig { params(args: String).returns(T::Array[T::Array[String]]) }
+  def vendored_commands(*args)
+    stub_vendor_directory
+    commands = T.let([], T::Array[T::Array[String]])
+    allow(SystemCommand).to receive(:safe_system) { |executable, args:| commands << [executable, *args] }
+    allow(Utils::Git).to receive_messages(set_name_email!: nil, setup_gpg!: nil)
+    command = described_class.new(args)
+    allow(command).to receive(:system) { |*arguments| commands << arguments }
+    command.run
+    commands
+  end
+
+  it "installs, cleans up and commits the vendored gems" do
+    expect(vendored_commands).to eq([
+      ["bundle", "install", "--standalone", "default"],
+      ["bundle", "pristine"],
+      ["bundle", "clean"],
+      ["git", "add", "Gemfile.lock"],
+      ["git", "add", "vendor/bundle"],
+      ["git", "commit", "--message", "brew vendor-gems: commit updates."],
+    ])
+  end
+
+  it "updates the gems passed to --update and stages the lockfile before installing" do
+    expect(vendored_commands("--update=json,rack").first(3)).to eq([
+      ["bundle", "update", "json", "rack"],
+      ["git", "add", "Gemfile.lock"],
+      ["bundle", "install", "--standalone", "default"],
+    ])
+  end
+
+  it "prints each step, with the arguments of `bundle install` only" do
+    expect { vendored_commands("--update=json") }.to output(
+      /==> bundle update\n==> git add Gemfile.lock\n==> bundle install --standalone default\n==> bundle pristine\n/,
+    ).to_stdout
   end
 
   it "rejects a stale Bootsnap core gem list" do

@@ -34,6 +34,79 @@ RSpec.describe Homebrew::DevCmd::Unpack do
         end
       end
     end
+
+    it "replaces the destination with a cached archive whose checksum matches", :aggregate_failures do
+      FileUtils.cp TEST_FIXTURE_DIR/"cask/caffeine.zip", cached_download
+      command.run
+
+      expect(unpack_dir/"local-caffeine-1.2.3/Caffeine.app").to be_a_directory
+      expect(existing_file).not_to exist
+    end
+  end
+
+  context "with a cached formula archive" do
+    sig { returns(Formula) }
+    let(:testball) do
+      tarball = TEST_FIXTURE_DIR/"tarballs/testball-0.1.tbz"
+      formula("testball") do
+        T.bind(self, T.class_of(Formula))
+        url "file://#{tarball}"
+        sha256 tarball.sha256
+      end
+    end
+
+    sig { params(args: String).returns(Homebrew::DevCmd::Unpack) }
+    def unpack_command(*args)
+      described_class.new(["testball", *args]).tap do |command|
+        allow(command.args.named).to receive(:to_formulae_and_casks).and_return([testball])
+      end
+    end
+
+    sig { returns(Pathname) }
+    def existing_file = unpack_dir/"testball-0.1/existing.txt"
+
+    before do
+      testball.cached_download.dirname.mkpath
+      FileUtils.cp TEST_FIXTURE_DIR/"tarballs/testball-0.1.tbz", testball.cached_download
+    end
+
+    it "unpacks into the current directory by default" do
+      unpack_dir.cd { unpack_command.run }
+
+      expect(unpack_dir/"testball-0.1/main.c").to be_a_file
+    end
+
+    it "treats the named arguments as formulae when passed --formula" do
+      command = unpack_command("--formula", "--destdir=#{unpack_dir}")
+      expect(command.args.named).to receive(:to_formulae_and_casks).with(only: :formula).and_return([testball])
+
+      command.run
+    end
+
+    it "refuses to overwrite an existing destination" do
+      write_test_file(existing_file, "existing contents")
+
+      expect { unpack_command("--destdir=#{unpack_dir}").run }
+        .to raise_error(SystemExit)
+        .and output(%r{Destination .*/testball-0\.1 already exists!}).to_stderr
+    end
+
+    it "replaces an existing destination when passed --force" do
+      write_test_file(existing_file, "existing contents")
+
+      expect { unpack_command("--force", "--destdir=#{unpack_dir}").run }
+        .to change(existing_file, :exist?).from(true).to(false)
+    end
+
+    it "commits the unpacked source to a new Git repository when passed --git" do
+      # Building a formula drops `GIT_AUTHOR_*` from the environment, as "auth" may be sensitive.
+      ENV["GIT_CONFIG_GLOBAL"] =
+        write_test_file(mktmpdir/"gitconfig", "[user]\nname = Test\nemail = a@example.test\n").to_s
+      unpack_command("--git", "--destdir=#{unpack_dir}").run
+
+      expect(Utils.popen_read("git", "-C", (unpack_dir/"testball-0.1").to_s, "log", "--format=%s"))
+        .to eq("brew-unpack\n")
+    end
   end
 
   context "with unpack destinations" do

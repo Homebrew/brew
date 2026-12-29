@@ -37,6 +37,15 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
       .and be_a_success
   end
 
+  context "without a version" do
+    let(:args) { [formula] }
+
+    it "explains how to specify one" do
+      expect { version_install.run }
+        .to raise_error(UsageError, /Specify a version with <formula> <version> or <formula>@<version>\./)
+    end
+  end
+
   context "when the versioned formula is already installed" do
     before { allow(Formula).to receive(:installed_formula_names).and_return([versioned_name]) }
 
@@ -176,6 +185,29 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
         .ordered
 
       version_install.run
+    end
+
+    context "with GitHub API credentials" do
+      before do
+        allow(Homebrew::EnvConfig).to receive(:no_github_api?).and_return(false)
+        allow(GitHub::API).to receive(:credentials_type).and_return(:env_token)
+        allow(SystemCommand).to receive(:safe_system)
+      end
+
+      it "names the tap after the GitHub user" do
+        allow(User).to receive(:current).and_return("local")
+        allow(GitHub).to receive(:user).and_return({ "login" => "tester" })
+        expect(Tap).to receive(:fetch).with(tap_name).and_return(tap)
+
+        version_install.run
+      end
+
+      it "names the tap after the local user when the GitHub user cannot be fetched" do
+        allow(GitHub).to receive(:user).and_raise(GitHub::API::HTTPNotFoundError.new("Not Found"))
+        expect(Tap).to receive(:fetch).with(tap_name).and_return(tap)
+
+        version_install.run
+      end
     end
 
     context "when the tap already exists" do

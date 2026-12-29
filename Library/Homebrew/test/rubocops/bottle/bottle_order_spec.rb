@@ -277,4 +277,33 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleOrder, :config do
       end
     RUBY
   end
+
+  it "reports and corrects Linux bottles above macOS bottles" do
+    expect_offense(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        bottle do
+        ^^^^^^^^^ ARM bottles should be listed before Intel bottles
+          sha256 x86_64_linux: "deadbeef"
+          sha256 arm64_linux: "cafebabe"
+          sha256 big_sur: "faceb00c"
+          sha256 arm64_big_sur: "aaaaaaaa"
+        end
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        bottle do
+          sha256 arm64_big_sur: "aaaaaaaa"
+          sha256 big_sur: "faceb00c"
+          sha256 arm64_linux: "cafebabe"
+          sha256 x86_64_linux: "deadbeef"
+        end
+      end
+    RUBY
+  end
 end

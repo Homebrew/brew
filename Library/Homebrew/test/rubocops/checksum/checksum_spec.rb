@@ -75,6 +75,19 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Checksum, :config do
       RUBY
     end
 
+    it "reports an offense if a checksum is not 64 characters in a legacy bottle block" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          url 'https://brew.sh/foo-1.0.tgz'
+
+          bottle do
+            sha256 "5cf6e1ae0a645b426c0474cc7cd3f7d1605ffa1ac5756a39a8b2268ddc7ea0e9ad" => :monterey
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sha256` should be 64 characters
+          end
+        end
+      RUBY
+    end
+
     it "reports an offense if a checksum is not 64 characters in a bottle block" do
       expect_offense(<<~RUBY)
         class Foo < Formula

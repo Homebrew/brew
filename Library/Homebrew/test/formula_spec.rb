@@ -3,6 +3,8 @@
 
 require "test/support/fixtures/testball"
 require "formula"
+require "language/node"
+require "macho"
 require "system_config"
 
 PHASES = [:build, :postinstall, :test].freeze
@@ -558,6 +560,13 @@ RSpec.describe Formula do
       FileUtils.touch f_full2.path
       expect(f_full.versioned_formulae).to eq [f_full2]
     end
+
+    it "skips versioned formulae that are no longer available" do
+      allow(f).to receive(:versioned_formulae_names).and_return([f2.name, "foo@3.0"])
+      allow(Formulary).to receive(:factory).with("foo@3.0").and_raise(FormulaUnavailableError.new("foo@3.0"))
+
+      expect(f.versioned_formulae).to eq [f2]
+    end
   end
 
   describe "#full_formulae_names" do
@@ -609,6 +618,14 @@ RSpec.describe Formula do
 
       expect(f_versioned_with_full.full_formulae_names).to eq ["foo@2.0-full"]
     end
+
+    it "finds the sibling among the formulae in the formula's tap" do
+      tap = Tap.fetch("homebrew", "foo")
+      write_test_file(tap.new_formula_path("bar-full"), "")
+      tapped_formula = formula("bar", tap:, url: "bar-1.0")
+
+      expect(tapped_formula.full_formulae_names).to eq ["bar-full"]
+    end
   end
 
   describe "#unversioned_formula_name" do
@@ -648,6 +665,55 @@ RSpec.describe Formula do
       allow(f).to receive(:link_overwrite_formulae).and_return([other_formula])
 
       expect(f.link_overwrite_reason).to eq("foo is already linked")
+    end
+
+    it "names the installed formulae when none of them is linked" do
+      f = formula("foo@2.0", url: "foo-2.0")
+      installed_formulae = [formula("foo", url: "foo-1.0"), formula("foo@1.0", url: "foo-1.0")]
+      installed_formulae.each do |installed_formula|
+        installed_formula.prefix.mkpath
+        FileUtils.touch installed_formula.prefix/AbstractTab::FILENAME
+      end
+      allow(f).to receive(:link_overwrite_formulae).and_return(installed_formulae)
+
+      expect(f.link_overwrite_reason).to eq("foo and foo@1.0 are already installed")
+    end
+  end
+
+  describe "#link_overwrite_keg_name" do
+    let(:f) { formula("foo", url: "foo-1.0") }
+    let(:keg_path) { HOMEBREW_CELLAR/"bar/1.0" }
+    let(:keg_file) { keg_path/"bin/bar" }
+
+    before do
+      # Only files with the same owner as `brew` are treated as created by Homebrew.
+      brew_file = mktmpdir/"brew"
+      FileUtils.touch brew_file
+      stub_const("HOMEBREW_BREW_FILE", brew_file)
+
+      keg_file.dirname.mkpath
+      FileUtils.touch keg_file
+    end
+
+    it "returns the name of the keg that owns the file when it was installed from a tap" do
+      tab = Tab.empty
+      tab.tabfile = keg_path/AbstractTab::FILENAME
+      tab.tap = "homebrew/core"
+      tab.write
+
+      expect(f.link_overwrite_keg_name(keg_file)).to eq("bar")
+    end
+
+    it "returns nil for a keg that was not installed from a tap" do
+      expect(f.link_overwrite_keg_name(keg_file)).to be_nil
+    end
+
+    it "reports files outside any keg and files that no longer exist as missing", :aggregate_failures do
+      unowned_file = mktmpdir/"bar"
+      FileUtils.touch unowned_file
+
+      expect(f.link_overwrite_keg_name(unowned_file)).to eq(:missing)
+      expect(f.link_overwrite_keg_name(keg_path/"bin/deleted")).to eq(:missing)
     end
   end
 
@@ -786,6 +852,18 @@ RSpec.describe Formula do
       allow(Formulary).to receive(:factory).with("baz").and_return(formula_with_explicit_overwrite)
 
       expect(formula_with_explicit_overwrite.link_overwrite?(HOMEBREW_PREFIX/"bin/baz")).to be true
+    end
+
+    it "matches wildcards in link_overwrite paths against missing conflicts", :aggregate_failures do
+      formula_with_wildcard_overwrite = formula "baz" do
+        T.bind(self, T.class_of(Formula))
+        url "baz-1.0"
+        link_overwrite "lib/python*/site-packages/baz.py"
+      end
+      site_packages = HOMEBREW_PREFIX/"lib/python3.14/site-packages"
+
+      expect(formula_with_wildcard_overwrite.link_overwrite?(site_packages/"baz.py")).to be true
+      expect(formula_with_wildcard_overwrite.link_overwrite?(site_packages/"other.py")).to be false
     end
 
     it "allows existing related keg names through implied overwrites" do
@@ -1001,6 +1079,10 @@ RSpec.describe Formula do
         expect(f).to need_migration
         (HOMEBREW_CELLAR/"newname/2.10").mkpath
         expect(f).not_to need_migration
+      end
+
+      it "counts the formula as outdated until it is migrated" do
+        expect(f.outdated?).to be(true)
       end
     end
   end
@@ -1471,6 +1553,41 @@ RSpec.describe Formula do
 
       expect(f.ensure_installed!(executable: "foo", latest: true, output_to_stderr: false)).to eq(f.opt_bin/"foo")
     end
+
+    it "installs a missing formula, reports it on stderr and returns the formula", :aggregate_failures do
+      expect(Utils::BrewCommand).to receive(:run!).with("install", "--formula", f.full_name)
+
+      expect { expect(f.ensure_installed!(reason: "testing")).to eq(f) }
+        .to output(/Installing `#{f.name}` for testing\.\.\./).to_stderr_from_any_process
+    end
+
+    it "installs a missing formula without reporting it when quiet", :aggregate_failures do
+      expect(Utils::BrewCommand).to receive(:run!).with("install", "--formula", f.full_name)
+
+      expect { f.ensure_installed!(quiet: true) }.not_to output.to_stderr_from_any_process
+    end
+
+    it "upgrades an outdated formula when the latest version is requested", :aggregate_failures do
+      outdated_keg = f.prefix("1.2.2")
+      outdated_keg.mkpath
+      FileUtils.touch outdated_keg/AbstractTab::FILENAME
+      expect(Utils::BrewCommand).to receive(:run!).with("upgrade", "--formula", f.full_name)
+
+      expect { f.ensure_installed!(latest: true) }
+        .to output(/Upgrading `#{f.name}`\.\.\./).to_stderr_from_any_process
+    end
+
+    it "reinstalls a formula whose runtime dependencies are missing", :aggregate_failures do
+      f.prefix.mkpath
+      tab = Tab.empty
+      tab.tabfile = f.prefix/AbstractTab::FILENAME
+      tab.runtime_dependencies = [{ "full_name" => "missing-dependency", "version" => "1.0" }]
+      tab.write
+      expect(Utils::BrewCommand).to receive(:run!).with("reinstall", "--formula", f.full_name)
+
+      expect { f.ensure_installed! }
+        .to output(/Reinstalling `#{f.name}`\.\.\./).to_stderr_from_any_process
+    end
   end
 
   context "with attributes declared before the specs" do
@@ -1542,6 +1659,21 @@ RSpec.describe Formula do
 
     specify "#update_head_version" do
       expect(f.head.version).to eq(Version.new("HEAD-5658946"))
+    end
+
+    it "keeps the build environment's PATH when looking up the HEAD commit" do
+      build_environment_path = "/formula_spec/build_environment/bin"
+      ENV["HOMEBREW_ENV"] = "super"
+      ENV["PATH"] = build_environment_path
+      lookup_path = T.let(nil, T.nilable(String))
+      allow(f.head.downloader).to receive(:last_commit) do
+        lookup_path = ENV.fetch("PATH")
+        "5658946"
+      end
+
+      f.update_head_version
+
+      expect(lookup_path).to eq(build_environment_path)
     end
   end
 
@@ -1692,6 +1824,19 @@ RSpec.describe Formula do
     specify "does not default paths to var" do
       expect(f.post_install_steps).to eq([
         { "type" => "touch", "path" => { "path" => "foo/marker" } },
+      ])
+    end
+
+    specify "accepts steps given as hashes instead of a block" do
+      formula_with_step_hashes = formula do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+
+        post_install_steps({ type: :mkdir_p, path: { base: :var, path: "log/foo" } })
+      end
+
+      expect(formula_with_step_hashes.post_install_steps).to eq([
+        { "type" => "mkdir_p", "path" => { "base" => "var", "path" => "log/foo" } },
       ])
     end
   end
@@ -2196,6 +2341,49 @@ RSpec.describe Formula do
         expect(test_formula.runtime_dependencies.map(&:name)).to be_empty
       end
     end
+
+    it "reports an error and returns nothing when a declared dependency is unavailable", :aggregate_failures do
+      f = formula_with_dependencies("foo", "foo-1.0", "unavailable-dependency")
+
+      expect { expect(f.runtime_dependencies).to be_empty }
+        .to output("Error: Could not get runtime dependencies from #{f.path}!\n").to_stderr
+    end
+  end
+
+  def install_with_runtime_dependencies(formula, *dependency_names)
+    formula.prefix.mkpath
+    tab = Tab.empty
+    tab.tabfile = formula.prefix/AbstractTab::FILENAME
+    tab.runtime_dependencies = dependency_names.map { |full_name| { "full_name" => full_name, "version" => "1.0" } }
+    tab.write
+  end
+
+  describe "#runtime_formula_dependencies" do
+    let(:f) { formula("foo", url: "foo-1.0") }
+
+    before do
+      install_with_runtime_dependencies(f, "dependency")
+      allow(Formulary).to receive(:factory).with("dependency", any_args).and_raise(Homebrew::UntrustedTapError)
+    end
+
+    it "raises when a dependency's tap is untrusted" do
+      expect { f.runtime_formula_dependencies }.to raise_error(Homebrew::UntrustedTapError)
+    end
+
+    it "skips a dependency whose tap is untrusted when stopping at untrusted taps" do
+      expect(f.runtime_formula_dependencies(stop_at_untrusted: true)).to be_empty
+    end
+  end
+
+  describe "#installed_runtime_formula_dependencies" do
+    it "skips dependencies whose formulae are no longer available" do
+      f = formula("foo", url: "foo-1.0")
+      dependency = formula("dependency", url: "dependency-1.0")
+      stub_formula_loader(dependency, "baz/qux/dependency", call_original: true)
+      install_with_runtime_dependencies(f, "baz/qux/dependency", "removed-dependency")
+
+      expect(f.installed_runtime_formula_dependencies).to eq([dependency])
+    end
   end
 
   describe "#installed_runtime_dependency_names" do
@@ -2627,6 +2815,22 @@ RSpec.describe Formula do
         "no_linkage_dependencies" => ["baz"],
         "head_dependencies"       => include("test_dependencies"       => ["qux"],
                                              "no_linkage_dependencies" => ["baz", "qux"]),
+      )
+    end
+
+    specify "#to_hash uses_from_macos dependencies with their contexts and bounds" do
+      uses_from_macos_formula = formula "foo" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        uses_from_macos "curl"
+        uses_from_macos "libxml2" => :build
+        uses_from_macos "zlib" => [:build, :test]
+        uses_from_macos "expat", since: :sonoma
+      end
+
+      expect(uses_from_macos_formula.to_hash).to include(
+        "uses_from_macos"        => ["curl", { "libxml2" => :build }, { "zlib" => [:build, :test] }, "expat"],
+        "uses_from_macos_bounds" => [{}, {}, {}, { since: :sonoma }],
       )
     end
   end
@@ -3098,6 +3302,33 @@ RSpec.describe Formula do
     end
   end
 
+  describe "#to_hash_with_variations for formulae loaded from the API" do
+    let(:f) { formula("foo", url: "foo-1.0") }
+
+    it "returns the API's data with the local install status" do
+      api_source = { "name" => "foo", "desc" => "From the API", "installed" => ["stale"], "variations" => {} }
+      allow(f).to receive_messages(loaded_from_api?: true, api_source:)
+      ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
+
+      expect(f.to_hash_with_variations).to eq(
+        "name"       => "foo",
+        "desc"       => "From the API",
+        "installed"  => [],
+        "variations" => {},
+        "linked_keg" => nil,
+        "pinned"     => false,
+        "outdated"   => false,
+      )
+    end
+
+    it "is not supported for formulae loaded from the internal API" do
+      allow(f).to receive(:loaded_from_internal_api?).and_return(true)
+
+      expect { f.to_hash_with_variations }
+        .to raise_error(UsageError, /Cannot call #to_hash_with_variations on formulae loaded from the internal API/)
+    end
+  end
+
   describe "#eligible_kegs_for_cleanup" do
     def setup_keg(prefix, versions = {})
       prefix.mkpath
@@ -3207,6 +3438,15 @@ RSpec.describe Formula do
         FileUtils.ln_s f.prefix("0.1"), HOMEBREW_LINKED_KEGS/f.name
 
         expect(f.eligible_kegs_for_cleanup(quiet: true)).to be_empty
+      end
+
+      it "keeps and warns about an older Keg that something still needs", :aggregate_failures do
+        dependent = mktmpdir/"dependent"
+        FileUtils.touch dependent
+        (f.prefix("0.1")/Keg::KEEPME_FILE).write(dependent.to_s)
+
+        expect { expect(f.eligible_kegs_for_cleanup).to be_empty }
+          .to output(%r{Skipping .*/0\.1 as it is needed by #{Regexp.escape(dependent.to_s)}$}).to_stderr
       end
     end
 
@@ -3408,6 +3648,19 @@ RSpec.describe Formula do
         pour_bottle? only_if: :clt_installed
       end
 
+      expect(f).to pour_bottle
+    end
+
+    it "only pours with `only_if: :default_prefix` when installed in the default prefix", :aggregate_failures do
+      f = formula "foo" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+
+        pour_bottle? only_if: :default_prefix
+      end
+
+      expect(f).not_to pour_bottle
+      stub_const("Homebrew::DEFAULT_PREFIX", HOMEBREW_PREFIX.to_s)
       expect(f).to pour_bottle
     end
 
@@ -4454,6 +4707,18 @@ RSpec.describe Formula do
       f = Testball.new
       expect { f.network_access_allowed?(:foo) }.to raise_error(ArgumentError)
     end
+
+    it "prefers the environment to the formula's declarations", :aggregate_failures do
+      f = Class.new(Testball) do
+        deny_network_access! :build
+        allow_network_access! :test
+      end
+      ENV["HOMEBREW_FORMULA_BUILD_NETWORK"] = "allow"
+      ENV["HOMEBREW_FORMULA_TEST_NETWORK"] = "deny"
+
+      expect(f.network_access_allowed?(:build)).to be(true)
+      expect(f.network_access_allowed?(:test)).to be(false)
+    end
   end
 
   describe "#specified_path" do
@@ -4702,6 +4967,35 @@ RSpec.describe Formula do
 
       expect(described_class.all).to eq([])
     end
+
+    it "loads formulae from the files of trusted taps" do
+      formula_path = write_test_file(Tap.fetch("homebrew", "foo").formula_dir/"tapped.rb", <<~RUBY)
+        class Tapped < Formula
+          url "https://brew.sh/tapped-1.0.tar.gz"
+        end
+      RUBY
+      allow(described_class).to receive_messages(core_names: [], tap_files: [formula_path])
+
+      expect(described_class.all.map(&:full_name)).to eq(["homebrew/foo/tapped"])
+    end
+  end
+
+  describe "::names and ::aliases" do
+    it "list tap formulae and aliases without their tap", :integration_test do
+      tap = Tap.fetch("homebrew", "foo")
+      formula_path = write_test_file(tap.formula_dir/"tapped.rb", <<~RUBY)
+        class Tapped < Formula
+          url "https://brew.sh/tapped-1.0.tar.gz"
+        end
+      RUBY
+      tap.alias_dir.mkpath
+      FileUtils.ln_s formula_path, tap.alias_dir/"tapped-alias"
+
+      stdout, = ruby_script(TEST_FIXTURE_DIR/"scripts/formula_names.rb",
+                            env: { "HOMEBREW_TEST_TMPDIR" => TEST_TMPDIR, "HOMEBREW_NO_INSTALL_FROM_API" => "1" })
+
+      expect(JSON.parse(stdout)).to match("names" => include("tapped"), "aliases" => include("tapped-alias"))
+    end
   end
 
   describe "#std_cabal_v2_args", :build_environment do
@@ -4758,6 +5052,92 @@ RSpec.describe Formula do
         expect(f.std_cargo_args).to include("--offline")
       end
     end
+
+    it "includes a comma-separated list of features", :aggregate_failures do
+      f = formula(url: "foo-1.0")
+
+      expect(f.std_cargo_args(features: %w[foo bar])).to include("--features=foo,bar")
+      expect(f.std_cargo_args(features: "foo")).to include("--features=foo")
+    end
+  end
+
+  describe "#std_cmake_args" do
+    let(:f) do
+      formula(url: "foo-1.0")
+    end
+
+    it "installs into the formula's prefix and searches frameworks last by default" do
+      expect(f.std_cmake_args).to include(
+        "-DCMAKE_INSTALL_PREFIX=#{f.prefix}",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
+        "-DCMAKE_FIND_FRAMEWORK=LAST",
+      )
+    end
+
+    it "allows changing the install locations and framework search order" do
+      args = f.std_cmake_args(install_prefix: f.libexec, install_libdir: "lib64", find_framework: "FIRST")
+
+      expect(args).to include(
+        "-DCMAKE_INSTALL_PREFIX=#{f.libexec}",
+        "-DCMAKE_INSTALL_LIBDIR=lib64",
+        "-DCMAKE_FIND_FRAMEWORK=FIRST",
+      )
+    end
+  end
+
+  describe "#std_configure_args" do
+    let(:f) do
+      formula(url: "foo-1.0")
+    end
+
+    it "installs into the formula's prefix by default" do
+      expect(f.std_configure_args).to eq(%W[
+        --disable-debug
+        --disable-dependency-tracking
+        --prefix=#{f.prefix}
+        --libdir=#{f.lib}
+      ])
+    end
+
+    it "resolves a relative library directory against the given prefix" do
+      expect(f.std_configure_args(prefix: f.libexec, libdir: "lib64"))
+        .to include("--prefix=#{f.libexec}", "--libdir=#{f.libexec}/lib64")
+    end
+  end
+
+  describe "#std_meson_args" do
+    let(:f) do
+      formula(url: "foo-1.0")
+    end
+
+    it "installs a release build into the formula's prefix by default" do
+      expect(f.std_meson_args)
+        .to eq(["--prefix=#{f.prefix}", "--libdir=lib", "--buildtype=release", "--wrap-mode=nofallback"])
+    end
+
+    it "allows changing the install locations" do
+      expect(f.std_meson_args(prefix: f.libexec, libdir: "lib64"))
+        .to include("--prefix=#{f.libexec}", "--libdir=lib64")
+    end
+  end
+
+  describe "#std_npm_args" do
+    let(:f) do
+      formula(url: "foo-1.0")
+    end
+
+    it "requests a global install into libexec without scripts by default" do
+      allow(Language::Node).to receive(:std_npm_install_args).with(f.libexec, ignore_scripts: true)
+                                                             .and_return(["--global"])
+
+      expect(f.std_npm_args).to eq(["--global"])
+    end
+
+    it "requests a local install when given no prefix" do
+      allow(Language::Node).to receive(:local_npm_install_args).with(ignore_scripts: false).and_return(["--local"])
+
+      expect(f.std_npm_args(prefix: false, ignore_scripts: false)).to eq(["--local"])
+    end
   end
 
   shared_context "with a Go formula" do
@@ -4790,6 +5170,10 @@ RSpec.describe Formula do
 
     it "includes a comma-separated list of input tags" do
       expect(f.std_go_args(tags: %w[foo bar baz])).to include("-tags=foo,bar,baz")
+    end
+
+    it "includes a space-separated list of compiler flags" do
+      expect(f.std_go_args(gcflags: ["all=-N", "-l"])).to include("-gcflags=all=-N -l")
     end
   end
 
@@ -5033,16 +5417,368 @@ RSpec.describe Formula do
         f.xcodebuild flag, "-framework", "foo.framework"
       end
     end
+
+    it "runs without the compiler environment variables and restores them afterwards", :aggregate_failures do
+      ENV["CC"] = "formula_spec-cc"
+      compiler_during_build = T.let("unset", T.nilable(String))
+      allow(f).to receive(:system).with("xcodebuild", any_args) { compiler_during_build = ENV.fetch("CC", nil) }
+
+      f.xcodebuild("-version")
+
+      expect(compiler_during_build).to be_nil
+      expect(ENV.fetch("CC")).to eq("formula_spec-cc")
+    end
   end
 
-  describe "#system" do
+  describe "#logged_build_options" do
+    let(:f) { formula("foo", url: "foo-1.0") }
+
+    before { f.logs.mkpath }
+
+    it "returns the options logged for the formula" do
+      f.build_options_log.write("foo --with-bar --HEAD\n")
+
+      expect(f.logged_build_options).to eq(["--with-bar", "--HEAD"])
+    end
+
+    it "ignores options logged for another formula with the same short name" do
+      f.build_options_log.write("user/repo/foo --with-bar\n")
+
+      expect(f.logged_build_options).to be_empty
+    end
+  end
+
+  describe "#active_log_prefix" do
+    it "is the log type in effect, if any", :aggregate_failures do
+      f = formula(url: "foo-1.0")
+
+      expect(f.active_log_prefix).to eq("")
+      expect(f.with_logging("test") { f.active_log_prefix }).to eq("test.")
+    end
+  end
+
+  describe "#selective_patch" do
+    let(:f) do
+      formula do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+
+        patch :DATA
+        patch do
+          url "https://brew.sh/fix.patch"
+        end
+      end
+    end
+
+    it "applies only the embedded patches when asked for DATA patches", :aggregate_failures do
+      data_patch, external_patch = f.patchlist
+      expect(data_patch).to receive(:apply)
+      expect(external_patch).not_to receive(:apply)
+
+      expect { f.selective_patch(is_data: true) }.to output("==> Applying DATA patches\n").to_stdout
+    end
+
+    it "applies only the other patches by default", :aggregate_failures do
+      data_patch, external_patch = f.patchlist
+      expect(data_patch).not_to receive(:apply)
+      expect(external_patch).to receive(:apply)
+
+      expect { f.selective_patch }.to output("==> Applying non-DATA patches\n").to_stdout
+    end
+
+    it "does nothing for a formula without patches" do
+      expect { formula(url: "foo-1.0").selective_patch }.not_to output.to_stdout
+    end
+  end
+
+  describe "#brew" do
+    it "keeps the build system logs left in the staged source", :aggregate_failures do
+      f = Testball.new
+
+      f.brew do
+        Pathname("config.log").write("configure output")
+        Pathname("build").mkpath
+        Pathname("build/CMakeCache.txt").write("cmake cache")
+      end
+
+      expect((f.logs/"config.log").read).to eq("configure output")
+      expect((f.logs/"build/CMakeCache.txt").read).to eq("cmake cache")
+    end
+  end
+
+  describe "#lock" do
+    let(:f) { formula("newname", url: "foo-1.0") }
+
+    before do
+      f.oldnames = ["oldname", "unmigrated-oldname"]
+      f.rack.mkpath
+      FileUtils.ln_s f.rack, HOMEBREW_CELLAR/"oldname"
+      (HOMEBREW_CELLAR/"unmigrated-oldname").mkpath
+    end
+
+    after { f.unlock }
+
+    it "also locks old names whose racks were migrated to the formula's rack", :aggregate_failures do
+      f.lock
+
+      expect { FormulaLock.new("newname").lock }.to raise_error(OperationInProgressError)
+      expect { FormulaLock.new("oldname").lock }.to raise_error(OperationInProgressError)
+    end
+
+    it "does not lock old names that still have their own rack" do
+      f.lock
+      unmigrated_lock = FormulaLock.new("unmigrated-oldname")
+
+      expect { unmigrated_lock.lock }.not_to raise_error
+    ensure
+      unmigrated_lock&.unlock
+    end
+  end
+
+  describe "#rpath" do
     let(:f) { formula(url: "foo-1.0") }
+
+    it "is the path from the source to the target relative to the loader", :aggregate_failures do
+      expect(f.rpath).to eq("#{f.loader_path}/../lib")
+      expect(f.rpath(source: f.libexec/"bin")).to eq("#{f.loader_path}/../../lib")
+      expect(f.rpath(target: f.frameworks)).to eq("#{f.loader_path}/../Frameworks")
+    end
+
+    it "rejects targets outside the Homebrew prefix" do
+      expect { f.rpath(target: Pathname("/formula_spec/lib")) }
+        .to raise_error(RuntimeError, /should only be used for paths inside `\$HOMEBREW_PREFIX`/)
+    end
+  end
+
+  describe "#time" do
+    let(:f) { formula(url: "foo-1.0") }
+
+    it "is the reproducible build time when one is set" do
+      ENV["SOURCE_DATE_EPOCH"] = "1700000000"
+
+      expect(f.time).to eq(Time.utc(2023, 11, 14, 22, 13, 20))
+    end
+
+    it "is the current time in UTC otherwise" do
+      ENV.delete("SOURCE_DATE_EPOCH")
+
+      expect(f.time).to be_within(60).of(Time.now).and have_attributes(utc?: true)
+    end
+  end
+
+  describe "#deuniversalize_machos", :needs_macos do
+    let(:f) { formula(url: "foo-1.0") }
+
+    def binary_copy(fixture_name)
+      binary = mktmpdir/fixture_name
+      FileUtils.cp TEST_FIXTURE_DIR/"mach"/fixture_name, binary
+      binary
+    end
+
+    it "reports and raises for a binary that is not universal", :aggregate_failures do
+      thin_binary = binary_copy("x86_64.dylib")
+
+      expect { expect { f.deuniversalize_machos(thin_binary) }.to raise_error(MachO::MachOBinaryError) }
+        .to output(/#{Regexp.escape(thin_binary.to_s)} is not a universal binary/).to_stderr
+    end
+
+    it "reports and raises for a universal binary without a slice for this architecture", :aggregate_failures do
+      allow(Hardware::CPU).to receive(:arch).and_return(:ppc)
+      universal_binary = binary_copy("fat.dylib")
+
+      expect { expect { f.deuniversalize_machos(universal_binary) }.to raise_error(NoMethodError) }
+        .to output(/#{Regexp.escape(universal_binary.to_s)} does not contain an ppc slice/).to_stderr
+    end
+  end
+
+  describe "::racks" do
+    it "is empty when the Cellar does not exist" do
+      FileUtils.rm_rf HOMEBREW_CELLAR
+
+      expect(described_class.racks).to be_empty
+    end
+  end
+
+  describe "#print_tap_action" do
+    let(:f) { formula("bar", tap: Tap.fetch("homebrew", "foo"), url: "bar-1.0") }
+
+    it "announces the tap that a formula is installed from" do
+      expect { f.print_tap_action }.to output("==> Installing bar from homebrew/foo\n").to_stdout
+    end
+
+    it "announces the given action" do
+      expect { f.print_tap_action(verb: "Fetching") }.to output("==> Fetching bar from homebrew/foo\n").to_stdout
+    end
+
+    it "prints nothing for a core formula" do
+      expect { formula("bar", url: "bar-1.0").print_tap_action }.not_to output.to_stdout
+    end
+  end
+
+  describe "#valid_platform?" do
+    it "is only true on Linux for a formula that depends on it" do
+      f = formula do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        depends_on :linux
+      end
+
+      expect(f.valid_platform?).to be(OS.linux?)
+    end
+  end
+
+  describe "#system", :fork_coverage do
+    let(:f) { formula(url: "foo-1.0") }
+    let(:tool_dir) { mktmpdir }
+
+    # Commands run by `system` inherit the real `PATH`, so the tools are added to it before `ENV`
+    # is replaced with a copy that has the build environment helpers, as `:build_environment` does.
+    # Those commands write to the real standard output, so it is captured `from_any_process`.
+    before do
+      ENV["PATH"] = PATH.new(tool_dir, ENV.fetch("PATH")).to_s
+      stub_const("ENV", ENV.to_hash.extend(EnvActivation))
+      ENV.activate_extensions!
+    end
+
+    def write_tool(name, script = "", directory: tool_dir)
+      tool = directory/name
+      tool.write("#!/bin/sh\n#{script}\n")
+      tool.chmod 0755
+    end
+
+    it "announces the command and logs its output instead of printing it", :aggregate_failures do
+      write_tool("make", 'echo "made $1"')
+
+      expect { f.system("make", "install") }.to output("==> make install\n").to_stdout_from_any_process
+      expect((f.logs/"01.make.log").read).to end_with("\n\nmake\ninstall\n\nmade install\n")
+    end
+
+    it "numbers the logs and prefixes them with the log type in effect" do
+      write_tool("make")
+
+      f.system("make")
+      f.with_logging("test") { f.system("make", "check") }
+
+      expect(f.logs.children.map { |log| log.basename.to_s }).to contain_exactly("01.make.log", "test.02.make.log")
+    end
+
+    it "leaves the standard configure arguments out of the announcement" do
+      mktmpdir.cd do
+        write_tool("configure", directory: Pathname.pwd)
+
+        expect { f.system("./configure", *f.std_configure_args, "--enable-foo") }
+          .to output("==> ./configure --enable-foo\n").to_stdout_from_any_process
+      end
+    end
+
+    test_each_hash({
+      "cabal"      => :std_cabal_v2_args,
+      "cargo"      => :std_cargo_args,
+      "cmake"      => :std_cmake_args,
+      "go"         => :std_go_args,
+      "meson"      => :std_meson_args,
+      "python3.14" => :std_pip_args,
+      "zig"        => :std_zig_args,
+    }) do |tool, std_args|
+      it "leaves the standard #{tool} arguments out of the announcement" do
+        write_tool(tool)
+
+        expect { f.system(tool, *f.public_send(std_args), "--custom") }
+          .to output("==> #{tool} --custom\n").to_stdout_from_any_process
+      end
+    end
+
+    it "shortens setuptools shims in the announcement" do
+      write_tool("python3")
+
+      expect { f.system("python3", "-c", "import setuptools, tokenize; exec(open('setup.py').read())") }
+        .to output("==> python3 -c import setuptools...\n").to_stdout_from_any_process
+    end
+
+    it "prints the command's output as well as logging it when verbose", :aggregate_failures do
+      write_tool("make", "echo compiling")
+
+      allow(Context).to receive(:current).and_return(Context::ContextStruct.new(verbose: true))
+
+      expect { f.system("make") }.to output("==> make\ncompiling\n").to_stdout_from_any_process
+      expect((f.logs/"01.make.log").read).to end_with("compiling\n")
+    end
+
+    it "prints progress dots in place of the command's output when verbose using dots" do
+      ENV["HOMEBREW_VERBOSE_USING_DOTS"] = "1"
+      write_tool("make", "echo compiling; echo linking")
+
+      allow(Context).to receive(:current).and_return(Context::ContextStruct.new(verbose: true))
+
+      expect { f.system("make") }.to output("==> make\n.\n").to_stdout_from_any_process
+    end
+
+    it "raises a build error after logging the configuration when the command fails", :aggregate_failures do
+      ENV["HOMEBREW_FAIL_LOG_LINES"] = "3"
+      write_tool("make", "echo broken; exit 1")
+      allow(SystemConfig).to receive(:dump_verbose_config) { |log| log.puts "HOMEBREW_VERSION: formula_spec" }
+      log = f.logs/"01.make.log"
+
+      expect { expect { f.system("make", "install") }.to raise_error(BuildError, "Failed executing: make install") }
+        .to output("==> make install\nLast 3 lines from #{log}:\ninstall\n\nbroken\n").to_stdout_from_any_process
+      expect(log.read).to include("broken\n", "HOMEBREW_VERSION: formula_spec\n", "PATH: #{tool_dir}:")
+    end
+
+    it "filters compiler arguments for Python build scripts", :aggregate_failures do
+      write_tool("python")
+      refurbished = mktmpdir/"refurbished"
+      # The command runs in a forked child, which can only report this through a file.
+      allow(ENV).to receive(:refurbish_args) { FileUtils.touch refurbished }
+
+      expect { f.system("python", "setup.py", "build") }.to output.to_stdout_from_any_process
+
+      expect(refurbished).to exist
+    end
 
     it "logs that a command could not be executed", :aggregate_failures do
       allow(SystemConfig).to receive(:dump_verbose_config)
 
       expect { expect { f.system("no-such-tool") }.to raise_error(BuildError) }
         .to output(/^Failed to execute: no-such-tool$/).to_stdout_from_any_process
+    end
+  end
+
+  describe "#mktemp" do
+    it "runs the block in a temporary directory that is removed afterwards", :aggregate_failures do
+      f = formula("foo", url: "foo-1.0")
+
+      temporary_directory = f.mktemp { Pathname.pwd }
+
+      expect(temporary_directory.basename.to_s).to start_with("foo-")
+      expect(temporary_directory).not_to exist
+    end
+  end
+
+  describe "::deprecated_option" do
+    it "maps the old option to its replacement for every spec" do
+      f = formula do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        head "foo"
+        option "with-debug"
+        deprecated_option "enable-debug" => "with-debug"
+      end
+
+      expect(f.class.specs.map(&:deprecated_options)).to all(eq([DeprecatedOption.new("enable-debug", "with-debug")]))
+    end
+  end
+
+  describe "::fails_with" do
+    it "records the compiler failure for every spec" do
+      f = formula do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        head "foo"
+        fails_with gcc: "7"
+      end
+      failures = f.class.specs.map { |spec| spec.compiler_failures.map { |failure| [failure.type, failure.version] } }
+
+      expect(failures).to all(eq([[:gcc, Version.new("7.999")]]))
     end
   end
 

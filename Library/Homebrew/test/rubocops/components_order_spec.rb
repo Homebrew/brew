@@ -467,6 +467,19 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder, :config do
       RUBY
     end
 
+    it "reports no offenses for a conditional `depends_on` in an `on_macos` block" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          homepage "https://brew.sh"
+
+          on_macos do
+            depends_on "readline" if build.with? "readline"
+            depends_on "zlib"
+          end
+        end
+      RUBY
+    end
+
     it "reports and corrects an offense when `patch` precedes `resource` in `on_macos`" do
       expect_offense(<<~RUBY)
         class Foo < Formula
@@ -1297,6 +1310,16 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder, :config do
           end
         RUBY
       end
+    end
+  end
+
+  describe "#get_state" do
+    it "raises an error for a node that is not one of the present components" do
+      node = RuboCop::ProcessedSource.new("foo", RuboCop::TargetRuby::DEFAULT_VERSION).ast
+      raise "Failed to parse source" unless node
+
+      expect { described_class.new.get_state(node) }
+        .to raise_error(RuntimeError, "Could not find node1 in present_components")
     end
   end
 end

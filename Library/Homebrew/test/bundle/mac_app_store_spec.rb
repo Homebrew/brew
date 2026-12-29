@@ -296,6 +296,15 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
         expect(described_class.preinstall!("foo", 123)).to be(true)
         expect(described_class.install!("foo", 123)).to be(true)
       end
+
+      it "upgrades installed apps in one native batch", :aggregate_failures do
+        allow(described_class).to receive_messages(installed_app_ids: [123], outdated_app_ids: [123])
+        entries = [Homebrew::Bundle::Dsl::Entry.new(:mas, "foo", id: 123)]
+
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "upgrade", "123", verbose: false)
+                                                    .and_return(true)
+        expect(described_class.install_batch!(entries)).to be(true)
+      end
     end
 
     context "when mas is installed and the app is missing" do
@@ -330,6 +339,19 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
                                                     .and_return(true)
 
         expect(described_class.install_batch!(entries, verbose: false)).to be(true)
+      end
+
+      it "falls back to `mas get` when a native batch `mas install` fails", :aggregate_failures do
+        entries = [
+          Homebrew::Bundle::Dsl::Entry.new(:mas, "foo", id: 123),
+          Homebrew::Bundle::Dsl::Entry.new(:mas, "bar", id: 456),
+        ]
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "install", "123", "456", verbose: false)
+                                                    .and_return(false)
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "get", "123", "456", verbose: false)
+                                                    .and_return(true)
+
+        expect(described_class.install_batch!(entries)).to be(true)
       end
     end
   end

@@ -32,6 +32,49 @@ RSpec.describe Homebrew::DevCmd::StyleCmd do
     end
   end
 
+  describe "#run" do
+    before do
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(Homebrew::Style).to receive(:check_style_and_print).and_return(true)
+    end
+
+    sig { params(changed_files: T::Array[String]).void }
+    def check_changed(changed_files)
+      system "git", "-C", repository.to_s, "init", "--quiet"
+      allow(Utils::Git).to receive(:changed_files).with(repository.to_s).and_return(changed_files)
+      Dir.chdir(repository) { described_class.new(["--changed"]).run }
+    end
+
+    it "rejects named arguments with --changed" do
+      expect { described_class.new(["--changed", "foo.rb"]).run }
+        .to raise_error(UsageError, /`--changed` and named arguments are mutually exclusive!/)
+    end
+
+    it "checks the changed Ruby files that still exist" do
+      FileUtils.touch repository/"changed.rb"
+      expect(Homebrew::Style).to receive(:check_style_and_print)
+        .with([repository/"changed.rb"], hash_including(except_cops: %w[FormulaAuditStrict]))
+        .and_return(true)
+
+      check_changed(["changed.rb", "deleted.rb", "README.md"])
+    end
+
+    it "warns without checking anything when no changed file can be style checked", :aggregate_failures do
+      expect(Homebrew::Style).not_to receive(:check_style_and_print)
+
+      expect { check_changed(["README.md"]) }
+        .to output(/No style checks are available for the changed files\./).to_stderr
+    end
+
+    it "checks every file when passed no files" do
+      expect(Homebrew::Style).to receive(:check_style_and_print)
+        .with([], hash_including(except_cops: %w[FormulaAuditStrict]))
+        .and_return(true)
+
+      described_class.new([]).run
+    end
+  end
+
   context "with a formula and a cask" do
     sig { returns(Pathname) }
     let!(:formula_file) do

@@ -20,6 +20,19 @@ RSpec.describe AbstractDownloadStrategy do
     end
   end
 
+  describe "#chdir" do
+    it "yields in the current directory when it holds several entries" do
+      mktmpdir.cd do
+        FileUtils.touch %w[foo bar]
+        directories = []
+
+        strategy.chdir { directories << Dir.pwd }
+
+        expect(directories).to eq([Dir.pwd])
+      end
+    end
+  end
+
   context "when a custom strategy runs a command" do
     subject(:strategy) do
       Class.new(described_class) do

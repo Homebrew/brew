@@ -15,11 +15,6 @@ module Homebrew
 
       sig { params(formula: Formula, new_formula: T.nilable(T::Boolean), args: Homebrew::Cmd::TestBotCmd::Args).void }
       def bottle_reinstall_formula(formula, new_formula, args:)
-        unless build_bottle?(formula, args:)
-          @bottle_filename = T.let(nil, T.nilable(Pathname))
-          return
-        end
-
         root_url = args.root_url
 
         # GitHub Releases url

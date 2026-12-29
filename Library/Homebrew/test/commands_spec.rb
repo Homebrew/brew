@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "commands"
+require "trust"
 
 # These shared contexts starting with `when` don't make sense.
 RSpec.shared_context "custom internal commands" do # rubocop:disable RSpec/ContextWording
@@ -128,6 +129,18 @@ RSpec.describe Commands do
       expect(external_commands).to include("t3"), "Executable files with a Ruby extension should be included"
       expect(external_commands).not_to include("t4"), "Non-executable files shouldn't be included"
     end
+
+    it "only includes commands from taps that are trusted" do
+      tap_cmd_directory = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo/cmd"
+      tap_cmd_directory.mkpath
+      tap_commands = %w[brew-trusted brew-untrusted].map { |file| tap_cmd_directory/file }
+      FileUtils.touch tap_commands
+      FileUtils.chmod 0755, tap_commands
+      allow(described_class).to receive(:tap_cmd_directories).and_return([tap_cmd_directory])
+      allow(Homebrew::Trust).to receive(:trusted_command_files).with(tap_commands).and_return(tap_commands.first(1))
+
+      expect(external_commands).to eq(["trusted"])
+    end
   end
 
   describe "::suggestion_message" do
@@ -226,6 +239,53 @@ RSpec.describe Commands do
       expect(described_class).not_to receive(:external_ruby_v2_cmd_path)
 
       described_class.rebuild_commands_completion_list
+    end
+  end
+
+  context "with a shell command documented by comments" do
+    before do
+      (cmd_path/"shcmd.sh").write <<~SH
+        #:  * `shcmd` [<options>] <formula>
+        #:
+        #:  Do the thing. Then do another thing.
+        #:
+        #:    -f, --force                      Do it forcibly.
+        #:        --dry-run                    Only print what would be done.
+        echo shcmd
+      SH
+    end
+
+    it "reads the options and the description from the comments", :aggregate_failures do
+      expect(described_class.command_options("shcmd"))
+        .to eq([["--force", "Do it forcibly."], ["--dry-run", "Only print what would be done."]])
+      expect(described_class.command_description("shcmd")).to eq("Do the thing. Then do another thing.")
+      expect(described_class.command_description("shcmd", short: true)).to eq("Do the thing")
+    end
+  end
+
+  it "finds no options or description for an undocumented shell command", :aggregate_failures do
+    expect(described_class.command_options("shcmd")).to eq([])
+    expect(described_class.command_description("shcmd")).to be_nil
+  end
+
+  specify "::command_description returns the full description from a command's parser" do
+    parser = instance_double(Homebrew::CLI::Parser, description: "Do the thing. Then do another thing.")
+    allow(Homebrew::CLI::Parser).to receive(:from_cmd_path).with(cmd_path/"rbcmd.rb").and_return(parser)
+
+    expect(described_class.command_description("rbcmd")).to eq("Do the thing. Then do another thing.")
+  end
+
+  describe "::valid_ruby_cmd?" do
+    before do
+      stub_const("Commands::HOMEBREW_CMD_PATH", HOMEBREW_LIBRARY_PATH/"cmd")
+      stub_const("Commands::HOMEBREW_DEV_CMD_PATH", HOMEBREW_LIBRARY_PATH/"dev-cmd")
+    end
+
+    it "only accepts loadable commands that are implemented in Ruby", :aggregate_failures do
+      expect(described_class.valid_ruby_cmd?("--cellar")).to be(true)
+      expect(described_class.valid_ruby_cmd?("formula")).to be(true)
+      expect(described_class.valid_ruby_cmd?("shellenv")).to be(false)
+      expect(described_class.valid_ruby_cmd?("idontexist1234")).to be(false)
     end
   end
 

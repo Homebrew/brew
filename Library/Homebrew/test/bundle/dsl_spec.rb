@@ -123,6 +123,12 @@ RSpec.describe Homebrew::Bundle::Dsl do
       dsl = dsl_from_string 'uv "ruff", source: "git+https://github.com/astral-sh/ruff.git"'
       expect(dsl.entries[0].options).to eql(source: "git+https://github.com/astral-sh/ruff.git")
     end
+
+    it "responds only to the entry methods of known extensions", :aggregate_failures do
+      dsl = dsl_from_string ""
+      expect(dsl).to respond_to(:npm)
+      expect(dsl).not_to respond_to(:not_a_package_manager)
+    end
   end
 
   context "with invalid input" do
@@ -148,6 +154,11 @@ RSpec.describe Homebrew::Bundle::Dsl do
       expect do
         dsl_from_string 'go "github.com/charmbracelet/crush", with: ["github.com/charmbracelet/gum"]'
       end.to raise_error(RuntimeError, /unknown options\(\[:with\]\) for go/)
+    end
+
+    it "errors on too many extension arguments" do
+      expect { dsl_from_string 'npm "typescript", {}, {}' }
+        .to raise_error(RuntimeError, /wrong number of arguments \(given 3, expected 1\.\.2\)/)
     end
 
     test_each(['"mkdocs-material<10"', "[1]", "false"]) do |value|

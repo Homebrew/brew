@@ -70,6 +70,11 @@ RSpec.describe Homebrew::Bundle::Tap do
         RUBY
         expect(dumper.dump).to eql(expected_output.chomp)
       end
+
+      it "dumps the taps whatever the dump options are" do
+        expect(dumper.dump_output(describe: true, no_restart: true))
+          .to start_with(%Q(tap "bitbucket/bar", "https://bitbucket.org/bitbucket/bar.git"\ntap "homebrew/baz"\n))
+      end
     end
 
     context "with taps and trusted true" do
@@ -150,6 +155,16 @@ RSpec.describe Homebrew::Bundle::Tap do
         expect(Homebrew::Bundle).not_to receive(:system)
         expect(described_class.preinstall!("homebrew/cask")).to be(false)
       end
+
+      it "is up to date only for an installed tap", :aggregate_failures do
+        expect(described_class.new.installed_and_up_to_date?("homebrew/cask")).to be(true)
+        expect(described_class.new.installed_and_up_to_date?("homebrew/foo")).to be(false)
+      end
+    end
+
+    it "does not support batch installation", :aggregate_failures do
+      expect(described_class.batch_installable?("homebrew/cask")).to be(false)
+      expect { described_class.install_batch!([]) }.to raise_error(NotImplementedError)
     end
 
     context "with a new tap using the repository root" do

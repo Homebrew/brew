@@ -307,6 +307,20 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
       expect(described_class.new([], [], all_supported: true, dependent_matrix: false).runners.all?(&:active))
         .to be(true)
     end
+
+    it "rejects testing formulae" do
+      expect { described_class.new([testball], [], all_supported: true, dependent_matrix: false) }
+        .to raise_error(ArgumentError, "all_supported is mutually exclusive to other arguments")
+    end
+
+    it "only uses ephemeral runners from macOS Monterey onwards" do
+      stub_const("GitHubRunnerMatrix::OLDEST_HOMEBREW_CORE_MACOS_RUNNER", :big_sur)
+      ENV["GITHUB_RUN_ID"] = "12345"
+      runners = described_class.new([], [], all_supported: true, dependent_matrix: false).active_runner_specs_hash
+
+      expect(runners).to include(include(name: "macOS 12-arm64", runner: "12-arm64-12345", cleanup: false),
+                                 include(name: "macOS 11-arm64", runner: "11-arm64", cleanup: true))
+    end
   end
 
   context "when there are testing formulae and no deleted formulae" do

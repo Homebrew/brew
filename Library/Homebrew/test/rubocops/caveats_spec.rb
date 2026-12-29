@@ -18,6 +18,23 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Caveats, :config do
       RUBY
     end
 
+    it "reports an offense on the heredoc line that mentions `setuid`" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          homepage "https://brew.sh/foo"
+          url "https://brew.sh/foo-1.0.tgz"
+
+          def caveats
+            <<~EOS
+              The executable is not installed with elevated privileges.
+              Use `setuid` to allow running the executable by non-root users.
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Instead of recommending `setuid` in the caveats, suggest `sudo`.
+            EOS
+          end
+        end
+      RUBY
+    end
+
     it "reports an offense if an escape character is present" do
       expect_offense(<<~RUBY)
         class Foo < Formula

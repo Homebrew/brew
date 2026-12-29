@@ -4,6 +4,103 @@
 require "utils/github"
 
 RSpec.describe GitHub do
+  describe "::repository" do
+    it "fetches the repository" do
+      repository = { "full_name" => "Homebrew/brew" }
+      allow(GitHub::API).to receive(:open_rest)
+        .with(described_class.url_to("repos", "Homebrew", "brew"))
+        .and_return(repository)
+
+      expect(described_class.repository("Homebrew", "brew")).to eq(repository)
+    end
+  end
+
+  describe "::user" do
+    it "is empty when the GitHub API is disabled", :integration_test do
+      stdout, = ruby_script(TEST_FIXTURE_DIR/"scripts/memoised_module_method.rb", "GitHub.user",
+                            env: { "HOMEBREW_TEST_TMPDIR" => TEST_TMPDIR, "HOMEBREW_NO_GITHUB_API" => "1" })
+
+      expect(JSON.parse(stdout)).to eq([{}, {}])
+    end
+  end
+
+  describe "::create_fork" do
+    it "forks the repository into the user's account" do
+      fork = { "full_name" => "alice/brew" }
+      allow(GitHub::API).to receive(:open_rest)
+        .with("https://api.github.com/repos/Homebrew/brew/forks",
+              data: {}, scopes: GitHub::CREATE_ISSUE_FORK_OR_PR_SCOPES)
+        .and_return(fork)
+
+      expect(described_class.create_fork("Homebrew/brew")).to eq(fork)
+    end
+
+    it "forks the repository into an organisation" do
+      fork = { "full_name" => "my-org/brew" }
+      allow(GitHub::API).to receive(:open_rest)
+        .with("https://api.github.com/repos/Homebrew/brew/forks",
+              data: { organization: "my-org" }, scopes: GitHub::CREATE_ISSUE_FORK_OR_PR_SCOPES)
+        .and_return(fork)
+
+      expect(described_class.create_fork("Homebrew/brew", org: "my-org")).to eq(fork)
+    end
+  end
+
+  describe "::create_pull_request" do
+    it "opens a pull request that maintainers can modify" do
+      pull_request = { "html_url" => "https://github.com/Homebrew/brew/pull/1" }
+      allow(GitHub::API).to receive(:open_rest).with(
+        "https://api.github.com/repos/Homebrew/brew/pulls",
+        data:   { title: "Title", head: "alice:branch", base: "main", body: "Body", maintainer_can_modify: true },
+        scopes: GitHub::CREATE_ISSUE_FORK_OR_PR_SCOPES,
+      ).and_return(pull_request)
+
+      expect(described_class.create_pull_request("Homebrew/brew", "Title", "alice:branch", "main", "Body"))
+        .to eq(pull_request)
+    end
+  end
+
+  describe "::workflow_dispatch_event" do
+    it "dispatches the workflow on the ref with its inputs" do
+      expect(GitHub::API).to receive(:open_rest).with(
+        "https://api.github.com/repos/Homebrew/homebrew-core/actions/workflows/dispatch-build-bottle.yml/dispatches",
+        data:           { ref: "main", inputs: { formula: "foo" } },
+        request_method: :POST,
+        scopes:         GitHub::CREATE_ISSUE_FORK_OR_PR_SCOPES,
+      )
+
+      described_class.workflow_dispatch_event("Homebrew", "homebrew-core", "dispatch-build-bottle.yml", "main",
+                                              formula: "foo")
+    end
+  end
+
+  describe "::get_repo_license" do
+    it "returns nothing for a repository without a licence" do
+      allow(GitHub::API).to receive(:open_rest).and_raise(GitHub::API::HTTPNotFoundError.new("Not Found"))
+
+      expect(described_class.get_repo_license("Homebrew", "brew")).to be_nil
+    end
+
+    it "returns nothing when the organisation's IP allow list blocks access" do
+      ip_allow_list_error = GitHub::API::AuthenticationFailedError.new(
+        :env_token,
+        "Although you appear to have the correct authorization credentials, the `Homebrew` organization has " \
+        "an IP allow list enabled, and your IP address is not permitted to access this resource.",
+      )
+      allow(GitHub::API).to receive(:open_rest).and_raise(ip_allow_list_error)
+
+      expect(described_class.get_repo_license("Homebrew", "brew")).to be_nil
+    end
+
+    it "raises other authentication failures" do
+      allow(GitHub::API).to receive(:open_rest)
+        .and_raise(GitHub::API::AuthenticationFailedError.new(:env_token, "Bad credentials"))
+
+      expect { described_class.get_repo_license("Homebrew", "brew") }
+        .to raise_error(GitHub::API::AuthenticationFailedError, /Bad credentials/)
+    end
+  end
+
   describe "::sponsorship_tiers" do
     it "returns published tiers with one-time prices spread over twelve months" do
       allow(GitHub::API).to receive(:open_graphql).with(
@@ -77,6 +174,19 @@ RSpec.describe GitHub do
       expect(described_class.members_by_team("Homebrew", "maintainers")).to eq("alice" => "alice")
     end
 
+    it "maps the logins of the team's members to their names" do
+      allow(GitHub::API).to receive(:open_graphql)
+        .with(a_string_including('organization(login: "Homebrew")', 'team(slug: "maintainers")'),
+              scopes: ["read:org", "user"])
+        .and_return("organization" => {
+          "teams" => { "nodes" => [{ "name" => "maintainers" }] },
+          "team"  => { "members" => { "nodes" => [{ "login" => "alice", "name" => "Alice" },
+                                                  { "login" => "bob", "name" => "Bob" }] } },
+        })
+
+      expect(described_class.members_by_team("Homebrew", "maintainers")).to eq("alice" => "Alice", "bob" => "Bob")
+    end
+
     it "reports an inaccessible team without assuming the token scope is missing" do
       allow(GitHub::API).to receive(:open_graphql).and_return({
         "organization" => {
@@ -95,6 +205,23 @@ RSpec.describe GitHub do
   end
 
   describe "::fork_exists?" do
+    it "finds the authenticated user's fork" do
+      allow(GitHub::API).to receive(:open_rest).with(described_class.url_to("user")).and_yield("login" => "alice")
+      allow(GitHub::API).to receive(:open_rest)
+        .with(described_class.url_to("repos", "alice", "brew"))
+        .and_return("full_name" => "alice/brew")
+
+      expect(described_class.fork_exists?("Homebrew/brew")).to be(true)
+    end
+
+    it "reports a fork that is not found in an organisation" do
+      allow(GitHub::API).to receive(:open_rest)
+        .with(described_class.url_to("repos", "my-org", "brew"))
+        .and_return("message" => "Not Found")
+
+      expect(described_class.fork_exists?("Homebrew/brew", org: "my-org")).to be(false)
+    end
+
     it "returns false when the fork is not found" do
       allow(GitHub::API).to receive(:open_rest)
         .with(described_class.url_to("repos", "my-org", "brew"))
@@ -209,6 +336,16 @@ RSpec.describe GitHub do
       query = described_class.search_query_string(user: ["Homebrew", "caskroom"])
       expect(query).to eq("q=user%3AHomebrew+user%3Acaskroom&per_page=100")
     end
+
+    test_each([
+      [{ from: "2024-01-01", to: "2024-12-31" }, "created%3A2024-01-01..2024-12-31"],
+      [{ from: "2024-01-01" }, "created%3A%3E%3D2024-01-01"],
+      [{ to: "2024-12-31" }, "created%3A%3C%3D2024-12-31"],
+    ]) do |dates, created|
+      it "limits the creation date with #{dates.keys.join(" and ")}" do
+        expect(described_class.search_query_string("value", **dates)).to eq("q=value+#{created}&per_page=100")
+      end
+    end
   end
 
   describe "::search_issues" do
@@ -274,6 +411,40 @@ RSpec.describe GitHub do
   end
 
   describe "::get_workflow_run" do
+    it "selects the check suites of the requested workflow" do
+      matching_suite = { "status" => "COMPLETED", "workflowRun" => { "workflow" => { "databaseId" => 1 } } }
+      allow(GitHub::API).to receive_messages(open_rest: { "id" => 1 }, open_graphql: {
+        "repository" => {
+          "pullRequest" => {
+            "commits" => {
+              "nodes" => [
+                {
+                  "commit" => {
+                    "oid"         => "abcdef",
+                    "checkSuites" => { "nodes" => [
+                      matching_suite,
+                      { "status" => "COMPLETED", "workflowRun" => { "workflow" => { "databaseId" => 2 } } },
+                      { "status" => "QUEUED", "workflowRun" => nil },
+                    ] },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      })
+
+      expect(described_class.get_workflow_run("Homebrew", "homebrew-core", "1").first).to eq([matching_suite])
+    end
+
+    it "finds no check suites for a pull request without commits" do
+      allow(GitHub::API).to receive_messages(open_rest: { "id" => 1 }, open_graphql: {
+        "repository" => { "pullRequest" => { "commits" => { "nodes" => [] } } },
+      })
+
+      expect(described_class.get_workflow_run("Homebrew", "homebrew-core", "1").first).to eq([])
+    end
+
     it "matches uppercase expected pull request head SHAs" do
       allow(GitHub::API).to receive_messages(open_rest: { "id" => 1 }, open_graphql: {
         "repository" => {
@@ -349,6 +520,33 @@ RSpec.describe GitHub do
       end.to raise_error(/No matching check suite found/)
     end
 
+    it "fails without a matching check suite" do
+      expect do
+        described_class.get_artifact_urls(
+          [[], "Homebrew", "homebrew-core", "252626", "triage.yml",
+           GitHub::CREATE_ISSUE_FORK_OR_PR_SCOPES, "event_payload"],
+        )
+      end.to raise_error(GitHub::API::Error, <<~EOS)
+        No matching check suite found for these criteria!
+          Pull request: 252626
+          Workflow:     triage.yml
+      EOS
+    end
+
+    it "fails while the newest workflow run is unfinished" do
+      unfinished_check_suite = [check_suite.first.merge("status" => "IN_PROGRESS")]
+
+      expect do
+        described_class.get_artifact_urls(
+          [unfinished_check_suite, "Homebrew", "homebrew-core", "252626", "triage.yml",
+           GitHub::CREATE_ISSUE_FORK_OR_PR_SCOPES, "event_payload"],
+        )
+      end.to raise_error(GitHub::API::Error, <<~EOS)
+        The newest workflow run for #252626 is still in progress!
+          https://github.com/Homebrew/homebrew-core/actions/runs/19058874927
+      EOS
+    end
+
     it "fails to find artifacts that don't exist" do
       expect do
         described_class.get_artifact_urls(
@@ -380,6 +578,22 @@ RSpec.describe GitHub do
 
       expect { described_class.pull_request_commits("Homebrew", "brew", 1, per_page: 1) }
         .to raise_error(GitHub::API::Error, "Expected 2 commits but actually got 1!")
+    end
+
+    it "returns the commit hashes once every commit is fetched" do
+      allow(GitHub::API).to receive(:open_rest).and_return(
+        { "commits_url" => "https://example.com/commits", "commits" => 2 }, [{ "sha" => "abc" }], [{ "sha" => "def" }]
+      )
+
+      expect(described_class.pull_request_commits("Homebrew", "brew", 1, per_page: 1)).to eq(["abc", "def"])
+    end
+
+    it "refuses to fetch more commits than the API item limit" do
+      allow(GitHub::API).to receive(:open_rest)
+        .and_return({ "commits_url" => "https://example.com/commits", "commits" => 5001 })
+
+      expect { described_class.pull_request_commits("Homebrew", "brew", 1) }
+        .to raise_error(GitHub::API::Error, "Getting 5001 commits would exceed limit of 5000 API items!")
     end
 
     it "gets commit hashes for a pull request", :needs_network do

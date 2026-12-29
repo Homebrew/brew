@@ -123,7 +123,8 @@ module Homebrew
             end
           when :not_applicable then :never_affected
           when nil then :history_unavailable
-          else raise TypeError, "unexpected historical aggregate: #{aggregate.inspect}"
+          # Unreachable: `aggregate_state_at` only returns the values handled above.
+          else raise TypeError, "unexpected historical aggregate: #{aggregate.inspect}" # simplecov:disable
           end
         end
         result || :never_affected

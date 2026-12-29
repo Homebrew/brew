@@ -4,6 +4,32 @@
 require "utils/info_display"
 
 RSpec.describe Utils::InfoDisplay do
+  describe ".collect_cask_dependency_names" do
+    it "adds the runtime dependencies of an installed formula dependency" do
+      keg = HOMEBREW_CELLAR/"foo/1.0"
+      keg.mkpath
+      tab = Tab.empty
+      tab.tabfile = keg/AbstractTab::FILENAME
+      tab.runtime_dependencies = [{ "full_name" => "bar", "version" => "1.0" }]
+      tab.write
+      cask = Cask::Cask.new("example") { depends_on formula: "foo" }
+      formula_dependencies = Set.new
+
+      described_class.collect_cask_dependency_names(cask, formula_dependencies, Set.new, Set.new)
+
+      expect(formula_dependencies).to eq(Set["foo", "bar"])
+    end
+
+    it "lists a cask dependency that is unavailable" do
+      cask = Cask::Cask.new("example") { depends_on cask: "missing-cask" }
+      cask_dependencies = Set.new
+
+      described_class.collect_cask_dependency_names(cask, Set.new, cask_dependencies, Set.new)
+
+      expect(cask_dependencies).to eq(Set["missing-cask"])
+    end
+  end
+
   describe ".package_summary" do
     let(:cask) { Cask::Cask.new("example") { version "2.0" } }
 
@@ -57,6 +83,19 @@ RSpec.describe Utils::InfoDisplay do
                installation_status: ["Installed"],
                source_url: "https://example.com/cask.rb", installed_versions: [], verbose: false
              )).to eq("==> example: 2.0 (Cask)\nInstalled\nFrom: https://example.com/cask.rb\nPinned: 1.0")
+    end
+  end
+
+  describe ".metadata_lines" do
+    it "omits the pin time when the pin is removed while it is read" do
+      allow($stdout).to receive(:tty?).and_return(true)
+      pin_path = mktmpdir/"example"
+      FileUtils.touch pin_path
+      allow(pin_path).to receive(:lstat).and_raise(Errno::ENOENT)
+      cask = Cask::Cask.new("example") { version "2.0" }
+      allow(cask).to receive_messages(pinned?: true, pinned_version: "1.0", pin_path:)
+
+      expect(described_class.metadata_lines(cask, installed: true)).to eq(["Pinned: 1.0"])
     end
   end
 

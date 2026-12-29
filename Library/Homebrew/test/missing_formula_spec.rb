@@ -26,6 +26,13 @@ RSpec.describe Homebrew::MissingFormula do
     end
 
     it("disallows Xcode", :needs_macos) { is_expected.to disallow("xcode") }
+
+    it "points to the formulae that replace a name", :aggregate_failures do
+      expect(described_class.disallowed_reason("cargo")).to include("brew install rust")
+      expect(described_class.disallowed_reason("cargo-completion")).to include("brew install rust")
+      expect(described_class.disallowed_reason("uconv")).to include("brew install icu4c")
+      expect(described_class.disallowed_reason("postgres")).to include("brew formulae | grep postgresql@")
+    end
   end
 
   describe "::tap_migration_reason" do
@@ -61,6 +68,34 @@ RSpec.describe Homebrew::MissingFormula do
       specify(:aggregate_failures) do
         expect(reason).to include("brew install renamed-formula")
         expect(reason).not_to include("brew tap")
+      end
+    end
+
+    context "with a formula migrated to a cask of the same name" do
+      let(:formula) { "migrated-formula" }
+      let(:migration_target) { "migrated-formula" }
+
+      it "suggests installing the cask" do
+        expect(reason).to eq <<~EOS
+          It was migrated from a formula to a cask.
+          You can install it by running:
+            brew install --cask migrated-formula
+        EOS
+      end
+    end
+
+    context "with a formula migrated to another name in another tap" do
+      let(:formula) { "migrated-formula" }
+      let(:migration_target) { "homebrew/bar/renamed-formula" }
+
+      it "suggests tapping the new tap and installing the new name" do
+        expect(reason).to eq <<~EOS
+          It was migrated from homebrew/foo to homebrew/bar/renamed-formula.
+          You can access it again by running:
+            brew tap homebrew/bar
+          And then you can install it by running:
+            brew install renamed-formula
+        EOS
       end
     end
   end
@@ -158,6 +193,18 @@ RSpec.describe Homebrew::MissingFormula do
 
     include_examples "it detects deleted formulae"
 
+    context "with a shallow clone of the tap" do
+      let(:formula) { "homebrew/foo/deleted-formula" }
+
+      it "warns that the tap's history is incomplete" do
+        FileUtils.touch tap_path/".git/shallow"
+
+        expect { described_class.deleted_reason(formula) }
+          .to output(%r{homebrew/foo is shallow clone\. To get its complete history, run:}).to_stderr
+          .and output(/Searching for a previously deleted formula/).to_stdout
+      end
+    end
+
     describe "on the core tap" do
       before do
         allow_any_instance_of(Tap).to receive(:core_tap?).and_return(true)
@@ -247,6 +294,13 @@ RSpec.describe Homebrew::MissingFormula do
         expect(reason).to match(/Found a cask named "local-caffeine" instead./)
         expect(reason).to match(/Try\n  brew uninstall --cask local-caffeine/)
       end
+    end
+
+    context "with a command that has no cask equivalent" do
+      let(:name) { "local-caffeine" }
+      let(:command) { "link" }
+
+      it { is_expected.to be_nil }
     end
 
     context "when getting info" do

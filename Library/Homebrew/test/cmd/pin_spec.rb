@@ -49,6 +49,14 @@ RSpec.describe Homebrew::Cmd::Pin do
     end
   end
 
+  it "warns when a Formula is already pinned" do
+    package = instance_double(Formula, pinned?: true, full_name: "testball")
+    cmd = described_class.new(["testball"])
+    allow(cmd.args.named).to receive(:to_resolved_formulae_to_casks).and_return([[package], []])
+
+    expect { cmd.run }.to output("Warning: testball already pinned\n").to_stderr
+  end
+
   it "fails with an uninstalled Formula", :aggregate_failures do
     package = instance_double(Formula, pinned?: false, pinnable?: false, full_name: "testball")
     cmd = described_class.new(["testball"])

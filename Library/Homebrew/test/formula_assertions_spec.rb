@@ -138,6 +138,14 @@ RSpec.describe Homebrew::Assertions do
       reap_child
     end
 
+    it "tolerates a process group that exited before cleanup" do
+      formula_assertions.with_test_process("/bin/sh", "-c", "exit 7", signal: "-TERM", pgroup: true) do |pid|
+        Process.wait(pid)
+      end
+
+      expect($CHILD_STATUS.exitstatus).to eq(7)
+    end
+
     it "preserves the test block's exception after it reaps the child" do
       expect { reap_child(Errno::ECHILD.new("test failed")) }.to raise_error(Errno::ECHILD, /test failed/)
     end
@@ -216,6 +224,13 @@ RSpec.describe Homebrew::Assertions do
     executable.write("")
 
     expect(formula_assertions.shell_output(executable, 126)).to eq("")
+  end
+
+  it "prints the output of a command with an unexpected exit status when verbose" do
+    allow(Context).to receive(:current).and_return(Context::ContextStruct.new(verbose: true))
+
+    expect { formula_assertions.shell_output("printf failed; exit 3") }
+      .to raise_error(Minitest::Assertion).and output("==> printf failed; exit 3\nfailed\n").to_stdout
   end
 
   it "preserves shell syntax for String commands" do

@@ -26,6 +26,17 @@ RSpec.describe "ENV" do
       .to eq("loaded\n")
   end
 
+  describe "#activate_extensions!" do
+    let(:inactive_env) { {}.extend(EnvActivation) }
+
+    it "uses the standard build environment when it is requested", :aggregate_failures do
+      inactive_env.activate_extensions!(env: "std")
+
+      expect(inactive_env).to be_a(Stdenv)
+      expect(inactive_env).not_to be_a(Superenv)
+    end
+  end
+
   shared_examples EnvActivation do
     include Context
 
@@ -160,13 +171,6 @@ RSpec.describe "ENV" do
       end
     end
 
-    describe "#compiler" do
-      it "allows switching compilers" do
-        subject.public_send(:"gcc-9")
-        expect(subject.compiler).to eq("gcc-9")
-      end
-    end
-
     example "deparallelize_block_form_restores_makeflags", :aggregate_failures do
       subject["MAKEFLAGS"] = "-j4"
 
@@ -175,6 +179,154 @@ RSpec.describe "ENV" do
       end
 
       expect(subject["MAKEFLAGS"]).to eq("-j4")
+    end
+
+    describe "#compiler" do
+      it "allows switching compilers" do
+        subject.public_send(:"gcc-9")
+        expect(subject.compiler).to eq("gcc-9")
+      end
+
+      it "uses the compiler named by HOMEBREW_CC" do
+        subject["HOMEBREW_CC"] = "llvm_clang"
+
+        expect(subject.compiler).to eq(:llvm_clang)
+      end
+
+      it "raises an error for an unknown HOMEBREW_CC" do
+        subject["HOMEBREW_CC"] = "tcc"
+
+        expect { subject.compiler }.to raise_error(RuntimeError, "Invalid value for HOMEBREW_CC: tcc")
+      end
+
+      context "when HOMEBREW_CC names a Homebrew GCC", :no_api do
+        before { subject["HOMEBREW_CC"] = "gcc-14" }
+
+        it "uses the versioned GCC formula when it is installed" do
+          stub_formula_loader(formula("gcc", url: "https://brew.sh/gcc-15.1.0.tar.gz"))
+          versioned_gcc = formula("gcc@14", url: "https://brew.sh/gcc-14.2.0.tar.gz")
+          stub_formula_loader(versioned_gcc)
+          versioned_gcc.opt_prefix.mkpath
+
+          expect(subject.compiler).to eq(:"gcc-14")
+        end
+
+        it "uses the gcc formula when it provides the requested version" do
+          gcc = formula("gcc", url: "https://brew.sh/gcc-14.2.0.tar.gz") do
+            def version_suffix = "14"
+          end
+          stub_formula_loader(gcc)
+          gcc.opt_prefix.mkpath
+
+          expect(subject.compiler).to eq(:"gcc-14")
+        end
+
+        it "raises an error when the GCC formula is not installed" do
+          stub_formula_loader(formula("gcc", url: "https://brew.sh/gcc-15.1.0.tar.gz"))
+          stub_formula_loader(formula("gcc@14", url: "https://brew.sh/gcc-14.2.0.tar.gz"))
+
+          expect { subject.compiler }.to raise_error(RuntimeError, <<~EOS)
+            The requested Homebrew GCC was not installed. You must:
+              brew install gcc@14
+          EOS
+        end
+
+        it "raises an error when the GCC formula is unavailable" do
+          expect { subject.compiler }
+            .to raise_error(RuntimeError, "Homebrew GCC requested, but formula gcc not found!\n")
+        end
+      end
+    end
+
+    it "reads compiler variables through their reader methods" do
+      readers = { cc: "CC", cxx: "CXX", cflags: "CFLAGS", cxxflags: "CXXFLAGS", cppflags: "CPPFLAGS",
+                  ldflags: "LDFLAGS", fc: "FC", fflags: "FFLAGS", fcflags: "FCFLAGS" }
+      readers.each_value { |variable| subject[variable] = "#{variable} value" }
+
+      expect(readers.to_h { |reader, variable| [variable, subject.public_send(reader)] })
+        .to eq(readers.values.to_h { |variable| [variable, "#{variable} value"] })
+    end
+
+    describe "#remove_cc_etc" do
+      it "removes and returns the compiler variables", :aggregate_failures do
+        subject["CC"] = "clang"
+        subject["LDFLAGS"] = "-L/usr/local/lib"
+
+        expect(subject.remove_cc_etc).to include("CC" => "clang", "LDFLAGS" => "-L/usr/local/lib", "CXX" => nil)
+        expect(subject).not_to include("CC", "LDFLAGS")
+      end
+    end
+
+    describe "#append_to_rustflags" do
+      it "appends to HOMEBREW_RUSTFLAGS" do
+        subject["HOMEBREW_RUSTFLAGS"] = "--cap-lints=warn"
+        subject.append_to_rustflags "-Ctarget-cpu=native"
+
+        expect(subject["HOMEBREW_RUSTFLAGS"]).to eq("--cap-lints=warn -Ctarget-cpu=native")
+      end
+    end
+
+    describe "#prepend_create_path" do
+      it "creates the directory before prepending it", :aggregate_failures do
+        directory = mktmpdir/"pkgconfig"
+        subject["FOO"] = "/usr/lib"
+        subject.prepend_create_path "FOO", directory
+
+        expect(directory).to be_a_directory
+        expect(subject["FOO"]).to eq("#{directory}#{File::PATH_SEPARATOR}/usr/lib")
+      end
+    end
+
+    describe "#fortran" do
+      def gfortran_in(directory)
+        gfortran = directory/"gfortran"
+        directory.mkpath
+        FileUtils.touch gfortran
+        gfortran.chmod 0755
+        gfortran
+      end
+
+      it "keeps the compiler named by FC with a warning", :aggregate_failures do
+        subject["FC"] = "ifort"
+
+        expect { subject.fortran }.to output(/Building with an unsupported Fortran compiler/).to_stderr
+        expect(subject["F77"]).to eq("ifort")
+      end
+
+      it "only warns about an unsupported compiler once", :aggregate_failures do
+        subject["FC"] = "ifort"
+        expect { subject.fortran }.to output.to_stderr
+
+        expect { subject.fortran }.not_to output.to_stderr
+      end
+
+      it "prefers Homebrew's gfortran and gives it the C compiler flags", :aggregate_failures do
+        gfortran = gfortran_in(HOMEBREW_PREFIX/"bin")
+        subject["CFLAGS"] = "-O2"
+
+        expect { subject.fortran }.to output(<<~EOS).to_stdout
+          ==> Using Homebrew-provided Fortran compiler
+          This may be changed by setting the `$FC` environment variable.
+        EOS
+        expect(subject.values_at("FC", "F77")).to all(eq(gfortran.to_s))
+        expect(subject.values_at("FCFLAGS", "FFLAGS")).to all(start_with("-O2"))
+      end
+
+      it "falls back to a gfortran from the original PATH", :aggregate_failures do
+        gfortran = gfortran_in(mktmpdir)
+        stub_const("ORIGINAL_PATHS", [gfortran.dirname])
+
+        expect { subject.fortran }
+          .to output(a_string_including("Using a Fortran compiler found at #{gfortran}")).to_stdout
+        expect(subject["FC"]).to eq(gfortran.to_s)
+      end
+
+      it "leaves FC unset when there is no Fortran compiler", :aggregate_failures do
+        stub_const("ORIGINAL_PATHS", [])
+
+        expect { subject.fortran }.not_to output.to_stdout
+        expect(subject["FC"]).to be_nil
+      end
     end
 
     describe "#sensitive_environment" do
@@ -300,6 +452,33 @@ RSpec.describe "ENV" do
         expect(env["CFLAGS"]).to eq("-O2")
       end
     end
+
+    test_each(%w[O0 O1]) do |level|
+      describe "##{level}" do
+        it "replaces the optimisation level in the compiler flags" do
+          env["CFLAGS"] = "-Os -w -pipe"
+          env.public_send(level)
+
+          expect(env["CFLAGS"]).to end_with("-w -pipe -#{level}")
+        end
+      end
+    end
+
+    describe "#cxx11" do
+      it "selects C++11 and libc++ when building with Clang" do
+        env.clang
+        env.cxx11
+
+        expect(env["CXX"]).to end_with("clang++ -std=c++11 -stdlib=libc++")
+      end
+
+      it "selects C++11 without libc++ when building with GCC" do
+        env.public_send(:"gcc-14")
+        env.cxx11
+
+        expect(env["CXX"]).to end_with("g++-14 -std=c++11")
+      end
+    end
   end
 
   describe Superenv do
@@ -307,6 +486,12 @@ RSpec.describe "ENV" do
 
     it "initializes deps" do
       expect([env.deps, env.keg_only_deps]).to all(eq([]))
+    end
+
+    describe ".shims_path" do
+      it "has the compiler shim on every operating system" do
+        expect((described_class.shims_path/"cc").realpath).to eq((HOMEBREW_SHIMS_PATH/"super/cc").realpath)
+      end
     end
 
     describe "#cxx11" do
@@ -320,6 +505,55 @@ RSpec.describe "ENV" do
         env["HOMEBREW_CC"] = "clang"
         env.cxx11
         expect(env["HOMEBREW_CCCFG"]).to include("x", "g")
+      end
+    end
+
+    describe "#permit_arch_flags" do
+      it "tells the compiler shim to keep architecture flags" do
+        env.permit_arch_flags
+        expect(env["HOMEBREW_CCCFG"]).to include("K")
+      end
+    end
+
+    describe "#runtime_cpu_detection" do
+      it "tells the compiler shim to keep -march flags" do
+        env.runtime_cpu_detection
+        expect(env["HOMEBREW_CCCFG"]).to include("d")
+      end
+    end
+
+    describe "#libcxx" do
+      it "selects libc++ when building with Clang" do
+        env.clang
+        env.libcxx
+
+        expect(env["HOMEBREW_CCCFG"]).to include("g")
+      end
+
+      it "does nothing when building with GCC" do
+        env.public_send(:"gcc-14")
+        env.libcxx
+
+        expect(env["HOMEBREW_CCCFG"]).to be_nil
+      end
+    end
+
+    test_each(%w[O0 O1 O3]) do |level|
+      describe "##{level}" do
+        it "sets the optimisation level" do
+          env.public_send(level)
+
+          expect(env["HOMEBREW_OPTIMIZATION_LEVEL"]).to eq(level)
+        end
+
+        it "sets the process's optimisation level only while a block runs" do
+          ENV["HOMEBREW_OPTIMIZATION_LEVEL"] = "Os"
+          levels = T.let([], T::Array[String])
+          env.public_send(level) { levels << ENV.fetch("HOMEBREW_OPTIMIZATION_LEVEL") }
+          levels << ENV.fetch("HOMEBREW_OPTIMIZATION_LEVEL")
+
+          expect(levels).to eq([level, "Os"])
+        end
       end
     end
 

@@ -155,7 +155,10 @@ module Utils
         result.assert_success!
       end
 
+      # Unreachable: the last request above always returns or raises.
+      # simplecov:disable
       {}
+      # simplecov:enable
     end
   end
 end

@@ -190,4 +190,27 @@ RSpec.describe Descriptions do
       expect { test_descriptions.print }.to output(/foo .*\(incompatible\).*: Core foo/).to_stdout
     end
   end
+
+  it "prints interactive descriptions of formulae that are no longer available" do
+    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+    descriptions_hash["somedev/external/foo"] = "External foo"
+    allow(Formula).to receive(:installed).and_return([])
+    allow(Formulary).to receive(:factory).and_raise(FormulaUnavailableError.new("somedev/external/foo"))
+
+    expect { descriptions.print }.to output("somedev/external/foo: External foo\n").to_stdout
+  end
+
+  describe ".search" do
+    let(:cache_store) { { "bar" => "Something else", "baz" => "Unrelated", "foo" => "Needs bar" } }
+
+    it "searches names only" do
+      expect { described_class.search("bar", Descriptions::SearchField::Name, cache_store).print }
+        .to output("bar: Something else\n").to_stdout
+    end
+
+    it "searches both names and descriptions" do
+      expect { described_class.search("bar", Descriptions::SearchField::Either, cache_store).print }
+        .to output("bar: Something else\nfoo: Needs bar\n").to_stdout
+    end
+  end
 end

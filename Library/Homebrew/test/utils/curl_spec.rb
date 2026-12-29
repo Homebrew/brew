@@ -1042,6 +1042,10 @@ RSpec.describe "Utils::Curl" do
       expect(curl_args_for(head_only: false)).to include("--output")
     end
 
+    it "passes URL specs to curl as options" do
+      expect(curl_args_for(specs: { max_filesize: "100" }).first(2)).to eq(["--max-filesize", "100"])
+    end
+
     context "with a repeated header" do
       let(:output) do
         "HTTP/1.1 301 Moved Permanently\r\n" \
@@ -1226,6 +1230,67 @@ RSpec.describe "Utils::Curl" do
       end
       expect { curl_check_http_content("http://brew.sh/", "homepage URL", check_content: true) }.not_to raise_error
     end
+
+    it "tries the next user agent when the HTTPS counterpart times out" do
+      requests = []
+      allow(self).to receive(:curl_http_content_headers_and_checksum) do |url, **options|
+        requests << [url, options[:user_agent]]
+        raise Timeout::Error if options[:user_agent] == :browser
+
+        response
+      end
+
+      curl_check_http_content("http://brew.sh/", "homepage URL", user_agents: [:browser, :default])
+
+      expect(requests).to eq([["https://brew.sh/", :browser], ["https://brew.sh/", :default],
+                              ["http://brew.sh/", :default]])
+    end
+
+    it "retries a `GET` that receives nothing until `HOMEBREW_CURL_RETRIES` is reached" do
+      ENV["HOMEBREW_CURL_RETRIES"] = "2"
+      recorded = record_head_only(response.merge(status_code: nil, exit_status: 52))
+      curl_check_http_content("https://brew.sh/", "homepage URL")
+      expect(recorded).to eq([true, false, false])
+    end
+
+    it "accepts a GitHub homepage that is only visible through the API", :aggregate_failures do
+      ENV["HOMEBREW_GITHUB_API_TOKEN"] = "token"
+      record_head_only(response.merge(status_code: "404"))
+      expect(SharedAudits).to receive(:github_repo_data).with("Homebrew", "private").and_return({ "private" => true })
+
+      expect(curl_check_http_content("https://github.com/Homebrew/private", "homepage URL")).to be_nil
+    end
+
+    it "reports an HTTPS URL that redirects back to HTTP" do
+      ENV["HOMEBREW_NO_INSECURE_REDIRECT"] = "1"
+      record_head_only(response.merge(final_url: "http://brew.sh/"))
+      expect(curl_check_http_content("https://brew.sh/", "homepage URL"))
+        .to eq("The homepage URL https://brew.sh/ redirects back to HTTP")
+    end
+
+    context "with different content over HTTP and HTTPS in strict mode" do
+      def problem_for(http:, https:)
+        allow(self).to receive(:curl_http_content_headers_and_checksum) do |url, **_options|
+          if url.start_with?("https:")
+            response.merge(final_url: url, file: https, file_hash: "https")
+          else
+            response.merge(file: http, file_hash: "http")
+          end
+        end
+        curl_check_http_content("http://brew.sh/", "homepage URL", check_content: true, strict: true)
+      end
+
+      it "suggests verifying HTTPS when the content lengths are within 10% of each other" do
+        expect(problem_for(http: "a" * 100, https: "b" * 105)).to eq(
+          "The homepage URL http://brew.sh/ may be able to use HTTPS rather than HTTP. " \
+          "Please verify it in a browser.",
+        )
+      end
+
+      it "reports nothing when the content lengths differ by more than 10%" do
+        expect(problem_for(http: "a" * 100, https: "b" * 200)).to be_nil
+      end
+    end
   end
 
   describe "::curl_download" do
@@ -1279,6 +1344,15 @@ RSpec.describe "Utils::Curl" do
       expect(self).to receive(:curl_headers)
         .with(any_args, hash_excluding(:print_stdout))
         .and_return({ responses: [] })
+
+      curl_download(url, to: destination, try_partial: true)
+    end
+
+    it "downloads from the start when the resume probe fails" do
+      allow(self).to receive(:curl_headers).and_raise(ErrorDuringExecution.new(["curl", url], status: 22))
+      expect(self).to receive(:curl)
+        .with("--remote-time", "--output", destination.to_s, "--location", url, kind_of(Hash))
+        .and_return(nil)
 
       curl_download(url, to: destination, try_partial: true)
     end

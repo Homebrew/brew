@@ -56,6 +56,16 @@ RSpec.describe Keg do
       expect(binary_file.binread).to eq "\x00#{padded_prefix}\x00\n"
     end
 
+    specify "leaves a binary untouched when patching would change its size", :aggregate_failures do
+      setup_binary_file
+      original = binary_file.binread
+      allow(described_class).to receive(:replace_prefix_preserving_length).and_return(newdir.to_s)
+
+      expect { keg.relocate_build_prefix(keg, dir, newdir) }
+        .to raise_error(RuntimeError, /Patching failed!  Original and patched binary sizes do not match\./)
+      expect(binary_file.binread).to eq(original)
+    end
+
     specify "replaces every occurrence in every string" do
       binary_file.atomic_write "\x00#{dir}/a:#{dir}/b\x00#{dir}/c\x00"
 
@@ -178,11 +188,12 @@ RSpec.describe Keg do
         expect(binary_file.binread).to eq archive.gsub(dir.to_s, padded_prefix)
       end
 
-      it "ignores untyped data, unterminated literals and invalid members" do
+      it "ignores untyped data, unterminated literals, malformed objects and invalid members" do
         data = member("data.o", object("#{dir}/lib\0", type: :S_REGULAR))
         unterminated = member("bad.o", object("#{dir}/lib"))
+        malformed = member("junk.o", [MachO::Headers::MH_MAGIC_64].pack("V") + "\x94#{dir}/lib\0".b)
         invalid = member("#1/9999", "\x94#{dir}/lib\0".b)
-        archive = "!<arch>\n#{data}#{unterminated}#{invalid}"
+        archive = "!<arch>\n#{data}#{unterminated}#{malformed}#{invalid}"
         binary_file.binwrite(archive)
 
         keg.relocate_build_prefix(keg, dir, newdir)
@@ -292,6 +303,16 @@ RSpec.describe Keg do
       keg.relocate_build_prefix(keg, dir, newdir, files: [Pathname("file.bin")])
 
       expect(binary_file.stat.ino).to eq inode
+    end
+
+    specify "returns the files patched by an isolated operation" do
+      payload = JSON.generate(path: dir.to_s, keg: dir.to_s, old_prefix: dir.to_s, new_prefix: newdir.to_s,
+                              files: nil)
+      allow(Sandbox).to receive(:isolate_operation?).and_return(true)
+      allow(Sandbox).to receive(:operation).with("relocate_prefix", payload, write_paths: [dir, dir])
+                                           .and_return('["file.bin"]')
+
+      expect(keg.relocate_build_prefix(keg, dir, newdir)).to eq [Pathname("file.bin")]
     end
   end
 
@@ -414,6 +435,13 @@ RSpec.describe Keg do
       keg.relocate_build_prefix(keg, old_prefix, new_prefix)
 
       expect(binary_file.binread).to eq original
+    end
+
+    it "leaves an ELF binary that cannot be parsed untouched" do
+      binary = "\x7fELF\x02\x01truncated".b
+
+      expect { described_class.replace_x86_64_prefix!(binary, old_prefix, new_prefix) }
+        .not_to(change { binary.dup })
     end
 
     context "with other ELF architectures" do

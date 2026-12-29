@@ -43,6 +43,62 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
     expect { cmd.run }.to output(/foo.*arm64_tahoe.*API.*host platform/m).to_stderr
   end
 
+  context "with a download queue that records what it is given" do
+    let(:download_queue) { instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil) }
+    let(:downloads) { [] }
+
+    before do
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+      allow(download_queue).to receive(:enqueue) { |download| downloads << download }
+      allow(Formulary).to receive_messages(factory: foo, from_path: foo)
+    end
+
+    it "fetches a cask alongside a formula and its dependencies with --deps", :aggregate_failures, :cask do
+      cmd = described_class.new(["--deps", "foo", "local-caffeine"])
+      allow(cmd.args.named).to receive(:to_formulae_and_casks)
+        .and_return([foo, Cask::CaskLoader.load("local-caffeine")])
+
+      expect { cmd.run }.to output("Fetching: foo, local-caffeine\n").to_stdout
+      expect(downloads.grep(Cask::Download).map { |download| download.cask.token }).to eq(["local-caffeine"])
+    end
+
+    it "rejects a package that is neither a formula nor a cask" do
+      keg = Keg.new((HOMEBREW_CELLAR/"foo/1.0").tap(&:mkpath))
+      cmd = described_class.new(["foo"])
+      allow(cmd.args.named).to receive(:to_formulae_and_casks).and_return([keg])
+
+      expect { cmd.run }
+        .to raise_error(SystemExit).and output("Error: Invalid formula or cask: #{keg}\n").to_stderr
+    end
+
+    context "when a bottle cannot be enqueued" do
+      let(:cmd) { described_class.new(["--os=linux", "--arch=arm", "foo"]) }
+
+      before do
+        bottle = instance_double(Bottle, github_packages_manifest_resource: nil, compatible_locations?: true)
+        allow(foo).to receive(:bottle_for_tag).and_return(bottle)
+        allow(download_queue).to receive(:enqueue).with(bottle).and_raise("bottle enqueue failed")
+        allow(cmd.args.named).to receive(:to_formulae_and_casks).and_return([foo])
+      end
+
+      it "fetches the source instead", :aggregate_failures do
+        ENV.delete("HOMEBREW_DEVELOPER")
+
+        expect { cmd.run }.to output(<<~EOS).to_stderr
+          Error: bottle enqueue failed
+          Warning: Bottle fetch failed, fetching the source instead.
+        EOS
+        expect(downloads).to eq([foo.resource, foo.resource("build")])
+      end
+
+      it "fails for developers" do
+        ENV["HOMEBREW_DEVELOPER"] = "1"
+
+        expect { cmd.run }.to raise_error("bottle enqueue failed")
+      end
+    end
+  end
+
   describe "--test" do
     let(:cmd) { described_class.new(["--test", "foo"]) }
     let(:download_queue) { instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil) }
@@ -125,6 +181,23 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
       expect(FormulaInstaller).not_to receive(:new)
 
       expect { command.run_fetch_hook(test_foo) }.not_to output.to_stderr
+    end
+  end
+
+  test_each([:optional, :test]) do |tag|
+    it "runs the formula's fetch hook when only its #{tag} dependency is missing" do
+      test_foo = formula("foo") do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        depends_on "bar" => tag
+
+        sig { void }
+        def fetch; end
+      end
+      stub_formula_loader(test_foo)
+      expect(FormulaInstaller).to receive(:new).and_return(instance_double(FormulaInstaller, run_fetch: nil))
+
+      described_class.new(["--build-from-source", "foo"]).run_fetch_hook(test_foo)
     end
   end
 
@@ -350,6 +423,41 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
     it "collapses to a single download for a cask without on_system blocks" do
       cmd = described_class.new(["--cask", "--all-platforms", "local-caffeine"])
       expect(cmd.cask_downloads(Cask::CaskLoader.load("local-caffeine")).length).to eq(1)
+    end
+
+    it "warns that a cask loaded from the API cannot be fetched for all platforms" do
+      cask = Cask::CaskLoader.load("local-caffeine")
+      allow(cask).to receive(:loaded_from_api?).and_return(true)
+
+      expect { described_class.new(["--cask", "--all-platforms", cask.token]).cask_downloads(cask) }
+        .to output(/\AWarning: Cask local-caffeine was loaded from the API; cannot fetch all operating system/)
+        .to_stderr
+    end
+
+    it "fails for an invalid cask without on_system blocks" do
+      cask = Cask::CaskLoader.load("local-caffeine")
+      allow(cask).to receive(:refresh_copy).and_raise(Cask::CaskInvalidError.new(cask.token, "invalid"))
+
+      expect { described_class.new(["--cask", cask.token]).cask_downloads(cask) }
+        .to raise_error(Cask::CaskInvalidError, /invalid/)
+    end
+
+    it "skips a platform the cask has no checksum for", :aggregate_failures do
+      cask = Cask::CaskLoader.from_content(<<~RUBY)
+        cask "macos-checksum" do
+          version "1.0"
+          on_macos do
+            sha256 "#{"0" * 64}"
+          end
+          url "https://example.com/macos-checksum.zip"
+        end
+      RUBY
+      downloads = T.let([], T::Array[Cask::Download])
+
+      expect do
+        downloads = described_class.new(["--cask", "--os=linux", "--arch=arm", cask.token]).cask_downloads(cask)
+      end.to output("Warning: Cask macos-checksum is not supported on os linux and arch arm\n").to_stderr
+      expect(downloads).to be_empty
     end
   end
 end

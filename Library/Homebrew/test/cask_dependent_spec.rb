@@ -24,10 +24,26 @@ RSpec.describe CaskDependent do
     end
   end
 
+  describe "#full_name" do
+    it "is the full name of the cask" do
+      expect(dependent.full_name).to eq("testing")
+    end
+  end
+
   describe "#requirements" do
     it "is the requirements of the cask" do
       expect(dependent.requirements.map(&:name))
         .to eq %w[foo-cask macos]
+    end
+
+    it "is not satisfied by a cask dependency that is not installed", :cask do
+      cask_dependent = Cask::CaskLoader.from_content(+<<-RUBY)
+        cask "testing-cask-dependency" do
+          depends_on cask: "local-caffeine"
+        end
+      RUBY
+
+      expect(described_class.new(cask_dependent).requirements.fetch(0)).not_to be_satisfied
     end
   end
 

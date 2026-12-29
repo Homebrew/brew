@@ -437,6 +437,59 @@ RSpec.describe SBOM do
         expect(sbom.schema_validation_errors).not_to be_empty
       end
     end
+
+    context "without the json_schemer gem" do
+      before { allow(Utils::Ruby).to receive(:require?).with("json_schemer").and_return(false) }
+
+      it "skips validation" do
+        expect(sbom.schema_validation_errors({})).to be_empty
+      end
+
+      it "fails when validation is enforced" do
+        ENV["HOMEBREW_ENFORCE_SBOM"] = "1"
+
+        expect { sbom.schema_validation_errors }
+          .to raise_error(SystemExit).and output(/^Error: Need json_schemer to validate SBOM/).to_stderr
+      end
+    end
+
+    context "when the schema rejects the SBOM" do
+      before do
+        schema = instance_double(JSONSchemer::Schema, validate: [{ "error" => "value at root is invalid" }])
+        allow(JSONSchemer).to receive(:schema).and_return(schema)
+      end
+
+      it "reports the validation errors", :aggregate_failures do
+        expect do
+          expect(sbom.valid?).to be(false)
+        end.to output("Warning: SBOM validation errors:\nvalue at root is invalid\n").to_stderr
+      end
+
+      it "fails when validation is enforced" do
+        ENV["HOMEBREW_ENFORCE_SBOM"] = "1"
+
+        expect { sbom.valid? }
+          .to raise_error(SystemExit).and output(/^Error: Failed to validate SBOM against JSON schema!$/).to_stderr
+      end
+
+      it "does not write the SBOM to disk", :aggregate_failures do
+        f.prefix.mkpath
+
+        expect { sbom.write }.to output(/^Warning: SBOM is not valid, not writing to disk\.$/).to_stderr
+        expect(described_class.exist?(f)).to be(false)
+      end
+    end
+
+    context "with a standard library recorded for a formula without a bottle" do
+      let(:tab) { Tab.create(f, DevelopmentTools.default_compiler, :libcxx) }
+
+      it "relates the standard library to the source archive" do
+        expect(sbom.to_spdx_sbom[:relationships]).to include(
+          spdxElementId: "SPDXRef-Stdlib", relationshipType: "DEPENDENCY_OF",
+          relatedSpdxElement: described_class.spdx_id("Archive-#{f.name}-src")
+        )
+      end
+    end
   end
 
   describe ".github_packages_sbom_supplement_annotation" do

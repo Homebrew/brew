@@ -57,12 +57,7 @@ module DeprecateDisable
     :deprecated if formula_or_cask.deprecated?
   end
 
-  sig {
-    params(
-      formula: T.nilable(String),
-      cask:    T.nilable(String),
-    ).returns(T.nilable(String))
-  }
+  sig { params(formula: T.nilable(String), cask: T.nilable(String)).returns(T.nilable(String)) }
   def replacement_with_type(formula, cask)
     if formula && formula == cask
       formula

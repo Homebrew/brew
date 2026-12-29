@@ -10,14 +10,12 @@ RSpec.describe Utils::Bottles::Collector do
   let(:sonoma) { Utils::Bottles::Tag.from_symbol(:sonoma) }
 
   describe "#specification_for" do
-    it "returns passed tags", :aggregate_failures do
+    it "returns passed tags" do
       collector.add(sonoma, checksum: Checksum.new("foo_checksum"), cellar: "foo_cellar")
       collector.add(sequoia, checksum: Checksum.new("bar_checksum"), cellar: "bar_cellar")
-      spec = collector.specification_for(sequoia)
-      expect(spec).not_to be_nil
-      expect(spec.tag).to eq(sequoia)
-      expect(spec.checksum).to eq("bar_checksum")
-      expect(spec.cellar).to eq("bar_cellar")
+
+      expect(collector.specification_for(sequoia))
+        .to have_attributes(tag: sequoia, checksum: eq("bar_checksum"), cellar: "bar_cellar")
     end
 
     it "returns nil if empty" do
@@ -47,6 +45,12 @@ RSpec.describe Utils::Bottles::Collector do
       allow(OS::Mac.version).to receive(:prerelease?).and_return(false)
       collector.add(sonoma, checksum: Checksum.new("foo_checksum"), cellar: "foo_cellar")
       expect([collector.find_matching_tag(sonoma), collector.find_matching_tag(sequoia)]).to all(eq(sonoma))
+    end
+  end
+
+  describe "#==" do
+    it "does not equal an object that is not a collector" do
+      expect(collector).not_to eq({})
     end
   end
 end

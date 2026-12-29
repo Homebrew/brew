@@ -41,7 +41,8 @@ module Homebrew
               when :formula then tap.formula_files
               when :cask then tap.cask_files
               when :command then tap.command_files
-              else raise "Unsupported trust type: #{type}"
+              # Unreachable: `types` only holds the four types handled above.
+              else raise "Unsupported trust type: #{type}" # simplecov:disable
               end
               files.filter_map do |file|
                 name = file.basename(file.extname).to_s

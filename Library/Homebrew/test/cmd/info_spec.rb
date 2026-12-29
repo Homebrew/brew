@@ -969,6 +969,14 @@ RSpec.describe Homebrew::Cmd::Info do
 
       expect(info.installed_resolution(test_formula)).to eq([keg_formula, shadowing_tap])
     end
+
+    it "keeps the formula when the one from that tap cannot be loaded" do
+      allow(test_formula).to receive(:tap).and_return(Tap.fetch("homebrew/core"))
+      allow(Formulary).to receive(:factory).with("ataraxy-labs/tap/testball")
+                                           .and_raise(FormulaUnavailableError.new("ataraxy-labs/tap/testball"))
+
+      expect(info.installed_resolution(test_formula)).to eq([test_formula, nil])
+    end
   end
 
   context "when it differs from the formula (installed via alias)" do
@@ -2466,6 +2474,20 @@ RSpec.describe Homebrew::Cmd::Info do
       expect(described_class.new([]).github_info(cask)).to eq(cask_path.to_s)
     end
 
+    it "links to a cask's file in its tap", :cask do
+      allow(CoreCaskTap.instance).to receive(:remote).and_return(CoreCaskTap.instance.default_remote)
+
+      expect(described_class.new([]).github_info(Cask::CaskLoader.load("local-caffeine")))
+        .to eq("https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/local-caffeine.rb")
+    end
+
+    it "links to where a cask without a Ruby source file lives in its tap" do
+      cask = Cask::Cask.new("local-caffeine", tap: CoreCaskTap.instance)
+
+      expect(described_class.new([]).github_info(cask))
+        .to eq("https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-caffeine.rb")
+    end
+
     it "returns the local path for a formula whose file lives outside its tap" do
       # Simulates a formula that was removed from its tap but is still installed,
       # so it gets loaded from the keg's `.brew/` directory by `FromKegLoader`.
@@ -2610,5 +2632,176 @@ RSpec.describe Homebrew::Cmd::Info do
     f = formula("testball", url: "https://brew.sh/test-1.0.tar.gz")
     allow(f).to receive(:bottle).and_return(instance_double(Bottle, path_exec_files: ["bin/testball"]))
     expect(described_class.new(["testball"]).formula_binaries(f, [])).to eq(["testball"])
+  end
+
+  def info_for(packages, *args)
+    info = described_class.new(args)
+    allow(info.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return(packages)
+    info
+  end
+
+  describe "--analytics" do
+    it "prints global analytics without named arguments" do
+      info = described_class.new(["--analytics"])
+
+      expect(Utils::Analytics).to receive(:output).with(args: info.args)
+
+      info.run
+    end
+
+    it "prints analytics for core packages and searches for unavailable names", :aggregate_failures, :cask do
+      formula = info_testball
+      cask = Cask::CaskLoader.load("local-caffeine")
+      info = info_for([formula, cask, FormulaOrCaskUnavailableError.new("missing")],
+                      "--analytics", "testball", "local-caffeine", "missing")
+
+      expect(Utils::Analytics).to receive(:formula_output).with(formula, args: info.args)
+      expect(Utils::Analytics).to receive(:cask_output).with(cask, args: info.args)
+      expect(Utils::Analytics).to receive(:output).with(filter: "missing", args: info.args)
+
+      info.run
+    end
+
+    it "does not look up analytics for formulae outside homebrew/core" do
+      tapped = formula("tapped", tap: Tap.fetch("user/repo"), url: "https://brew.sh/tapped-1.0")
+
+      expect(Utils::Analytics).not_to receive(:formula_output)
+
+      info_for([tapped], "--analytics", "tapped").run
+    end
+
+    it "rejects an unsupported number of days" do
+      expect { described_class.new(["--analytics", "--days=7"]).run }
+        .to raise_error(UsageError, /`--days` must be one of 30, 90, 365\./)
+    end
+
+    it "rejects categories that do not apply to named formulae" do
+      expect { described_class.new(["--analytics", "--category=cask-install", "testball"]).run }.to raise_error(
+        UsageError, /`--category` must be one of install, install-on-request, build-error when querying formulae\./
+      )
+    end
+
+    it "rejects unknown categories" do
+      expect { described_class.new(["--analytics", "--category=downloads"]).run }.to raise_error(
+        UsageError, /`--category` must be one of install, install-on-request, build-error, cask-install, os-version\./
+      )
+    end
+  end
+
+  describe "--github" do
+    it "requires a formula or cask" do
+      expect { described_class.new(["--github"]).run }.to raise_error(FormulaOrCaskUnspecifiedError)
+    end
+
+    it "opens the source of each named package in a browser" do
+      formula = info_testball
+
+      expect(Utils::Browser).to receive(:open).with(formula.path.to_s)
+
+      info_for([formula], "--github", "testball").run
+    end
+  end
+
+  it "prints the number of installed kegs and their total size without arguments" do
+    %w[foo bar].each { |name| write_test_file(HOMEBREW_CELLAR/name/"1.0/file", "") }
+
+    expect { described_class.new([]).run }.to output(/\A2 kegs, 2 files, \S+\n\z/).to_stdout
+  end
+
+  it "lists installed formulae from largest to smallest with --sizes" do
+    formulae = %w[empty large].map { |name| formula(name, url: "https://brew.sh/#{name}-1.0") }
+    formulae.each { |formula| formula.prefix.mkpath }
+    (HOMEBREW_CELLAR/"large/1.0/data").write("data" * 4096)
+    allow(Formula).to receive(:installed).and_return(formulae)
+
+    expect { described_class.new(["--sizes"]).run }
+      .to output(/\A==> Formulae sizes:\nlarge +\S+\nempty +\S+\nTotal +\S+\n\z/).to_stdout
+  end
+
+  describe "--json" do
+    it "prints every available formula without named arguments" do
+      allow(Formula).to receive(:all).and_return([formula("available", url: "https://brew.sh/available-1.0")])
+
+      expect { described_class.new(["--json=v1"]).run }.to output(/"name": "available"/).to_stdout
+    end
+
+    it "prints installed formulae with --installed" do
+      allow(Formula).to receive(:installed).and_return([formula("installed", url: "https://brew.sh/installed-1.0")])
+
+      expect { described_class.new(["--json=v1", "--installed"]).run }.to output(/"name": "installed"/).to_stdout
+    end
+
+    context "with casks only", :cask do
+      let(:cask) { Cask::CaskLoader.load("local-caffeine") }
+      let(:only_cask) do
+        satisfy do |json|
+          formulae, casks = JSON.parse(json).fetch_values("formulae", "casks")
+          formulae.empty? && casks.map { |cask| cask["token"] } == ["local-caffeine"]
+        end
+      end
+
+      it "prints every available cask" do
+        allow(Cask::Cask).to receive(:all).and_return([cask])
+        allow(Formula).to receive(:all).and_return([])
+
+        expect { described_class.new(["--json=v2"]).run }.to output(only_cask).to_stdout
+      end
+
+      it "prints installed casks with --installed" do
+        allow(Cask::Caskroom).to receive(:casks).and_return([cask])
+
+        expect { described_class.new(["--json=v2", "--cask", "--installed"]).run }.to output(only_cask).to_stdout
+      end
+    end
+
+    test_each(["v1", "v2"]) do |version|
+      it "includes each formula's variations with --json=#{version} --variations" do
+        expect { info_for([info_testball], "--json=#{version}", "--variations", "testball").run }
+          .to output(/"variations": \{\}/).to_stdout
+      end
+    end
+  end
+
+  it "explains why an unavailable formula is missing" do
+    info = info_for([FormulaOrCaskUnavailableError.new("pip")], "pip")
+
+    expect { info.print_info }.to output(/pip is part of the python formula:/).to_stderr
+  end
+
+  it "fails for a formula whose keg cannot be found" do
+    expect { info_for([NoSuchKegError.new("testball")], "testball").run }.to raise_error(NoSuchKegError)
+  end
+
+  it "fails for packages it cannot describe" do
+    keg = Keg.new((HOMEBREW_CELLAR/"testball/0.1").tap(&:mkpath))
+
+    expect { info_for([keg], "testball").run }.to raise_error(TypeError, "Unexpected package for testball")
+  end
+
+  describe "#formula_installation_status" do
+    let(:bottle) { instance_double(Bottle, bottle_size: 2000, installed_size: 5000) }
+    let(:installation_status) do
+      formula = info_testball
+      allow(formula).to receive(:bottle).and_return(bottle)
+      described_class.new([]).formula_installation_status(formula, installed: false, verbose: false)
+    end
+
+    it "reports the bottle and installed sizes of an uninstalled formula" do
+      expect(installation_status).to eq(["Not installed", "Bottle Size: 2KB", "Installed Size: 5KB"])
+    end
+
+    it "omits the sizes when the bottle's manifest cannot be read" do
+      allow(bottle).to receive(:bottle_size).and_raise("manifest unavailable")
+
+      expect(installation_status).to eq(["Not installed"])
+    end
+  end
+
+  it "shows the options a dependency is required with" do
+    info = tty_info
+    formula = info_testball(dependency: { "bar" => "with-foo" })
+    stub_formula_info(info, formula)
+
+    expect { info.info_formula(formula) }.to output(/Required \(1\): bar --with-foo\n/).to_stdout
   end
 end

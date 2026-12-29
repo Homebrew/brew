@@ -51,6 +51,28 @@ RSpec.describe RuboCop::Cop::Homebrew::FullNameSplit, :config do
     RUBY
   end
 
+  it "registers and corrects an offense for local, instance, class and global full-name variables" do
+    expect_offense(<<~RUBY)
+      full_name = formula.full_name
+      full_name.split("/").last
+      ^^^^^^^^^^^^^^^^^^^^^^^^^ Use `Utils.name_from_full_name` instead of splitting formula or cask full names.
+      @token.split("/").last
+      ^^^^^^^^^^^^^^^^^^^^^^ Use `Utils.name_from_full_name` instead of splitting formula or cask full names.
+      @@name.split("/").last
+      ^^^^^^^^^^^^^^^^^^^^^^ Use `Utils.name_from_full_name` instead of splitting formula or cask full names.
+      $old_name.split("/").last
+      ^^^^^^^^^^^^^^^^^^^^^^^^^ Use `Utils.name_from_full_name` instead of splitting formula or cask full names.
+    RUBY
+
+    expect_correction(<<~RUBY)
+      full_name = formula.full_name
+      ::Utils.name_from_full_name(full_name)
+      ::Utils.name_from_full_name(@token)
+      ::Utils.name_from_full_name(@@name)
+      ::Utils.name_from_full_name($old_name)
+    RUBY
+  end
+
   it "does not register an offense for URL or path component parsing" do
     expect_no_offenses(<<~RUBY)
       url.split("/").last

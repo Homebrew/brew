@@ -68,7 +68,10 @@ module Homebrew
             path.atomic_write(expand_template_tokens(content))
           end
         else
+          # Unreachable: `run_install_step` only passes the step types handled above.
+          # simplecov:disable
           raise ArgumentError, "unknown file step: #{step.fetch("type")}"
+          # simplecov:enable
         end
       end
 

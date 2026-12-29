@@ -195,7 +195,8 @@ module OS
               when :regex   then "regex #\"#{filter.path}\""
               when :subpath then "subpath \"#{seatbelt_quote(filter.path)}\""
               when :literal then "literal \"#{seatbelt_quote(filter.path)}\""
-              else raise ArgumentError, "Invalid path filter type: #{filter.type}"
+              # Unreachable: `path_filter` rejects other types before creating a filter.
+              else raise ArgumentError, "Invalid path filter type: #{filter.type}" # simplecov:disable
               end
               s << " (#{path_filter})"
             end

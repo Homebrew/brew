@@ -937,6 +937,15 @@ RSpec.describe Homebrew::DevCmd::Bump do
       Homebrew::SimulateSystem.with(os: newest_macos, arch: :arm) { Cask::CaskLoader.from_path(path) }
     end
 
+    it "reports that no versions are available when livecheck fails with a message that is not a version" do
+      allow(Homebrew::Livecheck).to receive(:bump_versions)
+        .and_raise("curl: (22) The requested URL returned error: 404")
+
+      version_info = bump.retrieve_versions_by_arch(formula_or_cask: f_basic, repositories: [])
+
+      expect(version_info.new_version).to eq(Homebrew::BumpVersionParser.new(general: "unable to get versions"))
+    end
+
     it "bumps the available version when the other architecture has no version" do
       version_args = [:arm, :intel].map do |arch|
         cask = Homebrew::SimulateSystem.with(arch:) do
@@ -1630,5 +1639,466 @@ RSpec.describe Homebrew::DevCmd::Bump do
     info = bump.retrieve_versions_by_arch(formula_or_cask: f_basic, repositories: [])
     expect { bump.display_versions(f_basic, "basic", info) }
       .to output(/Current formula version:  1\.2\.3\nLatest livecheck version: 1\.2\.3/).to_stdout
+  end
+
+  def stub_livecheck_version(version)
+    allow(Homebrew::Livecheck).to receive(:bump_versions).and_return([Version.new(version), nil])
+  end
+
+  describe "#run" do
+    # Matches output that checks exactly these packages, in order.
+    def checks_of(*names)
+      checks = names.map { |name| "==> #{Regexp.escape(name)}\n[^=]*" }.join
+      /\A#{checks}\z/
+    end
+
+    def write_formula(name)
+      write_test_file(CoreTap.instance.new_formula_path(name), <<~RUBY)
+        class #{Formulary.class_s(name)} < Formula
+          url "https://brew.sh/#{name}-1.0.tar.gz"
+        end
+      RUBY
+      CoreTap.instance.clear_cache
+    end
+
+    def write_cask(token)
+      write_test_file(CoreCaskTap.instance.new_cask_path(token), <<~RUBY)
+        cask "#{token}" do
+          version "1.0"
+          sha256 :no_check
+
+          url "https://brew.sh/#{token}-\#{version}.zip"
+        end
+      RUBY
+      CoreCaskTap.instance.clear_cache
+    end
+
+    before do
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(CoreTap.instance).to receive(:autobump).and_return([])
+      allow(CoreCaskTap.instance).to receive(:autobump).and_return([])
+      stub_livecheck_version("2.0")
+    end
+
+    it "requires a package type with `--auto`" do
+      expect { described_class.new(["--auto", "--tap=user/repo"]).run }
+        .to raise_error(UsageError, /`--formula` or `--cask` must be passed with `--auto`/)
+    end
+
+    it "requires a tap with `--auto`" do
+      expect { described_class.new(["--auto", "--formula"]).run }
+        .to raise_error(UsageError, /`--tap=` must be passed with `--auto`/)
+    end
+
+    it "requires the tap to autobump packages of the given type with `--auto`" do
+      expect { described_class.new(["--auto", "--cask", "--tap=user/repo"]).run }
+        .to raise_error(UsageError, /No autobumped casks found/)
+    end
+
+    it "checks a tap's autobumped formulae, but only the first of each synced group with `--bump-synced`" do
+      ENV["HOMEBREW_TEST_BOT_AUTOBUMP"] = "1"
+      %w[testball synced-first synced-second unlisted].each { |name| write_formula(name) }
+      allow(CoreTap.instance).to receive_messages(autobump:                 %w[testball synced-first synced-second],
+                                                  synced_versions_formulae: [%w[synced-first synced-second]])
+      command = described_class.new(["--auto", "--formula", "--bump-synced", "--no-pull-requests",
+                                     "--tap=homebrew/core"])
+
+      expect { command.run }.to output(checks_of("synced-first", "testball")).to_stdout
+    end
+
+    it "checks a tap's autobumped casks with `--auto --cask`" do
+      ENV["HOMEBREW_TEST_BOT_AUTOBUMP"] = "1"
+      %w[autobumped unlisted].each { |token| write_cask(token) }
+      allow(CoreCaskTap.instance).to receive(:autobump).and_return(["autobumped"])
+      command = described_class.new(["--auto", "--cask", "--no-pull-requests", "--tap=homebrew/cask"])
+
+      expect { command.run }.to output(checks_of("autobumped")).to_stdout
+    end
+
+    it "checks every formula and cask of a third-party tap with `--tap`" do
+      directory = mktmpdir
+      formula_file = write_test_file(directory/"tapped-formula.rb", <<~RUBY)
+        class TappedFormula < Formula
+          url "https://brew.sh/tapped-formula-1.0.tar.gz"
+        end
+      RUBY
+      cask_file = write_test_file(directory/"tapped-cask.rb", <<~RUBY)
+        cask "tapped-cask" do
+          version "1.0"
+          sha256 :no_check
+
+          url "https://brew.sh/tapped-cask-\#{version}.zip"
+        end
+      RUBY
+      allow(Tap.fetch("user/repo")).to receive_messages(formula_files: [formula_file], cask_files: [cask_file])
+
+      expect { described_class.new(["--no-pull-requests", "--tap=user/repo"]).run }
+        .to output(checks_of("tapped-cask", "tapped-formula")).to_stdout
+    end
+
+    it "checks every known formula and cask without named arguments" do
+      write_formula("testball")
+      write_cask("test-cask")
+
+      expect { described_class.new(["--no-pull-requests"]).run }
+        .to output(checks_of("test-cask", "testball")).to_stdout
+    end
+
+    it "does not check autobumped formulae with `--no-autobump`" do
+      %w[autobumped manual].each { |name| write_formula(name) }
+      allow(CoreTap.instance).to receive(:autobump).and_return(["autobumped"])
+
+      expect { described_class.new(["--no-autobump", "--formula", "--no-pull-requests"]).run }
+        .to output(checks_of("manual")).to_stdout
+    end
+
+    it "does not check autobumped casks with `--no-autobump`" do
+      %w[autobumped manual].each { |token| write_cask(token) }
+      allow(CoreCaskTap.instance).to receive(:autobump).and_return(["autobumped"])
+
+      expect { described_class.new(["--no-autobump", "--cask", "--no-pull-requests"]).run }
+        .to output(checks_of("manual")).to_stdout
+    end
+
+    it "only checks packages whose names start with the `--start-with` value" do
+      %w[alpha beta bravo].each { |name| write_formula(name) }
+
+      expect { described_class.new(["--start-with=b", "--formula", "--no-pull-requests"]).run }
+        .to output(checks_of("beta", "bravo")).to_stdout
+    end
+
+    context "with `--repology`" do
+      before do
+        write_cask("test-cask")
+        stub_const("HOMEBREW_BREWED_CURL_PATH", mktmpdir/"curl")
+        allow(Utils::Curl).to receive(:curl_supports_tls13?).and_return(true)
+        allow(Repology).to receive(:single_package_query)
+      end
+
+      it "shows the newest version of a cask in Repology's cask repository" do
+        allow(Repology).to receive(:single_package_query).with("test-cask", repository: "homebrew_casks")
+                                                         .and_return({ "test-cask" => [{ "status"  => "newest",
+                                                                                         "version" => "3.0" }] })
+
+        expect { described_class.new(["--repology", "--cask", "--no-pull-requests", "test-cask"]).run }
+          .to output(/^Latest Repology version:  3\.0$/).to_stdout
+      end
+
+      it "installs a `curl` that supports Repology's TLS version when the system one does not", :aggregate_failures do
+        allow(Utils::Curl).to receive(:curl_supports_tls13?).and_return(false)
+        curl = formula("curl", url: "https://brew.sh/curl-1.0.tar.gz")
+        stub_formula_loader(curl, call_original: true)
+        expect(curl).to receive(:ensure_installed!).with(reason: "Repology queries")
+
+        expect { described_class.new(["--repology", "--cask", "--no-pull-requests", "test-cask"]).run }
+          .to output.to_stdout
+      end
+
+      it "warns when no `curl` that supports Repology's TLS version is available" do
+        allow(Utils::Curl).to receive(:curl_supports_tls13?).and_return(false)
+        allow(Formula).to receive(:[]).and_call_original
+        allow(Formula).to receive(:[]).with("curl").and_raise(FormulaUnavailableError.new("curl"))
+
+        expect { described_class.new(["--repology", "--cask", "--no-pull-requests", "test-cask"]).run }
+          .to output(/A newer `curl` is required for Repology queries/).to_stderr
+          .and output.to_stdout
+      end
+    end
+
+    context "when GitHub API requests fail" do
+      def github_error = GitHub::API::Error.new("server error")
+
+      before do
+        %w[first second third fourth fifth].each { |name| write_formula(name) }
+        allow(GitHub::API).to receive(:credentials).and_return(nil)
+      end
+
+      it "waits for the rate limit to reset, then checks the package again", :aggregate_failures do
+        error = GitHub::API::RateLimitExceededError.new("Rate limit exceeded", reset: 0, resource: "core", limit: 60)
+        rate_limited = ->(*, **) { raise error }
+        no_pull_requests = ->(*, **) { [] }
+        allow(GitHub).to receive(:fetch_pull_requests).and_invoke(rate_limited, no_pull_requests)
+        expect(GitHub::API).to receive(:sleep_for_rate_limit).with(error).once
+
+        expect { described_class.new(["--formula", "first"]).run }
+          .to output(/Open bump pull requests:  none/).to_stdout
+      end
+
+      it "stops when authentication fails" do
+        allow(GitHub).to receive(:fetch_pull_requests)
+          .and_raise(GitHub::API::AuthenticationFailedError.new(:none, "Bad credentials"))
+
+        expect { described_class.new(["--formula", "first", "second"]).run }
+          .to raise_error(GitHub::API::AuthenticationFailedError)
+      end
+
+      it "retries a package with increasing waits before skipping it" do
+        allow(GitHub).to receive(:fetch_pull_requests).and_raise(github_error)
+
+        expect { described_class.new(["--formula", "first"]).run }.to output(<<~EOS).to_stderr
+          Error: first: retrying in 2s after a GitHub API error: server error
+          Error: first: retrying in 4s after a GitHub API error: server error
+          Error: first: retrying in 8s after a GitHub API error: server error
+          Error: first: skipped after a GitHub API error: server error
+        EOS
+      end
+
+      it "aborts once five packages in a row have been skipped" do
+        allow(GitHub).to receive(:fetch_pull_requests).and_raise(github_error)
+
+        expect { described_class.new(["--formula", "first", "second", "third", "fourth", "fifth"]).run }
+          .to output(/Error: Aborting after 5 consecutive GitHub API errors: server error/).to_stderr
+          .and raise_error(SystemExit)
+      end
+    end
+  end
+
+  describe "#retrieve_versions_by_arch" do
+    subject(:bump) { described_class.new(["--no-pull-requests", "test"]) }
+
+    def new_version_of(formula)
+      bump.retrieve_versions_by_arch(formula_or_cask: formula, repositories: []).new_version.general
+    end
+
+    it "reports the reason a `livecheck` block gives for skipping a formula" do
+      skipped = formula("skipped") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/skipped-1.0.tar.gz"
+
+        livecheck do
+          skip "No longer developed"
+        end
+      end
+
+      expect(new_version_of(skipped)).to eq("skipped - No longer developed")
+    end
+
+    it "reports the status that makes livecheck skip a formula without a reason" do
+      deprecated = formula("deprecated") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/deprecated-1.0.tar.gz"
+
+        deprecate! date: "2020-01-01", because: :unmaintained
+      end
+
+      expect(new_version_of(deprecated)).to eq("skipped - deprecated")
+    end
+
+    it "reports the error that stops livecheck checking the formula a `livecheck` block refers to" do
+      write_test_file(CoreTap.instance.new_formula_path("head-only"), <<~RUBY)
+        class HeadOnly < Formula
+          head "https://github.com/Homebrew/brew.git", branch: "main"
+        end
+      RUBY
+      referencing = formula("referencing") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/referencing-1.0.tar.gz"
+
+        livecheck do
+          formula "head-only"
+        end
+      end
+
+      expect(new_version_of(referencing)).to eq("error: HEAD only formula must be installed to be checkable")
+    end
+
+    it "reports an error raised while checking for new versions" do
+      allow(Homebrew::Livecheck).to receive(:bump_versions).and_raise("connection refused")
+
+      expect(new_version_of(f_basic)).to eq("error: connection refused")
+    end
+
+    it "uses a newer Repology version when livecheck only finds a version older than the current one" do
+      stub_livecheck_version("1.2.2")
+      repositories = [{ "status" => "newest", "version" => "1.2.5" }]
+
+      expect(bump.retrieve_versions_by_arch(formula_or_cask: f_basic, repositories:).new_version.general)
+        .to eq(Version.new("1.2.5"))
+    end
+  end
+
+  describe "#retrieve_pull_requests" do
+    it "finds no pull requests when GitHub rejects the search" do
+      allow(f_basic).to receive(:tap).and_return(Tap.fetch("homebrew/tap"))
+      allow(GitHub).to receive(:fetch_pull_requests)
+        .and_raise(GitHub::API::ValidationFailedError.new("Validation Failed", []))
+
+      expect(bump.retrieve_pull_requests(f_basic, version: "1.2.4")).to be_nil
+    end
+  end
+
+  describe "#display_versions" do
+    subject(:bump) { described_class.new(["--repology", "--no-pull-requests", "test"]) }
+
+    before { stub_livecheck_version("1.2.4") }
+
+    def displayed_versions(formula)
+      repositories = [{ "status" => "newest", "version" => "1.2.5" }]
+      info = bump.retrieve_versions_by_arch(formula_or_cask: formula, repositories:)
+      bump.display_versions(formula, formula.name, info)
+    end
+
+    it "shows the Repology version with `--repology`" do
+      expect { displayed_versions(f_basic) }.to output(/^Latest Repology version:  1\.2\.5$/).to_stdout
+    end
+
+    it "does not show the Repology version of a versioned formula" do
+      versioned = formula("basic_formula@1", url: "https://brew.sh/test-1.2.3.tgz")
+
+      expect { displayed_versions(versioned) }.not_to output(/Repology/).to_stdout
+    end
+
+    it "does not show the Repology version when opening pull requests on CI for a formula with a `livecheck` block" do
+      ENV["CI"] = "1"
+      allow(f_basic).to receive(:livecheck_defined?).and_return(true)
+      command = described_class.new(["--repology", "--open-pr", "test"])
+      info = bump.retrieve_versions_by_arch(formula_or_cask: f_basic, repositories: [])
+
+      expect { command.display_versions(f_basic, "basic_formula", info) }.not_to output(/Repology/).to_stdout
+    end
+  end
+
+  describe "#version_systems" do
+    it "checks macOS versions on the newest macOS when not running on macOS" do
+      cask = Cask::CaskLoader.from_content(<<~RUBY)
+        cask "per-os-cask" do
+          on_macos do
+            version "1.0"
+          end
+          on_linux do
+            version "1.5"
+          end
+        end
+      RUBY
+      newest_macos = MacOSVersion.new(HOMEBREW_MACOS_NEWEST_SUPPORTED).to_sym
+
+      expect(Homebrew::SimulateSystem.with(os: :linux) { bump.version_systems(cask) }).to eq([
+        [newest_macos, :arm, :arm],
+        [newest_macos, :intel, :intel],
+        [:linux, :arm, :linux_arm],
+        [:linux, :intel, :linux_intel],
+      ])
+    end
+  end
+
+  describe "#retrieve_and_display_info_and_open_pr" do
+    subject(:bump) { described_class.new(["--open-pr", "test"]) }
+
+    before do
+      stub_livecheck_version("1.2.4")
+      allow(GitHub).to receive_messages(fetch_pull_requests: [], too_many_open_prs?: false)
+    end
+
+    it "refuses to open a pull request when too many are open" do
+      allow(GitHub).to receive(:too_many_open_prs?).and_return(true)
+
+      expect { bump.retrieve_and_display_info_and_open_pr(f_basic, "basic_formula", []) }
+        .to output(/You have too many PRs open: close or merge some first!/).to_stderr
+        .and output.to_stdout
+        .and raise_error(SystemExit)
+    end
+
+    it "explains why a formula with a `livecheck` block is not bumped to a newer Repology version" do
+      allow(f_basic).to receive(:livecheck_defined?).and_return(true)
+      allow(bump).to receive(:system).and_return(true)
+      repositories = [{ "status" => "newest", "version" => "1.2.5" }]
+
+      expect { bump.retrieve_and_display_info_and_open_pr(f_basic, "basic_formula", repositories) }
+        .to output(/^basic_formula was not bumped to the Repology version because it has a `livecheck` block\.$/)
+        .to_stdout
+    end
+
+    context "with a formula whose version is synced with another formula" do
+      let(:synced) { formula("synced", url: "https://brew.sh/synced-1.2.3.tgz", tap: CoreTap.instance) }
+
+      before do
+        stub_formula_loader(synced, "synced")
+        stub_formula_loader(formula("peer", url: "https://brew.sh/peer-1.2.3.tgz", tap: CoreTap.instance), "peer")
+        allow(CoreTap.instance).to receive(:synced_versions_formulae).and_return([%w[synced peer]])
+      end
+
+      it "names the formulae to keep in sync" do
+        command = described_class.new(["--no-pull-requests", "test"])
+
+        expect { command.retrieve_and_display_info_and_open_pr(synced, "synced", []) }
+          .to output(/^Version syncing: +synced version should be kept in sync with\n.*\bpeer\.$/).to_stdout
+      end
+
+      it "bumps the synced formulae in the same pull request with `--bump-synced`", :aggregate_failures do
+        command = described_class.new(["--open-pr", "--bump-synced", "test"])
+        expect(command).to receive(:system)
+          .with(HOMEBREW_BREW_FILE, "bump-formula-pr", "synced", "--version=1.2.4", "--no-browse",
+                "--message=Created by `brew bump`", a_string_matching(/\A--bump-synced=.*\bpeer\z/))
+          .and_return(true)
+
+        expect { command.retrieve_and_display_info_and_open_pr(synced, "synced", []) }.to output.to_stdout
+      end
+    end
+
+    context "with a formula whose resources have `livecheck` blocks" do
+      let(:f) do
+        formula("resource_formula") do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/test-1.2.3.tgz"
+
+          resource "parent-version" do
+            url "https://brew.sh/parent-version-1.2.3.tar.gz"
+
+            livecheck do
+              formula :parent
+            end
+          end
+
+          %w[outdated current newer unversioned].each do |name|
+            resource name do
+              url "https://brew.sh/#{name}-1.0.tar.gz"
+
+              livecheck do
+                url "https://brew.sh/#{name}/"
+              end
+            end
+          end
+        end
+      end
+
+      before do
+        allow(Homebrew::Livecheck).to receive(:resource_version) do |resource|
+          {
+            "outdated"    => { version: { current: "1.0", latest: "1.1", outdated: true } },
+            "current"     => { version: { current: "1.0", latest: "1.0", outdated: false } },
+            "newer"       => { version: { current: "1.0", latest: "0.9", newer_than_upstream: true } },
+            "unversioned" => { status: "skipped" },
+          }.fetch(resource.name)
+        end
+      end
+
+      it "shows how each resource version compares to the latest one" do
+        command = described_class.new(["--no-pull-requests", "test"])
+
+        expect { command.retrieve_and_display_info_and_open_pr(f, "resource_formula", []) }
+          .to output(a_string_ending_with(<<~EOS)).to_stdout
+            Resources with livecheck:
+              parent-version: 1.2.3 -> 1.2.4
+              outdated: 1.0 -> 1.1
+              current: 1.0 -> 1.0
+              newer: 1.0 -> 0.9 (newer than upstream)
+          EOS
+      end
+
+      it "passes the checked resource versions to `brew bump-formula-pr`", :aggregate_failures do
+        resource_versions = [
+          { name: "parent-version", current_version: "1.2.3", latest_version: "1.2.4" },
+          { name: "outdated", current_version: "1.0", latest_version: "1.1" },
+          { name: "current", current_version: "1.0", latest_version: "1.0" },
+          { name: "newer", current_version: "1.0", latest_version: "0.9" },
+        ]
+        expect(bump).to receive(:system)
+          .with(HOMEBREW_BREW_FILE, "bump-formula-pr", "resource_formula", "--version=1.2.4", "--no-browse",
+                "--message=Created by `brew bump`", "--resource-versions=#{resource_versions.to_json}")
+          .and_return(true)
+
+        expect { bump.retrieve_and_display_info_and_open_pr(f, "resource_formula", []) }.to output.to_stdout
+      end
+    end
   end
 end

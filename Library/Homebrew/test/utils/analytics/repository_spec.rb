@@ -279,4 +279,23 @@ RSpec.describe Utils::Analytics::Repository do
     repo = described_class.new(repository, "Homebrew/homebrew-cask")
     expect(repo.cask_changes("HEAD", {})).to eq({ "2026" => { "added" => 1 } })
   end
+
+  it "starts again when the checkpoint is no longer part of the Git history" do
+    described_class.new(repository, "Homebrew/brew").rows
+    Utils.safe_popen_read(*git, "reset", "--quiet", "--hard", "HEAD~1")
+
+    expect(described_class.new(repository, "Homebrew/brew").rows)
+      .to include(include("period" => "2026", "contributors" => 0))
+  end
+
+  it "ignores pull requests inherited from before the repository was split" do
+    Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m", "Inherited (#11)")
+    Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m", "Split the repository")
+    stub_const("Utils::Analytics::Repository::SPLIT_COMMITS",
+               { "Homebrew/brew" => Utils.safe_popen_read(*git, "rev-parse", "HEAD").strip })
+    Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m", "Own (#22)")
+
+    expect(described_class.new(repository, "Homebrew/brew").merged_pull_requests("HEAD", {}))
+      .to eq({ "22" => "2026" })
+  end
 end

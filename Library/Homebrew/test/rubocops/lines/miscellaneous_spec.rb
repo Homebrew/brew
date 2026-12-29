@@ -360,6 +360,47 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous, :config do
       RUBY
     end
 
+    it "reports an offense when `MACOS_FULL_VERSION` is used" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url 'https://brew.sh/foo-1.0.tgz'
+          test do
+            version = MACOS_FULL_VERSION
+                      ^^^^^^^^^^^^^^^^^^ Use `MacOS.full_version` instead of `MACOS_FULL_VERSION`
+          end
+        end
+      RUBY
+    end
+
+    it "reports an offense when `ENV.runtime_cpu_detection` is used" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url 'https://brew.sh/foo-1.0.tgz'
+          def install
+            ENV.runtime_cpu_detection
+            ^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae should be verified as having support for runtime hardware detection before using `ENV.runtime_cpu_detection`.
+          end
+        end
+      RUBY
+    end
+
+    it "reports an offense when `ENV[\"CI\"]` is used in a modifier conditional" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url 'https://brew.sh/foo-1.0.tgz'
+          test do
+            return if ENV["CI"]
+                      ^^^^^^^^^ Don't use `ENV["CI"]` for Homebrew CI checks.
+            return if ENV["HOMEBREW_GITHUB_ACTIONS"]
+            ohai ENV["CI"]
+          end
+        end
+      RUBY
+    end
+
     it "reports an offense when `build.with?` is used for a conditional dependency" do
       expect_offense(<<~RUBY)
         class Foo < Formula
@@ -378,6 +419,20 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous, :config do
           url 'https://brew.sh/foo-1.0.tgz'
           depends_on :foo unless build.without? "foo"
           ^^^^^^^^^^^^^^^ Replace `depends_on :foo unless build.without? "foo"` with `depends_on :foo => :recommended`
+        end
+      RUBY
+    end
+
+    it "accepts a dependency that depends on more than one condition" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url 'https://brew.sh/foo-1.0.tgz'
+          if build.head?
+            depends_on "bar"
+          elsif build.with? "foo"
+            depends_on "foo"
+          end
         end
       RUBY
     end

@@ -166,6 +166,14 @@ RSpec.describe Homebrew::DevCmd::Verify do
         .to output(/Failed to verify .*The manifest that holds its attestation could not be fetched\./m).to_stderr
     end
 
+    it "reports a bottle whose manifest cannot be read and carries on" do
+      allow(bottle).to receive(:github_packages_platform_manifest_resource)
+        .and_raise(Resource::BottleManifest::Error, "Couldn't find manifest matching bottle checksum.")
+
+      expect { command.run }
+        .to output(/Failed to verify .*Couldn't find manifest matching bottle checksum\./m).to_stderr
+    end
+
     it "requires a formula or a tap" do
       allow(args).to receive(:no_named?).and_return(true)
 

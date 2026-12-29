@@ -45,6 +45,33 @@ RSpec.describe DownloadStrategyDetector do
       end
     end
 
+    context "when given a Bazaar URL" do
+      let(:url) { "bzr://example.com/foo" }
+
+      it "is deprecated in favour of Git or a stable archive" do
+        expect { strategy_detector }
+          .to raise_error(MethodDeprecatedError, /GitDownloadStrategy or CurlDownloadStrategy/)
+      end
+    end
+
+    test_each_hash({
+      hg:      MercurialDownloadStrategy,
+      nounzip: NoUnzipCurlDownloadStrategy,
+      svn:     SubversionDownloadStrategy,
+      curl:    CurlDownloadStrategy,
+      post:    CurlPostDownloadStrategy,
+      fossil:  FossilDownloadStrategy,
+    }) do |symbol, strategy_class|
+      it "detects #{strategy_class} from :#{symbol}" do
+        expect(described_class.detect(url, symbol)).to eq(strategy_class)
+      end
+    end
+
+    it "raises an error when passed an unknown strategy name" do
+      expect { described_class.detect(url, :unknown) }
+        .to raise_error(TypeError, "Unknown download strategy unknown was requested.")
+    end
+
     it "defaults to curl" do
       expect(strategy_detector).to eq(CurlDownloadStrategy)
     end

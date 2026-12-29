@@ -21,6 +21,15 @@ RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
     [Formula, Cask::Cask].each { |klass| allow(klass).to receive(:generating_hash!) }
   end
 
+  it "fails when the executables database cannot be downloaded", :aggregate_failures do
+    stub_api_taps
+    allow(Homebrew::API).to receive(:download_executables_file_from_github_packages!).and_return(false)
+    expect(Formula).not_to receive(:generating_hash!)
+
+    expect { mktmpdir.cd { described_class.new([]).run } }
+      .to output("Error: Failed to download api/internal/executables.txt\n").to_stderr.and raise_error(SystemExit)
+  end
+
   context "with a distinct manifest checksum per platform" do
     sig { returns(T::Hash[Symbol, T::Hash[String, String]]) }
     let(:files) do

@@ -14,4 +14,8 @@ RSpec.describe VersionChange do
     expect(version_change("gh", "2.93.0", "2.95.0",
                           size: "13.4MB")).not_to eq(version_change("gh", "2.93.0", "2.95.0"))
   end
+
+  it "is not equal to anything that is not a version change" do
+    expect(version_change("gh", "2.93.0", "2.95.0")).not_to eq(["gh", "2.93.0", "2.95.0", nil])
+  end
 end

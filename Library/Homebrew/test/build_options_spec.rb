@@ -25,6 +25,12 @@ RSpec.describe BuildOptions do
     end
   end
 
+  it "is a HEAD rather than a stable build only when `--HEAD` is given" do
+    head_build_options = described_class.new(Options.create(%w[--HEAD]), opts)
+
+    expect([build_options, head_build_options].map { [it.head?, it.stable?] }).to eq([[false, true], [true, false]])
+  end
+
   it "distinguishes used and unused options" do
     expect(build_options).to have_attributes(
       used_options:   include("--with-foo", "--with-bar"),

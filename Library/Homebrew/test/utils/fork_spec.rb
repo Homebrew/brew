@@ -7,6 +7,89 @@ require "utils/fork"
 require "timeout"
 
 RSpec.describe Utils do
+  # Stands in for the parent of a forked child, which sends the pipes to whoever connects to its socket.
+  sig {
+    type_parameters(:U).params(pipes: IO, _block: T.proc.returns(T.type_parameter(:U))).returns(T.type_parameter(:U))
+  }
+  def receive_from_parent(*pipes, &_block)
+    server = Utils::UNIXServerExt.new("#{mktmpdir}/socket")
+    ENV["HOMEBREW_ERROR_PIPE"] = server.path
+    parent = Thread.new do
+      server.wait_readable
+      socket = server.accept_nonblock
+      pipes.each { |pipe| socket.send_io(pipe) }
+      socket.close
+    end
+    yield
+  ensure
+    parent&.join
+    server&.close
+  end
+
+  describe Utils::ForkedChildChannel do
+    it "writes requests to the error pipe and reads responses from the response pipe", :aggregate_failures do
+      IO.pipe do |error_read, error_write|
+        IO.pipe do |response_read, response_write|
+          channel = described_class.new(error_write, response_read)
+          channel.puts "privileged step"
+          channel.flush
+          response_write.puts "acknowledged"
+
+          expect(error_read.gets).to eq("privileged step\n")
+          expect(channel.gets).to eq("acknowledged\n")
+        end
+      end
+    end
+
+    it "closes both pipes and tolerates being closed again", :aggregate_failures do
+      IO.pipe do |_error_read, error_write|
+        IO.pipe do |response_read, _response_write|
+          channel = described_class.new(error_write, response_read)
+          channel.close
+
+          expect([error_write.closed?, response_read.closed?]).to eq([true, true])
+          expect { channel.close }.not_to raise_error
+        end
+      end
+    end
+  end
+
+  describe "::forked_child_error_pipe" do
+    it "receives the error pipe that the parent sends over its socket" do
+      IO.pipe do |error_read, error_write|
+        error_pipe = receive_from_parent(error_write) { described_class.forked_child_error_pipe }
+        error_pipe.puts "child failed"
+        error_pipe.close
+
+        expect(error_read.gets).to eq("child failed\n")
+      end
+    end
+  end
+
+  describe "::forked_child_channel" do
+    it "builds a channel from the pipes that the parent sends over its socket" do
+      IO.pipe do |error_read, error_write|
+        IO.pipe do |response_read, response_write|
+          channel = receive_from_parent(error_write, response_read) { described_class.forked_child_channel }
+          channel.puts "privileged step"
+          channel.flush
+          response_write.puts "acknowledged"
+
+          expect([error_read.gets, channel.gets]).to eq(["privileged step\n", "acknowledged\n"])
+          channel.close
+        end
+      end
+    end
+  end
+
+  describe "::rewrite_child_error" do
+    it "restores an interrupt raised in the child" do
+      child_error = { "json_class" => "Interrupt", "m" => "", "b" => ["/some/file.rb:1:in 'block'"] }
+
+      expect(described_class.rewrite_child_error(child_error)).to be_an_instance_of(Interrupt)
+    end
+  end
+
   describe "::child_error_hash" do
     it "preserves build error details" do
       error = BuildError.new(nil, "make", ["install"], { "PATH" => "/bin" })
@@ -70,9 +153,27 @@ RSpec.describe Utils do
         )
       end
     end
+
+    it "rejects error details that JSON cannot represent" do
+      error = ErrorDuringExecution.new(["/usr/bin/false"], status: { "exitstatus" => 1, "finished" => Time.at(0) })
+
+      IO.pipe do |_reader, writer|
+        expect { described_class.report_forked_child_error(writer, error) }
+          .to raise_error(JSON::GeneratorError, /Time/)
+      end
+    end
+
+    it "does not raise when the parent has already closed its end of the pipe" do
+      IO.pipe do |reader, writer|
+        reader.close
+
+        expect { described_class.report_forked_child_error(writer, RuntimeError.new("child failed")) }
+          .not_to raise_error
+      end
+    end
   end
 
-  describe "#safe_fork" do
+  describe "#safe_fork", :fork_coverage do
     context "with a child failure after disconnection" do
       sig { returns(NilClass) }
       subject(:disconnect) do
@@ -123,6 +224,30 @@ RSpec.describe Utils do
 
       it "preserves a parent failure" do
         expect { fork_with_open_pipe }.to raise_error(RuntimeError, "parent failed")
+      end
+    end
+
+    context "with a child that the failing parent has already reaped" do
+      sig { returns(NilClass) }
+      subject(:fork_with_reaped_child) do
+        IO.pipe do |pid_read, pid_write|
+          described_class.safe_fork(yield_parent: true) do |error_pipe|
+            if error_pipe
+              pid_read.close
+              pid_write.puts Process.pid
+              pid_write.close
+            else
+              pid_write.close
+              Process.waitpid(pid_read.gets.to_i)
+              raise "parent failed"
+            end
+          end
+        end
+        nil
+      end
+
+      it "preserves the parent failure" do
+        expect { fork_with_reaped_child }.to raise_error(RuntimeError, "parent failed")
       end
     end
 

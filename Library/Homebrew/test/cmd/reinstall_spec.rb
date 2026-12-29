@@ -102,6 +102,30 @@ RSpec.describe Homebrew::Cmd::Reinstall do
     end
   end
 
+  context "when building from source" do
+    sig { returns(Homebrew::Cmd::Reinstall) }
+    subject(:cmd) { described_class.new(["--build-from-source", "testball"]) }
+
+    before do
+      queue
+      stub_resolved_items(cmd, [])
+    end
+
+    it "requires build tools" do
+      allow(DevelopmentTools).to receive(:installed?).and_return(false)
+
+      expect { cmd.run }
+        .to raise_error(BuildFlagsError, /^  --build-from-source\nrequires build tools, but none are installed\.$/)
+    end
+
+    it "warns that it is not supported" do
+      allow(DevelopmentTools).to receive(:installed?).and_return(true)
+      expect(Homebrew::Install).to receive(:warn_on_build_from_source)
+
+      cmd.run
+    end
+  end
+
   context "with a reinstalled cask" do
     sig { returns(Homebrew::Cmd::Reinstall) }
     subject(:cmd) { described_class.new(["--yes", "local-caffeine"]) }
@@ -222,6 +246,15 @@ RSpec.describe Homebrew::Cmd::Reinstall do
 
       cmd.run
     end
+
+    it "shuts down the download queue when checking dependants is interrupted", :aggregate_failures do
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(queue)
+      allow(Homebrew::Install).to receive(:prelude_fetch_formulae).and_return([reinstall_context.formula_installer])
+      allow(Homebrew::Upgrade).to receive(:dependants).and_raise(Interrupt)
+      expect(queue).to receive(:shutdown)
+
+      expect { cmd.run }.to raise_error(Interrupt)
+    end
   end
 
   context "with a failed formula" do
@@ -247,6 +280,14 @@ RSpec.describe Homebrew::Cmd::Reinstall do
       expect(Homebrew::Reinstall).to receive(:reinstall_formula).with(contexts.fetch(1))
 
       expect { cmd.run }.to output(/Error: one: gzip decompression failed/).to_stderr
+    end
+
+    it "stops at a build failure", :aggregate_failures do
+      build_error = BuildError.new(contexts.fetch(0).formula, "make", [], {})
+      allow(Homebrew::Reinstall).to receive(:reinstall_formula).with(contexts.fetch(0)).and_raise(build_error)
+      expect(Homebrew::Reinstall).not_to receive(:reinstall_formula).with(contexts.fetch(1))
+
+      expect { cmd.run }.to raise_error(build_error)
     end
   end
 
@@ -286,5 +327,13 @@ RSpec.describe Homebrew::Cmd::Reinstall do
     fetched = Homebrew::Install::FetchResult.new(formula_installers: [], dependent_formula_installers: [],
                                                  cask_installers: [])
     described_class.new(["foo"]).reinstall_casks([cask], fetched)
+  end
+
+  it "fails instead of raising when a cask cannot be reinstalled", :aggregate_failures do
+    allow(Cask::Reinstall).to receive(:reinstall_casks).and_raise("reinstall failed")
+
+    expect do
+      expect(described_class.new(["foo"]).reinstall_casks([cask], nil)).to eq([])
+    end.to output("Error: reinstall failed\n").to_stderr
   end
 end

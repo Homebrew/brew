@@ -191,6 +191,83 @@ RSpec.describe Cask::Quarantine do
 
       klass.propagate(from: source, to: destination)
     end
+
+    it "raises when the quarantine attribute cannot be written", :needs_macos do
+      allow(klass).to receive(:status).with(source).and_return("0083;6723b9fa;Safari;event-id")
+      allow(klass).to receive(:system_command!)
+      allow(klass).to receive(:system_command)
+        .and_return(instance_double(SystemCommand::Result, success?: false, stderr: "xattr: Permission denied\n"))
+
+      expect { klass.propagate(from: source, to: destination) }.to raise_error(
+        Cask::CaskQuarantinePropagationError,
+        /Failed to quarantine one or more files within #{destination}\..*xattr: Permission denied/m,
+      )
+    end
+  end
+
+  describe ".release!", :needs_macos do
+    let(:download_path) { mktmpdir/"Test.dmg" }
+
+    before do
+      download_path.write("test")
+      cask = instance_double(Cask::Cask, url: "https://example.com/download", homepage: "https://example.com")
+      klass.cask!(cask:, download_path:)
+    end
+
+    it "removes the quarantine attribute" do
+      expect { klass.release!(download_path:) }.to change { klass.detect(download_path) }.from(true).to(false)
+    end
+
+    it "raises when the quarantine attribute cannot be removed" do
+      removal_args = ["-d", Cask::Quarantine::QUARANTINE_ATTRIBUTE, download_path]
+      allow(klass).to receive(:system_command).and_call_original
+      allow(klass).to receive(:system_command)
+        .with(an_instance_of(Pathname), args: removal_args, print_stderr: false)
+        .and_return(instance_double(SystemCommand::Result, success?: false, stderr: "xattr: Permission denied\n"))
+
+      expect { klass.release!(download_path:) }.to raise_error(
+        Cask::CaskQuarantineReleaseError,
+        /Failed to release #{download_path} from quarantine\..*xattr: Permission denied/m,
+      )
+    end
+  end
+
+  describe ".app_management_permissions_granted?" do
+    let(:app) { mktmpdir/"Test.app" }
+    let(:command) { class_double(SystemCommand) }
+    let(:test_file) { app/".homebrew-write-test" }
+
+    before { app.mkpath }
+
+    context "when the app belongs to another user and group" do
+      before { allow(app).to receive_messages(owned?: false, grpowned?: false) }
+
+      it "writes the probe directly if the app is world-writable", :aggregate_failures do
+        app.chmod(0777)
+        expect(command).not_to receive(:run!)
+
+        expect(klass.app_management_permissions_granted?(app:, command:)).to be(true)
+        expect(app.children).to be_empty
+      end
+
+      it "writes the probe with elevated permissions if needed otherwise", :aggregate_failures do
+        app.chmod(0755)
+        expect(command).to receive(:run!).with("touch", args: [test_file], print_stderr: false, sudo: nil).ordered
+        expect(command).to receive(:run!).with("rm", args: [test_file], print_stderr: false, sudo: nil).ordered
+
+        expect(klass.app_management_permissions_granted?(app:, command:)).to be(true)
+      end
+    end
+
+    it "warns instead of relying on the system prompt when that is disabled", :aggregate_failures do
+      ENV["HOMEBREW_NO_APP_MANAGEMENT_PERMISSIONS_PROMPT"] = "1"
+      allow(File).to receive(:write).with(test_file, "").and_raise(Errno::EPERM)
+      granted = []
+
+      expect { granted << klass.app_management_permissions_granted?(app:, command:) }
+        .to output(/Your terminal does not have App Management permissions/).to_stderr
+      expect(granted).to eq([false])
+    end
   end
 
   describe ".copy_xattrs", :needs_macos do
@@ -320,6 +397,16 @@ RSpec.describe Cask::Quarantine do
 
         klass.inherit_user_approval!(download_path: file)
       end
+
+      it "raises when the approval cannot be recorded" do
+        allow(klass).to receive(:system_command)
+          .and_return(instance_double(SystemCommand::Result, success?: false, stderr: "xattr: Permission denied\n"))
+
+        expect { klass.inherit_user_approval!(download_path: file) }.to raise_error(
+          Cask::CaskQuarantineReleaseError,
+          /Failed to release #{file} from quarantine\..*xattr: Permission denied/m,
+        )
+      end
     end
 
     context "for nested helpers only within the literal app path" do
@@ -384,6 +471,14 @@ RSpec.describe Cask::Quarantine do
       allow(MacOS::FFI::Security).to receive(:designated_requirement).with(file.to_s).and_return(nil)
 
       expect(klass.signing_identity(file)).to be_nil
+    end
+  end
+
+  describe ".signing_identity_match" do
+    it "does not match an app that does not exist" do
+      identity = Cask::Quarantine::SigningIdentity.new(requirement: 'identifier "sh.brew.test-app" and anchor apple')
+
+      expect(klass.signing_identity_match(mktmpdir/"Missing.app", identity)).to be_nil
     end
   end
 

@@ -58,6 +58,16 @@ RSpec.describe Utils::Output do
       expect(described_class.issue_reporting_message(tier: 3))
         .to eq("Report problems specific to this configuration to the third-party provider.")
     end
+
+    it "points Homebrew issues to the troubleshooting guide" do
+      expect(described_class.issue_reporting_message(:homebrew))
+        .to eq("Before reporting this issue, read:\n  https://docs.brew.sh/Troubleshooting")
+    end
+
+    it "points other issues to the given URL" do
+      expect(described_class.issue_reporting_message("https://github.com/example/tools/issues"))
+        .to eq("If reporting this issue, use:\n  https://github.com/example/tools/issues")
+    end
   end
 
   describe "#opoo_once" do
@@ -85,6 +95,14 @@ RSpec.describe Utils::Output do
     end
   end
 
+  describe "#opoo_outside_github_actions" do
+    it "prints the warning when not on GitHub Actions" do
+      ENV.delete("GITHUB_ACTIONS")
+
+      expect { described_class.opoo_outside_github_actions("foo") }.to output("Warning: foo\n").to_stderr
+    end
+  end
+
   describe ".claim_warning" do
     it "allows only one concurrent caller to claim a warning" do
       allow(described_class.cache).to receive(:[]).and_wrap_original do |original, message|
@@ -100,6 +118,7 @@ RSpec.describe Utils::Output do
     pretty_installed:      [32, "✔", "installed"],
     pretty_uninstalled:    [31, "✘", "uninstalled"],
     pretty_cannot_install: [31, "⊘", "can't be installed"],
+    pretty_warning:        [33, "⚠", "warning"],
   }) do |formatter, (colour, marker, label)|
     describe "##{formatter}" do
       context "when $stdout is a TTY" do
@@ -385,6 +404,17 @@ RSpec.describe Utils::Output do
 
         expect { described_class.odeprecated("method", caller: ["formula.rb:12"]) }
           .to raise_error(MethodDeprecatedError)
+      end
+
+      it "says when the method will be disabled" do
+        expect { described_class.odeprecated("method", disable_on: Time.new(2999, 1, 1), caller: ["formula.rb:12"]) }
+          .to output("Warning: Calling method is deprecated and will be disabled on 2999-01-01. " \
+                     "There is no replacement.\n").to_stderr
+      end
+
+      it "disables the method once its disable date has passed" do
+        expect { described_class.odeprecated("method", disable_on: Time.new(2020, 1, 1), caller: ["formula.rb:12"]) }
+          .to raise_error(MethodDeprecatedError, "Calling method is disabled. There is no replacement.")
       end
     end
 

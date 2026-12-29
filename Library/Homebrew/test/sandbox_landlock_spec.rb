@@ -515,6 +515,26 @@ RSpec.describe Sandbox::Landlock do
       end
     end
 
+    it "keeps a directory that it prepared once the command has written to it" do
+      writable_dir = mktmpdir/"created"
+      sandbox.allow_write_path writable_dir
+      landlock.command(["true"], mktmpdir.to_s)
+      FileUtils.touch writable_dir/"output"
+
+      landlock.cleanup
+
+      expect(writable_dir/"output").to exist
+    end
+
+    it "creates a missing file that only itself may be written, as a rule needs it to exist" do
+      file = mktmpdir/"missing/file"
+      sandbox.allow_write path: file, type: :literal
+
+      landlock.command(["true"], mktmpdir.to_s)
+
+      expect(file).to be_a_file
+    end
+
     it "rejects regex path filters" do
       sandbox.allow_write path: "^/tmp/homebrew-[^/]+$", type: :regex
 

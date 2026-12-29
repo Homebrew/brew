@@ -10,6 +10,8 @@ require "tempfile"
 abort "Error: This script only supports macOS." unless RUBY_PLATFORM.include?("darwin")
 abort "Error: Run this script with sudo." unless Process.euid.zero?
 
+# Needs root and replaces the system certificate bundle, so tests run a patched copy instead.
+# simplecov:disable
 cert_file = "/etc/ssl/cert.pem"
 backup_file = "#{cert_file}.bak"
 original_backup_file = "#{cert_file}.orig"
@@ -67,3 +69,4 @@ begin
 rescue OpenSSL::OpenSSLError, SystemCallError => e
   abort "Error: #{e.message}"
 end
+# simplecov:enable

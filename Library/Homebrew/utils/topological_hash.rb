@@ -61,7 +61,9 @@ module Utils
                                         .filter_map { |d| d.to_formula if !d.build? && !d.test? }
           cask_names = cask_or_formula.requirements.filter_map(&:cask)
         else
+          # simplecov:disable
           T.absurd(cask_or_formula)
+          # simplecov:enable
         end
 
         cask_deps = cask_names.map { |name| cask_cache[name] ||= Cask::CaskLoader.load(name, config: nil) }

@@ -61,6 +61,13 @@ RSpec.describe SystemCommand do
       end
     end
 
+    it "prints the command to standard error when verbose and redirecting output there" do
+      with_context(verbose: true) do
+        expect { described_class.safe_system("true", "--version", out: :err) }
+          .to output("true --version\n").to_stderr
+      end
+    end
+
     it "appends `args:` to the positional arguments" do
       with_context(verbose: true) do
         expect { described_class.safe_system("true", "--version", args: ["--help"]) }
@@ -227,6 +234,32 @@ RSpec.describe SystemCommand do
     end
   end
 
+  describe "#command" do
+    context "when running sudo through the sudo user" do
+      before do
+        ENV.delete("HOMEBREW_NO_SUDO")
+        ENV.delete("SUDO_ASKPASS")
+        ENV["HOMEBREW_SUDO_THROUGH_SUDO_USER"] = "1"
+      end
+
+      it "runs the root sudo command as that user" do
+        ENV["HOMEBREW_SUDO_USER"] = "brewuser"
+
+        expect(described_class.new("true", sudo: true, env: { "A" => "1" }).command).to eq([
+          "/usr/bin/sudo", "--prompt", "Password for %p:", "-u", "brewuser", "-E", "A=1", "--",
+          "/usr/bin/sudo", "-E", "A=1", "--", "true"
+        ])
+      end
+
+      it "raises when the sudo user is unknown" do
+        ENV.delete("HOMEBREW_SUDO_USER")
+
+        expect { described_class.new("true", sudo: true).command }
+          .to raise_error(ArgumentError, "`$HOMEBREW_SUDO_THROUGH_SUDO_USER` set but `$SUDO_USER` unset!")
+      end
+    end
+  end
+
   context "when the exit code is 0" do
     describe "its result" do
       subject(:result) { described_class.run("true") }
@@ -369,6 +402,20 @@ RSpec.describe SystemCommand do
       include_examples("it returns '1 2 3 4 5 6'")
     end
 
+    context "with `print_stderr: :debug`" do
+      before do
+        options.merge!(print_stderr: :debug)
+      end
+
+      it "echoes nothing" do
+        expect { described_class.run(command, **options) }.not_to output.to_stderr
+      end
+
+      it "echoes STDERR when debugging" do
+        expect { described_class.run(command, debug: true, **options) }.to output("2\n4\n6\n").to_stderr
+      end
+    end
+
     context "with `print_stdout: true` and `print_stderr: false`" do
       before do
         options.merge!(print_stdout: true, print_stderr: false)
@@ -423,6 +470,13 @@ RSpec.describe SystemCommand do
     end
   end
 
+  it "raises an ArgumentError for a print option that is an unknown symbol", :aggregate_failures do
+    expect { described_class.new("true", print_stdout: :verbose) }
+      .to raise_error(ArgumentError, "`print_stdout` is not a valid symbol")
+    expect { described_class.new("true", print_stderr: :verbose) }
+      .to raise_error(ArgumentError, "`print_stderr` is not a valid symbol")
+  end
+
   it "looks for executables in a custom PATH" do
     mktmpdir do |path|
       (path/"tool").write <<~SH
@@ -462,6 +516,22 @@ RSpec.describe SystemCommand do
       expect(command).not_to receive(:fork)
       expect(Process).to receive(:spawn).and_call_original
       command.run!
+    end
+
+    it "reports a command that cannot be spawned as failed", :aggregate_failures, :fork_coverage do
+      result = described_class.run("true", chdir: mktmpdir/"missing", print_stderr: false)
+
+      expect(result.exit_status).to eq(127)
+      expect(result.stderr).to include("No such file or directory")
+    end
+
+    it "closes its pipes when starting the command raises", :aggregate_failures do
+      pipes = []
+      allow(IO).to receive(:pipe).and_wrap_original { |pipe| pipe.call.tap { |ends| pipes.concat(ends) } }
+      allow(Process).to receive(:spawn).and_raise(ArgumentError, "wrong exec option")
+
+      expect { described_class.run("true") }.to raise_error(ArgumentError, "wrong exec option")
+      expect(pipes.map(&:closed?)).to eq([true] * 6)
     end
 
     it 'does not format `stderr` when it starts with \r' do

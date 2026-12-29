@@ -737,6 +737,24 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
       end
     end
 
+    context "when a resource has a `livecheck` block containing `skip`" do
+      it "skips using the original name" do
+        resource = Resource.new("test_resource") do
+          url "https://brew.sh/test_resource-1.0.tar.gz"
+          livecheck { skip "Not maintained" }
+        end
+
+        expect(skip_conditions.referenced_skip_information(resource, original_name)).to eq({
+          formula:  nil,
+          cask:     nil,
+          resource: original_name,
+          status:   "skipped",
+          messages: ["Not maintained"],
+          meta:     { livecheck_defined: true, head_only: false },
+        })
+      end
+    end
+
     it "returns nil for a non-skippable formula" do
       expect(skip_conditions.referenced_skip_information(formulae[:basic], original_name)).to be_nil
     end
@@ -905,6 +923,14 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
             },
           )
         end.to output("  test_resource: skipped - Not maintained\n").to_stdout.and not_to_output.to_stderr
+      end
+    end
+
+    context "with a name but no status or messages" do
+      it "prints nothing" do
+        expect { skip_conditions.print_skip_information({ formula: "test", status: "" }) }
+          .to not_to_output.to_stdout
+          .and not_to_output.to_stderr
       end
     end
 

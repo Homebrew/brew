@@ -288,6 +288,16 @@ RSpec.describe CPAN do
       end.to output(/^    sha256 "#{"d" * 64}"\n    livecheck do\n.*\n    end\n  end\n\z/).to_stdout
     end
 
+    it "fails without modifying formulas whose resources are split into several groups", :aggregate_failures do
+      split_contents = mixed_formula_contents.sub('  resource "vendored-blob"', "  depends_on \"perl\"\n\n\\0")
+      test_formula
+      formula_path.write(split_contents)
+
+      expect { described_class.update_perl_resources!(test_formula, quiet: true) }
+        .to raise_error(SystemExit).and output(/Unable to update resource blocks for "foo" automatically/).to_stderr
+      expect(formula_path.read).to eq split_contents
+    end
+
     it "reports resolved resource updates" do
       expect do
         described_class.update_perl_resources!(test_formula)

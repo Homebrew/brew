@@ -83,6 +83,11 @@ RSpec.describe Utils::Backtrace do
     expect([stderr, status.exitstatus]).to eq(["", 0])
   end
 
+  it "identifies no tap for an error raised outside every tap" do
+    error = exception_with backtrace: ["/brew.rb:1", "/Library/Homebrew/cmd/fetch.rb:94:in"]
+    expect(described_class.tap_for_error(error)).to be_nil
+  end
+
   it "handles empty array backtrace" do
     exception = exception_with backtrace: []
     expect(described_class.clean(exception)).to eq []

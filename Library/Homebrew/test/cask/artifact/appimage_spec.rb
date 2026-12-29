@@ -19,6 +19,16 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
 
   def setup_cask = InstallHelper.install_without_artifacts(cask)
 
+  # Stands in for the AppImage runtime, extracting those of `files` that match the requested pattern.
+  def stub_appimage_extraction(files)
+    allow(command).to receive(:run).and_call_original
+    allow(command).to receive(:run)
+      .with(source_path, hash_including(args: ["--appimage-extract", anything])) do |_, args:, chdir:, **|
+      extract_root = (chdir/"squashfs-root").tap(&:mkpath)
+      files.each { |name, contents| (extract_root/name).write(contents) if File.fnmatch?(args.last, name) }
+    end
+  end
+
   before do
     ENV["HOMEBREW_XDG_DATA_HOME"] = xdg_data_home.to_s
     setup_cask
@@ -37,6 +47,17 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
     it "makes a non-executable AppImage executable at the target", :aggregate_failures do
       FileUtils.chmod "-x", source_path
       expect(source_path).not_to be_executable
+
+      install_phase
+
+      expect(target_path).to be_executable
+    end
+
+    it "makes a read-only AppImage executable through the command", :aggregate_failures do
+      FileUtils.chmod 0444, source_path
+      allow(command).to receive(:run!).and_call_original
+
+      expect(command).to receive(:run!).with("chmod", args: ["+x", source_path], sudo: nil).and_call_original
 
       install_phase
 
@@ -100,6 +121,53 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
         install_phase
 
         expect((cask.staged_path/"naked.png").binread).to eq("\x89PNG\r\n".b)
+      end
+    end
+
+    test_each_hash({
+      ".svg" => "<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n",
+      ".xpm" => "/* XPM */\nstatic char *icon[] = {};\n",
+    }) do |extension, contents|
+      describe "when the only icon is an extensionless `.DirIcon` with #{extension} contents" do
+        before do
+          desktop_entry_contents = "[Desktop Entry]\nName=Naked\nExec=AppRun\nIcon=missing\n"
+          stub_appimage_extraction("naked.desktop" => desktop_entry_contents, ".DirIcon" => contents)
+        end
+
+        it "installs it with the #{extension} extension" do
+          install_phase
+
+          expect((cask.staged_path/"naked#{extension}").read).to eq(contents)
+        end
+      end
+    end
+
+    describe "when a desktop entry has a malformed `Exec`" do
+      before do
+        stub_appimage_extraction("naked.desktop" => "[Desktop Entry]\nName=Naked\nExec=AppRun \"unterminated\n")
+      end
+
+      it "installs the AppImage without that desktop entry", :aggregate_failures do
+        install_phase
+
+        expect(target_path).to be_a_file
+        expect(xdg_data_home/"applications").not_to exist
+      end
+    end
+
+    describe "when the desktop entries cannot be extracted" do
+      before do
+        allow(command).to receive(:run).and_call_original
+        allow(command).to receive(:run)
+          .with(source_path, hash_including(args: ["--appimage-extract", "*.desktop"]))
+          .and_raise(Errno::ENOEXEC)
+      end
+
+      it "installs the AppImage without desktop entries", :aggregate_failures do
+        install_phase
+
+        expect(target_path).to be_a_file
+        expect(xdg_data_home/"applications").not_to exist
       end
     end
 

@@ -55,6 +55,43 @@ RSpec.describe Homebrew::DevCmd::Linkage do
     end
   end
 
+  describe "#run" do
+    sig { returns(RSpec::Mocks::InstanceVerifyingDouble) }
+    let(:checker) do
+      instance_double(LinkageChecker, display_test_output: nil, display_reverse_output: nil,
+                                      broken_library_linkage?: false)
+    end
+
+    before do
+      keg = instance_double(Keg, name: "testball")
+      allow(Formula).to receive(:installed).and_return([instance_double(Formula, any_installed_keg: keg)])
+      allow(LinkageChecker).to receive(:new).with(keg, cache_db: anything).and_return(checker)
+    end
+
+    it "fails `--test --strict` when an installed keg has broken linkage", :aggregate_failures do
+      allow(checker).to receive(:broken_library_linkage?).with(test: true, strict: true).and_return(true)
+      expect(checker).to receive(:display_test_output).with(strict: true)
+
+      described_class.new(["--test", "--strict"]).run
+
+      expect(Homebrew).to have_failed
+    end
+
+    it "passes `--test` when the linkage of every installed keg is intact", :aggregate_failures do
+      expect(checker).to receive(:display_test_output).with(strict: false)
+
+      described_class.new(["--test"]).run
+
+      expect(Homebrew).not_to have_failed
+    end
+
+    it "displays the reverse linkage with `--reverse`" do
+      expect(checker).to receive(:display_reverse_output)
+
+      described_class.new(["--reverse"]).run
+    end
+  end
+
   it "accepts no_linkage dependency tag" do
     expect(formula("testball") do
       T.bind(self, T.class_of(Formula))

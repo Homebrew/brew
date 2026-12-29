@@ -11,8 +11,8 @@ RSpec.describe Homebrew::Cmd::Link do
 
   it_behaves_like "parseable arguments"
 
-  def link_command(keg, keg_only:)
-    cmd = described_class.new([keg.name])
+  def link_command(keg, *flags, keg_only:)
+    cmd = described_class.new([*flags, keg.name])
     allow(cmd.args.named).to receive(:to_kegs_to_casks).and_return([[keg], []])
     allow(Formulary).to receive(:keg_only?).with(keg.rack).and_return(keg_only)
     allow(keg).to receive(:lock).and_yield
@@ -31,6 +31,123 @@ RSpec.describe Homebrew::Cmd::Link do
       expect(keg).to receive(:link).with(dry_run: false, verbose: false, overwrite: false).and_return(1)
 
       expect { cmd.run }.to output(/Linking .*1 symlinks created\./).to_stdout
+    end
+  end
+
+  context "with an installed keg" do
+    let(:keg) { install_keg }
+    let(:linked_file) { HOMEBREW_PREFIX/"bin/testball" }
+
+    def install_keg(version = "1.0", files: ["bin/testball"])
+      prefix = HOMEBREW_CELLAR/"testball"/version
+      files.each do |file|
+        (prefix/file).dirname.mkpath
+        FileUtils.touch prefix/file
+      end
+      Keg.new(prefix)
+    end
+
+    it "links a keg whose formula is no longer available", :aggregate_failures do
+      expect { link_command(keg, keg_only: false).run }.to output("Linking #{keg}... 1 symlinks created.\n").to_stdout
+      expect(linked_file).to be_a_symlink
+    end
+
+    it "explains how to relink an already linked keg" do
+      keg.link
+
+      expect { link_command(keg, keg_only: false).run }
+        .to output("To relink, run:\n  brew unlink testball && brew link testball\n").to_stdout
+        .and output(/Already linked: #{keg}/).to_stderr
+    end
+
+    it "lists the files it would link with --dry-run without linking them", :aggregate_failures do
+      expect { link_command(keg, "--dry-run", keg_only: false).run }
+        .to output("Would link:\n#{linked_file}\n").to_stdout
+      expect(linked_file).not_to exist
+    end
+
+    it "lists the files it would remove with --dry-run --overwrite", :aggregate_failures do
+      linked_file.dirname.mkpath
+      FileUtils.touch linked_file
+
+      expect { link_command(keg, "--dry-run", "--overwrite", keg_only: false).run }
+        .to output("Would remove:\n#{linked_file}\n").to_stdout
+      expect(linked_file).not_to be_a_symlink
+    end
+
+    it "fails when a file it would link already exists" do
+      linked_file.dirname.mkpath
+      FileUtils.touch linked_file
+
+      expect { link_command(keg, keg_only: false).run }
+        .to raise_error(Keg::ConflictError).and output("Linking #{keg}... \n").to_stdout
+    end
+
+    context "with --HEAD" do
+      it "links the HEAD keg rather than the stable one", :aggregate_failures do
+        keg
+        head_keg = install_keg("HEAD-1234567")
+
+        expect { described_class.new(["--HEAD", "testball"]).run }.to output(/Linking #{head_keg}\.\.\. /).to_stdout
+        expect(linked_file.realpath).to eq((head_keg/"bin/testball").realpath)
+      end
+
+      it "warns when no HEAD keg is installed", :aggregate_failures do
+        keg
+
+        expect { described_class.new(["--HEAD", "testball"]).run }
+          .to output(/No HEAD keg installed for testball\nTo install, run:\n  brew install --HEAD testball/).to_stderr
+        expect(linked_file).not_to exist
+      end
+    end
+
+    context "when its formula is keg-only" do
+      let(:keg) { install_keg(files: ["bin/testball", "sbin/testballd"]) }
+      let(:path_instructions) do
+        a_string_including("To put testball first in your PATH, run:")
+          .and(including("#{HOMEBREW_PREFIX}/opt/testball/bin"))
+          .and(including("#{HOMEBREW_PREFIX}/opt/testball/sbin"))
+      end
+
+      it "refuses to link without --force and explains how to add it to PATH", :aggregate_failures do
+        expect { link_command(keg, keg_only: true).run }
+          .to output(path_instructions).to_stdout
+          .and output(/testball is keg-only and must be linked with `--force`\./).to_stderr
+        expect(linked_file).not_to exist
+      end
+
+      it "links with --force and explains how to add it to PATH", :aggregate_failures do
+        ENV.delete("HOMEBREW_DEVELOPER")
+
+        expect { link_command(keg, "--force", keg_only: true).run }
+          .to output(a_string_including("symlinks created.").and(path_instructions)).to_stdout
+        expect(linked_file).to be_a_symlink
+      end
+
+      it "explains how to add it to PATH with --dry-run" do
+        expect { link_command(keg, "--dry-run", keg_only: true).run }.to output(path_instructions).to_stdout
+      end
+
+      it "suggests --force to relink an already linked keg" do
+        keg.link
+
+        expect { link_command(keg, keg_only: true).run }
+          .to output(/brew unlink testball && brew link --force testball/).to_stdout
+      end
+
+      it "does not link over macOS software in the default prefix", :aggregate_failures, :needs_macos do
+        stub_const("HOMEBREW_DEFAULT_PREFIX", HOMEBREW_PREFIX.to_s)
+        provided_by_macos = formula("testball", url: "https://brew.sh/testball-1.0.tar.gz") do
+          T.bind(self, T.class_of(Formula))
+          keg_only :provided_by_macos
+        end
+        allow(keg).to receive(:to_formula).and_return(provided_by_macos)
+
+        expect { link_command(keg, "--force", keg_only: true).run }.to output(
+          /Did not link testball because it would override software provided by macOS\.\nTo put testball first/,
+        ).to_stderr
+        expect(linked_file).not_to exist
+      end
     end
   end
 

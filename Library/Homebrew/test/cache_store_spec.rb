@@ -192,6 +192,36 @@ RSpec.describe CacheStoreDatabase do
 
       expect(sample_db.get("foo")).to be_nil
     end
+
+    it "deletes all content from an existing database" do
+      sample_db.set("foo", "bar")
+      sample_db.write_if_dirty!
+
+      sample_db.clear!
+      sample_db.write_if_dirty!
+
+      expect(described_class.new(:sample).get("foo")).to be_nil
+    end
+
+    it "does not create a database" do
+      sample_db.clear!
+      sample_db.write_if_dirty!
+
+      expect(sample_db.created?).to be(false)
+    end
+  end
+
+  describe "#mtime" do
+    it "is the modification time of the cache file" do
+      sample_db.set("foo", "bar")
+      sample_db.write_if_dirty!
+
+      expect(sample_db.mtime).to eq((HOMEBREW_CACHE/"sample.json").mtime)
+    end
+
+    it "is nil before the database is created" do
+      expect(sample_db.mtime).to be_nil
+    end
   end
 
   describe "#write_if_dirty!" do

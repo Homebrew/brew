@@ -15,6 +15,11 @@ RSpec.describe OnSystem do
     end
   end
 
+  it "cannot be included directly" do
+    expect { Class.new { include OnSystem } }
+      .to raise_error(RuntimeError, /Do not include `OnSystem` directly/)
+  end
+
   describe "::os_condition_met?" do
     it "returns true for `:macos` when simulating macOS" do
       Homebrew::SimulateSystem.with(os: :macos) do

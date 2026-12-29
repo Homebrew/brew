@@ -157,6 +157,38 @@ RSpec.describe Utils::Path do
     end
   end
 
+  describe "::install_info and ::uninstall_info", :integration_test do
+    sig { returns(Pathname) }
+    let(:file) { mktmpdir/"file.info" }
+
+    # The executable is memoised for the life of a process, so a new one looks for it.
+    sig { params(bin: T.any(Pathname, String)).returns(String) }
+    def install_and_uninstall_info(bin)
+      stdout, = ruby_script(TEST_FIXTURE_DIR/"scripts/install_info.rb", bin.to_s, file.to_s,
+                            env: { "HOMEBREW_TEST_TMPDIR" => TEST_TMPDIR })
+      stdout
+    end
+
+    it "use the `install-info` of the `texinfo` formula without one of the system", :aggregate_failures do
+      opt_bin = mktmpdir
+      (opt_bin/"install-info").write("#!/bin/sh\necho \"$@\" >>'#{opt_bin}/arguments'\n")
+      (opt_bin/"install-info").chmod(0755)
+
+      expect(install_and_uninstall_info(opt_bin)).to eq("info #{file}\nuninfo #{file}\n")
+      expect((opt_bin/"arguments").read)
+        .to eq("--quiet #{file} #{file.dirname}/dir\n--delete --quiet #{file} #{file.dirname}/dir\n")
+    end
+
+    it "prefer the `install-info` of the system" do
+      expect(install_and_uninstall_info("/usr/bin")).to eq(<<~EOS)
+        /usr/bin/install-info --quiet #{file} #{file.dirname}/dir
+        info #{file}
+        /usr/bin/install-info --delete --quiet #{file} #{file.dirname}/dir
+        uninfo #{file}
+      EOS
+    end
+  end
+
   describe "::rmdir_if_possible" do
     it "removes an empty directory" do
       dir = mktmpdir
@@ -210,6 +242,13 @@ RSpec.describe Utils::Path do
       expect(described_class.resolved_path_exists?(link)).to be(false)
       target.write("")
       expect(described_class.resolved_path_exists?(link)).to be(true)
+    end
+
+    it "is false for a symlink whose target contains a NUL byte" do
+      link = mktmpdir/"link"
+      allow(link).to receive(:readlink).and_raise(ArgumentError, "pathname contains null byte")
+
+      expect(described_class.resolved_path_exists?(link)).to be(false)
     end
   end
 

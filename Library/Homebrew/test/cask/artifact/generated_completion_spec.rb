@@ -44,6 +44,20 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
     FileUtils.rm_rf(staged_path)
   end
 
+  describe "::from_args" do
+    it "rejects shells it cannot generate completions for" do
+      expect { described_class.from_args(cask, "bin/foo", shells: [:bash, :tcsh]) }
+        .to raise_error(Cask::CaskInvalidError, /does not support shell\(s\): tcsh/)
+    end
+  end
+
+  describe "#summarize" do
+    it "lists the commands, base name and shells" do
+      expect(cask.artifacts.grep(described_class).first.summarize)
+        .to eq("bin/foo completions (base_name: foo, shells: bash, zsh, fish, pwsh)")
+    end
+  end
+
   describe "#install_phase" do
     let(:sandbox) { instance_double(Sandbox, protect_homebrew_state: nil, allow_read: nil, allow_write_path: nil) }
 
@@ -144,6 +158,30 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
       end
     end
 
+    context "when generation fails for one shell without sandbox support" do
+      before { allow(Sandbox).to receive(:available?).and_return(false) }
+
+      it "warns and continues generating other shells", :aggregate_failures do
+        artifact = cask.artifacts.grep(described_class).first
+        (staged_path/"bin/foo").write <<~SH
+          #!/bin/sh
+          [ "$SHELL" = bash ] && exit 1
+          echo "$SHELL completion"
+        SH
+
+        expect { artifact.install_phase }
+          .to output(%r{Failed to generate bash completions from #{staged_path}/bin/foo: }).to_stderr
+
+        expect(cask.config.zsh_completion/"_foo").to be_a_file
+      end
+    end
+
+    it "refuses to generate completions for an unsupported shell" do
+      artifact = described_class.new(cask, ["bin/foo"], base_name: nil, shell_parameter_format: nil, shells: [:tcsh])
+
+      expect { artifact.install_phase }.to raise_error(ArgumentError, "unsupported shell: tcsh")
+    end
+
     context "when generation fails for one shell" do
       it "warns and continues generating other shells", :aggregate_failures do
         artifact = cask.artifacts.grep(described_class).first
@@ -186,6 +224,23 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
         cask.config.fish_completion/"foo.fish",
         cask.config.pwsh_completion/"_foo.ps1",
       ]).to all(not_to_exist)
+    end
+  end
+
+  describe "#uninstall_phase when a completion script cannot be removed" do
+    it "warns and still removes the other scripts", :aggregate_failures do
+      bash_completion = cask.config.bash_completion/"foo"
+      zsh_completion = cask.config.zsh_completion/"_foo"
+      [bash_completion, zsh_completion].each { |path| path.dirname.mkpath && path.write("completion") }
+      allow(Cask::Utils).to receive(:gain_permissions_remove).and_call_original
+      allow(Cask::Utils).to receive(:gain_permissions_remove)
+        .with(bash_completion, command: NeverSudoSystemCommand)
+        .and_raise(Errno::EACCES)
+
+      expect { cask.artifacts.grep(described_class).first.uninstall_phase(command: NeverSudoSystemCommand) }
+        .to output(/Failed to remove bash generated completions: Permission denied/).to_stderr
+
+      expect(zsh_completion).not_to exist
     end
   end
 

@@ -917,4 +917,36 @@ RSpec.describe Homebrew::Bundle::Installer do
       end
     end
   end
+
+  describe ".tap_dependencies" do
+    def installable(cls, name)
+      entry = Homebrew::Bundle::Dsl::Entry.new(cls.type, name)
+      Homebrew::Bundle::Installer::InstallableEntry.new(entry:, verb: "Installing", cls:, install_name: name)
+    end
+
+    def tap_dependencies(entry)
+      entries = [installable(Homebrew::Bundle::Tap, "thirdparty/tap"), entry]
+      described_class.tap_dependencies(entry, entries:, installed_taps: [])
+    end
+
+    it "depends on Brewfile taps for a formula the API does not know" do
+      allow(Homebrew::API).to receive_messages(formula_name?: false, formula_aliases: {}, formula_renames: {})
+
+      expect(tap_dependencies(installable(Homebrew::Bundle::Brew, "private-tool"))).to eq(["thirdparty/tap"])
+    end
+
+    it "depends on Brewfile taps for a cask the API does not know" do
+      allow(Homebrew::API).to receive_messages(cask_token?: false, cask_renames: {})
+
+      expect(tap_dependencies(installable(Homebrew::Bundle::Cask, "private-app"))).to eq(["thirdparty/tap"])
+    end
+
+    it "depends on Brewfile taps when the API metadata cannot be checked", :aggregate_failures do
+      allow(Homebrew::API).to receive(:formula_name?).and_raise("API offline")
+      formula = installable(Homebrew::Bundle::Brew, "private-tool")
+
+      expect { expect(tap_dependencies(formula)).to eq(["thirdparty/tap"]) }
+        .to output(/Treating `private-tool` as dependent on Brewfile taps .* API metadata: API offline/).to_stderr
+    end
+  end
 end

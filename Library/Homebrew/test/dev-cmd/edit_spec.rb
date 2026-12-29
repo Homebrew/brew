@@ -60,4 +60,97 @@ RSpec.describe Homebrew::DevCmd::Edit do
       described_class.new(["testball"]).run
     end
   end
+
+  it "requires Homebrew's Git repository" do
+    expect { described_class.new([]).run }
+      .to raise_error(SystemExit).and output(/Homebrew's Git repository has not been set up\./).to_stderr
+  end
+
+  context "with Homebrew's Git repository" do
+    before do
+      (HOMEBREW_REPOSITORY/".git").mkpath
+
+      require "api"
+      allow(Homebrew::API).to receive_messages(formula_name?: false, cask_token?: false)
+      allow(Utils::Editor).to receive(:open)
+    end
+
+    it "opens the repository without named arguments" do
+      ENV["HOMEBREW_EDITOR"] = "vim"
+      expect(Utils::Editor).to receive(:open).with(HOMEBREW_REPOSITORY)
+
+      described_class.new([]).run
+    end
+
+    it "opens the repository's project in Sublime Text" do
+      ENV["HOMEBREW_EDITOR"] = "subl"
+      expect(Utils::Editor).to receive(:open)
+        .with("--project", HOMEBREW_REPOSITORY/".sublime/homebrew.sublime-project")
+
+      described_class.new([]).run
+    end
+
+    it "passes the remote development hook on to Visual Studio Code" do
+      ENV["HOMEBREW_EDITOR"] = "code"
+      ENV["HOMEBREW_VSCODE_IPC_HOOK_CLI"] = "/vscode-ipc.sock"
+
+      described_class.new([]).run
+
+      expect(ENV.fetch("VSCODE_IPC_HOOK_CLI")).to eq("/vscode-ipc.sock")
+    end
+
+    it "suggests creating a formula that does not exist" do
+      expect { described_class.new(["--formula", "missing-formula"]).run }.to raise_error(UsageError, <<~EOS)
+        Invalid usage: missing-formula doesn't exist on disk.
+        Run brew create --set-name missing-formula $URL to create a new formula!
+      EOS
+    end
+
+    it "suggests tapping core for the missing file of an API-known formula" do
+      allow(CoreTap.instance).to receive(:installed?).and_return(false)
+      allow(Homebrew::API).to receive(:formula_name?).with("testball").and_return(true)
+
+      expect { described_class.new([(CoreTap.instance.path/"Formula/testball.rb").to_s]).run }
+        .to raise_error(UsageError, <<~EOS)
+          Invalid usage: testball doesn't exist on disk.
+          Run brew tap --force homebrew/core to tap homebrew/core!
+        EOS
+    end
+
+    it "suggests creating a cask that does not exist" do
+      expect { described_class.new(["--cask", "missing-cask"]).run }.to raise_error(UsageError, <<~EOS)
+        Invalid usage: missing-cask doesn't exist on disk.
+        Run brew create --cask --set-name missing-cask $URL to create a new cask!
+      EOS
+    end
+
+    context "with an API-known cask and an untapped cask repository" do
+      before { allow(Homebrew::API).to receive(:cask_token?).with("example-cask").and_return(true) }
+
+      it "auto-taps the cask repository", :aggregate_failures do
+        cask_path = CoreCaskTap.instance.new_cask_path("example-cask")
+        allow(CoreCaskTap.instance).to receive(:install).with(force: true) do
+          write_test_file(cask_path, <<~RUBY)
+            cask "example-cask" do
+              version "1.0"
+            end
+          RUBY
+          CoreCaskTap.instance.clear_cache
+        end
+        expect(Utils::Editor).to receive(:open).with(cask_path)
+
+        expect { described_class.new(["--cask", "example-cask"]).run }
+          .to output(/brew install --verbose --debug example-cask/).to_stdout
+      end
+
+      it "suggests tapping the cask repository when the cask is still missing" do
+        allow(CoreCaskTap.instance).to receive(:install).with(force: true)
+
+        expect { described_class.new(["--cask", "example-cask"]).run }.to raise_error(UsageError, <<~EOS)
+          Invalid usage: example-cask doesn't exist on disk.
+          Run brew tap --force homebrew/cask to tap homebrew/cask!
+        EOS
+      end
+    end
+  end
 end

@@ -58,6 +58,17 @@ RSpec.describe Homebrew::Cmd::UnlinkCmd do
     expect { cmd.run }.to raise_error(Cask::CaskUnreadableError, /try reinstalling it/)
   end
 
+  it "lists the links a dry run would remove for a formula", :aggregate_failures do
+    keg = Keg.new((HOMEBREW_CELLAR/"testball/0.1").tap(&:mkpath))
+    link = HOMEBREW_PREFIX/"bin/testball"
+    link.make_relative_symlink(write_test_file(keg/"bin/testball", ""))
+    dry_run = described_class.new(["--dry-run", "testball"])
+    allow(dry_run.args.named).to receive(:to_kegs_to_casks).and_return([[keg], []])
+
+    expect { dry_run.run }.to output("Would remove:\n#{link}\n").to_stdout
+    expect(link).to be_a_symlink
+  end
+
   context "with a linked formula" do
     before do
       setup_test_formula "testball", tab_attributes: { installed_on_request: true }

@@ -53,5 +53,25 @@ RSpec.describe Keg do
 
       expect(keg.binary_file?(text_file)).to be false
     end
+
+    it "is false for paths that cannot be read as a file", :aggregate_failures do
+      expect(keg.binary_file?(dir/"missing")).to be false
+      expect(keg.binary_file?(dir)).to be false
+    end
+  end
+
+  specify "#lib and #libexec", :aggregate_failures do
+    expect(keg.lib).to eq dir/"lib"
+    expect(keg.libexec).to eq dir/"libexec"
+  end
+
+  describe "#libtool_files" do
+    it "finds libtool archives that are not symlinks" do
+      (dir/"lib").mkpath
+      FileUtils.touch [dir/"lib/libfoo.la", dir/"lib/libfoo.a"]
+      FileUtils.ln_s "libfoo.la", dir/"lib/libbar.la"
+
+      expect(keg.libtool_files).to eq [dir/"lib/libfoo.la"]
+    end
   end
 end

@@ -40,7 +40,9 @@ class Descriptions
     when SearchField::Either
       Homebrew::Search.search(cache_store, string_or_regex)
     else
+      # simplecov:disable
       T.absurd(field)
+      # simplecov:enable
     end
 
     results = T.cast(results, T.any(T::Hash[String, T.nilable(String)], T::Hash[String, T::Array[T.nilable(String)]]))

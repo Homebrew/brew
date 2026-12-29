@@ -391,6 +391,71 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
           /Not upgrading minimum-version-formula, the installed version is not below the minimum version 1\.2\.3/,
         ).to_stderr
     end
+
+    it "does not select the formula when upgrading everything", :no_api do
+      expect(described_class.new(["--minimum-version=1.2.3"]).formulae_upgrade_context([])).to be_nil
+    end
+  end
+
+  describe "#formulae_upgrade_context" do
+    let(:test_formula) { formula("testball", url: "https://brew.sh/testball-0.2") }
+
+    it "requires build tools to build from source" do
+      allow(DevelopmentTools).to receive(:installed?).and_return(false)
+
+      expect { described_class.new(["--build-from-source"]).formulae_upgrade_context([test_formula]) }
+        .to raise_error(BuildFlagsError, /^  --build-from-source\nrequires build tools, but none are installed\.$/)
+    end
+
+    it "warns about building from source" do
+      allow(DevelopmentTools).to receive(:installed?).and_return(true)
+      expect(Homebrew::Install).to receive(:warn_on_build_from_source)
+
+      described_class.new(["--build-from-source"]).formulae_upgrade_context([])
+    end
+
+    it "fails for a formula that is not installed", :aggregate_failures do
+      expect { cmd.formulae_upgrade_context([test_formula]) }.to output("Error: testball not installed\n").to_stderr
+      expect(Homebrew).to have_failed
+    end
+  end
+
+  context "with an outdated formula", :no_api do
+    before do
+      write_formula "gh", <<~RUBY
+        url "https://brew.sh/gh-2.95.0"
+      RUBY
+      install_formula_version "gh", "2.93.0", optlinked: true
+      stub_formula_upgrade_installers
+      allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
+    end
+
+    it "announces the upgrade and lists the version changes when not asking" do
+      expect { described_class.new(["--yes"]).formulae_upgrade_context([Formula["gh"]]) }
+        .to output("==> Upgrading 1 outdated package:\ngh 2.93.0 -> 2.95.0\n").to_stdout
+    end
+
+    it "asks before upgrading it by name when that needs other packages", :aggregate_failures do
+      allow(Homebrew::Upgrade).to receive(:upgrade_formulae) { |installers, **| installers }
+      allow(Homebrew::Install).to receive(:formulae_ask_prompt_needed?).and_return(true)
+      expect(Homebrew::Install).to receive(:ask).with(action: "upgrade")
+
+      expect { described_class.new(["gh"]).preview_upgrades([Formula["gh"]], nil) }
+        .to output(/^gh 2\.93\.0 -> 2\.95\.0$/).to_stdout
+    end
+  end
+
+  it "requires a named formula to build from source" do
+    expect { described_class.new(["--build-from-source"]).run }
+      .to raise_error(ArgumentError, "`--build-from-source` requires at least one formula")
+  end
+
+  it "fails instead of raising when outdated casks cannot be listed for prefetching", :aggregate_failures do
+    allow(Cask::Upgrade).to receive(:outdated_casks).and_raise("cask lookup failed")
+
+    expect do
+      expect(cmd.prefetch_outdated_casks!([], download_queue: upgrade_download_queue)).to be(false)
+    end.to output("Error: cask lookup failed\n").to_stderr
   end
 
   it "warns once for a named formula that is already up-to-date" do

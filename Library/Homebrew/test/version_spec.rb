@@ -37,6 +37,14 @@ RSpec.describe Version do
       expect { described_class.create("1") > Object.new }.to raise_error(ArgumentError)
     end
 
+    it "cannot be created from a string without letters or digits" do
+      expect { described_class.create("-") }.to raise_error(RuntimeError, "Cannot find a matching token pattern")
+    end
+
+    it "hashes and converts to a float like its value" do
+      expect(described_class.create("2")).to have_attributes(hash: 2.hash, to_f: 2.0)
+    end
+
     describe "#to_str" do
       it "implicitly converts token to string" do
         expect(String.try_convert(described_class.create("foo"))).not_to be_nil
@@ -63,6 +71,12 @@ RSpec.describe Version do
   describe "#to_f" do
     it "returns a float" do
       expect(version.to_f).to eq 1.2
+    end
+  end
+
+  describe "#to_i" do
+    it "returns an integer" do
+      expect(version.to_i).to be(1)
     end
   end
 
@@ -135,6 +149,10 @@ RSpec.describe Version do
 
     specify do
       expect(null_version).to eq(Version::NULL_TOKEN).and have_attributes(inspect: "#<Version::NullToken>")
+    end
+
+    it "is equivalent to nil" do
+      expect(null_version <=> nil).to eq(0)
     end
   end
 
@@ -254,6 +272,20 @@ RSpec.describe Version do
     expect(described_class.new("2.1.0-p194")).to be > Version::NULL
   end
 
+  it "is greater than an empty string" do
+    expect(version <=> "").to eq(1)
+  end
+
+  it "cannot compare Version::NULL against an empty string" do
+    expect(Version::NULL <=> "").to be_nil
+  end
+
+  describe "#compare" do
+    it "raises for an unknown comparator" do
+      expect { version.compare("~>", version) }.to raise_error(ArgumentError, "Unknown comparator: ~>")
+    end
+  end
+
   it "can be compared against strings" do
     expect([described_class.new("2.1.0-p194"), described_class.new("1")]).to eq(["2.1.0-p194", 1])
   end
@@ -348,6 +380,12 @@ RSpec.describe Version do
     end
   end
 
+  it "removes the commit of a HEAD version" do
+    version = described_class.new("HEAD-abcdef")
+    version.update_commit(nil)
+    expect(version).to have_attributes(commit: nil, to_str: "HEAD")
+  end
+
   describe "#major" do
     test_each(%w[1 1.2 1.2.3 1.2.3alpha 1.2.3alpha4 1.2.3beta4 1.2.3pre4 1.2.3rc4 1.2.3-p4]) do |version|
       it "returns the major version token for #{version}" do
@@ -409,6 +447,10 @@ RSpec.describe Version do
         expect(described_class.new(version).major_minor).to eq(described_class.new(expected))
       end
     end
+
+    it "returns Version::NULL for a version without letters or digits" do
+      expect(described_class.new("-").major_minor).to be(Version::NULL)
+    end
   end
 
   describe "#major_minor_patch" do
@@ -426,6 +468,10 @@ RSpec.describe Version do
       it "returns major.minor.patch version for #{version.inspect}" do
         expect(described_class.new(version).major_minor_patch).to eq(described_class.new(expected))
       end
+    end
+
+    it "returns Version::NULL for a version without letters or digits" do
+      expect(described_class.new("-").major_minor_patch).to be(Version::NULL)
     end
   end
 

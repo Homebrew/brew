@@ -1,0 +1,227 @@
+# typed: strict
+# frozen_string_literal: true
+
+require "install"
+
+RSpec.describe Homebrew::Install do
+  # Sorbet does not know that Linux prepends these methods.
+  sig { returns(OS::Linux::Install::ClassMethods) }
+  def install
+    install = described_class
+    raise TypeError, "the Linux methods are missing" unless install.is_a?(OS::Linux::Install::ClassMethods)
+
+    install
+  end
+
+  sig { returns(Pathname) }
+  def brew_ld_so = HOMEBREW_PREFIX/"lib/ld.so"
+
+  sig { returns(Pathname) }
+  def glibc_ld_so = HOMEBREW_PREFIX/"opt/glibc/bin/ld.so"
+
+  sig { returns(Pathname) }
+  def gcc_libraries = HOMEBREW_PREFIX/"opt/gcc/lib/gcc/current"
+
+  sig { void }
+  def install_glibc
+    glibc_ld_so.dirname.mkpath
+    FileUtils.touch glibc_ld_so
+  end
+
+  describe "::perform_preinstall_checks" do
+    before do
+      allow(Hardware::CPU).to receive_messages(intel?: false, is_64_bit?: false, arm?: false, ppc64le?: false)
+      allow(Homebrew::Diagnostic).to receive(:checks)
+      system_ld_so = mktmpdir/"ld-linux.so"
+      system_ld_so.write "dynamic linker"
+      allow(OS::Linux::Ld).to receive(:system_ld_so).and_return(system_ld_so)
+    end
+
+    it "carries on to the diagnostics on 64-bit Intel processors" do
+      allow(Hardware::CPU).to receive_messages(intel?: true, is_64_bit?: true)
+      expect(Homebrew::Diagnostic).to receive(:checks).with(:fatal_preinstall_checks)
+
+      described_class.perform_preinstall_checks
+    end
+
+    it "carries on to the diagnostics on ARM processors" do
+      allow(Hardware::CPU).to receive(:arm?).and_return(true)
+      expect(Homebrew::Diagnostic).to receive(:checks).with(:fatal_preinstall_checks)
+
+      described_class.perform_preinstall_checks
+    end
+
+    it "refuses 32-bit Intel processors" do
+      allow(Hardware::CPU).to receive(:intel?).and_return(true)
+
+      expect { described_class.perform_preinstall_checks }
+        .to raise_error(SystemExit)
+        .and output("Homebrew does not support your CPU architecture (#{RUBY_PLATFORM}).\n").to_stderr
+    end
+
+    it "points OpenPOWER users at the PPC64LE fork" do
+      allow(Hardware::CPU).to receive(:ppc64le?).and_return(true)
+
+      expect { described_class.perform_preinstall_checks }
+        .to raise_error(SystemExit)
+        .and output(%r{For OpenPOWER Linux \(PPC64LE\) support, see:\n  .*https://github\.com/homebrew-ppc64le/brew})
+        .to_stderr
+    end
+  end
+
+  describe "::global_post_install" do
+    it "uses the glibc and GCC libraries that were just installed" do
+      (HOMEBREW_PREFIX/"etc").mkpath
+      gcc_libraries.mkpath
+      install_glibc
+      allow(Kernel).to receive(:system)
+
+      described_class.global_post_install
+
+      expect([brew_ld_so.readlink, (HOMEBREW_PREFIX/"etc/ld.so.conf.d").children.length]).to eq([glibc_ld_so, 1])
+    end
+  end
+
+  describe "::symlink_ld_so" do
+    context "without a brewed glibc or a system dynamic linker" do
+      before { allow(OS::Linux::Ld).to receive(:system_ld_so).and_return(nil) }
+
+      it "fails when Homebrew has no dynamic linker either" do
+        expect { install.symlink_ld_so }
+          .to raise_error(RuntimeError, "Unable to locate the system's dynamic linker")
+      end
+
+      it "keeps Homebrew's existing dynamic linker" do
+        brew_ld_so.dirname.mkpath
+        brew_ld_so.write "existing"
+
+        install.symlink_ld_so
+
+        expect(brew_ld_so.read).to eq("existing")
+      end
+    end
+
+    it "links the system dynamic linker" do
+      system_ld_so = mktmpdir/"ld-linux.so"
+      system_ld_so.write "dynamic linker"
+      allow(OS::Linux::Ld).to receive(:system_ld_so).and_return(system_ld_so)
+
+      install.symlink_ld_so
+
+      expect(brew_ld_so.readlink).to eq(system_ld_so)
+    end
+
+    it "prefers the brewed glibc's dynamic linker" do
+      install_glibc
+      system_ld_so = mktmpdir/"ld-linux.so"
+      system_ld_so.write "dynamic linker"
+      allow(OS::Linux::Ld).to receive(:system_ld_so).and_return(system_ld_so)
+
+      install.symlink_ld_so
+
+      expect(brew_ld_so.readlink).to eq(glibc_ld_so)
+    end
+  end
+
+  describe "::setup_preferred_gcc_libs" do
+    sig { returns(Pathname) }
+    def gcc_conf = HOMEBREW_PREFIX/"etc/ld.so.conf.d/50-homebrew-preferred-gcc.conf"
+
+    sig { returns(String) }
+    def ldconfig = "#{HOMEBREW_PREFIX}/opt/glibc/sbin/ldconfig"
+
+    it "does nothing without the preferred GCC" do
+      (HOMEBREW_PREFIX/"lib").mkpath
+
+      install.setup_preferred_gcc_libs
+
+      expect((HOMEBREW_PREFIX/"lib").children).to be_empty
+    end
+
+    context "with the preferred GCC and a brewed glibc" do
+      before do
+        gcc_libraries.mkpath
+        install_glibc
+        allow(Kernel).to receive(:system).with(ldconfig)
+      end
+
+      it "adds GCC's libraries to the dynamic linker's search path" do
+        install.setup_preferred_gcc_libs
+
+        expect(gcc_conf.read).to eq(<<~EOS)
+          # This file is generated by Homebrew. Do not modify.
+          #{HOMEBREW_PREFIX}/opt/gcc/lib/gcc/current
+        EOS
+      end
+
+      it "stops other users from writing to the search path directory" do
+        permissive_umask = 0
+        previous_umask = File.umask(permissive_umask)
+
+        install.setup_preferred_gcc_libs
+
+        expect(gcc_conf.dirname.stat.mode & 0022).to eq(0)
+      ensure
+        File.umask(previous_umask) if previous_umask
+      end
+
+      it "rebuilds the dynamic linker's cache once the stale one is gone" do
+        cache = HOMEBREW_PREFIX/"etc/ld.so.cache"
+        cache.dirname.mkpath
+        FileUtils.touch cache
+        stale_cache_at_rebuild = T.let(nil, T.nilable(T::Boolean))
+        allow(Kernel).to receive(:system).with(ldconfig) { stale_cache_at_rebuild = cache.exist? }
+
+        install.setup_preferred_gcc_libs
+
+        expect(stale_cache_at_rebuild).to be(false)
+      end
+
+      it "leaves an up-to-date search path configuration alone" do
+        install.setup_preferred_gcc_libs
+        expect(Kernel).not_to receive(:system)
+
+        install.setup_preferred_gcc_libs
+      end
+
+      it "removes the legacy library symlinks" do
+        legacy_symlink = HOMEBREW_PREFIX/"lib/libgcc_s.so.1"
+        legacy_symlink.dirname.mkpath
+        legacy_symlink.make_symlink(gcc_libraries/"libgcc_s.so.1")
+
+        install.setup_preferred_gcc_libs
+
+        expect(legacy_symlink).not_to be_a_symlink
+      end
+    end
+
+    context "with the preferred GCC and the system glibc" do
+      before do
+        gcc_libraries.mkpath
+        FileUtils.touch gcc_libraries/"libgcc_s.so.1"
+      end
+
+      it "fails when Homebrew's library directory does not exist" do
+        expect { install.setup_preferred_gcc_libs }
+          .to raise_error(SystemExit).and output("Error: #{HOMEBREW_PREFIX}/lib does not exist!\n").to_stderr
+      end
+
+      it "links only the GCC runtime libraries that are installed" do
+        (HOMEBREW_PREFIX/"lib").mkpath
+
+        install.setup_preferred_gcc_libs
+
+        expect((HOMEBREW_PREFIX/"lib").children.to_h { |library| [library.basename.to_s, library.readlink] })
+          .to eq("libgcc_s.so.1" => gcc_libraries/"libgcc_s.so.1")
+      end
+
+      it "keeps a library symlink that is already correct" do
+        (HOMEBREW_PREFIX/"lib").mkpath
+        install.setup_preferred_gcc_libs
+        expect(FileUtils).not_to receive(:ln_sf)
+
+        install.setup_preferred_gcc_libs
+      end
+    end
+  end
+end

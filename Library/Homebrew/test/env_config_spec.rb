@@ -68,6 +68,40 @@ RSpec.describe Homebrew::EnvConfig do
           .to eq("1")
       end
     end
+
+    it "copies a variable's value to its unset replacement variable" do
+      ENV["HOMEBREW_TEST_REPLACED"] = "value"
+
+      env_config.env_value(:HOMEBREW_TEST_REPLACED, replacement: :HOMEBREW_TEST_REPLACEMENT)
+
+      expect(ENV.fetch("HOMEBREW_TEST_REPLACEMENT")).to eq("value")
+    end
+
+    it "keeps the value of a replacement variable that is already set" do
+      ENV["HOMEBREW_TEST_REPLACED"] = "value"
+      ENV["HOMEBREW_TEST_REPLACEMENT"] = "existing value"
+
+      env_config.env_value(:HOMEBREW_TEST_REPLACED, replacement: :HOMEBREW_TEST_REPLACEMENT)
+
+      expect(ENV.fetch("HOMEBREW_TEST_REPLACEMENT")).to eq("existing value")
+    end
+  end
+
+  describe ".auto_update_secs" do
+    before do
+      %w[HOMEBREW_AUTO_UPDATE_SECS HOMEBREW_AUTO_UPDATE_TAP HOMEBREW_DEV_CMD_RUN HOMEBREW_NO_INSTALL_FROM_API]
+        .each { |variable| ENV.delete(variable) }
+    end
+
+    it "defaults to a day" do
+      expect(env_config.auto_update_secs).to eq("86400")
+    end
+
+    it "defaults to an hour once a developer command has been run" do
+      ENV["HOMEBREW_DEV_CMD_RUN"] = "1"
+
+      expect(env_config.auto_update_secs).to eq("3600")
+    end
   end
 
   describe ".check_deprecated_bash_variables" do
@@ -421,6 +455,16 @@ RSpec.describe Homebrew::EnvConfig do
       expect { env_config.cask_opts }
         .to raise_error(SystemExit)
         .and output(/HOMEBREW_CASK_OPTS is not valid shell syntax/).to_stderr
+    end
+  end
+
+  describe ".cask_opts_binaries?" do
+    it "follows the last binaries option in HOMEBREW_CASK_OPTS", :aggregate_failures do
+      ENV["HOMEBREW_CASK_OPTS"] = "--no-binaries --appdir=/Applications --binaries"
+      expect(env_config.cask_opts_binaries?).to be(true)
+
+      ENV["HOMEBREW_CASK_OPTS"] = "--binaries --appdir=/Applications --no-binaries"
+      expect(env_config.cask_opts_binaries?).to be(false)
     end
   end
 

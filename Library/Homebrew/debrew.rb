@@ -129,6 +129,8 @@ module Debrew
             menu.choice(:irb) do
               puts "When you exit this IRB session, execution will continue."
               set_trace_func proc { |event, _, _, id, binding, klass|
+                # Runs inside a `set_trace_func` handler, where Ruby does not record coverage.
+                # simplecov:disable
                 if klass == Object && id == :raise && event == "return"
                   set_trace_func(nil)
                   @mutex.synchronize do
@@ -136,6 +138,7 @@ module Debrew
                     IRB.start_within(binding)
                   end
                 end
+                # simplecov:enable
               }
 
               return :ignore

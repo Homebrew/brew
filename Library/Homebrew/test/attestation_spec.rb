@@ -216,6 +216,18 @@ RSpec.describe Homebrew::Attestation do
     end
   end
 
+  describe "::backfill_subject" do
+    it "commits a bottle from a mirror to its URL on the default domain" do
+      ENV["HOMEBREW_BOTTLE_DOMAIN"] = "https://mirror.example"
+      allow(fake_bottle).to receive(:url).and_return("https://mirror.example/gmp/blobs/sha256:#{fake_bottle_digest}")
+      allow(fake_bottle.filename).to receive(:github_packages).and_return("gmp--6.3.0.bottle.1.tar.gz")
+      default_domain_url = "#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/gmp/blobs/sha256:#{fake_bottle_digest}"
+
+      expect(described_class.backfill_subject(fake_bottle))
+        .to eq("#{Digest::SHA256.hexdigest(default_domain_url)}--gmp--6.3.0.arm64_linux.bottle.1.tar.gz")
+    end
+  end
+
   describe "::verify_core_bottle_bundles" do
     let(:core_bundle) { (TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read }
     let(:fake_bottle) do
@@ -517,6 +529,14 @@ RSpec.describe Homebrew::Attestation do
         message: "attestation verification failed: ArgumentError",
         cause:   nil,
       )
+    end
+
+    it "rejects a trusted root whose validity period does not end at a time" do
+      root = JSON.parse((HOMEBREW_LIBRARY_PATH/"attestation/trusted_root.json").read)
+      root.fetch("certificateAuthorities").fetch(0).fetch("validFor")["end"] = 1
+
+      expect { verifier.parse_trusted_root(JSON.generate(root)) }
+        .to raise_error(Homebrew::Attestation::InvalidAttestationError, "invalid trust validity period")
     end
 
     def proof = entry.inclusion_proof

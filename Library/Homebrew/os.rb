@@ -90,7 +90,10 @@ module OS
   elsif OS.linux?
     require "os/linux"
     PATH_OPEN = if wsl? && (wslview = which("wslview"))
+      # Only evaluated when loaded under WSL with wslview installed.
+      # simplecov:disable
       wslview.to_s
+      # simplecov:enable
     else
       "xdg-open"
     end.freeze

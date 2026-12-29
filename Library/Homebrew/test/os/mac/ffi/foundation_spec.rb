@@ -16,4 +16,15 @@ RSpec.describe MacOS::FFI::Foundation, :needs_macos do
       FileUtils.rm_rf(trashed_path) if trashed_path
     end
   end
+
+  describe ".trash_paths" do
+    it "separates the trashed paths from those that could not be trashed" do
+      allow(described_class).to receive(:trash_item).with("/tmp/trashable").and_return("/Trash/trashable")
+      allow(described_class).to receive(:trash_item).with("/tmp/untrashable").and_return(nil)
+      allow(described_class).to receive(:trash_item).with("/tmp/failing").and_raise("trash error")
+
+      expect(described_class.trash_paths(["/tmp/trashable", "/tmp/untrashable", "/tmp/failing"]))
+        .to eq([["/Trash/trashable"], ["/tmp/untrashable", "/tmp/failing"]])
+    end
+  end
 end

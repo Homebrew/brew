@@ -61,6 +61,13 @@ RSpec.describe Utils::Analytics::FormulaHistory do
     report.report(start_year: 2024)
   end
 
+  it "keeps the first year of the checkpoint when none is given" do
+    report.report(start_year: 2024)
+    expect(report).not_to receive(:sources)
+
+    report.report
+  end
+
   it "reads only commits after the persistent checkpoint on an update" do
     previous = report.report(start_year: 2024).fetch("revision")
     update("2025-04-02", "2.0")
@@ -100,5 +107,66 @@ RSpec.describe Utils::Analytics::FormulaHistory do
 
     expect(report.report(start_year: 2024).fetch("rows"))
       .to include(include("period" => "2025", "unreadable" => 1))
+  end
+
+  it "requires a complete Git history" do
+    (repository/".git/shallow").write(Utils.safe_popen_read(*git, "rev-parse", "HEAD"))
+
+    expect { report.report(start_year: 2024) }
+      .to raise_error(RuntimeError, "Formula history requires a complete Git history")
+  end
+
+  it "counts the removal of a formula" do
+    path.delete
+    commit("2025-04-02")
+
+    expect(report.report(start_year: 2024).fetch("rows")).to include(include("period" => "2025", "removed" => 1))
+  end
+
+  it "counts a version downgrade as another kind of version change" do
+    update("2025-04-02", "1.0")
+
+    expect(report.report(start_year: 2024).fetch("rows")).to include(include("period" => "2025", "other" => 1))
+  end
+
+  it "counts every commit when the history starts after the first requested year" do
+    expect(report.report(start_year: 2022).fetch("rows")).to include(include("period" => "2023", "added" => 1))
+  end
+
+  it "starts again when the checkpoint is no longer part of the history" do
+    report.report(start_year: 2024)
+    Utils.safe_popen_read(*git, "commit", "--quiet", "--amend", "-m", "Rewrite the last update")
+    head = Utils.safe_popen_read(*git, "rev-parse", "HEAD").strip
+
+    expect(report.report(start_year: 2024)).to include("complete" => true, "revision" => head)
+  end
+
+  it "fetches the blobs that a partial clone is missing" do
+    Utils.safe_popen_read(*git, "config", "uploadpack.allowFilter", "true")
+    Utils.safe_popen_read(*git, "config", "uploadpack.allowAnySHA1InWant", "true")
+    clone = mktmpdir/"clone"
+    Utils.safe_popen_read("git", "clone", "--quiet", "--no-checkout", "--filter=blob:none",
+                          "file://#{repository}", clone.to_s)
+    blob = Utils.safe_popen_read(*git, "rev-parse", "HEAD:Formula/historical.rb").strip
+
+    expect(described_class.new(clone, cache:).sources([blob])).to eq(blob => path.read)
+  end
+
+  context "with formulae that have not been updated for more than a year" do
+    before do
+      allow(Time).to receive(:now).and_return(Time.utc(2027, 5, 31))
+      (repository/"Formula/h/head-only.rb").write <<~RUBY
+        class HeadOnly < Formula
+          head "https://brew.sh/head-only.git"
+        end
+      RUBY
+      (repository/"Formula/h/unreadable.rb").write("this is invalid Ruby (")
+      commit("2025-04-02")
+    end
+
+    it "separates those without a stable version and those that cannot be read" do
+      expect(report.report(start_year: 2024))
+        .to include("maintenance" => { "unchanged" => 1, "no_stable_version" => 1, "unknown" => 1 })
+    end
   end
 end

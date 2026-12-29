@@ -266,6 +266,20 @@ RSpec.describe Homebrew::Vulns::History do
     Homebrew::SimulateSystem.with(os: :linux, arch: :intel) { history.walk(requests) { nil } }
   end
 
+  it "does not share a revision across platforms when Git cannot read its source" do
+    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+    allow(formula_versions).to receive(:formula_at_revision).with("r0", "Formula/r/requests.rb").and_yield(requests)
+    allow(Utils).to receive(:popen_read).and_raise(ErrorDuringExecution.new(["git"], status: 128))
+    independent = []
+
+    history.walk(requests, reuse_platforms: true) do |old|
+      independent << history.platform_independent?(old)
+      nil
+    end
+
+    expect(independent).to eq [false]
+  end
+
   it "leaves history unavailable when Git cannot verify the formula's creation" do
     allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
     allow(Utils).to receive(:popen_read).and_raise(ErrorDuringExecution.new(["git"], status: 128))

@@ -17,4 +17,9 @@ RSpec.describe Homebrew::DevCmd::FormulaCmd do
       .and not_to_output.to_stderr
       .and be_a_success
   end
+
+  it "fails when the name only matches a cask", :cask do
+    expect { described_class.new(["local-caffeine"]).run }
+      .to output("Error: Found casks but did not find formulae!\n").to_stderr.and raise_error(SystemExit)
+  end
 end

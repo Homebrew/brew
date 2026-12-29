@@ -11,6 +11,14 @@ require "trust"
 require "utils/bottles"
 
 RSpec.describe Homebrew::Bundle::Brew do
+  describe "::inherited" do
+    it "registers its subclasses as package types" do
+      expect(Homebrew::Bundle).to receive(:register_package_type).with(have_attributes(superclass: described_class))
+
+      Class.new(described_class)
+    end
+  end
+
   describe "dumping" do
     subject(:dumper) { described_class }
 
@@ -288,6 +296,13 @@ RSpec.describe Homebrew::Bundle::Brew do
       it "returns a hash for a formula", :aggregate_failures do
         expect(Formula).to receive(:[]).with("foo").and_return(foo)
         expect(dumper.formulae_by_name("foo")).to eql(foo_hash)
+      end
+    end
+
+    describe "#find_formula" do
+      it "returns a hash for a formula given by its full name", :aggregate_failures do
+        expect(Formula).to receive(:[]).with("qux/quuz/foo").and_return(foo)
+        expect(dumper.find_formula("qux/quuz/foo")).to eql(foo_hash)
       end
     end
 
@@ -647,6 +662,25 @@ RSpec.describe Homebrew::Bundle::Brew do
       end
     end
 
+    context "when the formula is installed unchanged with a version_file and a version in the environment" do
+      let(:version_file) { mktmpdir/"version.txt" }
+
+      before do
+        Homebrew::Bundle.reset!
+        allow(described_class).to receive(:formula_installed?).and_return(true)
+        allow(Homebrew::Bundle).to receive(:brew).and_return(true)
+        ENV["HOMEBREW_BUNDLE_FORMULA_VERSION_#{formula_name.upcase}"] = "2.0_1"
+      end
+
+      after { Homebrew::Bundle.reset! }
+
+      it "writes the environment's version without its revision" do
+        described_class.install!(formula_name, preinstall: false, version_file: version_file.to_s)
+
+        expect(version_file.read).to eq("2.0\n")
+      end
+    end
+
     context "when a formula isn't installed" do
       before do
         allow_any_instance_of(described_class).to receive(:installed?).and_return(false)
@@ -868,6 +902,21 @@ RSpec.describe Homebrew::Bundle::Brew do
         expect(described_class.formula_installed_and_up_to_date?("foobar")).to be(true)
         expect(described_class.formula_installed_and_up_to_date?("bar")).to be(false)
         expect(described_class.formula_installed_and_up_to_date?("baz")).to be(false)
+      end
+    end
+
+    describe "#installed_and_up_to_date?" do
+      it "checks a formula given by name without entry options", :aggregate_failures do
+        allow(described_class).to receive(:formula_installed_and_up_to_date?).with("foo", no_upgrade: false)
+                                                                             .and_return(true)
+        expect(described_class).to receive(:link_status_to_check).with("foo", {}).and_return(nil)
+
+        expect(described_class.new.installed_and_up_to_date?("foo")).to be(true)
+      end
+
+      it "rejects anything but a formula name or Brewfile entry" do
+        expect { described_class.new.installed_and_up_to_date?(:foo) }
+          .to raise_error(RuntimeError, "formula must be a String or Dsl::Entry, got Symbol: foo")
       end
     end
 
@@ -1102,6 +1151,10 @@ RSpec.describe Homebrew::Bundle::Brew do
                         .and_return(true)
       expect(installer.preinstall!).to be(true)
       expect(installer.install!).to be(true)
+    end
+
+    it "reports that it will upgrade the formula" do
+      expect(described_class.install_verb(formula_name)).to eq("Upgrading")
     end
 
     it "reports a failure", :aggregate_failures do

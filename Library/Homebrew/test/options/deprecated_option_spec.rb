@@ -17,5 +17,6 @@ RSpec.describe DeprecatedOption do
     expect(option).to eq(foobar)
     expect(boofar).not_to eq(option)
     expect(option).not_to eq(boofar)
+    expect(option).not_to eq(Option.new("foo"))
   end
 end

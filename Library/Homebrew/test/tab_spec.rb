@@ -105,6 +105,17 @@ RSpec.describe Tab do
     it("was built without #{option}") { expect(tab).not_to be_built_with(option) }
   end
 
+  specify "#without?", :aggregate_failures do
+    expect(tab.without?("bar")).to be(true)
+    expect(tab.without?("foo")).to be(false)
+  end
+
+  specify "#bottle?", :aggregate_failures do
+    expect(tab.bottle?).to be(false)
+    tab.built_as_bottle = true
+    expect(tab.bottle?).to be(true)
+  end
+
   it "records how the formula was installed" do
     expect(tab).to include("with-foo", "without-bar").and have_attributes(
       cxxstdlib:                have_attributes(compiler: :clang, type: :libcxx),
@@ -373,6 +384,13 @@ RSpec.describe Tab do
       )
     end
 
+    it "treats a receipt without a spec in a HEAD keg as a HEAD installation" do
+      content = (TEST_FIXTURE_DIR/"receipt_old.json").read
+      path = HOMEBREW_CELLAR/"foo/HEAD-1234567/INSTALL_RECEIPT.json"
+
+      expect(described_class.from_file_content(content, path).spec).to eq(:head)
+    end
+
     it "raises a parse exception message including the Tab filename" do
       expect { described_class.from_file_content("''", "receipt.json") }.to raise_error(
         JSON::ParserError,
@@ -539,6 +557,13 @@ RSpec.describe Tab do
       expect(tab.other_tap_name(f, f.name)).to eq("user/repo/#{f.name}")
     end
 
+    it "returns nil when the receipt names an invalid tap" do
+      write_test_file(receipt_tap.new_formula_path(f.name), "")
+      tab.tap = "invalid-tap-name"
+
+      expect(tab.other_tap_name(f, f.name)).to be_nil
+    end
+
     it "returns nil when the receipt's tap is not installed" do
       FileUtils.touch CoreTap.instance.formula_dir/"#{f.name}.rb"
 
@@ -608,6 +633,14 @@ RSpec.describe Tab do
       f.prefix.mkpath
 
       expect(tab_for_keg.tabfile).to eq(f_tab_path)
+    end
+  end
+
+  describe "::for_name" do
+    it "creates a Tab for a formula without an installed keg" do
+      stub_formula_loader f
+
+      expect(described_class.for_name(f.name).source).to include("path" => f.specified_path.to_s)
     end
   end
 

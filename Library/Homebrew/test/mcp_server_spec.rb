@@ -208,6 +208,44 @@ RSpec.describe Homebrew::McpServer do
       end
     end
 
+    # Stubs a spawned `brew` that prints `output` and keeps running until the server has reported progress.
+    def stub_running_brew(output)
+      chunks = Queue.new.push(output)
+      reads = Queue.new
+      brew_io = instance_double(IO)
+      allow(brew_io).to receive(:readpartial) do
+        reads << true
+        chunks.pop || raise(EOFError)
+      end
+      allow(Open3).to receive(:popen2e).and_yield(StringIO.new, brew_io, command_waiter)
+      allow(server).to receive(:sleep) do
+        if stdout.string.empty?
+          # The second read only starts once the first chunk of output has been recorded.
+          2.times { reads.pop }
+        else
+          chunks.close
+        end
+      end
+    end
+
+    it "notifies a client that sent a progress token while the tool is still running", :aggregate_failures do
+      stub_running_brew("partial output")
+      request = {
+        "id"     => id,
+        "method" => "tools/call",
+        "params" => { "name" => "commands", "_meta" => { "progressToken" => "token" } },
+      }
+
+      expect(server.handle_request(request)).to include(
+        result: a_hash_including(content: [{ type: "text", text: "partial output" }]),
+      )
+      expect(JSON.parse(stdout.string)).to eq({
+        "jsonrpc" => jsonrpc,
+        "method"  => "notifications/progress",
+        "params"  => { "progressToken" => "token", "progress" => 1 },
+      })
+    end
+
     it "rejects non-object tool arguments without spawning brew", :aggregate_failures do
       expect(Open3).not_to receive(:popen2e)
       request = {
@@ -469,6 +507,14 @@ RSpec.describe Homebrew::McpServer do
         ),
         { "jsonrpc" => jsonrpc, "id" => id + 1, "result" => {} },
       ])
+    end
+
+    it "answers a single ping of its own when run with --ping" do
+      stub_const("ARGV", ["--ping"])
+
+      server.run
+
+      expect(JSON.parse(stdout.string)).to eq({ "jsonrpc" => jsonrpc, "id" => 1, "result" => {} })
     end
 
     it "answers malformed JSON with a parse error and keeps serving" do

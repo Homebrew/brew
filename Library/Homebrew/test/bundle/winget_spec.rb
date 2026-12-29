@@ -8,6 +8,13 @@ require "bundle/extensions/winget"
 require "bundle/skipper"
 
 RSpec.describe Homebrew::Bundle::Winget do
+  def write_executable(name, script)
+    executable = mktmpdir/name
+    executable.write "#!/bin/sh\n#{script}\n"
+    executable.chmod 0755
+    executable
+  end
+
   describe "upgrades" do
     let(:entry) { described_class.entry("Example App", id: "Example.App", source: "msstore") }
 
@@ -203,6 +210,43 @@ RSpec.describe Homebrew::Bundle::Winget do
       end
     end
 
+    context "with a converter that returns a Windows path" do
+      let(:export_file) { mktmpdir/"export.json" }
+      let(:script_log) { mktmpdir/"script.ps1" }
+
+      before do
+        converter = write_executable("wslpath", %q([ "$1" = "-w" ] && printf '%s\n' 'C:\Temp\export.json'))
+        powershell = write_executable("powershell.exe", <<~SH)
+          printf '%s' "$4" > "#{script_log}"
+          printf '%s' '{"Sources":[{"Packages":[{"PackageIdentifier":"Example.App"}]}]}' > "#{export_file}"
+        SH
+        allow(described_class).to receive(:which).with("wslpath", ORIGINAL_PATHS).and_return(converter)
+        allow(described_class).to receive(:which).with("powershell.exe", ORIGINAL_PATHS).and_return(powershell)
+        allow(Tempfile).to receive(:create).with(["brew-bundle-winget", ".json"])
+                                           .and_yield(instance_double(File, path: export_file.to_s))
+      end
+
+      it "exports to the converted path of the temporary file", :aggregate_failures do
+        apps = described_class.exported_apps(Pathname("C:/WinGet/winget.exe"), source: "winget")
+
+        expect(apps.map(&:id)).to eq(["Example.App"])
+        expect(script_log.read).to include("'--output' 'C:\\Temp\\export.json'")
+      end
+    end
+
+    it "runs WinGet from a UNC path without converting it" do
+      powershell = write_executable("powershell.exe", "")
+      allow(described_class).to receive(:which).with("powershell.exe", ORIGINAL_PATHS).and_return(powershell)
+
+      expect(SystemCommand).to receive(:run!).with(
+        powershell,
+        args:         ["-NoProfile", "-NonInteractive", "-Command",
+                       a_string_including("& '\\\\server\\share\\winget.exe' 'list'")],
+        print_stderr: false,
+      ).and_return(instance_double(SystemCommand::Result, stdout: ""))
+      described_class.listed_app_names(Pathname("\\\\server\\share\\winget.exe"), source: "winget")
+    end
+
     it "rejects a missing converter for Linux paths" do
       allow(described_class).to receive(:which).with("wslpath", ORIGINAL_PATHS).and_return(nil)
       expect do
@@ -332,6 +376,16 @@ RSpec.describe Homebrew::Bundle::Winget do
         BREWFILE
       end
 
+      it "counts internal packages as installed without dumping them", :aggregate_failures do
+        expect(dumper.installed_packages.map(&:id)).to include("Microsoft.OneDrive", "Example.App")
+        expect(dumper.packages.map(&:id)).not_to include("Microsoft.OneDrive")
+      end
+
+      it "records the ID and source of every installed app" do
+        expect(dumper.installed_app_records)
+          .to include(["Microsoft.OneDrive", "winget"], ["Example.App", "winget"], ["XP123456789ABC", "msstore"])
+      end
+
       it "parses human-readable names from winget list output" do
         output = <<~EOS
           \r   - \r
@@ -417,6 +471,102 @@ RSpec.describe Homebrew::Bundle::Winget do
         expect(described_class.windows_apps_executables)
           .to eq([Pathname.new("/mnt/c/Users/BrewTest/AppData/Local/Microsoft/WindowsApps/winget.exe")])
       end
+    end
+  end
+
+  describe "Windows app paths without Windows environment variables" do
+    before do
+      ENV.delete("LOCALAPPDATA")
+      ENV.delete("USERPROFILE")
+    end
+
+    it "asks cmd.exe for the local application data directory" do
+      cmd = write_executable(
+        "cmd.exe", %q([ "$*" = "/d /c echo %LOCALAPPDATA%" ] && printf '%s\r\n' 'C:\Users\BrewTest\AppData\Local')
+      )
+      allow(described_class).to receive(:which).with("cmd.exe", ORIGINAL_PATHS).and_return(cmd)
+
+      expect(described_class.windows_apps_executables)
+        .to eq([Pathname.new("/mnt/c/Users/BrewTest/AppData/Local/Microsoft/WindowsApps/winget.exe")])
+    end
+
+    it "finds no paths when cmd.exe cannot be run" do
+      allow(described_class).to receive(:which).with("cmd.exe", ORIGINAL_PATHS).and_return(mktmpdir/"cmd.exe")
+
+      expect(described_class.windows_apps_executables).to eq([])
+    end
+  end
+
+  describe ".windows_export_path" do
+    def stub_wslpath(wslpath)
+      allow(described_class).to receive(:which).with("wslpath", ORIGINAL_PATHS).and_return(wslpath)
+    end
+
+    it "keeps the path when wslpath is unavailable" do
+      stub_wslpath(nil)
+
+      expect(described_class.windows_export_path("/mnt/c/WinGet/winget.exe")).to eq("/mnt/c/WinGet/winget.exe")
+    end
+
+    it "keeps the path when wslpath fails" do
+      stub_wslpath(write_executable("wslpath", "exit 1"))
+
+      expect(described_class.windows_export_path("/mnt/c/WinGet/winget.exe")).to eq("/mnt/c/WinGet/winget.exe")
+    end
+  end
+
+  describe ".run_install_command" do
+    let(:args) { ["install", "--id", "Example's.App"] }
+
+    it "returns WinGet's combined output and whether it succeeded", :aggregate_failures do
+      winget = write_executable("winget.exe", 'echo "Installing $3"; echo "progress" >&2')
+      failing_winget = write_executable("winget.exe", 'echo "No package found"; exit 1')
+
+      expect(described_class.run_install_command(winget, args, verbose: false, elevated: false))
+        .to eq([true, "Installing Example's.App\nprogress\n"])
+      expect(described_class.run_install_command(failing_winget, args, verbose: false, elevated: false))
+        .to eq([false, "No package found\n"])
+    end
+
+    it "prints WinGet's output as it arrives only when verbose", :aggregate_failures do
+      winget = write_executable("winget.exe", 'echo "Installing $3"')
+
+      expect { described_class.run_install_command(winget, args, verbose: true, elevated: false) }
+        .to output("Installing Example's.App\n").to_stdout
+      expect { described_class.run_install_command(winget, args, verbose: false, elevated: false) }
+        .not_to output.to_stdout
+    end
+
+    context "with PowerShell and wslpath available" do
+      let(:powershell) { write_executable("powershell.exe", "") }
+      let(:winget) { Pathname("/mnt/c/WinGet/winget.exe") }
+
+      before do
+        wslpath = write_executable(
+          "wslpath", %q([ "$*" = "-w /mnt/c/WinGet/winget.exe" ] && printf '%s\n' 'C:\WinGet\winget.exe')
+        )
+        allow(described_class).to receive(:which).with("powershell.exe", ORIGINAL_PATHS).and_return(powershell)
+        allow(described_class).to receive(:which).with("wslpath", ORIGINAL_PATHS).and_return(wslpath)
+      end
+
+      it "starts an elevated WinGet process with its Windows path and quoted arguments", :aggregate_failures do
+        expect(Homebrew::Bundle).to receive(:system).with(
+          powershell, "-NoProfile", "-Command",
+          a_string_including("FilePath = 'C:\\WinGet\\winget.exe'",
+                             "ArgumentList = @('install', '--id', 'Example''s.App')", "Verb = 'RunAs'"),
+          verbose: false
+        ).and_return(true)
+        expect(described_class.run_install_command(winget, args, verbose: false, elevated: true)).to eq([true, ""])
+      end
+    end
+
+    it "cannot elevate without PowerShell", :aggregate_failures do
+      allow(described_class).to receive(:which).with("powershell.exe", ORIGINAL_PATHS)
+                                               .and_return(mktmpdir/"powershell.exe")
+
+      expect(Homebrew::Bundle).not_to receive(:system)
+      expect(described_class.run_install_command(Pathname("winget.exe"), args, verbose: false, elevated: true))
+        .to eq([false, "powershell.exe is not available.\n"])
     end
   end
 
@@ -527,6 +677,32 @@ RSpec.describe Homebrew::Bundle::Winget do
       end
     end
 
+    context "when no apps have been exported" do
+      before { allow(described_class).to receive(:export_apps).and_return([]) }
+
+      after { described_class.reset! }
+
+      it "remembers an app it has just installed", :aggregate_failures do
+        expect_install("Example.NewApp")
+
+        expect(described_class.app_installed?("Example.NewApp", source: "winget")).to be(false)
+        described_class.install!("New App", id: "Example.NewApp")
+        expect(described_class.app_installed?("example.newapp", source: "winget")).to be(true)
+      end
+
+      it "suggests manual installation when WinGet fails for another reason", :aggregate_failures do
+        expect_install("Example.MissingApp", result: [false, "No package found matching input criteria.\n"])
+
+        expect do
+          expect(described_class.install!("Missing App", id: "Example.MissingApp")).to be(false)
+        end.to output(<<~EOS).to_stdout
+          WinGet failed to install Missing App (Example.MissingApp) from winget.
+          Try installing it manually from Windows:
+            winget install --id Example.MissingApp --exact --source winget
+        EOS
+      end
+    end
+
     context "when winget is not available" do
       before do
         allow(described_class).to receive(:package_manager_executable).and_return(nil)
@@ -576,6 +752,11 @@ RSpec.describe Homebrew::Bundle::Winget do
         described_class.cleanup_item_name(item)
       end)
         .to eql(["Other App (XP987654321ABC, msstore)"])
+    end
+
+    it "rejects cleanup items whose fields are not strings" do
+      expect { described_class.cleanup_item_name('{"id":1,"name":"Example App","source":"winget"}') }
+        .to raise_error(TypeError, 'Invalid WinGet cleanup item: {"id":1,"name":"Example App","source":"winget"}')
     end
 
     it "does not resolve app names during cleanup discovery" do

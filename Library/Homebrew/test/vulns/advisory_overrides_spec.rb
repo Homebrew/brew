@@ -162,6 +162,28 @@ RSpec.describe Homebrew::Vulns::AdvisoryOverrides do
       .to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error, /unknown key.*range_status/)
   end
 
+  it "rejects a range state that is not affected, fixed or not applicable" do
+    invalid = ["patched", true]
+
+    expect(invalid).to all(satisfy do |range_state|
+      data = { "example" => { "advisories" => { "CVE-1" => { "range_state" => range_state } } } }
+      begin
+        described_class.new(data)
+        false
+      rescue Homebrew::Vulns::AdvisoryOverrides::Error => e
+        e.message == "example.advisories.CVE-1.range_state must be affected, fixed, or not_applicable"
+      end
+    end)
+  end
+
+  it "rejects an upstream fix version that is neither a string nor null" do
+    data = { "example" => { "advisories" => { "CVE-1" => { "upstream_fixed_in" => 2 } } } }
+
+    expect { described_class.new(data) }
+      .to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error,
+                      "example.advisories.CVE-1.upstream_fixed_in must be a string or null")
+  end
+
   it "rejects a non-mapping root instead of disabling every override" do
     ["false\n", "", "---\n"].each do |yaml|
       Tempfile.create(["advisory-overrides", ".yml"]) do |file|

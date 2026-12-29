@@ -81,4 +81,36 @@ RSpec.describe RuboCop::Cop::FormulaAudit::LivecheckUrlSymbol, :config do
       end
     RUBY
   end
+
+  it "reports an offense when the `livecheck` block `url` of a formula with a `head` block is its homepage" do
+    expect_offense(<<~RUBY)
+      class Foo < Formula
+        homepage "https://brew.sh/foo"
+        url "https://brew.sh/foo-1.0.tgz"
+
+        head do
+          url "https://github.com/Homebrew/foo.git", branch: "main"
+        end
+
+        livecheck do
+          url "https://brew.sh/foo"
+          ^^^^^^^^^^^^^^^^^^^^^^^^^ Use `url :homepage`
+        end
+      end
+    RUBY
+  end
+
+  it "reports an offense when the `livecheck` block `url` of a formula without a literal `url` is its homepage" do
+    expect_offense(<<~RUBY)
+      class Foo < Formula
+        homepage "https://brew.sh/foo"
+        url FOO_URL
+
+        livecheck do
+          url "https://brew.sh/foo"
+          ^^^^^^^^^^^^^^^^^^^^^^^^^ Use `url :homepage`
+        end
+      end
+    RUBY
+  end
 end

@@ -41,4 +41,36 @@ RSpec.describe Utils::Analytics::Vulnerabilities do
                                                   "fixed" => 3, "open_upstream_identifiers" => 1),
                             "severity" => { "critical" => 1 })
   end
+
+  it "counts a comparable advisory that is fixed by a version bump" do
+    mktmpdir do |repository|
+      (repository/"advisories").mkpath
+      (repository/"advisories/0.json").write(JSON.generate({
+        id: "BREW-foo-CVE-1", upstream: ["CVE-1"], database_specific: { source: "matched" },
+        affected: [{ package: { name: "foo" }, ecosystem_specific: { fix: "bump", range_state: "fixed" } }]
+      }))
+
+      expect(described_class.corpus(repository).fetch("counts")).to include("records" => 1, "bump" => 1)
+    end
+  end
+
+  it "records the revision of an advisory database checkout" do
+    mktmpdir do |repository|
+      (repository/".git").mkpath
+      allow(Utils).to receive(:safe_popen_read).with("git", "-C", repository.to_s, "rev-parse", "HEAD")
+                                               .and_return("abc123\n")
+
+      expect(described_class.corpus(repository)).to include("revision" => "abc123")
+    end
+  end
+
+  it "lists each covered formula with its stable version and open findings by severity" do
+    data = described_class.catalogue({
+      "foo" => { "versions" => { "stable" => "1.2.3" }, "revision" => 1,
+                 "vulnerabilities" => { "open" => [{ "severity" => "high" }], "patched" => [], "fixed_count" => 0 } },
+    }, available: true, revision: nil)
+
+    expect(data.fetch("formulae")).to eq([{ "formula" => "foo", "version" => "1.2.3", "revision" => 1, "open" => 1,
+                                            "patched" => 0, "fixed" => 0, "critical" => 0, "high" => 1 }])
+  end
 end

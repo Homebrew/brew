@@ -106,6 +106,28 @@ RSpec.describe Homebrew::Cmd::Prefix do
     end
   end
 
+  it "prints the Homebrew prefix without arguments" do
+    expect { described_class.new([]).run }.to output("#{HOMEBREW_PREFIX}\n").to_stdout
+  end
+
+  context "with --unbrewed" do
+    it "lists the files in the prefix that Homebrew did not install" do
+      %w[share/unbrewed.txt share/info/dir Cellar/testball/1.0/installed.txt].each do |file|
+        (HOMEBREW_PREFIX/file).dirname.mkpath
+        FileUtils.touch HOMEBREW_PREFIX/file
+      end
+
+      expect { described_class.new(["--unbrewed"]).run }
+        .to output(a_string_including("share/unbrewed.txt\n").and(exclude("share/info/dir", "installed.txt")))
+        .to_stdout_from_any_process
+    end
+
+    it "does not take a formula argument" do
+      expect { described_class.new(["--unbrewed", "testball"]).run }
+        .to raise_error(UsageError, /`--unbrewed` does not take a formula argument\./)
+    end
+  end
+
   it "errors if the given Formula doesn't exist" do
     cmd = described_class.new(["nonexistent"])
     allow(cmd.args.named).to receive(:to_resolved_formulae)

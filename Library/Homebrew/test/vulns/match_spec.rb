@@ -504,6 +504,18 @@ RSpec.describe Homebrew::Vulns::Match do
       end
     end
 
+    it "attributes an advisory for a CPAN resource to that resource" do
+      identity = Homebrew::Vulns::Match::Identity.new(
+        resource_packages: { "no-cve-dist" => Homebrew::Vulns::Identify::RegistryPackage.new(
+          ecosystem: "CPAN", name: "No-CVE-Dist", version: "0.9", purl: "pkg:cpan/X/No-CVE-Dist@0.9",
+        ) },
+        distro_packages:   {},
+      )
+
+      expect(matcher.hits_from({}, identity).map { |hit| [hit.canonical_id, hit.resource] })
+        .to eq [["CPANSA-No-CVE-Dist-2020-01", "no-cve-dist"]]
+    end
+
     context "with a CPANSA advisory without a CVE alias" do
       let!(:identity) do
         Homebrew::Vulns::Match::Identity.new(
@@ -1036,6 +1048,20 @@ RSpec.describe Homebrew::Vulns::Match do
 
       expect(matcher.to_brew_record(requests, hit, history:, now:).dig(:affected, 0, :ecosystem_specific))
         .to eq(fix: nil, range_state: "affected", upstream_fixed_in: "2.28.1")
+    end
+
+    it "rejects a history without affected intervals" do
+      hit = registry_hit(affected_events: [{ "introduced" => "0" }, { "fixed" => "2.28.1" }])
+      history = Homebrew::Vulns::Match::ReconciledHistory.new(state: :never_affected, reasons: [])
+
+      expect { matcher.to_brew_record(requests, hit, history:, now:) }
+        .to raise_error(ArgumentError, "Candidate history must contain valid affected intervals")
+    end
+
+    it "reports low confidence for distro evidence with no comparable range" do
+      hit = make_hit(vuln("id" => "CVE-1"), ev(:distro, ecosystem: "Debian", name: "requests"))
+
+      expect(matcher.to_brew_record(requests, hit, now:).dig(:database_specific, :confidence)).to eq "low"
     end
 
     it "deduplicates exported evidence after removing internal provenance" do
@@ -2085,6 +2111,13 @@ RSpec.describe Homebrew::Vulns::Match do
           .to eq :history_unavailable
       end
 
+      it "does not infer an introduction for a proposed fixed boundary that is not a version" do
+        stub_history(["2.31.0", "2.30.0"])
+
+        expect(matcher.first_introduced_version(requests, hit_fixed_at("2.32.0"), first_fixed: ""))
+          .to eq :history_unavailable
+      end
+
       it "includes affected and non-affected builds sharing a pkg_version" do
         stub_history(["2.31.0", "2.30.0", "2.30.0"])
         allow(matcher).to receive(:aggregate_state_at).and_return(:affected, :affected, :affected, :not_applicable)
@@ -2772,6 +2805,13 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(matcher.first_reintroduced_version(requests, hit_fixed_at("2.32.0"))).to eq :history_unavailable
     end
 
+    it "does not invent a boundary when a historical version cannot be parsed" do
+      old = stub_history(["2.30.0"]).fetch(0)
+      allow(old).to receive(:pkg_version).and_return(PkgVersion.new(Version.new("2.30.0\n"), 0))
+
+      expect(matcher.first_reintroduced_version(requests, hit_fixed_at("2.32.0"))).to eq :history_unavailable
+    end
+
     it "does not invent a reintroduction when every historical revision is affected" do
       stub_history(["2.31.0", "2.30.0"])
       expect(matcher.first_reintroduced_version(requests, hit_fixed_at("2.32.0"))).to eq :not_reintroduced
@@ -2780,6 +2820,18 @@ RSpec.describe Homebrew::Vulns::Match do
     it "does not walk reintroduction history when the current version is fixed", :aggregate_failures do
       expect(FormulaVersions).not_to receive(:new)
       expect(matcher.first_reintroduced_version(requests, hit_fixed_at("2.28.1"))).to be_nil
+    end
+  end
+
+  describe Homebrew::Vulns::Match::Interval do
+    it "is invalid when a boundary cannot be parsed as a package version" do
+      expect(described_class.new(introduced: "1.0", fixed: "2.0\n").valid?).to be false
+    end
+  end
+
+  describe Homebrew::Vulns::Match::ReconciledHistory do
+    it "leaves a history without results unresolved" do
+      expect(described_class.combine([])).to have_attributes(state: :unresolved, reasons: [:unsupported_result])
     end
   end
 

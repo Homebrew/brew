@@ -33,6 +33,42 @@ RSpec.describe Homebrew::DevCmd::WhichUpdate do
         ]).run
       end.to raise_error(UsageError, %r{`--repository` must be in the form `owner/repo`\.})
     end
+
+    it "requires a repository when passed --pull-request" do
+      ENV.delete("GITHUB_REPOSITORY")
+
+      expect { described_class.new(["--pull-request=123", database.to_s]).run }
+        .to raise_error(UsageError, /`--repository` or `\$GITHUB_REPOSITORY` is required with `--pull-request`\./)
+    end
+  end
+
+  context "with a summary file" do
+    sig { params(removed_formulae: String).returns(String) }
+    def summary_after_removing(removed_formulae)
+      ENV.delete("GITHUB_OUTPUT")
+      database = write_test_file(path/"executables.txt", "bar:oldbar\nfoo:foo\n")
+      removed_formulae_file = write_test_file(path/"removed-formulae.txt", removed_formulae)
+      summary_file = path/"summary.md"
+      described_class.new(["--removed-formulae-file=#{removed_formulae_file}", "--summary-file=#{summary_file}",
+                           database.to_s]).run
+      summary_file.read
+    end
+
+    it "summarises an updated database" do
+      expect(summary_after_removing("bar\n")).to eq <<~EOS
+        ## Database Update Summary
+
+        Updated command-not-found database.
+      EOS
+    end
+
+    it "summarises an unchanged database" do
+      expect(summary_after_removing("")).to eq <<~EOS
+        ## Database Update Summary
+
+        No changes
+      EOS
+    end
   end
 
   context "with a pull request that removes and renames formulae" do

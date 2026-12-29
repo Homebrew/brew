@@ -144,5 +144,61 @@ RSpec.describe Homebrew::DevCmd::BumpPythonResourcesPr do
         expect(formula_path.read).to eq(original_contents)
       end
     end
+
+    sig { params(formula: Formula).returns(T::Hash[String, T.anything]) }
+    def run_result(formula)
+      command = described_class.new(["--packages=vulnerable", "--no-fork", "--output=#{output_path}", "test"])
+      allow(command.args.named).to receive(:to_formulae).and_return([formula])
+      command.run
+      JSON.parse(output_path.read)
+    end
+
+    it "prints the result without `--output`" do
+      command = described_class.new(["--packages=other", "test"])
+      allow(command.args.named).to receive(:to_formulae).and_return([resource_formula(old_url)])
+
+      expect { command.run }.to output(/"reason":"No matching vulnerable PyPI resources"/).to_stdout
+    end
+
+    it "skips a deprecated formula" do
+      deprecated_formula = resource_formula(old_url)
+      allow(deprecated_formula).to receive(:deprecated?).and_return(true)
+
+      expect(run_result(deprecated_formula))
+        .to include("reason" => "Skipped because formula is deprecated or disabled")
+    end
+
+    it "increments an existing revision" do
+      formula_path.write(original_contents.sub("\n\n", "\n  revision 1\n\n"))
+      revised_formula = resource_formula(old_url)
+      allow(revised_formula).to receive(:revision).and_return(1)
+      stub_resource_update
+      allow(Homebrew::Bump).to receive(:create_pr).and_return("https://github.com/Homebrew/homebrew-core/pull/123")
+      run_result(revised_formula)
+
+      expect(formula_path.read).to include("  revision 2\n")
+    end
+
+    it "reports when updating the resources exits" do
+      allow(PyPI).to receive(:update_python_resources!).and_raise(SystemExit.new(1))
+
+      expect(run_result(resource_formula(old_url)))
+        .to include("reason" => "`update_python_resources!` failed with status 1")
+    end
+
+    it "does not open a pull request for a tap without a remote repository" do
+      stub_resource_update
+      allow(CoreTap.instance).to receive(:remote_repository).and_return(nil)
+
+      expect(run_result(resource_formula(old_url)))
+        .to include("reason" => "Formula is not in a Git tap with a remote repository")
+    end
+
+    it "does not open a duplicate pull request" do
+      stub_resource_update
+      allow(GitHub).to receive(:check_for_duplicate_pull_requests).and_raise(SystemExit)
+
+      expect(run_result(resource_formula(old_url))).to include("reason" => "Existing pull request for this formula")
+    end
   end
 end

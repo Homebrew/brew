@@ -45,6 +45,38 @@ RSpec.describe Homebrew::Upgrade do
         expect(described_class.upgrade_formula(formula_installer)).to be(false)
       end.to output(/Error: testball: gzip decompression failed/).to_stderr
     end
+
+    it "dumps a build failure instead of aborting the rest of the batch", :aggregate_failures do
+      formula_installer = instance_double(FormulaInstaller, formula: Testball.new)
+      error = BuildError.new(Testball.new, "make", [], {})
+      allow(Homebrew::Install).to receive(:install_formula).and_raise(error)
+      expect(error).to receive(:dump).with(verbose: true)
+
+      expect(described_class.upgrade_formula(formula_installer, verbose: true)).to be(false)
+      expect(Homebrew.failed?).to be(true)
+    end
+  end
+
+  describe "::outdated_kegs" do
+    it "finds the linked keg of a formula" do
+      (dependant.prefix/"bin").mkpath
+      FileUtils.touch dependant.prefix/"bin/dependant"
+      keg = Keg.new(dependant.prefix)
+      keg.link
+
+      expect(described_class.outdated_kegs(dependant)).to eq([keg])
+    end
+  end
+
+  describe "::print_upgrade_message" do
+    it "shows the version an installed formula is upgraded from" do
+      installed_prefix = dependant.rack/"1.0"
+      installed_prefix.mkpath
+      Keg.new(installed_prefix).optlink
+
+      expect { described_class.print_upgrade_message(dependant, Options.create(["--with-foo"])) }
+        .to output("==> Upgrading dependant\n  1.0 -> 2.0 --with-foo\n").to_stdout
+    end
   end
 
   describe "::upgrade_formulae" do
@@ -199,6 +231,99 @@ RSpec.describe Homebrew::Upgrade do
         expect(installers.map { |installer| installer.formula.name }).to eq(%w[c h a b d e f g i j])
       end
     end
+
+    context "with formulae that depend on each other" do
+      sig { returns(T::Array[Formula]) }
+      let(:cyclic_formulae) do
+        { "cyclic-a" => "cyclic-b", "cyclic-b" => "cyclic-a" }.map do |name, dependency|
+          cyclic_formula = formula(name) do
+            T.bind(self, T.class_of(Formula))
+            url "https://brew.sh/#{name}-1.0"
+            depends_on dependency
+          end
+          stub_formula_loader(cyclic_formula)
+          cyclic_formula
+        end
+      end
+
+      it "refuses to order them in developer mode" do
+        ENV["HOMEBREW_DEVELOPER"] = "1"
+
+        expect { described_class.formula_installers(cyclic_formulae, flags: []) }
+          .to raise_error(CyclicDependencyError, /cyclic-a and cyclic-b/)
+      end
+
+      it "ignores the cycle otherwise" do
+        ENV.delete("HOMEBREW_DEVELOPER")
+        installers = described_class.formula_installers(cyclic_formulae, flags: [])
+
+        expect(installers.map { |installer| installer.formula.name }).to contain_exactly("cyclic-a", "cyclic-b")
+      end
+    end
+
+    context "when a formula cannot be upgraded" do
+      it "reports why it cannot be installed and leaves it out", :aggregate_failures do
+        allow_any_instance_of(FormulaInstaller).to receive(:fetch_bottle_tab)
+          .and_raise(CannotInstallFormulaError, "dependant has been disabled")
+
+        expect do
+          expect(described_class.formula_installers([dependant], flags: [])).to be_empty
+        end.to output("Error: dependant has been disabled\n").to_stderr
+      end
+
+      it "reports its unsatisfied requirements and leaves it out", :aggregate_failures do
+        allow_any_instance_of(FormulaInstaller).to receive(:fetch_bottle_tab)
+          .and_raise(UnsatisfiedRequirements.new([]))
+
+        expect do
+          expect(described_class.formula_installers([dependant], flags: [])).to be_empty
+        end.to output("Error: dependant: Unsatisfied requirements failed this build.\n").to_stderr
+      end
+    end
+  end
+
+  describe "::dependants" do
+    sig { returns(Formula) }
+    let(:upgraded) { formula("upgraded", url: "https://brew.sh/upgraded-2.0") }
+
+    it "does not look for dependants when the check is disabled", :aggregate_failures do
+      ENV["HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK"] = "1"
+      ENV.delete("HOMEBREW_NO_ENV_HINTS")
+      expect(upgraded).not_to receive(:runtime_installed_formula_dependents)
+
+      expect do
+        expect(described_class.dependants([upgraded], flags: []).upgradeable).to be_empty
+      end.to output(/`\$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set: not checking for outdated/).to_stderr
+    end
+
+    context "with outdated dependants" do
+      sig { returns(T::Hash[String, Formula]) }
+      let(:outdated_dependants) do
+        %w[alpha zeta unbottled pinned-b pinned-a].to_h do |name|
+          outdated_dependant = formula(name, url: "https://brew.sh/#{name}-2.0")
+          allow(outdated_dependant).to receive_messages(outdated?: true, bottled?: name != "unbottled",
+                                                        pinned?:   name.start_with?("pinned"))
+          [name, outdated_dependant]
+        end
+      end
+
+      before do
+        allow(upgraded).to receive(:runtime_installed_formula_dependents).and_return(outdated_dependants.values)
+        alpha_keg = instance_double(Keg, runtime_dependencies: [{ "full_name" => "zeta" }])
+        allow(outdated_dependants.fetch("alpha")).to receive(:any_installed_keg).and_return(alpha_keg)
+      end
+
+      it "orders dependants after the dependants they were built against", :aggregate_failures do
+        dependants = described_class.dependants([upgraded], flags: [])
+
+        expect(dependants.upgradeable.map(&:name)).to eq(%w[zeta alpha])
+        expect(dependants.pinned.map(&:name)).to eq(%w[pinned-a pinned-b])
+      end
+
+      it "skips dependants without a bottle" do
+        expect(described_class.dependants([upgraded], flags: []).skipped.map(&:name)).to eq(%w[unbottled])
+      end
+    end
   end
 
   describe "::dependent_formula_installers" do
@@ -230,6 +355,149 @@ RSpec.describe Homebrew::Upgrade do
 
       expect(described_class.upgrade_dependents(dependants, [primary_formula], flags: []))
         .to contain_exactly(installed_dependent)
+    end
+
+    context "with pinned and unbottled dependants" do
+      sig { returns(Homebrew::Upgrade::Dependents) }
+      let(:dependants) do
+        Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [installed_dependent], skipped: [dependant])
+      end
+
+      it "explains why they are not upgraded" do
+        warnings = <<~EOS
+          Warning: Not upgrading 1 pinned dependent:
+          Warning: The following dependents of upgraded formulae are outdated but will not
+          be upgraded because they are not bottled:
+            dependant
+        EOS
+
+        expect { described_class.upgrade_dependents(dependants, [], flags: []) }
+          .to output(warnings).to_stderr.and output("installed-dependent 2.0\n").to_stdout
+      end
+    end
+  end
+
+  describe "::upgrade_dependents after upgrading a formula outside homebrew/core" do
+    sig { returns(Formula) }
+    let(:broken) { installed_dependant("broken-dependant") }
+
+    sig { returns(T::Boolean) }
+    def broken_linkage? = true
+
+    sig { params(name: String).returns(Formula) }
+    def installed_dependant(name)
+      installed = formula(name, url: "https://brew.sh/#{name}-2.0")
+      installed.prefix.mkpath
+      Keg.new(installed.prefix).optlink
+      installed
+    end
+
+    sig { params(dependants: Formula).void }
+    def stub_dependants_of_upgraded_formula(*dependants)
+      upgraded = formula("upgraded", tap: Tap.fetch("homebrew", "upgrade-linkage"),
+                                     url: "https://brew.sh/upgraded-2.0")
+      allow(upgraded).to receive(:runtime_installed_formula_dependents).and_return(dependants)
+      allow(FormulaInstaller).to receive(:installed).and_return(Set[upgraded])
+    end
+
+    before do
+      ENV["HOMEBREW_NO_ENV_HINTS"] = "1"
+      stub_dependants_of_upgraded_formula(broken)
+      allow(LinkageChecker).to receive(:new)
+        .and_return(instance_double(LinkageChecker, broken_library_linkage?: broken_linkage?))
+      # Never download or install anything for the dependants that would be reinstalled.
+      allow(Homebrew::Install).to receive(:fetch_formulae) { |installers| installers }
+      allow(Homebrew::Reinstall).to receive(:reinstall_formula)
+    end
+
+    sig { params(dry_run: T::Boolean).returns(T::Array[Formula]) }
+    def upgrade_dependents(dry_run: false)
+      dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [dependant], pinned: [], skipped: [])
+      described_class.upgrade_dependents(dependants, [], flags: [], dry_run:, prefetched_formula_installers: [])
+    end
+
+    it "reinstalls dependants with broken linkage from source", :aggregate_failures do
+      expect(Homebrew::Reinstall).to receive(:reinstall_formula)
+        .with(have_attributes(formula: broken, formula_installer: have_attributes(build_from_source?: true)))
+
+      expect { upgrade_dependents }.to output(<<~EOS).to_stdout
+        ==> Checking for dependents of upgraded formulae...
+        ==> Reinstalling 1 dependent with broken linkage from source:
+        broken-dependant
+      EOS
+    end
+
+    it "does not reinstall dependants whose downloads failed" do
+      allow(Homebrew::Install).to receive(:fetch_formulae).and_return([])
+      expect(Homebrew::Reinstall).not_to receive(:reinstall_formula)
+
+      upgrade_dependents
+    end
+
+    it "carries on when a dependant was already reinstalled as a dependency", :aggregate_failures do
+      allow(Homebrew::Reinstall).to receive(:reinstall_formula)
+        .and_raise(FormulaInstallationAlreadyAttemptedError.new(broken))
+
+      expect { upgrade_dependents }.not_to output.to_stderr
+      expect(Homebrew.failed?).to be(false)
+    end
+
+    it "dumps a build failure and marks the upgrade as failed", :aggregate_failures do
+      error = BuildError.new(broken, "make", [], {})
+      allow(Homebrew::Reinstall).to receive(:reinstall_formula).and_raise(error)
+      expect(error).to receive(:dump).with(verbose: false)
+
+      upgrade_dependents
+
+      expect(Homebrew.failed?).to be(true)
+    end
+
+    it "reports any other failure to reinstall a dependant", :aggregate_failures do
+      allow(Homebrew::Reinstall).to receive(:reinstall_formula).and_raise("disk full")
+
+      expect { upgrade_dependents }.to output("Error: disk full\n").to_stderr
+      expect(Homebrew.failed?).to be(true)
+    end
+
+    it "orders several broken dependants by name" do
+      stub_dependants_of_upgraded_formula(broken, installed_dependant("another-broken-dependant"))
+
+      expect { upgrade_dependents }.to output(/^another-broken-dependant, broken-dependant$/).to_stdout
+    end
+
+    it "leaves broken dependants that are outdated and pinned alone", :aggregate_failures do
+      pinned = [broken, installed_dependant("another-broken-dependant")]
+      stub_dependants_of_upgraded_formula(*pinned)
+      pinned.each { |pinned_dependant| allow(pinned_dependant).to receive_messages(outdated?: true, pinned?: true) }
+      expect(Homebrew::Reinstall).not_to receive(:reinstall_formula)
+      error = "Error: Not reinstalling 2 broken and outdated, but pinned dependents:\n" \
+              "another-broken-dependant 2.0, broken-dependant 2.0\n"
+
+      expect { upgrade_dependents }
+        .to output(error).to_stderr.and output(/^==> No broken dependents to reinstall\.$/).to_stdout
+    end
+
+    it "does not check the linkage of dependants that are not installed" do
+      FileUtils.rm_r broken.rack
+      expect(LinkageChecker).not_to receive(:new)
+
+      upgrade_dependents
+    end
+
+    context "without broken linkage" do
+      sig { returns(T::Boolean) }
+      def broken_linkage? = false
+
+      it "says that no dependants are broken" do
+        expect { upgrade_dependents }.to output(/^==> No broken dependents found\.$/).to_stdout
+      end
+
+      it "explains that a dry run cannot tell what the upgrade will break" do
+        expect { upgrade_dependents(dry_run: true) }
+          .to output(/^==> No currently broken dependents found\.$/).to_stdout
+          .and output("Warning: If they are broken by the upgrade they will also be upgraded or reinstalled.\n")
+          .to_stderr
+      end
     end
   end
 

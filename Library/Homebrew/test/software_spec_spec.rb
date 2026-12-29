@@ -154,6 +154,15 @@ RSpec.describe SoftwareSpec do
         spec.deprecated_option({})
       end.to raise_error(ArgumentError)
     end
+
+    it "replaces a deprecated flag the spec was built with by the current one", :aggregate_failures do
+      built_spec = described_class.new(flags: ["--with-foo"])
+      built_spec.option("with-bar")
+      built_spec.deprecated_option("with-foo" => "with-bar")
+
+      expect(built_spec.deprecated_flags).to eq([DeprecatedOption.new("with-foo", "with-bar")])
+      expect(built_spec.build.used_options.as_flags).to eq(["--with-bar"])
+    end
   end
 
   describe "#depends_on" do
@@ -175,6 +184,31 @@ RSpec.describe SoftwareSpec do
     it "allows specifying recommended dependencies" do
       spec.depends_on "bar" => :recommended
       expect(spec).to have_defined_option("without-bar")
+    end
+  end
+
+  context "with dependencies that have dependencies and requirements of their own" do
+    before do
+      foo = formula("foo") do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        depends_on "bar"
+        depends_on "baz"
+        depends_on arch: :arm64
+      end
+      [foo, formula("bar", url: "bar-1.0"), formula("baz", url: "baz-1.0")].each { stub_formula_loader(it) }
+      unavailable = TapFormulaUnavailableError.new(Tap.fetch("user", "missing"), "qux")
+      allow(Formulary).to receive(:loader_for).with("user/missing/qux", any_args).and_raise(unavailable)
+      ["foo", "baz", "user/missing/qux", { macos: :sonoma }].each { spec.depends_on(it) }
+    end
+
+    specify "#recursive_dependencies adds them once and skips those from unavailable taps" do
+      expect(spec.recursive_dependencies.map(&:name)).to eq(%w[foo baz bar])
+    end
+
+    specify "#recursive_requirements adds their requirements to its own" do
+      expect(spec.recursive_requirements.to_a)
+        .to contain_exactly(MacOSRequirement.new([:sonoma]), have_attributes(class: ArchRequirement, arch: :arm64))
     end
   end
 

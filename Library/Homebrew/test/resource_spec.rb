@@ -122,6 +122,108 @@ RSpec.describe Resource do
     end
   end
 
+  describe "#downloader" do
+    def download_urls
+      downloader = resource.downloader
+      raise "Expected a curl download strategy" unless downloader.is_a?(CurlDownloadStrategy)
+
+      [downloader.url, *downloader.mirrors]
+    end
+
+    before do
+      %w[
+        HOMEBREW_ARTIFACT_DOMAIN
+        HOMEBREW_ARTIFACT_DOMAIN_NO_FALLBACK
+        HOMEBREW_BOTTLE_DOMAIN
+        HOMEBREW_PIP_INDEX_URL
+      ].each { |variable| ENV.delete(variable) }
+    end
+
+    context "with a glibc-bootstrap release" do
+      let(:url) { "https://github.com/Homebrew/glibc-bootstrap/releases/download/1.0.0/bootstrap-binutils.tar.gz" }
+
+      before { resource.url(url) }
+
+      it "tries the artifact domain before GitHub" do
+        ENV["HOMEBREW_ARTIFACT_DOMAIN"] = "https://artifacts.example.com"
+
+        expect(download_urls).to eq([url.sub("https://github.com", "https://artifacts.example.com"), url])
+      end
+
+      it "only uses the artifact domain when falling back is disabled" do
+        ENV["HOMEBREW_ARTIFACT_DOMAIN"] = "https://artifacts.example.com"
+        ENV["HOMEBREW_ARTIFACT_DOMAIN_NO_FALLBACK"] = "1"
+
+        expect(download_urls).to eq([url.sub("https://github.com", "https://artifacts.example.com")])
+      end
+
+      it "tries a custom bottle domain before GitHub" do
+        ENV["HOMEBREW_BOTTLE_DOMAIN"] = "https://bottles.example.com"
+
+        expect(download_urls)
+          .to eq(["https://bottles.example.com/glibc-bootstrap/1.0.0/bootstrap-binutils.tar.gz", url])
+      end
+    end
+
+    it "tries the configured pip index before PyPI" do
+      url = "https://files.pythonhosted.org/packages/ab/cd/foo-1.0.tar.gz"
+      ENV["HOMEBREW_PIP_INDEX_URL"] = "https://pypi.example.com/simple/"
+      resource.url(url)
+
+      expect(download_urls).to eq(["https://pypi.example.com/packages/ab/cd/foo-1.0.tar.gz", url])
+    end
+  end
+
+  describe "#files" do
+    it "pairs the resource with the files to install from it" do
+      expect(resource.files("bin/foo", "share")).to have_attributes(resource:, files: ["bin/foo", "share"])
+    end
+  end
+
+  describe "#prepare_patches" do
+    let(:f) do
+      formula do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0.tar.gz"
+        resource "bar" do
+          url "bar-1.0.tar.gz"
+          patch :DATA
+        end
+      end
+    end
+
+    it "points embedded patches at the file of the formula that owns the resource" do
+      embedded_patch = f.resource("bar").patches.fetch(0)
+      raise "Expected an embedded patch" unless embedded_patch.is_a?(DATAPatch)
+
+      f.resource("bar").prepare_patches
+
+      expect(embedded_patch.path).to eq(f.path)
+    end
+  end
+
+  describe Resource::Local do
+    it "is named after the local file and uses it without downloading", :aggregate_failures do
+      path = "#{mktmpdir}/testball--0.1.all.bottle.tar.gz"
+      local_resource = described_class.new(path)
+
+      expect(local_resource.name).to eq("testball--0.1.all.bottle.tar.gz")
+      expect(local_resource.cached_download).to eq(Pathname(path))
+    end
+  end
+
+  describe Resource::Patch do
+    it "is queued for download under the last component of its URL" do
+      patch_resource = described_class.new { url "https://brew.sh/patches/fix.diff" }
+
+      expect(patch_resource.download_queue_name).to eq("fix.diff")
+    end
+
+    it "is queued for download under its name when it has no URL" do
+      expect(described_class.new.download_queue_name).to eq("patch")
+    end
+  end
+
   describe "#checksum" do
     it "returns nil if unset" do
       expect(resource.checksum).to be_nil
@@ -480,8 +582,9 @@ RSpec.describe Resource do
         expect(manifest.attestation_bundle).to eq('{"mediaType":"bundle"}')
       end
 
-      it "has no attestation bundle in a manifest published without one" do
-        expect(manifest.attestation_bundle).to be_nil
+      it "has no attestation bundle, sizes or executables in a manifest published without them" do
+        expect(manifest)
+          .to have_attributes(attestation_bundle: nil, bottle_size: nil, installed_size: nil, path_exec_files: nil)
       end
 
       it "rejects another bottle's own manifest" do
@@ -512,6 +615,55 @@ RSpec.describe Resource do
         allow(cached_download).to receive(:read).and_return(cached_download.read.sub('"{}"', '"[]"'))
 
         expect { manifest.tab }.to raise_error(ChecksumMismatchError)
+      end
+
+      def write_annotations(annotations)
+        cached_download.write(JSON.generate("manifests" => [{ "annotations" => {
+          "org.opencontainers.image.ref.name" => "1.0.all",
+          "sh.brew.bottle.digest"             => TEST_SHA256,
+        }.merge(annotations) }]))
+      end
+
+      it "reads the bottle's sizes and executables from the manifest" do
+        write_annotations(
+          "sh.brew.bottle.size"           => "1024",
+          "sh.brew.bottle.installed_size" => "4096",
+          "sh.brew.path_exec_files"       => "bin/foo,sbin/bar",
+        )
+
+        expect(manifest)
+          .to have_attributes(bottle_size: 1024, installed_size: 4096, path_exec_files: ["bin/foo", "sbin/bar"])
+      end
+
+      it "rejects a tab that is not valid JSON" do
+        write_annotations("sh.brew.tab" => "{")
+
+        expect { manifest.tab }.to raise_error(Resource::BottleManifest::Error, "Couldn't parse tab JSON.")
+      end
+
+      it "rejects a manifest that is not valid JSON" do
+        cached_download.write("{")
+
+        expect { manifest.tab }
+          .to raise_error(Resource::BottleManifest::Error, /corrupted or modified \(it is not valid JSON\)/)
+      end
+
+      it "returns an SBOM supplement that is not split by platform" do
+        write_annotations("sh.brew.sbom.supplement" => { "packages" => [{ "SPDXID" => "SPDXRef-all" }] }.to_json)
+
+        expect(manifest.sbom_supplement).to eq("packages" => [{ "SPDXID" => "SPDXRef-all" }])
+      end
+
+      it "has no SBOM supplement when none is published for this platform" do
+        write_annotations("sh.brew.sbom.supplement" => { "tags" => { "other" => { "packages" => [] } } }.to_json)
+
+        expect(manifest.sbom_supplement).to be_nil
+      end
+
+      it "ignores an SBOM supplement that is not valid JSON" do
+        write_annotations("sh.brew.sbom.supplement" => "{")
+
+        expect(manifest.sbom_supplement).to be_nil
       end
     end
   end
@@ -582,6 +734,14 @@ RSpec.describe Resource do
 
     it "rejects a resource without a checksum" do
       expect { f.resource("bar").verify_download_integrity(download) }.to raise_error(ChecksumMissingError)
+    end
+
+    it "rejects a resource of another resource without a checksum" do
+      nested = described_class.new
+      nested.url("https://brew.sh/baz-1.0.tar.gz")
+      nested.owner = f.resource("bar")
+
+      expect { nested.verify_download_integrity(download) }.to raise_error(ChecksumMissingError)
     end
 
     it "rejects a cached external patch without a checksum" do

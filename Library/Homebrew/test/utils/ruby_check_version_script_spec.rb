@@ -1,17 +1,23 @@
 # typed: true
 # frozen_string_literal: true
 
-require "system_command"
-
 RSpec.describe Utils do
-  describe "ruby_check_version_script" do
-    subject(:usable_ruby) do
+  describe "ruby_check_version_script", :integration_test do
+    subject do
+      # We intentionally don't use the shebang in this script as portable Ruby
+      # is usually not in PATH. This aligns with how we run the script in brew.
+      ruby_script(
+        HOMEBREW_LIBRARY_PATH/"utils/ruby_check_version_script.rb", required_ruby_version,
+        env: %w[HOMEBREW_DEVELOPER HOMEBREW_USE_RUBY_FROM_PATH].to_h { |key| [key, ENV.fetch(key, nil)] }
+      ).last.success?
+    end
+
+    # Not `ruby_script`: its coverage reporting needs Ruby's own JSON rather than the one in `ruby_lib`.
+    let(:usable_ruby) do
       homebrew_env = ENV.select { |key, _| key.start_with?("HOMEBREW_") }
       Bundler.with_unbundled_env do
         ENV.delete_if { |key,| key.start_with?("HOMEBREW_") }
         ENV.update(homebrew_env)
-        # We intentionally don't use the shebang in this script as portable Ruby
-        # is usually not in PATH. This aligns with how we run the script in brew.
         SystemCommand.quiet_system RUBY_PATH, "--enable-frozen-string-literal", "--disable=gems,did_you_mean,rubyopt",
                                    "-I", ruby_lib, "#{HOMEBREW_LIBRARY_PATH}/utils/ruby_check_version_script.rb",
                                    required_ruby_version
@@ -66,6 +72,12 @@ RSpec.describe Utils do
       let(:required_ruby_version) { "fish" }
 
       it { is_expected.to be false }
+    end
+
+    it "fails without a required Ruby version" do
+      _, stderr, status = ruby_script(HOMEBREW_LIBRARY_PATH/"utils/ruby_check_version_script.rb")
+
+      expect([status.success?, stderr]).to match([false, /No Ruby version passed! \(RuntimeError\)/])
     end
   end
 end

@@ -894,4 +894,59 @@ RSpec.describe Cask::CaskLoader, :cask do
       end
     end
   end
+
+  describe "::tap_cask_token_type when a cask is migrated to another token in the same tap", :no_api do
+    let(:tap) { Tap.fetch("homebrew", "foo") }
+
+    before do
+      tap.cask_dir.mkpath
+      FileUtils.touch tap.cask_dir/"new-cask.rb"
+      (tap.path/"tap_migrations.json").write({ "old-cask" => "new-cask" }.to_json)
+    end
+
+    it "resolves the new token and warns about the rename", :aggregate_failures do
+      resolved = []
+
+      expect { resolved << described_class.tap_cask_token_type("#{tap}/old-cask", warn: true) }
+        .to output(%r{Cask #{tap}/old-cask was renamed to #{tap}/new-cask\.}).to_stderr
+      expect(resolved).to eq([["new-cask", tap, :migration]])
+    end
+  end
+
+  describe "deprecated loader entry points" do
+    before do
+      ENV["HOMEBREW_DEVELOPER"] = nil
+      Homebrew.raise_deprecation_exceptions = false
+    end
+
+    test_each_hash({
+      Cask::CaskLoader::FromPathLoader     => "Cask::CaskLoader.from_path",
+      Cask::CaskLoader::NullLoader         => "Cask::CaskLoader::NullLoader.new",
+      Cask::CaskLoader::FromURILoader      => "Cask::CaskLoader.from_path",
+      Cask::CaskLoader::FromInstanceLoader => "the existing cask instance",
+    }) do |loader_class, replacement|
+      context "with #{loader_class}.try_new" do
+        it "warns to use its replacement and returns no loader" do
+          loaders = []
+
+          aggregate_failures do
+            expect { loaders << loader_class.try_new("local-caffeine") }.to output(
+              /Calling #{loader_class}\.try_new is deprecated\. Use #{Regexp.escape(replacement)} instead\./,
+            ).to_stderr
+            expect(loaders).to eq([nil])
+          end
+        end
+      end
+    end
+
+    it "FromURILoader.new refuses to load a cask from a URL" do
+      expect { Cask::CaskLoader::FromURILoader.new("https://brew.sh/local-caffeine.rb") }
+        .to raise_error(Cask::CaskUnavailableError, /Loading casks from URLs is unsupported\./)
+    end
+
+    it "FromInstanceLoader.new refuses to wrap an existing cask" do
+      expect { Cask::CaskLoader::FromInstanceLoader.new(Cask::Cask.new("local-caffeine")) }
+        .to raise_error(Cask::CaskUnavailableError, /Use the existing cask instance directly\./)
+    end
+  end
 end

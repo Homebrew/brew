@@ -68,5 +68,18 @@ RSpec.describe Homebrew::DevCmd::BumpCompatibilityVersion do
         expect(formula_path.read).to include "  compatibility_version 3\n"
       end
     end
+
+    it "previews the replacement of an existing compatibility version with `--dry-run`" do
+      formula = formula("foo", path: mktmpdir/"foo.rb") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/foo-1.0"
+        compatibility_version 2
+      end
+      dry_run = described_class.new(["--dry-run", "foo"])
+      allow(dry_run.args.named).to receive(:to_formulae).and_return([formula])
+
+      expect { dry_run.run }
+        .to output(/replace "compatibility_version 2" with "compatibility_version 3"/).to_stdout
+    end
   end
 end

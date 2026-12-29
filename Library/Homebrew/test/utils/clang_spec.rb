@@ -34,4 +34,13 @@ RSpec.describe Utils::Clang, :needs_macos do
     expect((config_dir/"arm64-apple-macosx14.cfg").read)
       .to eq("-isysroot #{MacOS::CLT::PKG_PATH}/SDKs/MacOSX14.sdk\n")
   end
+
+  it "uses the unversioned SDK when the running macOS is newer than the target" do
+    allow(MacOS).to receive(:version).and_return(MacOSVersion.new("15"))
+    described_class.write_system_config_files(config_dir:, macos_version: MacOSVersion.new("14"),
+                                              kernel_version: Version.new("23"), arch: :arm64)
+
+    expect((config_dir/"arm64-apple-macosx14.cfg").read)
+      .to eq("-isysroot #{MacOS::CLT::PKG_PATH}/SDKs/MacOSX.sdk\n")
+  end
 end

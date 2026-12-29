@@ -86,6 +86,64 @@ RSpec.describe Pathname do
     end
   end
 
+  describe "#dynamically_linked_libraries" do
+    let(:system_dir) { mktmpdir }
+    let(:configured_dir) { mktmpdir }
+
+    # Installs a library that satisfies the fixtures' dependency on the C library.
+    def install_libc(directory)
+      directory.mkpath
+      FileUtils.cp elf_dir/"libhello.so.0", directory/"libc.so.6"
+      (directory/"libc.so.6").to_s
+    end
+
+    # A copy of a fixture that also asks the dynamic linker to ignore the default library directories.
+    def library_with_nodeflib
+      dt_flags_1 = 0x6ffffffb
+      df_1_pie = 0x08000000
+      df_1_nodeflib = 0x800
+      library = mktmpdir/"libhello.so.0"
+      FileUtils.cp elf_dir/"libhello.so.0", library
+      contents = File.binread(library)
+      contents[[dt_flags_1, df_1_pie].pack("Q<Q<")] = [dt_flags_1, df_1_pie | df_1_nodeflib].pack("Q<Q<")
+      File.binwrite(library, contents)
+      ELFPathname.wrap(library)
+    end
+
+    before do
+      allow(OS::Linux::Ld).to receive_messages(library_paths: [configured_dir.to_s], system_dirs: [system_dir.to_s])
+    end
+
+    it "finds a library in the dynamic linker's system directories when it is nowhere else" do
+      system_libc = install_libc(system_dir)
+
+      expect(ELFPathname.wrap(elf_dir/"hello").dynamically_linked_libraries).to eq([system_libc])
+    end
+
+    it "prefers the directories configured for the dynamic linker to its system directories" do
+      install_libc(system_dir)
+      configured_libc = install_libc(configured_dir)
+
+      expect(ELFPathname.wrap(elf_dir/"hello").dynamically_linked_libraries).to eq([configured_libc])
+    end
+
+    context "when the binary asks the dynamic linker to ignore the default library directories" do
+      it "skips configured directories inside the system directories" do
+        install_libc(system_dir/"nested")
+        configured_libc = install_libc(configured_dir)
+        allow(OS::Linux::Ld).to receive(:library_paths).and_return([(system_dir/"nested").to_s, configured_dir.to_s])
+
+        expect(library_with_nodeflib.dynamically_linked_libraries).to eq([configured_libc])
+      end
+
+      it "does not search the system directories" do
+        install_libc(system_dir)
+
+        expect(library_with_nodeflib.dynamically_linked_libraries).to eq(["libc.so.6"])
+      end
+    end
+  end
+
   describe "#patch!" do
     let(:placeholder_prefix) { "@@HOMEBREW_PREFIX@@" }
     let(:prefixes) do

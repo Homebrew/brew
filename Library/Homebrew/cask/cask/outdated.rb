@@ -134,7 +134,11 @@ module Cask
 
       Version.new(first) <=> Version.new(second)
     rescue
+      # Only reached with a version that is not a String, which the signature rejects whenever runtime type
+      # checks are on, as they are in tests.
+      # simplecov:disable
       nil
+      # simplecov:enable
     end
 
     sig { params(installed_version: String).returns(T::Boolean) }

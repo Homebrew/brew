@@ -17,7 +17,9 @@ module Homebrew
         when Cask::Cask
           version.to_s.split(",").map { |s| Version.new(s) }
         else
+          # simplecov:disable
           T.absurd(package_or_resource)
+          # simplecov:enable
         end
         new(versions)
       end

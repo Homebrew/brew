@@ -26,6 +26,22 @@ RSpec.describe Homebrew::DevCmd::Prof do
       prefix_env.each { |name, prefix| stub_const(name, prefix) }
       allow(Utils::GemSetup).to receive(:install_bundler_gems!)
       allow(Utils::GemSetup).to receive(:setup_gem_environment!)
+      allow(SystemCommand).to receive(:safe_system)
+    end
+
+    it "refuses to profile an external Bash command" do
+      script = mktmpdir/"brew-external.sh"
+      script.write "#!/bin/bash\n"
+      script.chmod 0755
+      ENV["PATH"] = "#{script.dirname}:#{ENV.fetch("PATH")}"
+
+      expect { described_class.new(["external.sh"]).run }
+        .to raise_error(UsageError, /`external\.sh` is a Bash command!\nTry `brew benchmark --exec` for bench/)
+    end
+
+    it "refuses to profile an unknown command" do
+      expect { described_class.new(["nonexistent-command"]).run }
+        .to raise_error(UsageError, /`nonexistent-command` is an unknown command!/)
     end
 
     it "refuses to profile an aliased Bash command that also has a Ruby file" do

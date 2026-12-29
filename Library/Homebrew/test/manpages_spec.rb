@@ -150,6 +150,145 @@ RSpec.describe Homebrew::Manpages do
     expect(manpage).not_to include(*hidden_commands)
   end
 
+  describe "::regenerate_man_pages" do
+    let(:doc_path) { mktmpdir }
+    let(:man_path) { mktmpdir }
+
+    before do
+      stub_const("Homebrew::Manpages::TARGET_DOC_PATH", doc_path)
+      stub_const("Homebrew::Manpages::TARGET_MAN_PATH", man_path)
+      allow(described_class).to receive(:build_man_page).and_return(<<~MARKDOWN)
+        brew(1) -- The Missing Package Manager
+        ======================================
+
+        ## SYNOPSIS
+
+        `brew` <command> [undefined][link]
+      MARKDOWN
+    end
+
+    it "prints the parser's warnings" do
+      expect { described_class.regenerate_man_pages(quiet: true) }
+        .to output(/No link definition for link ID 'link' found on line 6/).to_stderr
+    end
+
+    it "writes the man page as Markdown to the documentation and as roff to the man pages", :aggregate_failures do
+      expect { described_class.regenerate_man_pages(quiet: true) }.to output.to_stderr
+      expect((doc_path/"Manpage.md").read)
+        .to start_with("---\n---\n# brew(1) -- The Missing Package Manager\n\n## SYNOPSIS\n\n`brew` *`command`* ")
+      expect((man_path/"brew.1").read).to include(".SH \"SYNOPSIS\"\n\\fBbrew\\fP \\fIcommand\\fP ")
+    end
+  end
+
+  describe "::global_cask_options_manpage" do
+    it "documents each option without its value separator" do
+      expect(described_class.global_cask_options_manpage)
+        .to include("\n`--appdir`\n\n: Target location for Applications ")
+    end
+  end
+
+  describe "::global_options_manpage" do
+    it "documents each option with its short and long names" do
+      expect(described_class.global_options_manpage)
+        .to include("\n`-d`, `--debug`\n\n: Display any debugging information.\n")
+    end
+  end
+
+  it "documents visible environment variables with their defaults" do
+    stub_const("Homebrew::EnvConfig::ENVS", {
+      HOMEBREW_VISIBLE:    { description: "A visible setting.", default: 3 },
+      HOMEBREW_NO_DEFAULT: { description: "A setting without a default.", boolean: true },
+      HOMEBREW_HIDDEN:     { description: "A hidden setting.", hidden: true },
+    })
+
+    expect(described_class.env_vars_manpage).to eq(<<~EOS)
+      `HOMEBREW_VISIBLE`
+
+      : A visible setting.
+
+
+          *Default:* `3`.
+
+      `HOMEBREW_NO_DEFAULT`
+
+      : A setting without a default.
+    EOS
+  end
+
+  context "with a command documented by comments" do
+    def command_with(comments)
+      path = mktmpdir/"brew-legacy.sh"
+      path.write("#{comments}echo legacy\n")
+      path
+    end
+
+    let(:documented_command) do
+      command_with(<<~SH)
+        #:  * `legacy` [<options>] <formula>
+        #:
+        #:  Do the legacy thing.
+        #:
+        #:    -f, --force                      Do it forcibly.
+        #:        --dry-run                    Only print what would be done.
+        #:    -d, --debug                      Display any debugging information.
+      SH
+    end
+
+    it "formats the usage banner, description and options, omitting global options" do
+      expect(described_class.cmd_comment_manpage_lines(documented_command)).to eq([
+        "### `legacy` \\[<options>\\] <formula>\n",
+        "Do the legacy thing.\n",
+        "`-f`, `--force`\n\n: Do it forcibly.\n",
+        "`--dry-run`\n\n: Only print what would be done.\n\n",
+      ])
+    end
+
+    it "returns nothing for commands that are undocumented, hidden or only have a usage banner",
+       :aggregate_failures do
+      expect(described_class.cmd_comment_manpage_lines(command_with(""))).to be_nil
+      expect(described_class.cmd_comment_manpage_lines(command_with("#: @hide_from_man_page\n#:  * `legacy`\n")))
+        .to be_nil
+      expect(described_class.cmd_comment_manpage_lines(command_with("#:  * `legacy`\n"))).to be_nil
+    end
+
+    it "includes the command in the generated man pages" do
+      expect(described_class.generate_cmd_manpages([documented_command]))
+        .to start_with("### `legacy` \\[<options>\\] <formula>\n\nDo the legacy thing.\n\n`-f`, `--force`\n\n")
+    end
+  end
+
+  it "documents a command from its parser, converting subcommand descriptions to definition lists" do
+    path = Pathname("test.rb")
+    parser = Homebrew::CLI::Parser.new(Cmd) do
+      usage_banner <<~EOS
+        `test` [<options>] <formula>
+
+        Test a formula.
+
+        `test` [`list`]:
+        List the tests.
+      EOS
+      switch "-f", "--force", description: "Force it."
+      named_args :formula
+    end
+    allow(Homebrew::CLI::Parser).to receive(:from_cmd_path).with(path).and_return(parser)
+
+    expect(described_class.generate_cmd_manpages([path])).to eq(<<~'EOS')
+      ### `test` \[<options>\] <formula>
+
+      Test a formula.
+
+      `test` \[`list`\]
+
+      : List the tests.
+
+      `-f`, `--force`
+
+      : Force it.
+
+    EOS
+  end
+
   it "has integration test coverage for every documented command" do
     expect(missing_commands).to be_empty
   end

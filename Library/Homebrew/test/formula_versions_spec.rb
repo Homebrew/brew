@@ -505,6 +505,70 @@ RSpec.describe FormulaVersions do
     end
   end
 
+  it "cannot answer historical `MacOS.version` for a target that is not a macOS release", :aggregate_failures do
+    current = formula("legacy-target", url: "https://brew.sh/legacy-target-2.0.tar.gz")
+    versions = described_class.new(current, simulated_target: true)
+
+    result = Homebrew::SimulateSystem.with(os: :macos) do
+      versions.formula_at_revision("abc123", source: <<~RUBY) { |old| old.version.to_s }
+        class LegacyTarget < Formula
+          url "https://brew.sh/legacy-target-1.0.tar.gz"
+          depends_on "foo" if MacOS.version >= :lion
+        end
+      RUBY
+    end
+
+    expect(result).to be_nil
+    expect(versions.load_error).to be_a(FormulaSpecificationError)
+      .and have_attributes(message: "historical MacOS.version requires a concrete macOS target")
+  end
+
+  context "when historical source asks what `MacOS` responds to" do
+    let(:current) { formula("legacy-respond", url: "https://brew.sh/legacy-respond-2.0.tar.gz") }
+
+    let(:source) do
+      <<~RUBY
+        class LegacyRespond < Formula
+          url "https://brew.sh/legacy-respond-1.0.tar.gz"
+          resource %w[full_version sdk_for_formula].select { |name| MacOS.respond_to?(name) }.join("+") do
+            url "https://brew.sh/helper-1.0.tar.gz"
+          end
+        end
+      RUBY
+    end
+
+    def answered(simulated_target:)
+      described_class.new(current, simulated_target:)
+                     .formula_at_revision("abc123", source:) { |old| old.resources.map(&:name) }
+    end
+
+    before { stub_const("MacOS", host_macos) }
+
+    it "answers from the host without a simulated target" do
+      expect(answered(simulated_target: false)).to eq ["full_version+sdk_for_formula"]
+    end
+
+    it "answers only what Linux answered for a simulated Linux target" do
+      result = Homebrew::SimulateSystem.with(os: :linux) { answered(simulated_target: true) }
+
+      expect(result).to eq ["full_version"]
+    end
+  end
+
+  it "lets a formula's commands print while it is loaded when verbose" do
+    allow(Context).to receive(:current).and_return(Context::ContextStruct.new(verbose: true))
+    versions = described_class.new(formula("legacy-noisy", url: "https://brew.sh/legacy-noisy-2.0.tar.gz"))
+
+    expect do
+      versions.formula_at_revision("abc123", source: <<~RUBY) { |old| old.version.to_s }
+        class LegacyNoisy < Formula
+          url "https://brew.sh/legacy-noisy-1.0.tar.gz"
+          system "/bin/echo", "loaded"
+        end
+      RUBY
+    end.to output("loaded\n").to_stdout_from_any_process
+  end
+
   it "loads ScriptFileFormula metadata without restoring the removed install helper globally" do
     current = formula("legacy-script", url: "https://brew.sh/legacy-script-2.0.tar.gz")
     versions = described_class.new(current)

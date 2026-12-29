@@ -3,6 +3,7 @@
 
 require "cmd/shared_examples/args_parse"
 require "dev-cmd/generate-cask-ci-matrix"
+require "test_bot/packages_detect"
 
 RSpec.describe Homebrew::DevCmd::GenerateCaskCiMatrix do
   it_behaves_like "parseable arguments"
@@ -103,6 +104,37 @@ RSpec.describe Homebrew::DevCmd::GenerateCaskCiMatrix do
           .to be_a_success.and output(/"token": "local-caffeine"/).to_stdout
         expect(JSON.parse(runners).map { |job| job.fetch("cask").fetch("token") }.uniq).to eq(["local-caffeine"])
       end
+    end
+  end
+
+  context "when choosing the casks to test" do
+    before do
+      ENV["GITHUB_REPOSITORY"] = "Homebrew/homebrew-cask"
+      ENV.delete("GITHUB_OUTPUT")
+    end
+
+    it "requires `--testing-casks`, `--cask` or `--url`" do
+      expect { described_class.new([]).run }
+        .to raise_error(UsageError, /Specify `--testing-casks`, `--cask` or `--url`\./)
+    end
+
+    it "requires a named argument with `--cask`" do
+      expect { described_class.new(["--cask"]).run }
+        .to raise_error(UsageError, /Please provide a `--cask` or `--url` argument\./)
+    end
+
+    it "tests the casks added and modified by the pull request given with `--url`" do
+      url = "https://api.github.com/repos/Homebrew/homebrew-cask/pulls/1"
+      tap = Tap.fetch("Homebrew/homebrew-cask")
+      allow(GitHub::API).to receive(:open_rest).with(url).and_return("labels" => [])
+      allow(Homebrew::TestBot::PackagesDetect).to receive(:changed_packages)
+        .with(tap, "origin...HEAD", check_cask_paths: true)
+        .and_return({ formula: [[], [], []], cask: [["added"], ["modified"], ["deleted"]] })
+      expect(Cask::CI::RunnerMatrix).to receive(:generate)
+        .with(tap, ["added", "modified"], added_casks: ["added"], labels: [], skip_install: false, new_cask: false)
+        .and_return([])
+
+      described_class.new(["--url", url]).run
     end
   end
 

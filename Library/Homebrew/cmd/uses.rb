@@ -295,9 +295,14 @@ module Homebrew
               when Dependency
                 dep.to_formula.full_name == ff.full_name if dep.name.include?("/")
               when Requirement
+                # Unreachable: `deps` only contains `Dependency` objects.
+                # simplecov:disable
                 nil
+                # simplecov:enable
               else
+                # simplecov:disable
                 T.absurd(dep)
+                # simplecov:enable
               end
               next match unless match.nil?
 

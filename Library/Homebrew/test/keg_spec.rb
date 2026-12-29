@@ -51,6 +51,87 @@ RSpec.describe Keg do
 
       expect(keg.deleted_formula?).to be false
     end
+
+    it "returns false when several taps provide the formula" do
+      %w[foo bar].each do |repository|
+        formula_dir = Tap.fetch("homebrew", repository).path/"Formula"
+        formula_dir.mkpath
+        (formula_dir/"foo.rb").write ""
+      end
+
+      expect(keg.deleted_formula?).to be false
+    end
+  end
+
+  describe "#inspect" do
+    it "shows the keg's path" do
+      expect(keg.inspect).to eq("#<Keg:#{HOMEBREW_CELLAR}/foo/1.0>")
+    end
+  end
+
+  describe "#==" do
+    it "is only true for a keg at the same path", :aggregate_failures do
+      expect(keg).to eq(described_class.new(HOMEBREW_CELLAR/"foo/1.0"))
+      expect(keg).not_to eq(HOMEBREW_CELLAR/"foo/1.0")
+    end
+  end
+
+  specify "#require_relocation!" do
+    expect { keg.require_relocation! }.to change(keg, :require_relocation?).from(false).to(true)
+  end
+
+  describe "#lock" do
+    before { (HOMEBREW_PREFIX/"opt/oldfoo").make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0") }
+
+    it "also locks the old names linked to the keg while the block runs" do
+      expect { keg.lock { FormulaLock.new("oldfoo").lock } }.to raise_error(OperationInProgressError, /oldfoo/)
+    end
+
+    it "unlocks the old names afterwards" do
+      keg.lock { nil }
+
+      expect { FormulaLock.new("oldfoo").with_lock { nil } }.not_to raise_error
+    end
+  end
+
+  describe "#apps" do
+    before do
+      (keg/"Foo.app").mkpath
+      (keg/"libexec/Bar.app").mkpath
+    end
+
+    it "lists the apps in the keg and its libexec" do
+      expect(keg.apps).to contain_exactly(keg/"Foo.app", keg/"libexec/Bar.app")
+    end
+
+    it "lists the apps through the opt link when the keg has one" do
+      keg.optlink
+
+      expect(keg.apps).to contain_exactly(keg.opt_record/"Foo.app", keg.opt_record/"libexec/Bar.app")
+    end
+  end
+
+  describe "#elisp_installed?" do
+    def site_lisp = keg/"share/emacs/site-lisp/foo"
+
+    before do
+      site_lisp.mkpath
+      touch site_lisp/"README"
+    end
+
+    it "is false when the formula's site-lisp directory has no Emacs Lisp files" do
+      expect(keg.elisp_installed?).to be(false)
+    end
+
+    it "is true when the formula's site-lisp directory has Emacs Lisp files" do
+      touch site_lisp/"foo.el"
+
+      expect(keg.elisp_installed?).to be(true)
+    end
+  end
+
+  specify "#ignore_interrupts_and_uninstall!" do
+    expect { keg.ignore_interrupts_and_uninstall! }.to change(keg, :exist?).from(true).to(false)
   end
 
   describe "#formula_preserve_rpath?" do
@@ -196,6 +277,100 @@ RSpec.describe Keg do
       expect { keg.link }.to raise_error(Keg::LinkError)
     end
 
+    it "explains how to remove a conflicting file" do
+      touch dst
+
+      expect { keg.link }.to raise_error(Keg::ConflictError, <<~EOS)
+        Could not symlink bin/helloworld
+        Target #{dst}
+        already exists. To remove it, run:
+          rm '#{dst}'
+
+        To list all files that would be deleted, run:
+          brew link --overwrite foo --dry-run
+
+        To force the link and overwrite all conflicting files, run:
+          brew link --overwrite foo
+      EOS
+    end
+
+    it "explains how to unlink the keg that owns a conflicting symlink" do
+      setup_test_keg("bar", "1.0").link
+
+      expect { keg.link }.to raise_error(Keg::ConflictError, <<~EOS)
+        Could not symlink bin/goodbye_cruel_world
+        Target #{dst.dirname}/goodbye_cruel_world
+        is a symlink belonging to bar. You can unlink it:
+          brew unlink bar
+
+        To list all files that would be deleted, run:
+          brew link --overwrite foo --dry-run
+
+        To force the link and overwrite all conflicting files, run:
+          brew link --overwrite foo
+      EOS
+    end
+
+    it "fails when the target directory is not writable" do
+      (HOMEBREW_PREFIX/"bin").chmod 0555
+
+      expect { keg.link }.to raise_error(Keg::DirectoryNotWritableError, <<~EOS)
+        Could not symlink bin/goodbye_cruel_world
+        #{HOMEBREW_PREFIX}/bin is not writable.
+      EOS
+    ensure
+      (HOMEBREW_PREFIX/"bin").chmod 0755
+    end
+
+    it "fails when a conflicting directory cannot be overwritten" do
+      (dst/"conflict").mkpath
+
+      expect { keg.link(overwrite: true) }.to raise_error(
+        an_instance_of(Keg::LinkError).and(having_attributes(src: Pathname("bin/helloworld"), dst:)),
+      )
+    end
+
+    it "skips links that already exist" do
+      dst.make_relative_symlink(keg/"bin/helloworld")
+
+      expect { keg.link(verbose: true) }
+        .to output(/^Skipping; link already exists: #{Regexp.escape(dst.to_s)}$/).to_stdout
+    end
+
+    it "does not resolve conflicts with a directory symlink pointing outside the Cellar" do
+      (keg/"lib/shared").mkpath
+      link = HOMEBREW_PREFIX/"lib/shared"
+      link.make_symlink(mktmpdir)
+
+      expect { keg.link(verbose: true) }
+        .to raise_error(Keg::ConflictError)
+        .and output(/^Won't resolve conflicts for symlink #{Regexp.escape(link.to_s)} as it doesn't resolve into/)
+        .to_stdout
+    end
+
+    it "does not link special files" do
+      (keg/"lib").mkpath
+      File.mkfifo(keg/"lib/fifo")
+
+      keg.link
+
+      expect(HOMEBREW_PREFIX/"lib/fifo").not_to exist
+    end
+
+    it "does not link files that many formulae install", :aggregate_failures do
+      shared_files = %w[share/locale/locale.alias share/icons/hicolor/icon-theme.cache lib/charset.alias]
+      shared_files.each do |file|
+        mkpath (keg/file).dirname
+        touch keg/file
+      end
+      touch keg/"lib/libfoo.a"
+
+      keg.link
+
+      expect(shared_files.select { |file| (HOMEBREW_PREFIX/file).symlink? }).to be_empty
+      expect(HOMEBREW_PREFIX/"lib/libfoo.a").to be_a_symlink
+    end
+
     it "ignores broken symlinks at target" do
       src = keg/"bin"/"helloworld"
       dst.make_symlink(nonexistent)
@@ -235,6 +410,21 @@ RSpec.describe Keg do
       (keg/"share"/"cps").mkpath
       keg.link
       expect(link.lstat).to be_a_directory
+    end
+
+    specify "include/postgresql@17 directory is created" do
+      link = HOMEBREW_PREFIX/"include"/"postgresql@17"
+      (keg/"include"/"postgresql@17").mkpath
+      keg.link
+      expect(link.lstat).to be_a_directory
+    end
+
+    specify "framework directories are created and their versions are linked", :aggregate_failures do
+      framework = HOMEBREW_PREFIX/"Frameworks"/"Foo.framework"
+      (keg/"Frameworks"/"Foo.framework"/"Versions"/"A").mkpath
+      keg.link
+      expect((framework/"Versions").lstat).to be_a_directory
+      expect(framework/"Versions"/"A").to be_a_symlink
     end
 
     specify "share/pwsh directory is created" do
@@ -630,6 +820,21 @@ RSpec.describe Keg do
       expect { keg.uninstall(dry_run: true) }.not_to change(keg, :exist?).from(true)
     end
 
+    context "when the keg cannot be deleted" do
+      before { (keg/"bin").chmod 0555 }
+      after { (keg/"bin").chmod 0755 }
+
+      it "exits with instructions for removing it manually" do
+        expect { keg.uninstall }
+          .to raise_error(SystemExit)
+          .and output("Error: Could not remove foo keg! Do so manually:\n  sudo rm -rf #{keg}\n").to_stderr
+      end
+
+      it "raises the error when asked to raise failures" do
+        expect { keg.uninstall(raise_failures: true) }.to raise_error(Errno::EACCES)
+      end
+    end
+
     context "with a versioned opt alias pointing at a newer keg" do
       let!(:new_keg) { setup_test_keg("foo", "2.0") }
 
@@ -727,6 +932,25 @@ RSpec.describe Keg do
       expect(keg_record).to eq(Utils::Path.resolved_path(oldname_opt_record))
       keg.uninstall
       expect(oldname_opt_record).not_to be_a_symlink
+    end
+
+    it "links the keg's aliases into opt" do
+      (keg/"INSTALL_RECEIPT.json").write({ aliases: ["fooalias"] }.to_json)
+
+      keg.optlink
+
+      expect(Utils::Path.resolved_path(HOMEBREW_PREFIX/"opt/fooalias")).to eq(HOMEBREW_CELLAR/"foo/1.0")
+    end
+
+    it "removes an alias of the keg from the linked keg records" do
+      (keg/"INSTALL_RECEIPT.json").write({ aliases: ["fooalias"] }.to_json)
+      keg.link
+      alias_linked_keg_record = HOMEBREW_LINKED_KEGS/"fooalias"
+      alias_linked_keg_record.make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0")
+
+      keg.optlink
+
+      expect(alias_linked_keg_record).not_to be_a_symlink
     end
 
     it "doesn't fail if already opt-linked" do
@@ -830,6 +1054,51 @@ RSpec.describe Keg do
       keg.delete_node_gyp_debris!
 
       expect(fixture).to exist
+    end
+  end
+
+  describe "#normalize_pod2man_outputs!" do
+    def manpage = keg/"share/man/man3/Foo.3pm"
+
+    before { manpage.dirname.mkpath }
+
+    it "removes the generator and perl versions and the perl suffix of the manual section" do
+      manpage.write <<~'EOS'
+        .\" Automatically generated by Pod::Man 4.14 (Pod::Simple 3.42)
+        .\"
+        .IX Title "FOO 3pm"
+        .TH FOO 3pm "2024-01-01" "perl v5.36.0" "User Contributed Perl Documentation"
+        .SH NAME
+      EOS
+
+      keg.normalize_pod2man_outputs!
+
+      expect(manpage.read).to eq <<~'EOS'
+        .\"
+        .IX Title "FOO 3"
+        .TH FOO 3 "2024-01-01" "" "User Contributed Perl Documentation"
+        .SH NAME
+      EOS
+    end
+
+    it "keeps title and index lines that do not have the pod2man layout" do
+      content = <<~EOS
+        .TH FOO 3pm "2024-01-01"
+        .IX Header "NAME 3pm"
+      EOS
+      manpage.write content
+
+      keg.normalize_pod2man_outputs!
+
+      expect(manpage.read).to eq(content)
+    end
+
+    it "normalises manpages that are not encoded as UTF-8" do
+      manpage.binwrite ".\\\" Automatically generated by Pod::Man 4.14\n.SH NOM\ncaf\xE9\n".b
+
+      keg.normalize_pod2man_outputs!
+
+      expect(manpage.binread).to eq(".SH NOM\ncaf\xE9\n".b)
     end
   end
 

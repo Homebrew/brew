@@ -80,6 +80,17 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
         expect { test_generate_zap.run }
           .to output(/Scanning for files matching "Test" and "com.example.test"/).to_stdout.and output.to_stderr
       end
+
+      it "prints a zap stanza for the files it finds" do
+        home = mktmpdir
+        write_test_file(home/"Library/Preferences/com.example.brewzapspec.plist", "")
+        allow(Dir).to receive(:home).and_return(home.to_s)
+
+        expect { described_class.new(["--name", "BrewZapSpec"]).run }.to output(<<~EOS).to_stdout
+          ==> Scanning for files matching "BrewZapSpec"...
+          zap trash: "~/Library/Preferences/com.example.brewzapspec.plist"
+        EOS
+      end
     end
   end
 
@@ -157,6 +168,19 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
       it "ignores the receipts" do
         expect(generate_zap.resolve_patterns_from_cask(cask)).to eq(["Test Pkg"])
       end
+    end
+
+    it "checks every package receipt of a cask with several `pkgutil` patterns", :aggregate_failures do
+      cask = Cask::Cask.new("test-pkg") do
+        uninstall pkgutil: [
+          "com.example.one",
+          "com.example.two",
+        ]
+      end
+      expect(Cask::Pkg).to receive(:all_matching).with("com.example.one", SystemCommand).and_return([])
+      expect(Cask::Pkg).to receive(:all_matching).with("com.example.two", SystemCommand).and_return([])
+
+      expect(generate_zap.resolve_patterns_from_cask(cask)).to eq(["Test Pkg"])
     end
 
     it "falls back to title-cased token when no app artifact exists" do
