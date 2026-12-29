@@ -108,7 +108,7 @@ RSpec.describe Utils::Disclaim do
   it "changes native responsibility or warns without changing the PID", :needs_macos do
     result = SystemCommand.run!(
       RbConfig.ruby,
-      args: ["-r", HOMEBREW_LIBRARY_PATH/"utils/disclaim", "-e",
+      args: ["-I", $LOAD_PATH.join(File::PATH_SEPARATOR), "-r", HOMEBREW_LIBRARY_PATH/"utils/disclaim", "-e",
              'ENV["HOMEBREW_DISCLAIM_PID"] = Process.pid.to_s; Utils::Disclaim.exec(ARGV)', "--",
              RbConfig.ruby, "-r", HOMEBREW_LIBRARY_PATH/"standalone", "-rfiddle", "-e", <<~RUBY],
                responsible = Fiddle::Function.new(

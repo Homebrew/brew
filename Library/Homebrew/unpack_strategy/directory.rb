@@ -1,6 +1,8 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "find"
+
 module UnpackStrategy
   # Strategy for unpacking directories.
   class Directory

@@ -163,7 +163,7 @@ class SystemCommand
                  timeout: nil)
     @expanded_args = T.let(nil, T.nilable(T::Array[String]))
 
-    require "extend/ENV"
+    require "extend/ENV/sensitive"
     @executable = executable
     @args = args
 

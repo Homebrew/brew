@@ -133,7 +133,7 @@ class SystemCommand
 
   sig { returns(T::Array[String]) }
   private_class_method def self.secrets
-    require "extend/ENV"
+    require "extend/ENV/sensitive"
     ENV.sensitive_environment.values
   end
 
