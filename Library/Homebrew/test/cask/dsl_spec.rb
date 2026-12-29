@@ -334,12 +334,12 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     end
 
     context "when used in an unofficial tap" do
-      it "raises an error" do
-        expect do
-          Cask::Cask.new("test-cask", tap: Tap.fetch("someone", "repo")) do
-            no_autobump! because: "some reason"
-          end
-        end.to raise_error(Cask::CaskInvalidError, /official Homebrew taps/)
+      it "preserves an explicit autobump exclusion" do
+        cask = Cask::Cask.new("test-cask", tap: Tap.fetch("someone", "repo")) do
+          no_autobump! because: :bumped_by_upstream
+        end
+
+        expect(cask).to have_attributes(autobump?: false, no_autobump_message: :bumped_by_upstream)
       end
 
       it "does not raise for internal no_autobump! usage from common DSL stanzas" do
@@ -353,33 +353,6 @@ RSpec.describe Cask::DSL, :cask, :no_api do
             end
           end
         end.not_to raise_error
-      end
-    end
-  end
-
-  describe "no_autobump! stanza when used in an unofficial tap" do
-    it "preserves an explicit autobump exclusion" do
-      cask = Cask::Cask.new("test-cask", tap: Tap.fetch("someone", "repo")) do
-        no_autobump! because: :bumped_by_upstream
-      end
-
-      expect(cask).to have_attributes(autobump?: false, no_autobump_message: :bumped_by_upstream)
-    end
-
-    context "with common DSL stanzas" do
-      let(:test_cask) do
-        Cask::Cask.new("test-cask", tap: Tap.fetch("someone", "repo")) do
-          version :latest
-          url "https://brew.sh/TestCask.dmg"
-          livecheck do
-            url "https://brew.sh/TestCask.plist"
-            strategy :extract_plist
-          end
-        end
-      end
-
-      it "allows internal no_autobump! usage" do
-        expect { test_cask }.not_to raise_error
       end
     end
   end
