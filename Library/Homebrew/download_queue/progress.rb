@@ -5,18 +5,7 @@ module Homebrew
   class DownloadQueue
     # Animated spinner for download progress display.
     class Spinner
-      FRAMES = [
-        "⠋",
-        "⠙",
-        "⠚",
-        "⠞",
-        "⠖",
-        "⠦",
-        "⠴",
-        "⠲",
-        "⠳",
-        "⠓",
-      ].freeze
+      FRAMES = %w[⠋ ⠙ ⠚ ⠞ ⠖ ⠦ ⠴ ⠲ ⠳ ⠓].freeze
 
       sig { void }
       def initialize
