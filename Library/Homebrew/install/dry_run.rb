@@ -105,9 +105,10 @@ module Homebrew
     # Print titled lists of version changes with columns aligned across the lists.
     sig { params(sections: T::Array[VersionChangeSection], aligned_with: T::Array[VersionChange]).void }
     def self.print_version_change_sections(sections, aligned_with:)
+      lines = Formatter.version_changes(sections.flat_map(&:last), aligned_with:)
       sections.each do |title, version_changes|
         ohai title
-        puts Formatter.version_changes(version_changes, aligned_with:)
+        puts lines.shift(version_changes.count)
       end
     end
 
