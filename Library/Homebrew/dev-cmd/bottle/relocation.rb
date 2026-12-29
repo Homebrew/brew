@@ -44,7 +44,8 @@ module Homebrew
 
         result = T.let(false, T::Boolean)
 
-        keg.each_unique_file_matching(string) do |file|
+        include_movabs = Hardware::CPU.intel? && string == HOMEBREW_PREFIX.to_s
+        keg.each_unique_file_matching(string, include_movabs:) do |file|
           next if Metafiles::EXTENSIONS.include?(file.extname) # Skip document files.
 
           linked_libraries = Keg.file_linked_libraries(file, string)

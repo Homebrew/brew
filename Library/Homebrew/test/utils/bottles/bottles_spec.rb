@@ -334,9 +334,10 @@ RSpec.describe Utils::Bottles do
         RUBY
       end
 
-      it "includes runtime_dependencies" do
+      it "uses declared runtime dependencies without scanning the unrelocated keg", :aggregate_failures do
         formula = Formula["testball2"]
-        formula.prefix.mkpath
+        formula.bin.mkpath
+        expect(LinkageChecker).not_to receive(:new)
 
         runtime_dependencies = described_class.load_tab(formula).runtime_dependencies
 

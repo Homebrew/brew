@@ -2,21 +2,26 @@
 
 ## Goal
 
-Every Homebrew/core bottle pours at every prefix up to 64 bytes long.
-Maximise the number that pour at any prefix and, for platform-independent
-software, produce a single reproducible `:all` bottle.
+Every Homebrew/core bottle pours at every permitted prefix up to 64 bytes
+long. Maximise the number that pour regardless of prefix length and, for
+platform-independent software, produce a single reproducible `:all` bottle.
 
 - This applies on x86_64 Linux, arm64 Linux and arm64 macOS. Intel macOS
   is out of scope.
+- Homebrew rejects `/` and `/usr` at startup on every platform. It may
+  also forbid prefixes known to fail on a particular platform. On macOS,
+  `brew install` rejects `/usr/local` when running natively as arm64
+  but allows it for x86_64 under Rosetta 2. Document and check each
+  restriction once per platform, separately from per-formula results.
 - It includes today's non-relocatable (cellar-pinned) bottles, i.e. those
   that are neither `cellar :any` nor `cellar :any_skip_relocation`.
   Exceptions must be named, justified in the formula and counted.
 - Remove build paths at bottle time wherever possible. Patching a pinned
   binary at pour time helps custom prefixes but cannot make different
   archives identical.
-- Keep production builds at today's prefixes while improving relocation.
-  Defer expanding padded CI builds until the remaining failures are
-  understood and only a longer build prefix can fix them.
+- Keep production builds at today's prefixes. Test and fix bottles locally
+  with agents before adding CI checks or changing build prefixes. Use CI
+  for regression prevention once the local results are reliable.
 
 This is a living document: edit or remove steps as they are implemented so
 it always describes the remaining work.
@@ -31,9 +36,12 @@ Any benchmark quoted in a commit message must be the full hyperfine
 output from `brew benchmark` (using its `--exec` mode for bespoke
 workloads), never hand-summarised numbers.
 
-Changes to homebrew/core (re-marks, formula fixes, sweeps) use one commit
-per formula with the subject `<formula>: <change>`, never one commit
-spanning many formulae.
+Group related work into branches and pull requests with 100 to 1,000
+added lines before splitting the stack. Keep one commit per brew branch.
+For homebrew/core, create a separate worktree and group related formula
+updates on a branch with one commit per formula. Use the subject
+`<formula>: <change>`. Squash follow-up changes into the original commits,
+including after pushing.
 
 Pull requests must always fill in the repository's pull request
 template (`.github/PULL_REQUEST_TEMPLATE.md`), never bypass it
@@ -87,9 +95,9 @@ bottle to its build cellar. The tab lists files needing text, linkage or
 binary relocation so pours can skip unnecessary work.
 
 - Text files are rewritten wholesale, so replacements can grow.
-- Mach-O load commands can grow because superenv always passes
-  `-headerpad_max_install_names` (`shims/super/cc`), and install-name edits
-  happen in-process via ruby-macho.
+- Mach-O load commands can grow when the linker reserves enough space.
+  Superenv passes `-headerpad_max_install_names` (`shims/super/cc`), but
+  some builds bypass it. Install-name edits happen in-process via ruby-macho.
 - ELF RPATHs and interpreters can grow because patchelf.rb rewrites them into
   a new segment.
 - Raw binary paths cannot grow. Shorter prefixes are padded with `/` to
@@ -100,9 +108,9 @@ binary relocation so pours can skip unnecessary work.
   characters other than whitespace and up to 16 KiB. This empirical bound
   accommodates PHP's configure line but skips `node`'s embedded
   `config.gypi` JSON, which exceeds 21 KiB and is read by length.
-- The patcher also finds complete prefixes split across `movabs` operands
-  in executable x86-64 ELF sections, even when older metadata omits the
-  file ([#24080](https://github.com/Homebrew/brew/pull/24080)).
+- Bottling and pouring both detect complete prefixes split across `movabs`
+  operands in executable x86-64 ELF sections. The patcher also checks
+  files omitted by older metadata ([#24080](https://github.com/Homebrew/brew/pull/24080)).
 - Bottling now detects paths in embedded `NAME=path` and `set NAME path`
   assignments. Pouring warns when the enclosing string exceeds 16 KiB
   ([#25166](https://github.com/Homebrew/brew/pull/25166)). Existing bottles
@@ -176,20 +184,85 @@ Bottling now cleans up node-gyp artefacts and reads raw load-command names.
 
 ## Plan
 
-### Next step: test existing bottles at different prefixes
+### Next step: test and fix all homebrew/core formulae locally
 
-On each target platform, test as many published bottles and their runtime
-dependencies as possible. Use a fresh install prefix each time. Start with
-a shorter path and a different path the same byte length as the build
-prefix, then test longer paths up to 64 bytes. Record source-build fallbacks
-as failures and distinguish length limits from other causes.
+Start with the full homebrew/core catalogue. Order it by
+[90-day formula install events](https://formulae.brew.sh/analytics/install/90d/),
+including dependency installs. Save the [ranking](https://formulae.brew.sh/api/analytics/install/90d.json),
+date range and core revision for retests. Include formulae without events
+and new additions. Account separately for disabled formulae, unsupported
+platforms, missing stable releases and missing bottles.
 
-Run `brew linkage --test` and `brew test`, exercise installed executables
-and report per-formula results with relocation enabled.
-Hide the build prefix and check `relocated_build_prefix` and `relocated_files`
-in the receipts of patched bottles. Include Perl module lookup through
-`ack`, font configuration through `fc-match` and `fish` vendor completions.
-All can fail after a successful install.
+The 29 December 2026 [snapshot](https://github.com/Homebrew/homebrew-core/tree/b2981573d191ccba0e01877448531f97c68335de)
+contains 8,814 formulae. Of 8,641 enabled stable formulae, 67 were absent
+from the 90-day ranking. Start with widely used dependencies. `openssl@4`
+blocks 2,096 published runtime closures on `arm64_golden_gate`, 3,265 on
+`x86_64_linux` and 3,263 on `arm64_linux`.
+
+1. Use a brew checkout outside the build prefix so that hiding the prefix
+   leaves the checkout accessible. On each target platform, manually create
+   a fresh prefix for each trial and symlink its `bin/brew` to the checkout's
+   `bin/brew`. Put the new `bin` first in `PATH`.
+   Give concurrent installs separate writable caches. Retry apparent
+   download failures serially before classifying them.
+2. Hide the build prefix on an isolated host. Start with a shorter path
+   and a different path of the same byte length, then try longer paths up
+   to 64 bytes. If the host cannot hide its default prefix, record those
+   results as provisional. Also build local bottles in a disposable prefix
+   and move it aside before pouring them elsewhere. Before installing,
+   check that `brew --prefix` and `brew --cellar` point into the trial
+   prefix. An existing `Cellar` in the checkout can be shared unintentionally.
+3. With relocation enabled, check the formula and its runtime dependencies.
+   Count a source fallback as a failure and distinguish length limits from
+   missing bottles and formula restrictions. Check `poured_from_bottle` in
+   every receipt and `relocated_build_prefix` and `relocated_files` for
+   patched bottles. Run `brew linkage --test`, `brew test` and the installed
+   executables. Check Perl module lookup with `ack`, font configuration with
+   `fc-match` and vendor completions with `fish`.
+4. Record results by formula, version, tag and prefix length. Match the
+   test to the bottled revision. A newer core checkout can cause
+   `brew test` to reject a successful pour before running the test.
+   Separate failures of test-only dependencies from runtime failures.
+   Have agents reproduce failures locally, fix them, rebottle where
+   necessary and rerun affected dependants. Check apparent successes for
+   accidental use of the original prefix. Repeat for every formula on
+   each applicable platform and record any remaining exceptions.
+5. When a change to brew makes an existing archive relocatable, verify
+   its digest and replay relocation for that exact tag. Update the
+   formula's cellar in the core worktree, preserving the archive and
+   manifest checksums. Keep a pin if in-place patching still requires
+   an equal or shorter prefix. Rebottle if the archive itself must change.
+
+#### Initial local results on arm64 macOS
+
+Checking all 8,641 enabled stable formulae with brew on Golden Gate in a
+64-byte prefix found 4,834 eligible to pour. Another 3,652 had a runtime
+closure that would require a source build and 155 had no matching bottle.
+These checks use brew's bottle selection, including fallbacks to older
+tags. They do not establish that a pour works.
+
+Of the first 973 applicable formulae by install events, 447 were blocked.
+The remaining 526 and the next 120 eligible formulae were tried in fresh
+prefixes at both lengths. The default build prefix was visible, so the
+586 passes at both lengths are provisional.
+
+| Prefix bytes | Poured | Passed initial checks | Test dependencies blocked | Other test failures | Install failures |
+|---:|---:|---:|---:|---:|---:|
+| 50 | 645 | 590 | 44 | 11 | 1 |
+| 64 | 641 | 587 | 44 | 10 | 5 |
+
+- Relink `unar` and `molten-vk` with sufficient Mach-O header space.
+  The latter also blocked `libkrun`, `krunkit` and `podman` at 64 bytes.
+- Exercise lookups after installation. With the build prefix hidden, local
+  rebuilds of `lua`, `luajit`, `libxml2` and `findutils` worked at both
+  lengths. Verify that `xmllint` resolves a document through the new XML
+  catalogue and `glocate` finds a newly indexed file without `-d`. Exit
+  status alone missed a failed catalogue lookup. Check `pcsc-lite` socket
+  paths with a running service.
+- Investigate `unibilium`'s terminfo path and `topgrade`'s choice of brew.
+  `makensis` stores UTF-32 paths. Setting `NSISDIR` to the new `share/nsis`
+  fixed its example. Recheck `bazelisk`, `miniupnpc`, `minio` and `tgenv` on an
+  isolated host before attributing their failures to relocation.
 
 ### Phase 1: maximise relocatable and `:all` bottles
 
@@ -199,14 +272,33 @@ All can fail after a successful install.
    Re-mark proven false positives `cellar :any` in homebrew/core without
    rebuilding or changing the SHA-256. Extend ignores only where bottle
    diagnostics show a class of references is unused at runtime.
-2. Recheck [Homebrew/homebrew-core#191352](https://github.com/Homebrew/homebrew-core/issues/191352)
+   [Homebrew/homebrew-core#335672](https://github.com/Homebrew/homebrew-core/pull/335672)
+   marked 103 bottles across 52 formulae as `:any` without rebuilding.
+   - Recheck the 99 Linux archives from 50 formulae on native hosts. At 50
+     and 64 bytes the loader paths relocated and the only old paths
+     were unused ELF data. Test the binaries and their dependencies on
+     both architectures before treating those results as final.
+   - The Tahoe and Sequoia bottles of `protobuf@29` and `protobuf@33`
+     retain an Abseil header name in diagnostics. Both generated C++
+     at 50 and 64 bytes on Golden Gate. Retest on the original OS versions.
+2. Check every formula with `cellar: :any_skip_relocation` on **any**
+   platform. Compare the remaining tags for placeholders, load commands,
+   absolute symlinks and live binary paths. Mark a tag `:any` if it still
+   needs ordinary relocation and `:any_skip_relocation` only if it needs
+   none. Verify every tag independently.
+   Among enabled stable formulae with separate bottles on the five tags,
+   4,462 have at least one skipped tag and 1,724 skip on every available
+   tag. None of the multi-tag candidates have identical archives across
+   all their tags. Investigate archive differences even after the cellar
+   markers agree.
+3. Recheck [Homebrew/homebrew-core#191352](https://github.com/Homebrew/homebrew-core/issues/191352)
    against the API, including ticked entries. Of 242 listed names, 151
    have `:all` bottles and 77 still have enabled formulae with separate
    bottles, including 31 ticked entries. The remaining 14 are disabled or
    no longer match a formula name. **All 77 are already marked relocatable
    on all five tags.** Their archives differ, so changing the cellar alone
    cannot produce `:all`.
-3. `diffoscope` is the best tool for debugging why relocatable bottles
+4. `diffoscope` is the best tool for debugging why relocatable bottles
    fail to merge into `:all`. Install it with `brew install diffoscope`.
    Fetch two tags with different checksums using `brew fetch --bottle-tag`
    and compare the archives with `diffoscope` to see which files differ.
@@ -226,7 +318,7 @@ All can fail after a successful install.
    - Check generated files separately. The `git-number` bottles differ in
      three man pages. Keep genuine platform differences such as
      `xorgproto`'s `Xpoll.h` definitions platform-specific.
-4. Rebuild candidates together across the target tags and test the shared
+5. Rebuild candidates together across the target tags and test the shared
    bottle on each platform. Let `brew bottle --merge` produce `:all` for a
    new version or rebuild with multiple tags, identical cellars and SHA-256
    digests and no `padded_prefix: true` marker. Follow up on existing
@@ -249,11 +341,18 @@ All can fail after a successful install.
    alongside `:all` gains and losses. Identify the remaining failures caused
    solely by binary paths that cannot grow.
 
-### Phase 3: reassess the need for longer CI build prefixes
+### Phase 3: prevent regressions and reassess CI build prefixes
 
-Only expand padded CI builds on platforms where length limits still block
-the 64-byte goal after Phases 1 and 2. On other platforms, skip the runner
-and catalogue migrations and proceed to Phase 5.
+Defer new CI coverage until the local sweep and fixes in Phases 1 and 2
+are repeatable across homebrew/core, including formulae without install
+events. Start with a small non-blocking check on existing runners. Replay
+known good and broken bottles to check for false positives and false
+negatives before making regressions blocking.
+Keep broad sweeps local. Any additional CI capacity should be short-lived.
+
+Only expand padded CI builds on platforms where the remaining failures
+need more room for binary paths. On other platforms, skip the runner and
+catalogue migrations and proceed to Phase 5.
 
 1. Extend the paired jobs to cover pinned dependency closures and
    path-length-sensitive builds. Build at 64 bytes, then pour the fresh
@@ -278,15 +377,15 @@ and catalogue migrations and proceed to Phase 5.
    the most installations. Until then, old pinned dependencies can force
    source builds on padded CI runners. Existing `:any` and
    `:any_skip_relocation` bottles already pour there.
-3. Repeat the install-prefix tests in homebrew/core CI (`workflow_dispatch`)
-   on every rebottled pin and its runtime dependencies. Publish per-formula
-   results for each target platform.
+3. Repeat the local install-prefix tests on rebottled pins and their
+   runtime dependencies. Use a short, targeted CI run to confirm the
+   migration on each platform, then retire any extra jobs.
 
 ### Phase 5: extend the default to 64 bytes
 
-Once every target closure can pour at prefixes up to 64 bytes, apart
-from named exceptions, document the single global limit in
-`docs/Bottles.md`, `docs/Installation.md` and homebrew/install messaging.
+Once all but the named exceptions can pour at permitted prefixes up to
+64 bytes, document the global limit and each platform's forbidden prefixes
+in `docs/Bottles.md`, `docs/Installation.md` and homebrew/install messaging.
 Retain `HOMEBREW_NO_RELOCATE_BUILD_PREFIX`.
 
 ## Completeness: making every pinned bottle relocatable
@@ -301,6 +400,14 @@ Track each remaining case to resolution or a named exception.
    path comparisons. Test Rust and Go binaries, `node`'s V8 snapshot
    ([#23808](https://github.com/Homebrew/brew/issues/23808)) and embedded
    scripts that exceed the patcher's size limit. Fix unsafe cases per formula.
+   Rebottle `lua` and `luajit` to pick up detection of module search
+   templates. Check `luajit -b`, `lpeg` and `luv` at the new prefix. The
+   published bottles can pass linkage checks and still miss their modules.
+   Rebottle `libxml2`, `findutils` and `pcsc-lite` for paths created after
+   installation. Keep `babl`, `gitg` and `glade` pinned on x86-64 Linux
+   until their split instruction operands no longer need patching.
+   Rebottle `fish` in a clean prefix and install a vendor completion only
+   after the pour. Verify that `complete -C` loads it at the new prefix.
 3. **glibc.** Homebrew skips patchelf because it breaks the dynamic linker.
    Test in-place prefix patching on hosts that need brewed glibc. Keep a
    named exception if the linker cannot be relocated reliably.
@@ -322,7 +429,8 @@ visible and countable.
 - 0 bottles on current tags that are neither relocatable nor patchable,
   minus the named exceptions list.
 - Outside those exceptions, `brew install` pours the entire runtime closure
-  at any prefix up to 64 bytes and the installed software passes its tests.
+  at any permitted prefix up to 64 bytes and the installed software passes
+  its tests.
 - Every active candidate in Homebrew/homebrew-core#191352 ships as `:all` or
   has a recorded reason for separate bottles. No unexplained losses of
   `:all` coverage during the padded migration.
@@ -330,8 +438,8 @@ visible and countable.
   pour (`brew benchmark` at implementation: 1.67x faster end-to-end on a
   5,000-file synthetic keg, relocation cost itself dropping from ~320ms to
   ~1ms), with gains accruing as bottles are rebottled with metadata.
-- CI fails when a formula regresses from relocatable-or-patchable without an
-  annotation.
+- Once verified locally, CI catches regressions from relocatable or
+  patchable without an annotation, within existing runner capacity.
 
 ## Open questions
 

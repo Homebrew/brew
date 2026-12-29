@@ -92,24 +92,27 @@ class Keg
     text_matches = []
     path_regex = Relocation.path_to_regex(string)
     assignment = prefix_assignment_regex(string)
+    runtime_path = %r{\A(?:file://)?#{Regexp.escape(string)}/(?:etc/(?:sgml|xml)/catalog|var/[^\s:;]+)\z}
     each_candidate_string(file, string) do |(offset, match)|
       next if ignores.any? { |i| match.match?(i) }
       next unless match.match? path_regex
 
-      # Some binaries contain strings with lists of files
-      # e.g. `/usr/local/lib/foo:/usr/local/share/foo:/usr/lib/foo`
-      # Each item in the list should be checked separately
-      # A high byte just before a path can be reported as part of the same run.
-      match.sub(assignment, "").split(":").map { it.b.sub(%r{\A[\x80-\xFF]+(?=/)}n, "") }.each do |sub_match|
-        # Not all items in the list may be matches
+      # Lua separates module search templates with semicolons, e.g. `./?.lua;/opt/homebrew/share/luajit-2.1/?.lua`.
+      match.sub(assignment, "").split(/[:;]/).each do |item|
+        # A high byte just before a path can be reported as part of the same run.
+        sub_match = item.b.sub(%r{\A[\x80-\xFF]+(?=/)}n, "")
         next unless sub_match.match? path_regex
         next if linked_libraries.include? sub_match # Don't bother reporting a string if it was found by otool
 
-        # Do not report matches to files that do not exist.
-        next unless File.exist? sub_match
+        # Lua's versioned search directories may only be created when the first module is installed.
+        sub_match.sub!(%r{/lua(?:/|jit-)\d+\.\d+/\?(?:\.lua|/init\.lua|\.so)\z}, "")
 
-        # Do not report matches to build dependencies.
-        if formula_and_runtime_deps_names.present?
+        if !File.exist?(sub_match)
+          # Vendor directories, catalogues, databases and sockets may only be created after the pour.
+          vendor_path = match.match?(assignment) && must_be_writable_directories.include?(Pathname.new(sub_match))
+          next if !vendor_path && !match.match?(runtime_path)
+        elsif formula_and_runtime_deps_names.present?
+          # Do not report matches to build dependencies.
           begin
             keg_name = Keg.for(Pathname.new(sub_match)).name
             next unless formula_and_runtime_deps_names.include? keg_name
