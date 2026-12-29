@@ -16,6 +16,11 @@ class Keg
   C_STRING_REGEX = /\A[\t\n\r\P{Cc}]*\z/
   private_constant :MAX_C_STRING_BYTESIZE, :C_STRING_REGEX
 
+  AR_MAGIC = "!<arch>\n"
+  # Each ar header contains a name, metadata, decimal size and trailer.
+  AR_HEADER = /\G(?<name>.{16}).{32}(?<size>.{10})`\n/n
+  private_constant :AR_MAGIC, :AR_HEADER
+
   ELF64_LITTLE_ENDIAN_MAGIC = "\x7fELF\x02\x01"
   MOVABS_REX_PREFIXES = [0x48, 0x49].freeze
   MOVABS_REGISTER_OPCODES = T.let(0xb8..0xbf, T::Range[Integer])
@@ -62,7 +67,9 @@ class Keg
       next if !keg.binary_file?(file) || Utils::Path.text_executable?(file)
 
       binary = File.binread file
-      patched_binary = binary.split(NULL_BYTE, -1).map! do |binary_string|
+      next if signed_phar?(binary)
+
+      patched_binary = replace_c_strings(binary, old_prefix) do |binary_string|
         next binary_string if binary_string.exclude?(old_prefix)
 
         if binary_string.bytesize > MAX_C_STRING_BYTESIZE
@@ -79,7 +86,7 @@ class Keg
         next binary_string if !text.valid_encoding? || !text.match?(C_STRING_REGEX)
 
         Keg.replace_prefix_preserving_length(binary_string, old_prefix, new_prefix)
-      end.join(NULL_BYTE)
+      end
 
       Keg.replace_x86_64_prefix!(patched_binary, old_prefix, new_prefix)
       next if patched_binary == binary
@@ -111,6 +118,61 @@ class Keg
   end
 
   private
+
+  sig {
+    params(binary: String, old_prefix: String, block: T.proc.params(literal: String).returns(String)).returns(String)
+  }
+  def replace_c_strings(binary, old_prefix, &block)
+    patched = binary.split(NULL_BYTE, -1).map!(&block).join(NULL_BYTE)
+    return patched if !patched.start_with?(AR_MAGIC) || patched.exclude?(old_prefix)
+
+    # The first literal in a Mach-O object can follow instructions without
+    # an intervening NUL. Use its section to recover the string boundary.
+    each_archive_member(patched) do |offset, object|
+      next if object.exclude?(old_prefix) || !MachO::Utils.magic64?(object.unpack1("N"))
+
+      macho = MachO::MachOFile.new_from_bin(object)
+      next unless macho.object?
+
+      macho.segments.flat_map(&:sections).each do |section|
+        next unless section.type?(:S_CSTRING_LITERALS)
+        next if section.offset + section.size > object.bytesize
+
+        terminator = object.index(NULL_BYTE, section.offset)
+        next if terminator.nil? || terminator >= section.offset + section.size
+
+        literal = object[section.offset...terminator]
+        next if literal.nil?
+
+        patched[offset + section.offset, literal.bytesize] = yield literal
+      end
+    rescue MachO::MachOError
+      next
+    end
+    patched
+  end
+
+  sig { params(binary: String, block: T.proc.params(offset: Integer, object: String).void).void }
+  def each_archive_member(binary, &block)
+    offset = AR_MAGIC.bytesize
+    while (header = AR_HEADER.match(binary, offset))
+      length = header[:size].to_s.strip
+      return unless length.match?(/\A\d+\z/)
+
+      size = length.to_i
+      start = header.end(0)
+      return if start + size > binary.bytesize
+
+      # ar aligns members to even offsets. BSD extended names occupy the
+      # first bytes of the member and count towards its recorded size.
+      offset = start + size + (size % 2)
+      name_size = header[:name].to_s[%r{\A#1/(\d+) *\z}, 1].to_i
+      next if name_size > size
+
+      object = binary.byteslice(start + name_size, size - name_size)
+      yield start + name_size, object if object
+    end
+  end
 
   sig { params(old_prefix: String, files: T.nilable(T::Array[Pathname])).returns(T::Array[T::Array[Pathname]]) }
   def relocation_inode_groups(old_prefix, files)

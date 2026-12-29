@@ -109,6 +109,20 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     end
   end
 
+  it "records relocatability in the archived receipt" do
+    test_formula = formula("testball", url: "https://brew.sh/testball-1.0.tar.gz")
+    test_formula.prefix.mkpath
+    bottle = described_class.new(["--no-rebuild", test_formula.name])
+    allow(SBOM).to receive(:create).and_return(instance_double(SBOM, write: nil))
+    allow(bottle).to receive(:archive_keg) do
+      expect(JSON.parse((test_formula.prefix/AbstractTab::FILENAME).read)).to include("bottle_relocatable" => true)
+    end
+
+    bottle.bottle_keg(test_formula, Keg.new(test_formula.prefix), CoreTap.instance,
+                      Pathname("testball.tar.gz"), Pathname("testball.tar"),
+                      padded: false, runtime_names: [test_formula.name])
+  end
+
   describe "building a bottle", :integration_test do
     let(:formula) { Formula["testball"] }
 

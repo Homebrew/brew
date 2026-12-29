@@ -110,6 +110,33 @@ RSpec.describe Keg do
     end
   end
 
+  specify "::text_matches_in_file finds optional terminfo directories before ncurses is installed" do
+    terminfo = HOMEBREW_PREFIX/"opt/ncurses/share/terminfo"
+    search_path = "#{terminfo}:/usr/share/terminfo"
+    file.binwrite("\0#{search_path}\0#{terminfo}.bak\0See #{terminfo}\0")
+
+    result = described_class.text_matches_in_file(file, HOMEBREW_PREFIX.to_s, [], [], ["foo"])
+    expect(result).to eq [[search_path, "1"]]
+  end
+
+  specify "::text_matches_in_file finds terminfo even when ncurses is not a runtime dependency" do
+    ncurses = HOMEBREW_CELLAR/"ncurses/1.0"
+    (ncurses/"share/terminfo").mkpath
+    (HOMEBREW_PREFIX/"opt").install_symlink ncurses => "ncurses"
+    search_path = "/usr/share/terminfo:#{HOMEBREW_PREFIX}/opt/ncurses/share/terminfo"
+    file.binwrite("\0#{search_path}\0")
+
+    result = described_class.text_matches_in_file(file, HOMEBREW_PREFIX.to_s, [], [], ["foo"])
+    expect(result).to eq [[search_path, "1"]]
+  end
+
+  specify "::text_matches_in_file finds library directories in CLISP's marked assignments" do
+    assignment = "%MAGIC%LISPLIBDIR=#{dir}"
+    file.binwrite("\0#{assignment}\0%OTHER%LISPLIBDIR=#{dir}\0See #{assignment}\0")
+
+    expect(described_class.text_matches_in_file(file, dir.to_s, [], [], ["foo"])).to eq [[assignment, "1"]]
+  end
+
   specify "::text_matches_in_file finds a path containing non-ASCII characters" do
     ENV["LC_ALL"] = "en_US.UTF-8"
     (dir/"José").mkpath
@@ -204,5 +231,37 @@ RSpec.describe Keg do
     allow(keg).to receive_messages(relocate_dynamic_linkage: linkage_files, replace_text_in_files: changed_files)
 
     expect(keg.replace_locations_with_placeholders).to eq([changed_files, linkage_files])
+  end
+
+  context "with a signed PHP archive" do
+    let(:stub) { "#!/usr/bin/env php\n<?php __HALT_COMPILER(); ?>\n" }
+    let(:trailer) { "\x04\0\0\0GBMB" }
+
+    it "preserves the signed bytes when bottling an executable without an extension" do
+      archive = dir/"composer"
+      contents = "#{stub}\0'#{HOMEBREW_PREFIX}/etc/openssl/cert.pem'\0#{trailer}"
+      archive.binwrite(contents)
+
+      keg.replace_locations_with_placeholders
+
+      expect(archive.binread).to eq contents
+    end
+
+    it "restores placeholders recorded in older bottles" do
+      file.binwrite("#{stub}\0@@HOMEBREW_PREFIX@@/etc/cert.pem\0#{trailer}")
+
+      keg.replace_placeholders_with_locations([file.basename], skip_linkage: true)
+
+      expect(file.binread).to eq "#{stub}\0#{HOMEBREW_PREFIX}/etc/cert.pem\0#{trailer}"
+    end
+
+    it "does not patch a signed archive without a shebang as a raw binary" do
+      contents = "<?php __HALT_COMPILER(); ?>\0#{dir}/lib\0#{trailer}"
+      file.binwrite(contents)
+
+      keg.relocate_build_prefix(keg, dir, dir.parent)
+
+      expect(file.binread).to eq contents
+    end
   end
 end

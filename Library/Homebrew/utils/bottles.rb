@@ -475,7 +475,12 @@ module Utils
       end
 
       _, tag, = extname_tag_rebuild(bottle_file.to_s)
-      [tap, entry.dig("bottle", "tags", tag, "tab")]
+      attributes = entry.dig("bottle", "tags", tag, "tab")
+      if attributes.is_a?(Hash)
+        cellar = entry.dig("bottle", "cellar")
+        attributes["bottle_relocatable"] = BottleSpecification::RELOCATABLE_CELLARS.any? { it.to_s == cellar }
+      end
+      [tap, attributes]
     end
     private_class_method :bottle_json_entry
 

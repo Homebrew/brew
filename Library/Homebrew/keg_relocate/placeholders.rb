@@ -87,7 +87,7 @@ class Keg
   def replace_locations_with_placeholders
     relocation = prepare_relocation_to_placeholders.freeze
     linkage_files = relocate_dynamic_linkage(relocation, with_placeholders: true)
-    [replace_text_in_files(relocation), linkage_files]
+    [replace_text_in_files(relocation, bottling: true), linkage_files]
   end
 
   sig { returns(Relocation) }
