@@ -16,6 +16,12 @@ module Utils
     rescue Homebrew::Attestation::UnsupportedTapError
       # A bottle of a tap whose bottles cannot have attestations installs unverified.
       nil
+    rescue Homebrew::Attestation::VerificationUnavailableError => e
+      raise CannotInstallFormulaError, <<~EOS
+        Homebrew cannot verify the build provenance attestation for #{bottle.name}.
+
+        #{e}
+      EOS
     rescue Homebrew::Attestation::MissingAttestationError, Homebrew::Attestation::InvalidAttestationError => e
       attestation = if e.is_a?(Homebrew::Attestation::MissingAttestationError)
         return unless Homebrew::Attestation.required?(Utils::Bottles.tag, bottle)

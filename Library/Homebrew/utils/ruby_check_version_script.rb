@@ -5,7 +5,12 @@
 HOMEBREW_REQUIRED_RUBY_VERSION = ARGV.first.freeze
 raise "No Ruby version passed!" if HOMEBREW_REQUIRED_RUBY_VERSION.to_s.empty?
 
+# Check Ruby's own JSON before RubyGems can activate a user-installed version.
+require "json"
 require "rubygems"
+require_relative "../attestation/verifier/requirements"
+
+abort unless Homebrew::Attestation::Verifier.supported_json?
 
 ruby_version = Gem::Version.new(RUBY_VERSION)
 homebrew_required_ruby_version = Gem::Version.new(HOMEBREW_REQUIRED_RUBY_VERSION)
