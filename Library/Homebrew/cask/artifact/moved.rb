@@ -100,37 +100,10 @@ module Cask
         elsif target_occupied && adopt
           ohai "Adopting existing #{self.class.english_name} at '#{target}'"
 
-          unless auto_updates
-            source_plist = Pathname("#{source}/Contents/Info.plist")
-            target_plist = Pathname("#{target}/Contents/Info.plist")
-            same = if source_plist.size? &&
-                      (source_bundle_version = Homebrew::BundleVersion.from_info_plist(source_plist)) &&
-                      target_plist.size? &&
-                      (target_bundle_version = Homebrew::BundleVersion.from_info_plist(target_plist))
-              [
-                ["short version", source_bundle_version.short_version, target_bundle_version.short_version],
-                ["version", source_bundle_version.version, target_bundle_version.version],
-              ].all? do |version_type, source_version, target_version|
-                next true if source_version == target_version
-
-                onoe "The bundle #{version_type} of #{source} is #{source_version} but " \
-                     "is #{target_version} for #{target}!"
-                false
-              end
-            else
-              command.run(
-                "/usr/bin/diff",
-                args:         ["--recursive", "--brief", source, target],
-                verbose:,
-                print_stdout: verbose,
-              ).success?
-            end
-
-            unless same
-              raise CaskError,
-                    "It seems the existing #{self.class.english_name} is different from " \
-                    "the one being installed."
-            end
+          if !auto_updates && !matching_source?(command, verbose:)
+            raise CaskError,
+                  "It seems the existing #{self.class.english_name} is different from " \
+                  "the one being installed."
           end
 
           # Remove the source as we don't need to move it to the target location
@@ -170,6 +143,34 @@ module Cask
         end
 
         post_move(command)
+      end
+
+      sig { params(command: T.class_of(SystemCommand), verbose: T::Boolean).returns(T::Boolean) }
+      def matching_source?(command, verbose:)
+        source_plist = Pathname("#{source}/Contents/Info.plist")
+        target_plist = Pathname("#{target}/Contents/Info.plist")
+        if source_plist.size? &&
+           (source_bundle_version = Homebrew::BundleVersion.from_info_plist(source_plist)) &&
+           target_plist.size? &&
+           (target_bundle_version = Homebrew::BundleVersion.from_info_plist(target_plist))
+          [
+            ["short version", source_bundle_version.short_version, target_bundle_version.short_version],
+            ["version", source_bundle_version.version, target_bundle_version.version],
+          ].all? do |version_type, source_version, target_version|
+            next true if source_version == target_version
+
+            onoe "The bundle #{version_type} of #{source} is #{source_version} but " \
+                 "is #{target_version} for #{target}!"
+            false
+          end
+        else
+          command.run(
+            "/usr/bin/diff",
+            args:         ["--recursive", "--brief", source, target],
+            verbose:,
+            print_stdout: verbose,
+          ).success?
+        end
       end
 
       # Performs any actions necessary after the source has been moved to the target location.

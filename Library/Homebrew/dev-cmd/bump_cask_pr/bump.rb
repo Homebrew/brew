@@ -23,28 +23,11 @@ module Homebrew
 
         cask, tap = cask_to_bump
 
-        new_version = BumpVersionParser.new(
-          general:     args.version,
-          intel:       args.version_intel,
-          arm:         args.version_arm,
-          linux_arm:   args.version_linux_arm,
-          linux_intel: args.version_linux_intel,
-        )
-
-        new_hash = new_checksum
-
-        new_base_url = new_download_url
-
-        if new_version.blank? && new_base_url.nil? && new_hash.nil?
-          raise UsageError, "No `--version`, `--url` or `--sha256` argument specified!"
-        end
-        raise UsageError, "`--write-pr-to` requires a new version." if args.write_pr_to && new_version.blank?
-
+        new_version, new_hash, new_base_url = bump_parameters
         check_throttle(cask, new_version:)
         check_pull_requests(cask, new_version:) unless args.write_only?
 
-        branch_name = "bump-#{cask.token}"
-        commit_message = nil
+        branch_name, commit_message = branch_and_commit_message(cask, new_version, update_url: !new_base_url.nil?)
 
         sourcefile_path = cask.sourcefile_path
         raise "unexpected nil cask.sourcefile_path" unless sourcefile_path
@@ -53,35 +36,12 @@ module Homebrew
         new_contents = old_contents
 
         if new_base_url
-          commit_message ||= "#{cask.token}: update URL"
-
           cask_ast = Utils::AST::CaskAST.new(new_contents)
           cask_ast.replace_first_stanza_value(:url, new_base_url.to_s)
           new_contents = cask_ast.process
         end
 
         if new_version.present?
-          # For simplicity, our naming defers to the arm version if multiple architectures are specified
-          branch_version = new_version.arm || new_version.intel ||
-                           new_version.linux_arm || new_version.linux_intel ||
-                           new_version.general
-          if branch_version.is_a?(Cask::DSL::Version)
-            commit_version = shortened_version(branch_version, cask:)
-            branch_name = "bump-#{cask.token}-#{branch_version.tr(",:", "-")}"
-            commit_message ||= "#{cask.token} #{commit_version}"
-
-            # Append an arch-only suffix to the branch name and parenthetical to
-            # the commit title if the cask is multi-arch but only one arch is
-            # being updated
-            if new_version.arm && !new_version.intel
-              branch_name += "-arm-only"
-              commit_message += " (arm only)"
-            elsif new_version.intel && !new_version.arm
-              branch_name += "-intel-only"
-              commit_message += " (intel only)"
-            end
-          end
-
           before_contents = new_contents
           new_contents = replace_version_and_checksum(cask, new_hash, new_version, new_contents)
           raise "Unable to update cask" if new_contents == before_contents
@@ -104,8 +64,8 @@ module Homebrew
 
         pr_message = Homebrew::Bump.pr_message("bump-cask-pr", user_message: args.message)
         if (directory = args.write_pr_to)
-          proposal = { base: tap.git_head, version: branch_version.to_s, title: commit_message, body: pr_message,
-                       casks: { cask.token => sourcefile_path.read } }
+          proposal = { base: tap.git_head, version: new_version.primary_version.to_s, title: commit_message,
+                       body: pr_message, casks: { cask.token => sourcefile_path.read } }
           sourcefile_path.atomic_write(old_contents)
           path = Pathname(directory)
           path.mkpath
@@ -180,6 +140,52 @@ module Homebrew
         raise UsageError, "`--sha256` must not be empty." if checksum.blank?
 
         ["no_check", ":no_check"].include?(checksum) ? :no_check : checksum
+      end
+
+      sig { params(cask: Cask::Cask, new_version: BumpVersionParser, update_url: T::Boolean).returns([String, T.nilable(String)]) }
+      def branch_and_commit_message(cask, new_version, update_url:)
+        branch_name = "bump-#{cask.token}"
+        commit_message = "#{cask.token}: update URL" if update_url
+        branch_version = new_version.primary_version
+        if branch_version.is_a?(Cask::DSL::Version)
+          commit_version = shortened_version(branch_version, cask:)
+          branch_name += "-#{branch_version.tr(",:", "-")}"
+          commit_message ||= "#{cask.token} #{commit_version}"
+
+          # Append an arch-only suffix to the branch name and parenthetical to
+          # the commit title if the cask is multi-arch but only one arch is
+          # being updated
+          if new_version.arm && !new_version.intel
+            branch_name += "-arm-only"
+            commit_message += " (arm only)"
+          elsif new_version.intel && !new_version.arm
+            branch_name += "-intel-only"
+            commit_message += " (intel only)"
+          end
+        end
+
+        [branch_name, commit_message]
+      end
+
+      sig { returns([BumpVersionParser, T.nilable(T.any(String, Symbol)), T.nilable(URI::Generic)]) }
+      def bump_parameters
+        new_version = BumpVersionParser.new(
+          general:     args.version,
+          intel:       args.version_intel,
+          arm:         args.version_arm,
+          linux_arm:   args.version_linux_arm,
+          linux_intel: args.version_linux_intel,
+        )
+
+        new_hash = new_checksum
+        new_base_url = new_download_url
+
+        if new_version.blank? && new_base_url.nil? && new_hash.nil?
+          raise UsageError, "No `--version`, `--url` or `--sha256` argument specified!"
+        end
+        raise UsageError, "`--write-pr-to` requires a new version." if args.write_pr_to && new_version.blank?
+
+        [new_version, new_hash, new_base_url]
       end
     end
   end

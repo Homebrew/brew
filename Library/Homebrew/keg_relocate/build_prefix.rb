@@ -51,31 +51,7 @@ class Keg
       raise ArgumentError, "Cannot relocate build prefix #{old_prefix} to longer prefix #{new_prefix}"
     end
 
-    # Older bottle metadata misses paths split across movabs operands.
-    prefix_patterns = MOVABS_INSTRUCTION_PREFIXES.map do |instruction_prefix|
-      prefix_bytes = old_prefix.b.byteslice(0, MOVABS_OPERAND_BYTESIZE)
-      "#{instruction_prefix}#{prefix_bytes}"
-    end
-    prefix_patterns << old_prefix.b if files.nil?
-
-    # Hardlinked names share one inode: patch it once through the first name
-    # and re-link the rest afterwards, as the patched file gets a new inode.
-    inode_groups = files_matching_by_inode(prefix_patterns.join("\n"))
-    if files
-      candidates = keg_files(files) | inode_groups.flatten
-      # Bottle metadata records one name per inode, so the other names of a
-      # hardlinked file are only found by a walk; do that only when needed.
-      hardlinked_inodes = candidates.select { |file| file.stat.nlink > 1 }.to_set { |file| file.stat.ino }
-      unless hardlinked_inodes.empty?
-        path.find do |file|
-          next if file.symlink? || !file.file?
-
-          candidates << file if hardlinked_inodes.include?(file.stat.ino)
-        end
-      end
-      inode_groups = candidates.uniq.group_by { |file| file.stat.ino }.values
-    end
-
+    inode_groups = relocation_inode_groups(old_prefix, files)
     patched_groups = T.let([], T::Array[T::Array[Pathname]])
     inode_groups.each do |group|
       file = group.fetch(0)
@@ -130,5 +106,36 @@ class Keg
     end
 
     patched_groups.flatten.map { |file| file.relative_path_from(path) }
+  end
+
+  private
+
+  sig { params(old_prefix: String, files: T.nilable(T::Array[Pathname])).returns(T::Array[T::Array[Pathname]]) }
+  def relocation_inode_groups(old_prefix, files)
+    # Older bottle metadata misses paths split across movabs operands.
+    prefix_bytes = old_prefix.b.byteslice(0, MOVABS_OPERAND_BYTESIZE)
+    prefix_patterns = MOVABS_INSTRUCTION_PREFIXES.map do |instruction_prefix|
+      "#{instruction_prefix}#{prefix_bytes}"
+    end
+    prefix_patterns << old_prefix.b if files.nil?
+
+    # Hardlinked names share one inode: patch it once through the first name
+    # and re-link the rest afterwards, as the patched file gets a new inode.
+    inode_groups = files_matching_by_inode(prefix_patterns.join("\n"))
+    if files
+      candidates = keg_files(files) | inode_groups.flatten
+      # Bottle metadata records one name per inode, so the other names of a
+      # hardlinked file are only found by a walk; do that only when needed.
+      hardlinked_inodes = candidates.select { |file| file.stat.nlink > 1 }.to_set { |file| file.stat.ino }
+      unless hardlinked_inodes.empty?
+        path.find do |file|
+          next if file.symlink? || !file.file?
+
+          candidates << file if hardlinked_inodes.include?(file.stat.ino)
+        end
+      end
+      inode_groups = candidates.uniq.group_by { |file| file.stat.ino }.values
+    end
+    inode_groups
   end
 end

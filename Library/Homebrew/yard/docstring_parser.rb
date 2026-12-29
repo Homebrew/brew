@@ -33,28 +33,26 @@ module Homebrew
         content = super
 
         source = handler&.statement&.source
+        namespace = object.namespace.to_s if object&.type == :method
 
         # Only match `odeprecated`/`odisabled` for this method.
-        if object&.type == :method &&
+        if namespace &&
            (match = source&.match(/\so(deprecated|disabled)\s+"((?:\\"|[^"])*)"(?:\s*,\s*"((?:\\"|[^"])*))?"/m)) &&
-           (method = match[2].sub(/\#{self(?:\.class)?}/, object.namespace.to_s)) &&
+           (method = match[2].sub(/\#{self(?:\.class)?}/, namespace)) &&
            method.match?(/(.|#|`)#{Regexp.escape(object.name.to_s)}`/)
           type = match[1]
           replacement = match[3]
-          replacement = replacement.sub(/\#{self(?:\.class)?}/, object.namespace.to_s)
+          replacement = replacement.sub(/\#{self(?:\.class)?}/, namespace)
 
-          if (method_name = method[/\A`([^`]*)`\Z/, 1]) && (
-            (method_name.count(".") + method_name.count("#")) <= 1
-          )
-            method_name = method_name.delete_prefix(object.namespace.to_s)
+          if (method_name = method[/\A`([^`]*)`\Z/, 1]) && method_name.count(".#") <= 1
+            method_name = method_name.delete_prefix(namespace)
             method = ("{#{method_name}}" if method_name.delete_prefix(".") != object.name(true).to_s)
           end
 
           if replacement &&
-             (replacement_method_name = replacement[/\A`([^`]*)`\Z/, 1]) && (
-               (replacement_method_name.count(".") + replacement_method_name.count("#")) <= 1
-             )
-            replacement_method_name = replacement_method_name.delete_prefix(object.namespace.to_s)
+             (replacement_method_name = replacement[/\A`([^`]*)`\Z/, 1]) &&
+             replacement_method_name.count(".#") <= 1
+            replacement_method_name = replacement_method_name.delete_prefix(namespace)
             replacement = "{#{replacement_method_name}}"
           end
 

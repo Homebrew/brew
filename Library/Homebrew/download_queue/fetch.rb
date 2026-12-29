@@ -36,6 +36,42 @@ module Homebrew
         return
       end
 
+      report_parallel_downloads(fetchable_downloads, allow_failures:)
+    # `Interrupt` inherits from `Exception`, so rescue it to cancel active workers
+    # even when it arrives before fetch setup completes.
+    rescue Exception # rubocop:disable Lint/RescueException
+      cancel
+      raise
+    ensure
+      # Restore the pre-parallel fetch context to avoid quiet state bleeding out
+      # from threads, and clear queue state even when a fatal download error
+      # aborts the fetch above.
+      Context.current = context_before_fetch if context_before_fetch
+
+      locations = if verbose && fetchable_downloads
+        fetchable_downloads.each_value.filter_map { |future| future.value if future.fulfilled? }.uniq
+      end
+
+      if only
+        # Keep unfetched downloads (and their location dedup entries) queued
+        # for the next fetch.
+        fetchable_downloads.each_key { |downloadable| downloads.delete(downloadable) }
+        fetched_staging = fetchable_downloads.each_value.to_set
+        @staged_downloads_by_location.delete_if { |_, future| fetched_staging.include?(future) }
+      else
+        downloads.clear
+        @downloads_by_location.clear
+        @staged_downloads_by_location.clear
+        @symlink_targets.clear
+      end
+
+      ohai "Download locations", *locations if locations.present?
+    end
+
+    private
+
+    sig { params(fetchable_downloads: T::Hash[Downloadable, Concurrent::Promises::Future], allow_failures: T::Boolean).void }
+    def report_parallel_downloads(fetchable_downloads, allow_failures:)
       message_length_max = fetchable_downloads.each_key.map { it.download_queue_message.length }.max.to_i
       remaining_downloads = fetchable_downloads.to_a
       previous_pending_line_count = 0
@@ -115,35 +151,6 @@ module Homebrew
         stdout_print_and_flush_if_tty "#{Tty.restore_line_wrap}#{Tty.show_cursor}"
         @deferred_failure_messages.each(&:call)
       end
-    # `Interrupt` inherits from `Exception`, so rescue it to cancel active workers
-    # even when it arrives before fetch setup completes.
-    rescue Exception # rubocop:disable Lint/RescueException
-      cancel
-      raise
-    ensure
-      # Restore the pre-parallel fetch context to avoid quiet state bleeding out
-      # from threads, and clear queue state even when a fatal download error
-      # aborts the fetch above.
-      Context.current = context_before_fetch if context_before_fetch
-
-      locations = if verbose && fetchable_downloads
-        fetchable_downloads.each_value.filter_map { |future| future.value if future.fulfilled? }.uniq
-      end
-
-      if only
-        # Keep unfetched downloads (and their location dedup entries) queued
-        # for the next fetch.
-        fetchable_downloads.each_key { |downloadable| downloads.delete(downloadable) }
-        fetched_staging = fetchable_downloads.each_value.to_set
-        @staged_downloads_by_location.delete_if { |_, future| fetched_staging.include?(future) }
-      else
-        downloads.clear
-        @downloads_by_location.clear
-        @staged_downloads_by_location.clear
-        @symlink_targets.clear
-      end
-
-      ohai "Download locations", *locations if locations.present?
     end
   end
 end

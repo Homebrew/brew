@@ -77,18 +77,10 @@ module Homebrew
           end
         end
 
-        current_version = BumpVersionParser.new(general:     current_versions[:general],
-                                                arm:         current_versions[:arm],
-                                                intel:       current_versions[:intel],
-                                                linux_arm:   current_versions[:linux_arm],
-                                                linux_intel: current_versions[:linux_intel])
+        current_version = parse_versions(current_versions)
 
         begin
-          new_version = BumpVersionParser.new(general:     new_versions[:general],
-                                              arm:         new_versions[:arm],
-                                              intel:       new_versions[:intel],
-                                              linux_arm:   new_versions[:linux_arm],
-                                              linux_intel: new_versions[:linux_intel])
+          new_version = parse_versions(new_versions)
         rescue
           # When livecheck fails, we fail gracefully. Otherwise VersionParser
           # will raise a usage error
@@ -155,6 +147,12 @@ module Homebrew
         ].find do |candidate, current|
           candidate && !message?(candidate) && candidate != current
         end&.first&.to_s
+      end
+
+      sig { params(versions: T::Hash[Symbol, T.nilable(T.any(String, Version))]).returns(BumpVersionParser) }
+      def parse_versions(versions)
+        BumpVersionParser.new(general: versions[:general], arm: versions[:arm], intel: versions[:intel],
+                              linux_arm: versions[:linux_arm], linux_intel: versions[:linux_intel])
       end
     end
   end

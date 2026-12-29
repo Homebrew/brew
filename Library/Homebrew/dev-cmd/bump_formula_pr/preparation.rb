@@ -29,11 +29,7 @@ module Homebrew
         end
 
         old_mirrors = commit_formula_spec.mirrors
-        new_mirrors = args.mirror
-        if new_url.present? && (new_mirror = URL.automatic_mirror(new_url))
-          new_mirrors ||= [new_mirror]
-          check_for_mirrors(commit_formula.name, old_mirrors, new_mirrors)
-        end
+        new_mirrors = updated_mirrors(commit_formula.name, old_mirrors, new_url)
 
         new_hash = args.sha256
         new_tag = args.tag
@@ -57,17 +53,7 @@ module Homebrew
 
           if old_tag.present?
             new_tag ||= old_tag.gsub(old_version, new_version)
-            if new_tag == old_tag
-              odie <<~EOS
-                You need to bump this formula manually since the new tag
-                and old tag are both #{new_tag}.
-              EOS
-            end
-            check_new_version(commit_formula, tap_remote_repo, url: old_url, tag: new_tag) if new_version.blank?
-            resource_path, forced_version = fetch_resource_and_forced_version(commit_formula, new_version, old_url,
-                                                                              tag: new_tag)
-            new_revision = Utils.popen_read("git", "-C", resource_path.to_s, "rev-parse", "-q", "--verify",
-                                            "HEAD").strip
+            new_revision, forced_version = tag_revision(commit_formula, tap_remote_repo, old_url, old_tag, new_tag)
           elsif new_revision.blank?
             odie "#{commit_formula}: the current URL requires specifying a `--revision=` argument."
           end
@@ -80,7 +66,8 @@ module Homebrew
           new_hash = resource_path.sha256
         end
 
-        old_contents = commit_formula.path.read
+        sourcefile_path = commit_formula.path
+        old_contents = sourcefile_path.read
         formula_ast = Utils::AST::FormulaAST.new(old_contents)
 
         update_source_stanzas(formula_ast, commit_formula, url: new_url, sha256: new_url_hash ? new_hash : nil,
@@ -93,26 +80,15 @@ module Homebrew
                                                      tag: new_tag, revision: new_revision)
         new_contents = formula_ast.process
         unless args.dry_run?
-          undo << -> { commit_formula.path.atomic_write(old_contents) }
-          commit_formula.path.atomic_write(new_contents)
+          undo << -> { sourcefile_path.atomic_write(old_contents) }
+          sourcefile_path.atomic_write(new_contents)
         end
 
-        formula_checkboxes = []
-
-        if Utils::AST::FormulaAST.new(new_contents).contains_call?(:patch)
-          opoo "This formula has patches that may be resolved upstream."
-          formula_checkboxes << "- [ ] `patch` blocks have been checked."
-        end
-
-        alias_rename = Homebrew::Bump.alias_update_pair(commit_formula.aliases, new_formula_version)
-        ohai "Renaming alias #{alias_rename.first} to #{alias_rename.last}" if alias_rename.present?
-
-        formula_checkboxes.concat(resource_checkboxes(commit_formula, new_contents, new_formula_version))
-
-        formula_pr_message += "\n\n#{formula_checkboxes.join("\n")}\n" if formula_checkboxes.present?
+        alias_rename, checkboxes = review_formula_changes(commit_formula, new_contents, new_formula_version)
+        formula_pr_message += "\n\n#{checkboxes.join("\n")}\n" if checkboxes.present?
 
         PreparedBump.new(
-          sourcefile_path:    commit_formula.path,
+          sourcefile_path:,
           old_contents:,
           commit_message:     "#{commit_formula.name} #{new_formula_version}",
           additional_files:   alias_rename&.map { |name| tap.alias_dir/name },
@@ -158,6 +134,57 @@ module Homebrew
         end
 
         [new_url, new_mirrors]
+      end
+
+      sig {
+        params(commit_formula: Formula, tap_remote_repo: String, old_url: String, old_tag: String,
+               new_tag: String)
+          .returns([String, T.nilable(T::Boolean)])
+      }
+      def tag_revision(commit_formula, tap_remote_repo, old_url, old_tag, new_tag)
+        new_version = args.version
+        if new_tag == old_tag
+          odie <<~EOS
+            You need to bump this formula manually since the new tag
+            and old tag are both #{new_tag}.
+          EOS
+        end
+        check_new_version(commit_formula, tap_remote_repo, url: old_url, tag: new_tag) if new_version.blank?
+        resource_path, forced_version = fetch_resource_and_forced_version(commit_formula, new_version, old_url,
+                                                                          tag: new_tag)
+        new_revision = Utils.popen_read("git", "-C", resource_path.to_s, "rev-parse", "-q", "--verify",
+                                        "HEAD").strip
+        [new_revision, forced_version]
+      end
+
+      sig {
+        params(commit_formula: Formula, new_contents: String,
+               new_formula_version: Version).returns([T.nilable(T::Array[String]), T::Array[String]])
+      }
+      def review_formula_changes(commit_formula, new_contents, new_formula_version)
+        formula_checkboxes = []
+
+        if Utils::AST::FormulaAST.new(new_contents).contains_call?(:patch)
+          opoo "This formula has patches that may be resolved upstream."
+          formula_checkboxes << "- [ ] `patch` blocks have been checked."
+        end
+
+        alias_rename = Homebrew::Bump.alias_update_pair(commit_formula.aliases, new_formula_version)
+        ohai "Renaming alias #{alias_rename.first} to #{alias_rename.last}" if alias_rename.present?
+
+        formula_checkboxes.concat(resource_checkboxes(commit_formula, new_contents, new_formula_version))
+
+        [alias_rename, formula_checkboxes]
+      end
+
+      sig { params(name: String, old_mirrors: T::Array[String], new_url: T.nilable(String)).returns(T.nilable(T::Array[String])) }
+      def updated_mirrors(name, old_mirrors, new_url)
+        new_mirrors = args.mirror
+        if new_url.present? && (new_mirror = URL.automatic_mirror(new_url))
+          new_mirrors ||= [new_mirror]
+          check_for_mirrors(name, old_mirrors, new_mirrors)
+        end
+        new_mirrors
       end
     end
   end

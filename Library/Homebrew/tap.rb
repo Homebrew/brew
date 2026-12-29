@@ -694,19 +694,7 @@ class Tap # rubocop:disable Metrics/ClassLength
     Utils::Git.ensure_installed!
 
     if installed?
-      fix_remote_configuration(requested_remote:, quiet:) if requested_remote != remote
-
-      config.delete(:forceautoupdate)
-
-      args = ["fetch"]
-      args << "--quiet" if quiet
-      # Git throws an error when attempting to unshallow a full clone
-      if shallow?
-        $stderr.ohai "Unshallowing #{name}" unless quiet
-        args << "--unshallow"
-      end
-      result = git_command!(args, chdir: path)
-      update_remote_from_git_redirect!(result.stderr, quiet:)
+      fetch_existing_tap(requested_remote, quiet:)
       return
     end
 
@@ -1512,6 +1500,23 @@ class Tap # rubocop:disable Metrics/ClassLength
       end
       odie "#{name} was moved. Tap homebrew/#{new_repository} instead."
     end
+  end
+
+  sig { params(requested_remote: String, quiet: T::Boolean).void }
+  def fetch_existing_tap(requested_remote, quiet:)
+    fix_remote_configuration(requested_remote:, quiet:) if requested_remote != remote
+
+    config.delete(:forceautoupdate)
+
+    args = ["fetch"]
+    args << "--quiet" if quiet
+    # Git throws an error when attempting to unshallow a full clone
+    if shallow?
+      $stderr.ohai "Unshallowing #{name}" unless quiet
+      args << "--unshallow"
+    end
+    result = git_command!(args, chdir: path)
+    update_remote_from_git_redirect!(result.stderr, quiet:)
   end
 
   sig { params(repository_path: Pathname).returns(T.nilable(Pathname)) }

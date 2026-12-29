@@ -952,6 +952,10 @@ RSpec.describe Formulary do
         )
       end
 
+      it "loads the bottle for a formula without a head spec" do
+        expect(api_formula.bottle_specification.tag?(Utils::Bottles.tag)).to be(true)
+      end
+
       it "loads dependencies and build requirements for the current platform", :aggregate_failures do
         formula = api_formula
         expect(formula.declared_deps.count).to eq(6)

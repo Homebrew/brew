@@ -172,28 +172,13 @@ module Utils
         require "json"
 
         env_config = category == :homebrew_env_config
-        additional_where = all_core_formulae_json ? " AND tap_name ~ '^homebrew/'" : ""
         dimensions = CATEGORY_DIMENSIONS.fetch(category, DEFAULT_CATEGORY_DIMENSIONS)
         dimension_key = dimensions.dimension_key
-        additional_where += dimensions.where if dimensions.where.present?
-        additional_where += " AND on_request = 'true'" if category == :formula_install_on_request
-
         package_renames = self.package_renames(dimension_key)
+        query = category_query(category, dimensions, days_ago:, all_core_formulae_json:)
 
-        sql_groups = dimensions.groups.map { |e| "\"#{e}\"" }.join(",")
-        query = <<~EOS
-          SELECT #{sql_groups}, COUNT(*) AS "count" FROM "#{dimensions.bucket}" WHERE time >= now() - INTERVAL '#{days_ago} day'#{additional_where} GROUP BY #{sql_groups}
-        EOS
-
-        json = {
-          category:,
-          total_items: 0,
-          start_date:  Date.today - days_ago.to_i,
-          end_date:    Date.today,
-          total_count: 0,
-          items:       [],
-        }
-
+        items = []
+        total_count = 0
         each_influx_record(query) do |record|
           count = record["count"]
           if env_config
@@ -205,8 +190,8 @@ module Utils
             next unless Homebrew::EnvConfig::ENVS.key?(env_config_name.to_sym)
 
             state_counts = { state => count }
-            json[:total_count] += count
-            json[:items] << {
+            total_count += count
+            items << {
               number: nil,
               dimension_key => env_config_name,
               count:,
@@ -220,24 +205,30 @@ module Utils
           dimension = record_dimension(record, category, dimensions, package_renames:, all_core_formulae_json:)
           next unless dimension
 
-          json[:total_count] += count
+          total_count += count
 
-          json[:items] << { number: nil, dimension_key => dimension, count: }
+          items << { number: nil, dimension_key => dimension, count: }
         end
 
         # Released clients don't send `cpu_family` yet, so allow an empty report.
-        odie "No data returned" if json[:total_count].zero? && category != :homebrew_os_arch_level_ci
+        odie "No data returned" if total_count.zero? && category != :homebrew_os_arch_level_ci
 
         # Combine identical values
         count_keys = [:count]
         count_keys += [:non_default_count, :set_default_count, :unset_count] if env_config
-        json[:items] = json[:items].group_by { |item| item[dimension_key] }.map do |_, items|
-          items.fetch(0).merge(count_keys.to_h { |key| [key, items.sum { |item| item[key] }] })
+        items = items.group_by { |item| item[dimension_key] }.map do |_, group|
+          group.fetch(0).merge(count_keys.to_h { |key| [key, group.sum { |item| item[key] }] })
         end
-        json[:total_items] = json[:items].length
+        json = {
+          category:,
+          total_items: items.length,
+          start_date: Date.today - days_ago,
+          end_date: Date.today,
+          total_count:,
+        }
 
         if all_core_formulae_json
-          json[:formulae] = json.delete(:items).group_by { |item| item[dimension_key].split.first }.sort.to_h
+          json[:formulae] = items.group_by { |item| item[dimension_key].split.first }.sort.to_h
           json[:formulae].reject! { |name, _| name.include?("/") }
           json[:formulae].each_value do |items|
             items.sort_by! { |item| -item[:count] }.each do |item|
@@ -246,14 +237,15 @@ module Utils
             end
           end
         else
-          json[:items].each do |item|
+          items.each do |item|
             count = env_config ? item[:non_default_count] : item[:count]
-            total = env_config ? item[:count] : json[:total_count]
+            total = env_config ? item[:count] : total_count
             item[:percent] = count.to_f / total
           end
 
           sort_key = env_config ? :percent : :count
-          json[:items].sort_by! { |item| -item[sort_key] }.each_with_index do |item, index|
+          json[:items] = items
+          items.sort_by! { |item| -item[sort_key] }.each_with_index do |item, index|
             item[:number] = index + 1
             item[:percent] = Utils::Analytics.format_percent(item[:percent] * 100).delete_suffix(".00")
             count_keys.each { |key| item[key] = Utils::Analytics.format_count(item[key]) }
@@ -411,6 +403,20 @@ module Utils
         end
 
         Utils::Analytics.with_wsl_suffix_if_needed(formatted_dimension, wsl:)
+      end
+
+      private
+
+      sig { params(category: Symbol, dimensions: CategoryDimensions, days_ago: Integer, all_core_formulae_json: T::Boolean).returns(String) }
+      def category_query(category, dimensions, days_ago:, all_core_formulae_json:)
+        additional_where = all_core_formulae_json ? " AND tap_name ~ '^homebrew/'" : ""
+        additional_where += dimensions.where if dimensions.where.present?
+        additional_where += " AND on_request = 'true'" if category == :formula_install_on_request
+
+        sql_groups = dimensions.groups.map { |e| "\"#{e}\"" }.join(",")
+        <<~EOS
+          SELECT #{sql_groups}, COUNT(*) AS "count" FROM "#{dimensions.bucket}" WHERE time >= now() - INTERVAL '#{days_ago} day'#{additional_where} GROUP BY #{sql_groups}
+        EOS
       end
     end
   end

@@ -455,27 +455,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     return if ignore_deps?
 
-    if Homebrew::EnvConfig.developer?
-      # `recursive_dependencies` trims cyclic dependencies, so we do one level and take the recursive deps of that.
-      # Mapping direct dependencies to deeper dependencies in a hash is also useful for the cyclic output below.
-      recursive_dep_map = formula.deps.to_h { |dep| [dep, dep.to_formula.recursive_dependencies] }
-
-      cyclic_dependencies = []
-      recursive_dep_map.each do |dep, recursive_deps|
-        if [formula.name, formula.full_name].include?(dep.name)
-          cyclic_dependencies << "#{formula.full_name} depends on itself directly"
-        elsif recursive_deps.any? { |rdep| [formula.name, formula.full_name].include?(rdep.name) }
-          cyclic_dependencies << "#{formula.full_name} depends on itself via #{dep.name}"
-        end
-      end
-
-      if cyclic_dependencies.present?
-        raise CannotInstallFormulaError, <<~EOS
-          #{formula.full_name} contains a recursive dependency on itself:
-            #{cyclic_dependencies.join("\n  ")}
-        EOS
-      end
-    end
+    check_cyclic_dependencies if Homebrew::EnvConfig.developer?
 
     recursive_deps = if pour_bottle?
       # Include implicit dependencies (except duplicates) in formulae to check
@@ -488,12 +468,13 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     invalid_arch_dependencies = []
     pinned_unsatisfied_deps = []
     recursive_deps.each do |dep|
-      tab = Tab.for_formula(dep.to_formula)
+      dependency = dep.to_formula
+      tab = Tab.for_formula(dependency)
       if tab.arch.present? && tab.arch.to_s != Hardware::CPU.arch.to_s
         invalid_arch_dependencies << "#{dep} was built for #{tab.arch}"
       end
 
-      next unless dep.to_formula.pinned?
+      next unless dependency.pinned?
       next if dep.satisfied?
       next if expand_dependencies.none? { |planned_dep| planned_dep.name == dep.name }
 
@@ -628,28 +609,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     build_bottle_preinstall if build_bottle?
 
-    unless @poured_bottle
-      build
-      Tab.clear_cache
-      clean
-
-      # Store the formula used to build the keg in the keg.
-      formula_contents = if (local_bottle_path = formula.local_bottle_path)
-        Utils::Bottles.formula_contents local_bottle_path, name: formula.name
-      else
-        formula.path.read
-      end
-      brew_prefix = formula.prefix/".brew"
-      brew_prefix.mkpath
-      (brew_prefix/"#{formula.name}.rb").atomic_write(
-        Utils::Bottles.without_bottle_stanza(formula_contents, Formulary.class_s(formula.name)),
-      )
-
-      keg = Keg.new(formula.prefix)
-      tab = keg.tab
-      tab.installed_on_request = installed_on_request?
-      tab.write
-    end
+    install_from_source unless @poured_bottle
 
     build_bottle_postinstall if build_bottle?
 
@@ -1155,30 +1115,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       LinkageChecker.new(keg, formula, cache_db: typed_db, rebuild_cache: true)
     end
 
-    # Update tab with actual runtime dependencies
-    tab = keg.tab
-    Tab.clear_cache
-    f_runtime_deps = formula.runtime_dependencies(read_from_tab: false)
-    tab.runtime_dependencies = Tab.runtime_deps_hash(formula, f_runtime_deps)
-    tab.write
-
-    # Update packaged SBOM metadata or write a source-install SBOM.
-    if @poured_bottle
-      if (install_time = tab.time)
-        require "sbom"
-        SBOM.update_pour_metadata(
-          SBOM.spdxfile(formula),
-          homebrew_version: HOMEBREW_VERSION,
-          time:             install_time,
-          supplement:       selected_bottle&.sbom_supplement,
-        )
-      end
-    elsif Homebrew::EnvConfig.sbom? && !build_bottle?
-      require "sbom"
-      sbom = SBOM.create(formula, tab)
-      sbom.write(validate: Homebrew::EnvConfig.developer?)
-    end
-
+    update_install_metadata(keg)
     # let's reset Utils::Git.available? if we just installed git
     Utils::Git.clear_available_cache if formula.name == "git"
 
@@ -1799,67 +1736,8 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
   sig { void }
   def pour
-    downloadable_object = downloadable
-    HOMEBREW_CELLAR.cd do
-      ohai "Pouring #{downloadable_object.downloader.basename}"
-
-      formula.rack.mkpath
-
-      # Download queue may have already extracted the bottle to a temporary directory.
-      # We cannot rely on `download_queue` here as dependencies may be poured by another installer.
-      if downloadable_object.is_a?(Bottle) && downloadable_object.staged_from_download_queue?
-        bottle_tmp_keg = downloadable_object.staged_path_from_download_queue
-        FileUtils.rm(downloadable_object.staged_path_from_download_queue_marker)
-        FileUtils.mv(bottle_tmp_keg, formula.prefix)
-        rmdir_if_possible(bottle_tmp_keg.parent)
-      elsif downloadable_object.is_a?(Bottle)
-        # Discard anything unexpected under the temporary Cellar path, then
-        # verify and extract afresh, refetching if the cached bottle is corrupt.
-        downloadable_object.purge_staged_from_download_queue
-        # A bottle the download queue dropped (e.g. after a failed fetch) is
-        # poured from a fresh fetch that the queue never verified.
-        if verify_bottle_attestation? && downloadable_object.phase != :verified
-          begin
-            downloadable_object.fetch_tab(quiet: true)
-            platform_manifest = downloadable_object.github_packages_platform_manifest_resource
-            platform_manifest.fetch(quiet: true) if platform_manifest && !platform_manifest.downloaded_and_valid?
-          rescue DownloadError
-            # As in the download queue, only a bottle of a tap that attests has to have an attestation.
-            raise if Homebrew::Attestation.attesting_tap?(downloadable_object)
-          end
-          downloadable_object.verifying!
-          Utils::Attestation.check_attestation(downloadable_object, quiet: true)
-          downloadable_object.verified!
-        end
-        downloadable_object.stage
-      else
-        downloadable_object.downloader.stage
-      end
-    end
-
-    Tab.clear_cache
-
-    tab = Utils::Bottles.load_tab(formula)
-
-    # fill in missing/outdated parts of the tab
-    # keep in sync with Tab#to_bottle_hash
-    tab.used_options = []
-    tab.unused_options = []
-    tab.built_as_bottle = true
-    tab.poured_from_bottle = true
-    tab.loaded_from_api = formula.loaded_from_api?
-    tab.loaded_from_internal_api = formula.loaded_from_internal_api?
-    tab.installed_on_request = installed_on_request?
-    tab.time = Time.now.to_i
-    tab.aliases = formula.aliases
-    tab.arch = Hardware::CPU.arch
-    tab.source["versions"]["stable"] = formula.stable&.version&.to_s
-    tab.source["versions"]["version_scheme"] = formula.version_scheme
-    tab.source["path"] = formula.specified_path.to_s
-    tab.source["tap_git_head"] = formula.tap&.installed? ? formula.tap&.git_head : nil
-    tab.tap = formula.tap
-    tab.write
-
+    stage_bottle
+    tab = write_bottle_receipt
     keg = Keg.new(formula.prefix)
     bottle_specification = T.let(formula.bottle_specification, BottleSpecification)
     skip_linkage = bottle_specification.skip_relocation?(tab:)
@@ -2089,6 +1967,147 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  sig { returns(Tab) }
+  def write_bottle_receipt
+    Tab.clear_cache
+
+    tab = Utils::Bottles.load_tab(formula)
+
+    # fill in missing/outdated parts of the tab
+    # keep in sync with Tab#to_bottle_hash
+    tab.used_options = []
+    tab.unused_options = []
+    tab.built_as_bottle = true
+    tab.poured_from_bottle = true
+    tab.loaded_from_api = formula.loaded_from_api?
+    tab.loaded_from_internal_api = formula.loaded_from_internal_api?
+    tab.installed_on_request = installed_on_request?
+    tab.time = Time.now.to_i
+    tab.aliases = formula.aliases
+    tab.arch = Hardware::CPU.arch
+    tab.source["versions"]["stable"] = formula.stable&.version&.to_s
+    tab.source["versions"]["version_scheme"] = formula.version_scheme
+    tab.source["path"] = formula.specified_path.to_s
+    tap = formula.tap
+    tab.source["tap_git_head"] = tap&.installed? ? tap.git_head : nil
+    tab.tap = tap
+    tab.write
+    tab
+  end
+
+  sig { void }
+  def check_cyclic_dependencies
+    # `recursive_dependencies` trims cyclic dependencies, so we do one level and take the recursive deps of that.
+    names = [formula.name, formula.full_name]
+    cyclic_dependencies = formula.deps.filter_map do |dep|
+      recursive_deps = dep.to_formula.recursive_dependencies
+      if names.include?(dep.name)
+        "#{formula.full_name} depends on itself directly"
+      elsif recursive_deps.any? { |rdep| names.include?(rdep.name) }
+        "#{formula.full_name} depends on itself via #{dep.name}"
+      end
+    end
+
+    return if cyclic_dependencies.blank?
+
+    raise CannotInstallFormulaError, <<~EOS
+      #{formula.full_name} contains a recursive dependency on itself:
+        #{cyclic_dependencies.join("\n  ")}
+    EOS
+  end
+
+  sig { void }
+  def install_from_source
+    build
+    Tab.clear_cache
+    clean
+
+    # Store the formula used to build the keg in the keg.
+    formula_contents = if (local_bottle_path = formula.local_bottle_path)
+      Utils::Bottles.formula_contents local_bottle_path, name: formula.name
+    else
+      formula.path.read
+    end
+    brew_prefix = formula.prefix/".brew"
+    brew_prefix.mkpath
+    (brew_prefix/"#{formula.name}.rb").atomic_write(
+      Utils::Bottles.without_bottle_stanza(formula_contents, Formulary.class_s(formula.name)),
+    )
+
+    keg = Keg.new(formula.prefix)
+    tab = keg.tab
+    tab.installed_on_request = installed_on_request?
+    tab.write
+  end
+
+  sig { params(keg: Keg).void }
+  def update_install_metadata(keg)
+    # Update tab with actual runtime dependencies
+    tab = keg.tab
+    Tab.clear_cache
+    f_runtime_deps = formula.runtime_dependencies(read_from_tab: false)
+    tab.runtime_dependencies = Tab.runtime_deps_hash(formula, f_runtime_deps)
+    tab.write
+
+    # Update packaged SBOM metadata or write a source-install SBOM.
+    if @poured_bottle
+      if (install_time = tab.time)
+        require "sbom"
+        SBOM.update_pour_metadata(
+          SBOM.spdxfile(formula),
+          homebrew_version: HOMEBREW_VERSION,
+          time:             install_time,
+          supplement:       selected_bottle&.sbom_supplement,
+        )
+      end
+    elsif Homebrew::EnvConfig.sbom? && !build_bottle?
+      require "sbom"
+      sbom = SBOM.create(formula, tab)
+      sbom.write(validate: Homebrew::EnvConfig.developer?)
+    end
+  end
+
+  sig { void }
+  def stage_bottle
+    downloadable_object = downloadable
+    HOMEBREW_CELLAR.cd do
+      ohai "Pouring #{downloadable_object.downloader.basename}"
+
+      formula.rack.mkpath
+
+      # Download queue may have already extracted the bottle to a temporary directory.
+      # We cannot rely on `download_queue` here as dependencies may be poured by another installer.
+      if downloadable_object.is_a?(Bottle) && downloadable_object.staged_from_download_queue?
+        bottle_tmp_keg = downloadable_object.staged_path_from_download_queue
+        FileUtils.rm(downloadable_object.staged_path_from_download_queue_marker)
+        FileUtils.mv(bottle_tmp_keg, formula.prefix)
+        rmdir_if_possible(bottle_tmp_keg.parent)
+      elsif downloadable_object.is_a?(Bottle)
+        # Discard anything unexpected under the temporary Cellar path, then
+        # verify and extract afresh, refetching if the cached bottle is corrupt.
+        downloadable_object.purge_staged_from_download_queue
+        # A bottle the download queue dropped (e.g. after a failed fetch) is
+        # poured from a fresh fetch that the queue never verified.
+        if verify_bottle_attestation? && downloadable_object.phase != :verified
+          begin
+            downloadable_object.fetch_tab(quiet: true)
+            platform_manifest = downloadable_object.github_packages_platform_manifest_resource
+            platform_manifest.fetch(quiet: true) if platform_manifest && !platform_manifest.downloaded_and_valid?
+          rescue DownloadError
+            # As in the download queue, only a bottle of a tap that attests has to have an attestation.
+            raise if Homebrew::Attestation.attesting_tap?(downloadable_object)
+          end
+          downloadable_object.verifying!
+          Utils::Attestation.check_attestation(downloadable_object, quiet: true)
+          downloadable_object.verified!
+        end
+        downloadable_object.stage
+      else
+        downloadable_object.downloader.stage
+      end
+    end
+  end
 
   sig { params(message: String).void }
   def report_linkage_failure(message)

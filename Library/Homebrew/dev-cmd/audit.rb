@@ -114,28 +114,26 @@ module Homebrew
 
         errors_summary += " detected"
 
-        if corrected.positive?
-          corrected_problems = Utils.pluralize("problem", corrected, include_count: true)
-          errors_summary += ", #{corrected_problems} corrected"
-        end
+        return errors_summary unless corrected.positive?
 
-        errors_summary
+        corrected_problems = Utils.pluralize("problem", corrected, include_count: true)
+        "#{errors_summary}, #{corrected_problems} corrected"
       end
 
       sig { override.void }
       def run
         Formulary.enable_factory_cache!
 
+        args = self.args
         os_arch_combinations = args.os_arch_combinations
 
         Homebrew.auditing = true
         Utils::Profiling.inject_stats!(FormulaAuditor, /^audit_/) if args.audit_debug?
 
         new_formula = args.new?
-        tap_name = args.tap
         strict = new_formula || args.strict?
         online = new_formula || args.online?
-        tap_audit = tap_name.present?
+        tap_audit = args.tap.present?
         skip_style = skip_style?(tap_audit:)
         no_named_args = args.changed? || ((args.installed? || args.no_named?) && !tap_audit)
 
@@ -150,12 +148,12 @@ module Homebrew
         audit_formulae, audit_casks = audit_targets
 
         return ofail "No matching formulae or casks to audit!" if
-          audit_formulae.empty? && audit_casks.empty? && !tap_name
+          audit_formulae.empty? && audit_casks.empty? && !args.tap
 
         style_files = args.named.to_paths unless skip_style
 
         # Run tap audits first
-        named_packages = [*audit_formulae, *audit_casks] if !tap_name && !no_named_args
+        named_packages = [*audit_formulae, *audit_casks] if !args.tap && !no_named_args
         tap_problems = taps_to_audit(named_packages).each_with_object({}) do |tap, problems|
           errors = TapAuditor.new(tap, strict: args.strict?).tap(&:audit).problems
           problems[[tap.name, tap.path]] = errors if errors.any?
@@ -207,41 +205,7 @@ module Homebrew
           problems[[cask.full_name, cask.sourcefile_path]] = errors if errors.any?
         end
 
-        [tap_problems, formula_problems, cask_problems].each { |problems| print_problems(problems) }
-        problem_groups = { formula: formula_problems, cask: cask_problems, tap: tap_problems }
-
-        corrected_count = (formula_problems.values + cask_problems.values)
-                          .sum { |problems| problems.count { |problem| problem.fetch(:corrected) } }
-
-        total_problems_count = problem_groups.values.sum { |problems| problems.values.sum(&:length) }
-        return if total_problems_count.zero?
-
-        errors_summary = format_problem_summary(total_problems_count, corrected_count,
-                                                problem_groups.transform_values(&:length))
-
-        # Succeed when everything was corrected, as `brew style --fix` does.
-        if total_problems_count == corrected_count
-          opoo "#{errors_summary}."
-        else
-          ofail "#{errors_summary}."
-        end
-
-        return unless GitHub::Actions.env_set?
-
-        formula_problems.merge(cask_problems).each do |(_, path), problems|
-          problems.each do |problem|
-            next if problem[:corrected]
-
-            annotation = GitHub::Actions::Annotation.new(
-              :error,
-              problem[:message],
-              file:   path,
-              line:   problem[:location]&.line,
-              column: problem[:location]&.column,
-            )
-            puts annotation if annotation.relevant?
-          end
-        end
+        report_problems(tap_problems, formula_problems, cask_problems)
       end
 
       # Only audit the taps containing the requested packages for a named audit.
@@ -423,35 +387,68 @@ module Homebrew
         SimulateSystem.with(os: cask_audit_os, arch: cask_audit_arch) { Cask::CaskLoader.from_path(path) }
       end
 
-      sig {
-        params(
-          results: T::Hash[
-            T::Array[T.any(String, Pathname)],
-            T::Array[T::Hash[Symbol, T.untyped]],
-          ],
-        ).void
-      }
-      def print_problems(results)
-        results.each do |(name, path), problems|
-          problem_lines = problems.map do |problem|
-            status = " #{Formatter.success("[corrected]")}" if problem.fetch(:corrected)
-            location = problem.fetch(:location)
-            if location
-              line_label = location.line&.to_s&.prepend("line ")
-              column_label = location.column&.to_s&.prepend(", col ")
-              location = "#{line_label}#{column_label}: "
-            end
-            message = problem.fetch(:message)
-            indented_message = message.chomp.gsub("\n", "\n    ")
-            "* #{location}#{indented_message}#{status}"
-          end
+      Problem = T.type_alias { T::Hash[Symbol, T.nilable(T.any(String, SourceLocation, T::Boolean))] }
+      Problems = T.type_alias { T::Hash[[String, T.nilable(Pathname)], T::Array[Problem]] }
+      private_constant :Problem, :Problems
 
-          if args.display_filename?
-            problem_lines.each do |l|
-              puts "#{path}: #{l}"
+      sig { params(problem: Problem).returns([String, T.nilable(SourceLocation)]) }
+      def problem_details(problem)
+        message = problem.fetch(:message)
+        location = problem.fetch(:location)
+        message = "No audit message provided" unless message.is_a?(String)
+        location = nil unless location.is_a?(SourceLocation)
+        [message, location]
+      end
+
+      sig { params(tap_problems: Problems, formula_problems: Problems, cask_problems: Problems).void }
+      def report_problems(tap_problems, formula_problems, cask_problems)
+        [tap_problems, formula_problems, cask_problems].each do |results|
+          results.each do |(name, path), problems|
+            problem_lines = problems.map do |problem|
+              message, location = problem_details(problem)
+              status = " #{Formatter.success("[corrected]")}" if problem.fetch(:corrected) == true
+              location_label = if location
+                column_label = location.column&.to_s&.prepend(", col ")
+                "line #{location.line}#{column_label}: "
+              end
+              indented_message = message.chomp.gsub("\n", "\n    ")
+              "* #{location_label}#{indented_message}#{status}"
             end
-          else
-            puts name, problem_lines.map { |l| l.dup.prepend("  ") }
+
+            if args.display_filename?
+              problem_lines.each { |line| puts "#{path}: #{line}" }
+            else
+              puts name, problem_lines.map { |l| l.dup.prepend("  ") }
+            end
+          end
+        end
+
+        problem_groups = { formula: formula_problems, cask: cask_problems, tap: tap_problems }
+
+        corrected_count = (formula_problems.values + cask_problems.values)
+                          .sum { |problems| problems.count { |problem| problem.fetch(:corrected) == true } }
+
+        total_problems_count = problem_groups.values.sum { |problems| problems.values.sum(&:length) }
+        return if total_problems_count.zero?
+
+        errors_summary = format_problem_summary(total_problems_count, corrected_count,
+                                                problem_groups.transform_values(&:length))
+
+        # Succeed when everything was corrected, as `brew style --fix` does.
+        return opoo "#{errors_summary}." if total_problems_count == corrected_count
+
+        ofail "#{errors_summary}."
+
+        return unless GitHub::Actions.env_set?
+
+        formula_problems.merge(cask_problems).each do |(_, path), problems|
+          problems.each do |problem|
+            next if problem.fetch(:corrected) == true
+
+            message, location = problem_details(problem)
+            annotation = GitHub::Actions::Annotation.new(:error, message, file: path,
+                                                         line: location&.line, column: location&.column)
+            puts annotation if annotation.relevant?
           end
         end
       end

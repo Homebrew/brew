@@ -53,47 +53,28 @@ module Homebrew
           )
         end
 
+        full_name = formula.full_name
         # Cannot test uninstalled formulae
         unless formula.latest_version_installed?
-          ofail "Testing requires the latest version of #{formula.full_name}"
+          ofail "Testing requires the latest version of #{full_name}"
           return
         end
 
         # Cannot test formulae without a test method
         unless formula.test_defined?
-          ofail "#{formula.full_name} defines no test"
+          ofail "#{full_name} defines no test"
           return
         end
 
         # Don't test unlinked formulae
         if !args.force? && !formula.keg_only? && !formula.linked?
-          ofail "#{formula.full_name} is not linked"
+          ofail "#{full_name} is not linked"
           return
         end
 
-        # Don't test formulae missing test dependencies
-        missing_test_deps = formula.recursive_dependencies do |dependent, dependency|
-          next Dependable::PRUNE if dependency.installed?
-          next if dependency.test? && dependent == formula
+        return unless test_dependencies_installed?(formula)
 
-          next Dependable::PRUNE unless dependency.required?
-        end
-        unless missing_test_deps.empty?
-          outdated_test_deps, missing_test_deps = missing_test_deps.partition do |dependency|
-            dependency.to_formula.any_version_installed?
-          end
-          if missing_test_deps.present?
-            ofail "#{formula.full_name} is missing test dependencies: #{missing_test_deps.join(" ")}\n" \
-                  "Install with `brew install #{missing_test_deps.join(" ")}`."
-          end
-          if outdated_test_deps.present?
-            ofail "#{formula.full_name} has outdated test dependencies: #{outdated_test_deps.join(" ")}\n" \
-                  "Upgrade them with `brew upgrade #{outdated_test_deps.join(" ")}`."
-          end
-          return
-        end
-
-        oh1 "Testing #{formula.full_name}"
+        oh1 "Testing #{full_name}"
 
         env = ENV.to_hash
 
@@ -168,6 +149,31 @@ module Homebrew
           Homebrew.failed = true
           false
         end
+      end
+
+      sig { params(formula: Formula).returns(T::Boolean) }
+      def test_dependencies_installed?(formula)
+        # Don't test formulae missing test dependencies
+        missing_test_deps = formula.recursive_dependencies do |dependent, dependency|
+          next Dependable::PRUNE if dependency.installed?
+          next if dependency.test? && dependent == formula
+
+          next Dependable::PRUNE unless dependency.required?
+        end
+        return true if missing_test_deps.empty?
+
+        outdated_test_deps, missing_test_deps = missing_test_deps.partition do |dependency|
+          dependency.to_formula.any_version_installed?
+        end
+        if missing_test_deps.present?
+          ofail "#{formula.full_name} is missing test dependencies: #{missing_test_deps.join(" ")}\n" \
+                "Install with `brew install #{missing_test_deps.join(" ")}`."
+        end
+        if outdated_test_deps.present?
+          ofail "#{formula.full_name} has outdated test dependencies: #{outdated_test_deps.join(" ")}\n" \
+                "Upgrade them with `brew upgrade #{outdated_test_deps.join(" ")}`."
+        end
+        false
       end
     end
   end

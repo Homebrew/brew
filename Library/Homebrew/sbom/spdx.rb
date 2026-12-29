@@ -96,30 +96,7 @@ class SBOM
       }
     end
 
-    patches = source.patches.each_with_index.filter_map do |patch, index|
-      next unless patch.is_a?(ExternalPatch)
-
-      package = {
-        SPDXID:           SBOM.spdx_id("Patch-#{name}-#{index}"),
-        name:             "#{name} patch #{index}",
-        filesAnalyzed:    false,
-        licenseDeclared:  assert_value(nil),
-        licenseConcluded: assert_value(nil),
-        downloadLocation: assert_value(patch.url),
-        copyrightText:    assert_value(nil),
-        checksums:        [],
-        externalRefs:     [],
-      }
-      if (checksum = patch.resource.checksum.presence)
-        package[:checksums] = [
-          {
-            algorithm:     "SHA256",
-            checksumValue: checksum.hexdigest,
-          },
-        ]
-      end
-      package
-    end
+    patches = patch_packages
 
     source_purl = SBOM.brew_purl([source.tap_name, name].compact.join("/"), spec_version)
 
@@ -139,9 +116,10 @@ class SBOM
       }
     end
 
+    archive_id = SBOM.spdx_id("Archive-#{name}-src")
     packages = [
       {
-        SPDXID:           SBOM.spdx_id("Archive-#{name}-src"),
+        SPDXID:           archive_id,
         name:             name.to_s,
         versionInfo:      spec_version.to_s,
         filesAnalyzed:    false,
@@ -166,13 +144,11 @@ class SBOM
       }
     end
 
-    patch_relations = source.patches.each_with_index.filter_map do |patch, index|
-      next unless patch.is_a?(ExternalPatch)
-
+    patch_relations = patches.map do |patch|
       {
-        spdxElementId:      SBOM.spdx_id("Patch-#{name}-#{index}"),
+        spdxElementId:      patch.fetch(:SPDXID),
         relationshipType:   "PATCH_APPLIED",
-        relatedSpdxElement: SBOM.spdx_id("Archive-#{name}-src"),
+        relatedSpdxElement: archive_id,
       }
     end
 
@@ -182,7 +158,7 @@ class SBOM
       base_relations << {
         spdxElementId:      SBOM.spdx_id("File-#{name}"),
         relationshipType:   "PACKAGE_OF",
-        relatedSpdxElement: SBOM.spdx_id("Archive-#{name}-src"),
+        relatedSpdxElement: archive_id,
       }
     end
 
@@ -190,7 +166,7 @@ class SBOM
       base_relations << {
         spdxElementId:      "SPDXRef-Compiler",
         relationshipType:   "BUILD_TOOL_OF",
-        relatedSpdxElement: SBOM.spdx_id("Archive-#{name}-src"),
+        relatedSpdxElement: archive_id,
       }
 
       if compiler_info["SPDXRef-Stdlib"].present?
@@ -254,5 +230,35 @@ class SBOM
       "packages"          => packages,
       "relationships"     => relationships,
     }
+  end
+
+  private
+
+  sig { returns(T::Array[SPDXSymbolHash]) }
+  def patch_packages
+    source.patches.each_with_index.filter_map do |patch, index|
+      next unless patch.is_a?(ExternalPatch)
+
+      package = {
+        SPDXID:           SBOM.spdx_id("Patch-#{name}-#{index}"),
+        name:             "#{name} patch #{index}",
+        filesAnalyzed:    false,
+        licenseDeclared:  assert_value(nil),
+        licenseConcluded: assert_value(nil),
+        downloadLocation: assert_value(patch.url),
+        copyrightText:    assert_value(nil),
+        checksums:        [],
+        externalRefs:     [],
+      }
+      if (checksum = patch.resource.checksum.presence)
+        package[:checksums] = [
+          {
+            algorithm:     "SHA256",
+            checksumValue: checksum.hexdigest,
+          },
+        ]
+      end
+      package
+    end
   end
 end

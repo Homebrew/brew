@@ -35,47 +35,7 @@ module Homebrew
         end
       end
       if check_attestation && !queued && downloadable.is_a?(Bottle)
-        # The bottle is verified once it and the manifest that holds its attestation are both
-        # downloaded. The manifest is fetched beside the bottle.
-        manifest = downloadable.github_packages_manifest_resource
-        manifest_download = if manifest && !manifest.downloaded_and_valid?
-          enqueue(manifest, stage: false)
-          @downloads_by_location.fetch(manifest.download_key)
-        else
-          Concurrent::Promises.fulfilled_future(nil)
-        end
-        attestation_manifest = manifest_download.then_on(pool) do
-          with_active_thread do
-            raise CancelledDownloadError if @cancelled.true?
-
-            # An index only lists the bottle's own manifest; the JSON API names it, so it is already there.
-            platform_manifest = downloadable.github_packages_platform_manifest_resource
-            if platform_manifest && !platform_manifest.downloaded_and_valid?
-              RetryableDownload.new(platform_manifest, tries:).fetch(quiet:)
-            end
-          end
-        end
-        # Reported as the manifest's failure and not the bottle's, whose download is left alone.
-        attestation_manifest = attestation_manifest.rescue_on(pool) do |error|
-          # Only a bottle of a tap that attests has to have an attestation, so that of
-          # another tap installs without one when it or its index cannot be fetched.
-          next if error.is_a?(DownloadError) && !Homebrew::Attestation.attesting_tap?(downloadable)
-
-          raise(error.is_a?(ChecksumMismatchError) ? Resource::BottleManifest::Error.new(error.message) : error)
-        end
-        verified_download = download.then_on(pool) do |downloaded_path|
-          attestation_manifest.then_on(pool) do
-            with_active_thread do
-              raise CancelledDownloadError if @cancelled.true?
-
-              downloadable.verifying!
-              Utils::Attestation.check_attestation(downloadable, quiet: true)
-              downloadable.verified!
-              downloaded_path
-            end
-          end
-        end
-        download = @downloads_by_location[download_key] = verified_download.flat
+        download = @downloads_by_location[download_key] = verify_bottle_download(downloadable, download)
       end
 
       # The first download to share a file verifies it as part of fetching it.
@@ -127,6 +87,53 @@ module Homebrew
       end
       # Queued staging verifies its own copy of the download, so keep its result rather than the raw one.
       @verification_results[downloadable] = downloads.fetch(downloadable)
+    end
+
+    private
+
+    sig { params(downloadable: Bottle, download: Concurrent::Promises::Future).returns(Concurrent::Promises::Future) }
+    def verify_bottle_download(downloadable, download)
+      # The bottle is verified once it and the manifest that holds its attestation are both
+      # downloaded. The manifest is fetched beside the bottle.
+      manifest = downloadable.github_packages_manifest_resource
+      manifest_download = if manifest && !manifest.downloaded_and_valid?
+        enqueue(manifest, stage: false)
+        @downloads_by_location.fetch(manifest.download_key)
+      else
+        Concurrent::Promises.fulfilled_future(nil)
+      end
+      attestation_manifest = manifest_download.then_on(pool) do
+        with_active_thread do
+          raise CancelledDownloadError if @cancelled.true?
+
+          # An index only lists the bottle's own manifest; the JSON API names it, so it is already there.
+          platform_manifest = downloadable.github_packages_platform_manifest_resource
+          if platform_manifest && !platform_manifest.downloaded_and_valid?
+            RetryableDownload.new(platform_manifest, tries:).fetch(quiet:)
+          end
+        end
+      end
+      # Reported as the manifest's failure and not the bottle's, whose download is left alone.
+      attestation_manifest = attestation_manifest.rescue_on(pool) do |error|
+        # Only a bottle of a tap that attests has to have an attestation, so that of
+        # another tap installs without one when it or its index cannot be fetched.
+        next if error.is_a?(DownloadError) && !Homebrew::Attestation.attesting_tap?(downloadable)
+
+        raise(error.is_a?(ChecksumMismatchError) ? Resource::BottleManifest::Error.new(error.message) : error)
+      end
+      verified_download = download.then_on(pool) do |downloaded_path|
+        attestation_manifest.then_on(pool) do
+          with_active_thread do
+            raise CancelledDownloadError if @cancelled.true?
+
+            downloadable.verifying!
+            Utils::Attestation.check_attestation(downloadable, quiet: true)
+            downloadable.verified!
+            downloaded_path
+          end
+        end
+      end
+      verified_download.flat
     end
   end
 end

@@ -43,21 +43,18 @@ module Homebrew
           end
         end
 
-        if formulae.present?
-          not_outdated.each do |f|
-            latest_keg = f.installed_kegs.max_by(&:scheme_and_version)
-            if latest_keg.nil?
-              ofail "#{f.full_specified_name} not installed"
-            else
-              opoo "#{f.full_specified_name} #{latest_keg.version} already installed" unless quiet
-            end
+        not_outdated.each do |f|
+          latest_keg = f.installed_kegs.max_by(&:scheme_and_version)
+          if latest_keg.nil?
+            ofail "#{f.full_specified_name} not installed"
+          else
+            opoo "#{f.full_specified_name} #{latest_keg.version} already installed" unless quiet
           end
         end
 
         return if outdated.blank?
 
-        pinned = outdated.select(&:pinned?)
-        outdated -= pinned
+        pinned, outdated = outdated.partition(&:pinned?)
         formulae_to_install = outdated.map do |f|
           f_latest = f.latest_formula
           if f_latest.latest_version_installed?
@@ -79,18 +76,9 @@ module Homebrew
 
         formulae_installer = Upgrade.formula_installers(
           formulae_to_install,
-          flags:                      args.flags_only,
           dry_run:,
-          force_bottle:               args.force_bottle?,
-          build_from_source_formulae: args.build_from_source_formulae,
-          interactive:                args.interactive?,
-          keep_tmp:                   args.keep_tmp?,
-          debug_symbols:              args.debug_symbols?,
-          force:                      args.force?,
-          overwrite:                  args.overwrite?,
-          debug:                      args.debug?,
-          quiet:                      args.quiet?,
-          verbose:                    args.verbose?,
+          overwrite: args.overwrite?,
+          **upgrade_options,
         )
 
         if formulae_installer.blank?
@@ -113,18 +101,9 @@ module Homebrew
 
         dependants = Upgrade.dependants(
           formulae_to_install,
-          flags:                      args.flags_only,
           dry_run:,
-          ask:                        !args.no_ask?,
-          force_bottle:               args.force_bottle?,
-          build_from_source_formulae: args.build_from_source_formulae,
-          interactive:                args.interactive?,
-          keep_tmp:                   args.keep_tmp?,
-          debug_symbols:              args.debug_symbols?,
-          force:                      args.force?,
-          debug:                      args.debug?,
-          quiet:                      args.quiet?,
-          verbose:                    args.verbose?,
+          ask: !args.no_ask?,
+          **upgrade_options,
         )
 
         FormulaeUpgradeContext.new(
@@ -149,6 +128,28 @@ module Homebrew
         return outdated if version.blank?
 
         outdated && MinimumVersion.formula_outdated_kegs(formula, version, fetch_head: args.fetch_HEAD?).present?
+      end
+
+      sig {
+        returns({
+          flags: T::Array[String], force_bottle: T::Boolean, build_from_source_formulae: T::Array[String],
+          interactive: T::Boolean, keep_tmp: T::Boolean, debug_symbols: T::Boolean,
+          force: T::Boolean, debug: T::Boolean, quiet: T::Boolean, verbose: T::Boolean
+        })
+      }
+      def upgrade_options
+        {
+          flags:                      args.flags_only,
+          force_bottle:               args.force_bottle?,
+          build_from_source_formulae: args.build_from_source_formulae,
+          interactive:                args.interactive?,
+          keep_tmp:                   args.keep_tmp?,
+          debug_symbols:              args.debug_symbols?,
+          force:                      args.force?,
+          debug:                      args.debug?,
+          quiet:                      args.quiet?,
+          verbose:                    args.verbose?,
+        }
       end
     end
   end

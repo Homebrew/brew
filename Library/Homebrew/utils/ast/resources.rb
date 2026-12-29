@@ -105,28 +105,17 @@ module Utils
             node
           end
 
-          groups = T.let([], T::Array[T::Array[BlockNode]])
-          resource_nodes.each do |resource_node|
-            previous_group = groups.last
-            if previous_group
-              previous_end = whole_line_range(node_range(previous_group.fetch(-1))).end_pos
-              current_start = whole_line_range(node_range(resource_node)).begin_pos
-              contiguous = formula_contents[previous_end...current_start].to_s.lines.all? do |line|
-                line.strip.empty? || line.strip.start_with?("# RESOURCE-ERROR:")
-              end
-            end
-
-            if previous_group && contiguous
-              previous_group << resource_node
-            else
-              groups << [resource_node]
+          resource_nodes.each_cons(2) do |pair|
+            previous_end = whole_line_range(node_range(pair.fetch(0))).end_pos
+            current_start = whole_line_range(node_range(pair.fetch(1))).begin_pos
+            return :multiple_groups unless formula_contents[previous_end...current_start].to_s.lines.all? do |line|
+              line.strip.empty? || line.strip.start_with?("# RESOURCE-ERROR:")
             end
           end
-          return :multiple_groups if groups.length > 1
 
-          if (group = groups.first)
+          if resource_nodes.any?
             # Include any `# RESOURCE-ERROR:` comments directly above the first resource.
-            first_range = node_range(group.fetch(0))
+            first_range = node_range(resource_nodes.fetch(0))
             loop do
               line_start = first_range.begin_pos - first_range.column
               previous_comments = processed_source.comments.select do |comment|
@@ -143,7 +132,7 @@ module Utils
 
               first_range = T.cast(first_range.with(begin_pos: comment_range.begin_pos), Parser::Source::Range)
             end
-            last_range = whole_line_range(node_range(group.fetch(-1)), include_following_blank_lines: true)
+            last_range = whole_line_range(node_range(resource_nodes.fetch(-1)), include_following_blank_lines: true)
             group_range = first_range.with(
               begin_pos: first_range.begin_pos - first_range.column,
               end_pos:   last_range.end_pos,

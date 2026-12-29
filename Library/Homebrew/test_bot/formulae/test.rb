@@ -25,18 +25,17 @@ module Homebrew
           test "brew", "deps", "--tree", "--prune", "--annotate", "--include-build", "--include-test",
                named_args: formula_name
 
-          deps_without_compatible_bottles = formula.deps.map(&:to_formula)
-          deps_without_compatible_bottles.reject! do |dep|
-            bottled_or_built?(dep, @built_formulae - @skipped_or_failed_formulae)
+          built = @built_formulae - @skipped_or_failed_formulae
+          deps_without_compatible_bottles = formula.deps.map(&:to_formula).reject do |dep|
+            bottled_or_built?(dep, built)
           end
           bottled_on_current_version = bottled?(formula, no_older_versions: true)
 
           if deps_without_compatible_bottles.present? && !bottled_on_current_version
-            message = <<~EOS
+            skipped formula_name, <<~EOS
               #{formula_name} has dependencies without compatible bottles:
                 #{deps_without_compatible_bottles.join("\n  ")}
             EOS
-            skipped formula_name, message
             return
           end
 

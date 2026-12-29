@@ -40,19 +40,11 @@ module RuboCop
           sha256_nodes.each_value do |nodes|
             next if !nodes.key?(:arm) || !nodes.key?(:intel)
 
-            offending_node(nodes[:arm][:node])
             arm_value = nodes[:arm][:value].inspect
             intel_value = nodes[:intel][:value].inspect
             replacement_string = "sha256 arm: #{arm_value}, intel: #{intel_value}"
-            if comments_in_node_ranges?(nodes[:arm][:node], nodes[:intel][:node])
-              problem "Don't nest only the `sha256` stanzas in `on_intel` and `on_arm` blocks"
-              next
-            end
-
-            problem "Don't nest only the `sha256` stanzas in `on_intel` and `on_arm` blocks" do |corrector|
-              corrector.replace(nodes[:arm][:node], replacement_string)
-              corrector.remove(range_by_whole_lines(nodes[:intel][:node].source_range, include_final_newline: true))
-            end
+            combine_arch_stanzas(nodes[:arm][:node], nodes[:intel][:node], replacement_string,
+                                 "Don't nest only the `sha256` stanzas in `on_intel` and `on_arm` blocks")
           end
 
           simplify_os_sha256_stanzas
@@ -89,18 +81,17 @@ module RuboCop
             end
             replacement = "#{version_str}\n#{indent}#{sha256_str}"
 
-            offending_node(arm_node)
-            if comments_in_node_ranges?(arm_node, intel_node)
-              problem "Don't nest identical `version` stanzas in `on_intel` and `on_arm` blocks"
-              next
-            end
-
-            problem "Don't nest identical `version` stanzas in `on_intel` and `on_arm` blocks" do |corrector|
-              corrector.replace(arm_node, replacement)
-              corrector.remove(range_by_whole_lines(intel_node.source_range, include_final_newline: true))
-            end
+            combine_arch_stanzas(arm_node, intel_node, replacement,
+                                 "Don't nest identical `version` stanzas in `on_intel` and `on_arm` blocks")
           end
 
+          audit_identical_checksums
+        end
+
+        private
+
+        sig { void }
+        def audit_identical_checksums
           toplevel_stanzas.select { |stanza| stanza.stanza_name == :sha256 }.each do |stanza|
             sha256_node = stanza.stanza_node
             next if !sha256_node.is_a?(RuboCop::AST::SendNode) || sha256_node.arguments.count != 1
@@ -133,6 +124,20 @@ module RuboCop
 
             offending_node(sha256_node)
             problem "sha256 values for different architectures should not be identical."
+          end
+        end
+
+        sig { params(arm: RuboCop::AST::Node, intel: RuboCop::AST::Node, replacement: String, message: String).void }
+        def combine_arch_stanzas(arm, intel, replacement, message)
+          offending_node(arm)
+          if comments_in_node_ranges?(arm, intel)
+            problem message
+            return
+          end
+
+          problem message do |corrector|
+            corrector.replace(arm, replacement)
+            corrector.remove(range_by_whole_lines(intel.source_range, include_final_newline: true))
           end
         end
       end

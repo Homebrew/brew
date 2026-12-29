@@ -108,19 +108,7 @@ module Utils
           "complete"               => complete,
           "processed_through"      => processed_date,
           "platforms"              => targets.map { |os, arch| "#{os}/#{arch}" },
-          "maintenance"            => if complete
-                                        state.packages.values.map do |package|
-                                          if package.updated_at >= cutoff
-                                            "updated"
-                                          elsif package.unknown_at >= cutoff || package.builds.values.any?(&:error)
-                                            "unknown"
-                                          elsif package.builds.values.all? { |build| build.version.nil? }
-                                            "no_stable_version"
-                                          else
-                                            "unchanged"
-                                          end
-                                        end.tally
-          end,
+          "maintenance"            => (maintenance_counts(state, cutoff) if complete),
           "maintenance_start_date" => Time.at(cutoff).utc.to_date.iso8601,
           "rows"                   => ["current", *Time.now.utc.year.downto(state.start_year)].map do |period|
             period = period.to_s
@@ -348,6 +336,21 @@ module Utils
         end
         state.seeded = pending.all? { |change| state.packages.key?(change.path) }
         state.head = state.baseline if state.seeded
+      end
+
+      sig { params(state: Checkpoint, cutoff: Integer).returns(T::Hash[String, Integer]) }
+      def maintenance_counts(state, cutoff)
+        state.packages.values.map do |package|
+          if package.updated_at >= cutoff
+            "updated"
+          elsif package.unknown_at >= cutoff || package.builds.values.any?(&:error)
+            "unknown"
+          elsif package.builds.values.all? { |build| build.version.nil? }
+            "no_stable_version"
+          else
+            "unchanged"
+          end
+        end.tally
       end
     end
   end

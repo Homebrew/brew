@@ -95,7 +95,25 @@ module Homebrew
 
         keg.consistent_reproducible_symlink_permissions!
 
-        cd cellar do
+        archive_keg(formula, tab, tar_path, bottle_path)
+        puts if !relocatable && args.verbose?
+
+        BottlingResult.new(tab:, relocatable:, skip_relocation:, binary_relocation_diagnostics:)
+      rescue Interrupt
+        Utils::Interrupts.ignore { bottle_path.unlink if bottle_path.exist? }
+        raise
+      ensure
+        Utils::Interrupts.ignore do
+          original_tab&.write
+          keg.replace_placeholders_with_locations(changed_files) if changed_files
+        end
+      end
+
+      private
+
+      sig { params(formula: Formula, tab: Tab, tar_path: Pathname, bottle_path: Pathname).void }
+      def archive_keg(formula, tab, tar_path, bottle_path)
+        cd HOMEBREW_CELLAR.to_s do
           sudo_purge
           # Tar then gzip for reproducible bottles.
           # GNU tar fails to create a bottle if modification time is unsigned integer
@@ -118,18 +136,6 @@ module Homebrew
                                             orig_name: relocatable_tar_path,
                                             output:    bottle_path)
           sudo_purge
-        end
-
-        puts if !relocatable && args.verbose?
-
-        BottlingResult.new(tab:, relocatable:, skip_relocation:, binary_relocation_diagnostics:)
-      rescue Interrupt
-        Utils::Interrupts.ignore { bottle_path.unlink if bottle_path.exist? }
-        raise
-      ensure
-        Utils::Interrupts.ignore do
-          original_tab&.write
-          keg.replace_placeholders_with_locations(changed_files) if changed_files
         end
       end
     end

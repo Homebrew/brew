@@ -31,22 +31,7 @@ module FormulaCellarChecks
     cache = Homebrew::PackageManagerCache.path("npm_cache")/"_cacache"
     return unless cache.directory?
 
-    # An integrity is `<algorithm>-<base64 digest>` and names the content file,
-    # which is stored under the first two byte pairs of that digest in hex.
-    hashes = { "sha512" => Digest::SHA512, "sha256" => Digest::SHA256, "sha1" => Digest::SHA1 }
-    archives = {}
-    npm_downloads(cache).each do |integrity, url|
-      algorithm, _, encoded = integrity.partition("-")
-      hash = hashes[algorithm]
-      next if hash.nil?
-
-      hex = encoded.unpack1("m").to_s.unpack1("H*").to_s
-      archive = cache/"content-v2"/algorithm/hex.sub(/\A(\h{2})(\h{2})/, '\1/\2/')
-      next unless archive.file?
-
-      archives[archive] ||= [url[%r{https?://[^/]+/(.+)/-/}, 1] || File.basename(url), hash, hex]
-    end
-
+    archives = npm_archives(cache)
     # Sizes come from a `stat`, so nothing is hashed until a package carries a
     # file that could match. A gzip stream opens with a magic number, closes
     # with the uncompressed size of its contents, and is never shorter than
@@ -102,8 +87,8 @@ module FormulaCellarChecks
 
   private
 
-  sig { params(cache: Pathname).returns(T::Array[[String, String]]) }
-  def npm_downloads(cache)
+  sig { params(cache: Pathname).returns(T::Hash[Pathname, [String, T.class_of(Digest::Base), String]]) }
+  def npm_archives(cache)
     # npm keys a cached response by where it came from: make-fetch-happen uses
     # `request-cache:<url>` and pacote `tarball:<spec>`, so a key ending in an
     # HTTP(S) URL is what it downloaded, while `npm pack` output installed from
@@ -127,6 +112,22 @@ module FormulaCellarChecks
         next
       end
     end
-    records.values.compact
+
+    # An integrity is `<algorithm>-<base64 digest>` and names the content file,
+    # which is stored under the first two byte pairs of that digest in hex.
+    hashes = { "sha512" => Digest::SHA512, "sha256" => Digest::SHA256, "sha1" => Digest::SHA1 }
+    archives = {}
+    records.values.compact.each do |integrity, url|
+      algorithm, _, encoded = integrity.partition("-")
+      hash = hashes[algorithm]
+      next if hash.nil?
+
+      hex = encoded.unpack1("m").to_s.unpack1("H*").to_s
+      archive = cache/"content-v2"/algorithm/hex.sub(/\A(\h{2})(\h{2})/, '\1/\2/')
+      next unless archive.file?
+
+      archives[archive] ||= [url[%r{https?://[^/]+/(.+)/-/}, 1] || File.basename(url), hash, hex]
+    end
+    archives
   end
 end
