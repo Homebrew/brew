@@ -18,5 +18,19 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Files, :config do
         RUBY
       end
     end
+
+    it "reports an offense when the file is executable" do
+      filename = Formulary.core_path("test_formula")
+      File.open(filename, "w") do |file|
+        FileUtils.chmod 0755, filename
+
+        expect_offense(<<~RUBY, file)
+          class Foo < Formula
+          ^^^^^^^^^^^^^^^^^^^ Incorrect file permissions (755): chmod a-x #{filename}
+            url "https://brew.sh/foo-1.0.tgz"
+          end
+        RUBY
+      end
+    end
   end
 end
