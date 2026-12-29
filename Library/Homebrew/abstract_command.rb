@@ -69,7 +69,7 @@ module Homebrew
     sig { returns(CLI::Args) }
     attr_reader :args
 
-    T::Sig::WithoutRuntime.sig { params(argv: T::Array[String], formula: T.nilable(Formula)).void }
+    sig { params(argv: T::Array[String], formula: T.nilable(Formula)).void }
     def initialize(argv = ARGV.freeze, formula: nil)
       parsed_args = self.class.parser.parse(argv, formula:)
       @args = T.let(parsed_args, CLI::Args)

@@ -184,7 +184,7 @@ module Formulary
 
   # Loads formulae from disk using a path.
   class FromPathLoader < FormulaLoader
-    T::Sig::WithoutRuntime.sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
+    sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
     def self.try_new(_ref, from: nil, warn: false)
       Formulary.odeprecated "Formulary::FromPathLoader.try_new", "Formulary.from_path"
       nil
@@ -355,7 +355,7 @@ module Formulary
 
   # Loads a formula from a formula file in a keg.
   class FromKegLoader < FormulaLoader
-    T::Sig::WithoutRuntime.sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
+    sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
     def self.try_new(_ref, from: nil, warn: false)
       Formulary.odeprecated "Formulary::FromKegLoader.try_new", "Formulary.from_keg"
       nil
@@ -364,7 +364,7 @@ module Formulary
 
   # Pseudo-loader which will raise a {FormulaUnavailableError} when trying to load the corresponding formula.
   class NullLoader < FormulaLoader
-    T::Sig::WithoutRuntime.sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
+    sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
     def self.try_new(_ref, from: nil, warn: false)
       Formulary.odeprecated "Formulary::NullLoader.try_new", "Formulary::NullLoader.new"
       nil
@@ -392,13 +392,13 @@ module Formulary
 
   # Deprecated entry points. They never discover or evaluate source files.
   class FromURILoader
-    T::Sig::WithoutRuntime.sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
+    sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
     def self.try_new(_ref, from: nil, warn: false)
       Formulary.odeprecated "Formulary::FromURILoader.try_new", "Formulary.from_path for internal source loading"
       nil
     end
 
-    T::Sig::WithoutRuntime.sig { params(url: String, from: T.nilable(Symbol)).void }
+    sig { params(url: String, from: T.nilable(Symbol)).void }
     def initialize(url, from: nil)
       Formulary.odeprecated "Formulary::FromURILoader.new", "Formulary.from_path for internal source loading"
       raise FormulaUnavailableError, url
@@ -406,13 +406,13 @@ module Formulary
   end
 
   class FromCacheLoader
-    T::Sig::WithoutRuntime.sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
+    sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
     def self.try_new(_ref, from: nil, warn: false)
       Formulary.odeprecated "Formulary::FromCacheLoader.try_new", "Formulary.from_path for internal source loading"
       nil
     end
 
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(name: String, _path: Pathname, alias_path: T.nilable(T.any(String, Pathname)), tap: T.nilable(Tap)).void
     }
     def initialize(name, _path, alias_path: nil, tap: nil)
@@ -513,17 +513,7 @@ module Formulary
   end
 
   # Look up a formula by name, without interpreting paths, bottles or source.
-  T::Sig::WithoutRuntime.sig {
-    params(
-      ref:           String,
-      spec:          Symbol,
-      alias_path:    T.nilable(T.any(Pathname, String)),
-      warn:          T::Boolean,
-      force_bottle:  T::Boolean,
-      flags:         T::Array[String],
-      ignore_errors: T::Boolean,
-    ).returns(Formula)
-  }
+  # Its `sig` is in `formulary.rbi` so that a name that is not a string is unavailable, not a `TypeError`.
   def self.factory(
     ref,
     spec = :stable,
@@ -546,7 +536,7 @@ module Formulary
     formula
   end
 
-  T::Sig::WithoutRuntime.sig { params(ref: String, warn: T::Boolean).returns(FormulaLoader) }
+  # Its `sig` is in `formulary.rbi`, as for `factory`.
   def self.loader_for(ref, warn: true)
     unless Utils::Path.valid_package_name?(ref)
       opoo "Loading formulae from paths or URLs is not supported; use a formula name." if warn

@@ -71,6 +71,7 @@ RSpec.describe Homebrew::Bump do
         allow(SystemCommand).to receive(:safe_system)
         allow(GitHub).to receive_messages(
           create_fork:         { "clone_url" => tap.default_remote.sub("/user/", "/fork/"),
+                                 "full_name" => "fork/homebrew-repo",
                                  "owner"     => { "login" => "fork" } },
           fork_exists?:        true,
           create_pull_request: {},
@@ -132,9 +133,20 @@ RSpec.describe Homebrew::Bump do
         SystemCommand.run!("git", args:  ["remote", "set-url", "origin", "git@github.com:user/homebrew-repo"],
                                   chdir: tap.path)
         allow(GitHub).to receive(:create_fork)
-          .and_return({ "ssh_url" => "git@github.com:fork/homebrew-repo", "owner" => { "login" => "fork" } })
+          .and_return({ "ssh_url" => "git@github.com:fork/homebrew-repo", "full_name" => "fork/homebrew-repo",
+                        "owner" => { "login" => "fork" } })
 
         expect { described_class.create_pr(info) }.not_to output(/remote\.origin\.url/).to_stdout_from_any_process
+      end
+
+      it "waits for a fork that has another name than the tap" do
+        allow(GitHub).to receive(:create_fork)
+          .and_return({ "clone_url" => "https://github.com/fork/renamed", "full_name" => "fork/renamed",
+                        "owner" => { "login" => "fork" } })
+
+        allow(GitHub).to receive(:fork_exists?).with("fork/renamed", org: nil).and_return(false, true)
+        expect(described_class).to receive(:sleep).with(1).once
+        described_class.create_pr(info)
       end
     end
 

@@ -60,7 +60,7 @@ module Cask
 
     # Loads a cask from a string.
     class FromContentLoader < AbstractContentLoader
-      T::Sig::WithoutRuntime.sig {
+      sig {
         params(_ref: String, warn: T::Boolean).returns(NilClass)
       }
       def self.try_new(_ref, warn: false)
@@ -91,7 +91,7 @@ module Cask
 
     # Loads a cask from a path.
     class FromPathLoader < AbstractContentLoader
-      T::Sig::WithoutRuntime.sig {
+      sig {
         overridable.params(_ref: String, warn: T::Boolean).returns(T.nilable(T.any(T.attached_class, FromAPILoader)))
       }
       def self.try_new(_ref, warn: false)
@@ -519,7 +519,7 @@ module Cask
 
     # Loader which loads a cask from the installed cask file.
     class FromInstalledPathLoader < FromPathLoader
-      T::Sig::WithoutRuntime.sig {
+      sig {
         override.params(_ref: String, warn: T::Boolean, api_fallback: T::Boolean).returns(NilClass)
       }
       def self.try_new(_ref, warn: false, api_fallback: true)
@@ -540,7 +540,7 @@ module Cask
 
     # Pseudo-loader which raises an error when trying to load the corresponding cask.
     class NullLoader < FromPathLoader
-      T::Sig::WithoutRuntime.sig { override.params(_ref: String, warn: T::Boolean).returns(NilClass) }
+      sig { override.params(_ref: String, warn: T::Boolean).returns(NilClass) }
       def self.try_new(_ref, warn: false)
         CaskLoader.odeprecated "Cask::CaskLoader::NullLoader.try_new", "Cask::CaskLoader::NullLoader.new"
         nil
@@ -560,13 +560,13 @@ module Cask
 
     # Deprecated entry points. They never discover or evaluate source files.
     class FromURILoader
-      T::Sig::WithoutRuntime.sig { params(_ref: String, warn: T::Boolean).returns(NilClass) }
+      sig { params(_ref: String, warn: T::Boolean).returns(NilClass) }
       def self.try_new(_ref, warn: false)
         CaskLoader.odeprecated "Cask::CaskLoader::FromURILoader.try_new", "Cask::CaskLoader.from_path"
         nil
       end
 
-      T::Sig::WithoutRuntime.sig { params(url: String).void }
+      sig { params(url: String).void }
       def initialize(url)
         CaskLoader.odeprecated "Cask::CaskLoader::FromURILoader.new", "Cask::CaskLoader.from_path"
         raise CaskUnavailableError.new(url, "Loading casks from URLs is unsupported.")
@@ -574,20 +574,20 @@ module Cask
     end
 
     class FromInstanceLoader
-      T::Sig::WithoutRuntime.sig { params(_ref: T.any(String, Cask), warn: T::Boolean).returns(NilClass) }
+      sig { params(_ref: T.any(String, Cask), warn: T::Boolean).returns(NilClass) }
       def self.try_new(_ref, warn: false)
         CaskLoader.odeprecated "Cask::CaskLoader::FromInstanceLoader.try_new", "the existing cask instance"
         nil
       end
 
-      T::Sig::WithoutRuntime.sig { params(cask: Cask).void }
+      sig { params(cask: Cask).void }
       def initialize(cask)
         CaskLoader.odeprecated "Cask::CaskLoader::FromInstanceLoader.new", "the existing cask instance"
         raise CaskUnavailableError.new(cask.token, "Use the existing cask instance directly.")
       end
     end
 
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(ref: String, need_path: T::Boolean,
              warn: T::Boolean).returns(T.any(FromAPILoader, FromTapLoader, NullLoader))
     }
@@ -596,31 +596,26 @@ module Cask
       loader_for(ref, warn:)
     end
 
-    # NOTE: Using `WithoutRuntime` to avoid Sorbet wrapping this method,
-    # which would interfere with RSpec mocking of this class method.
-    T::Sig::WithoutRuntime.sig { params(ref: String).returns(Pathname) }
+    sig { params(ref: String).returns(Pathname) }
     def self.path(ref)
       loader_for(ref).path
     end
 
     # Look up a cask by name, without interpreting paths or Ruby source.
-    T::Sig::WithoutRuntime.sig {
-      params(ref: String, config: T.nilable(Config),
-             warn: T::Boolean, fallback_to_installed: T::Boolean).returns(Cask)
-    }
+    # Its `sig` is in `cask_loader.rbi` so that a name that is not a string is unavailable, not a `TypeError`.
     def self.load(ref, config: nil, warn: true, fallback_to_installed: false)
       loader_for(ref, warn:).load(config:)
     rescue CaskUnreadableError
       raise
     rescue CaskUnavailableError, TapCaskAmbiguityError
-      raise unless fallback_to_installed
+      raise if !fallback_to_installed || !ref.is_a?(String)
 
       load_prefer_installed(ref, config:, warn:)
     end
 
     # @api private
     # Load a parent-selected source file. Homebrew/brew callers only.
-    T::Sig::WithoutRuntime.sig { params(path: T.any(String, Pathname), config: T.nilable(Config)).returns(Cask) }
+    sig { params(path: T.any(String, Pathname), config: T.nilable(Config)).returns(Cask) }
     def self.from_path(path, config: nil)
       path = Pathname(path)
       raise CaskUnavailableError.new(path.to_s, "Invalid cask source path.") if FromPathLoader.invalid_path?(path)
@@ -630,7 +625,7 @@ module Cask
 
     # @api private
     # Evaluate explicitly supplied source. Homebrew/brew callers only.
-    T::Sig::WithoutRuntime.sig { params(content: String, config: T.nilable(Config), tap: T.nilable(Tap)).returns(Cask) }
+    sig { params(content: String, config: T.nilable(Config), tap: T.nilable(Tap)).returns(Cask) }
     def self.from_content(content, config: nil, tap: nil)
       FromContentLoader.new(content, tap:).load(config:)
     end
@@ -646,9 +641,7 @@ module Cask
     end
 
     # Select only name-based sources: API, qualified tap then unqualified tap lookup.
-    T::Sig::WithoutRuntime.sig {
-      params(ref: String, warn: T::Boolean).returns(T.any(FromAPILoader, FromTapLoader, NullLoader))
-    }
+    # Its `sig` is in `cask_loader.rbi`, as for `load`.
     def self.loader_for(ref, warn: true)
       unless ::Utils::Path.valid_package_name?(ref)
         opoo "Loading casks from paths, URLs or Ruby source is not supported; use a cask name." if warn
@@ -665,7 +658,7 @@ module Cask
 
     # @api private
     # Resolve a name using its receipt's tap, with an installed-source fallback.
-    T::Sig::WithoutRuntime.sig { params(ref: String, config: T.nilable(Config), warn: T::Boolean).returns(Cask) }
+    sig { params(ref: String, config: T.nilable(Config), warn: T::Boolean).returns(Cask) }
     def self.load_prefer_installed(ref, config: nil, warn: true)
       unless ::Utils::Path.valid_package_name?(ref)
         raise CaskUnavailableError.new(ref, "Invalid cask name.")
@@ -698,7 +691,7 @@ module Cask
 
     # @api private
     # Load only the recorded installed source file, with optional API artifact recovery.
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(path: Pathname, config: T.nilable(Config), warn: T::Boolean, api_fallback: T::Boolean)
         .returns(Cask)
     }
@@ -821,7 +814,7 @@ module Cask
 
     # @api private
     # Load a registered tap source file for auditing or CI.
-    T::Sig::WithoutRuntime.sig { params(path: T.any(String, Pathname)).returns(Cask) }
+    sig { params(path: T.any(String, Pathname)).returns(Cask) }
     def self.from_tap_path(path)
       tap_path = ::Utils::Path.tap_package_path(Pathname(path), :cask)
       raise CaskUnavailableError.new(path.to_s, "Not a registered tap source file.") unless tap_path

@@ -48,7 +48,7 @@ module Homebrew
       # under the matching {SimulateSystem}).
       #
       # `first_fixed`, when given, is called `(formula, vuln_id) -> String?` for
-      # records with no existing file to derive an accurate `fixed` boundary
+      # records with no readable existing file to derive an accurate `fixed` boundary
       # (e.g. via {FormulaVersions} git history). It may return
       # `:history_unavailable` to skip a new record when no boundary can be
       # verified; existing records preserve their on-disk `ranges` regardless.
@@ -70,14 +70,12 @@ module Homebrew
           Scanner.resolved_ids(patches).each do |vuln_id|
             upstream = upstream_cache.fetch(vuln_id) { upstream_cache[vuln_id] = fetch_upstream(vuln_id) }
             path = File.join(dir, "#{record_id(formula, vuln_id)}.json")
-            # A file that is not a record has no boundary to keep, so it is a new record.
-            existing = File.file?(path) && JSON.parse(File.read(path)).is_a?(Hash)
             # A transient OSV outage would otherwise strip summary/severity/etc.
             # from an existing enriched record; leave it untouched instead.
-            next if upstream == :failed && existing
+            next if upstream == :failed && File.file?(path)
 
             fixed_result = T.let(nil, T.nilable(T.any(String, Symbol)))
-            fixed_result = first_fixed.call(formula, vuln_id) if first_fixed && !existing
+            fixed_result = first_fixed.call(formula, vuln_id) if first_fixed && !existing_record?(path)
             fixed = case fixed_result
             when String
               fixed_result
@@ -167,6 +165,15 @@ module Homebrew
       rescue JSON::ParserError
         record
       end
+
+      # A file that is not a record, or is too damaged to parse, has no boundary to keep, so it is a new record.
+      sig { params(path: String).returns(T::Boolean) }
+      def self.existing_record?(path)
+        File.file?(path) && JSON.parse(File.read(path)).is_a?(Hash)
+      rescue JSON::ParserError
+        false
+      end
+      private_class_method :existing_record?
 
       # Returns `:failed` (not `nil`) on error so callers can distinguish a
       # transient outage from a successful fetch that returned no enrichment.

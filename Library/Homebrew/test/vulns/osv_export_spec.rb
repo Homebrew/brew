@@ -678,6 +678,18 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       expect(record["affected"][0]["ranges"][0]["events"][1]).to eq({ "fixed" => "1.81.6_6" })
     end
 
+    it "replaces a truncated record using the boundary from the formula history" do
+      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).and_return({})
+
+      path = (mktmpdir/"BREW-nvi-CVE-2015-2305.json").to_s
+      File.write(path, "{")
+      described_class.run([[nvi, nvi.serialized_patches]], File.dirname(path),
+                          first_fixed: ->(_f, _id) { "1.81.6_2" }, now: report_time)
+
+      record = JSON.parse(File.read(path))
+      expect(record["affected"][0]["ranges"][0]["events"][1]).to eq({ "fixed" => "1.81.6_2" })
+    end
+
     context "when formula history is unavailable" do
       let(:dir) { mktmpdir.to_s }
 
@@ -692,16 +704,18 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         expect([written, Dir.children(dir)]).to eq [[], []]
       end
 
-      it "keeps an existing file that is not a JSON object" do
-        path = "#{dir}/BREW-nvi-CVE-2015-2305.json"
-        File.write(path, "[]")
+      test_each_hash({ "is not a JSON object" => "[]", "is truncated" => "{" }) do |problem, content|
+        it "keeps an existing file that #{problem}" do
+          path = "#{dir}/BREW-nvi-CVE-2015-2305.json"
+          File.write(path, content)
 
-        written = described_class.run(
-          [[nvi, nvi.serialized_patches]], dir,
-          first_fixed: ->(_f, _id) { :history_unavailable }, now: report_time
-        )
+          written = described_class.run(
+            [[nvi, nvi.serialized_patches]], dir,
+            first_fixed: ->(_f, _id) { :history_unavailable }, now: report_time
+          )
 
-        expect([written, File.read(path)]).to eq [[], "[]"]
+          expect([written, File.read(path)]).to eq [[], content]
+        end
       end
     end
 
@@ -740,6 +754,16 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       let(:dir) { mktmpdir.to_s }
 
       before { allow(Homebrew::Vulns::OSV).to receive(:vulnerability).and_raise(Homebrew::Vulns::OSV::ApiError) }
+
+      it "leaves a truncated record untouched and exports later records", :aggregate_failures do
+        path = "#{dir}/BREW-libquicktime-CVE-2016-2399.json"
+        File.write(path, "{")
+
+        written = described_class.run([[libquicktime, libquicktime.serialized_patches]], dir, now: report_time)
+
+        expect(File.read(path)).to eq "{"
+        expect(written.map { |file| File.basename(file) }).to eq ["BREW-libquicktime-CVE-2017-9122.json"]
+      end
 
       it "still writes a record", :aggregate_failures do
         written = described_class.run([[nvi, nvi.serialized_patches]], dir, now: report_time)

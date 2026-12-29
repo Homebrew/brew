@@ -287,6 +287,16 @@ RSpec.describe Cask::CaskLoader, :cask do
     end
   end
 
+  describe "::load" do
+    it "treats a name that is not a string as unavailable when falling back to an installed cask" do
+      # Sorbet would otherwise reject the wrong type statically.
+      name = T.unsafe(:foo) # rubocop:disable Sorbet/ForbidTUnsafe
+
+      expect { described_class.load(name, warn: false, fallback_to_installed: true) }
+        .to raise_error(Cask::CaskUnavailableError)
+    end
+  end
+
   describe "::load_prefer_installed" do
     let(:foo_tap) { Tap.fetch("user", "foo") }
     let(:bar_tap) { Tap.fetch("user", "bar") }

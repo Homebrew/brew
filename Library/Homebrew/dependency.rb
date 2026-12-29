@@ -5,6 +5,8 @@ require "dependable"
 require "utils"
 require "utils/path"
 
+autoload :CaskDependent, "cask_dependent"
+
 # A dependency on another Homebrew formula.
 #
 # @api internal
@@ -130,8 +132,7 @@ class Dependency
 
     private
 
-    # CaskDependent may not be initialized yet, so we don't use a runtime sig
-    T::Sig::WithoutRuntime.sig { params(dependent: T.any(Formula, CaskDependent)).returns(String) }
+    sig { params(dependent: T.any(Formula, CaskDependent)).returns(String) }
     def cache_id(dependent)
       "#{dependent.full_name}_#{dependent.class}"
     end
@@ -281,9 +282,8 @@ class Dependency
     # to `cache_key`, which is used for every recursive expansion.
     #
     # @api internal
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(
-        # CaskDependent may not be initialized yet, so we don't use a runtime sig
         dependent:       T.any(Formula, CaskDependent),
         deps:            T::Array[Dependency],
         cache_key:       T.nilable(String),
@@ -343,8 +343,7 @@ class Dependency
       end
     end
 
-    # CaskDependent may not be initialized yet, so we don't use a runtime sig
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(
         dependent: T.any(Formula, CaskDependent),
         dep:       Dependency,

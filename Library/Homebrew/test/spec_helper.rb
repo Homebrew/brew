@@ -18,20 +18,6 @@ end
 require_relative "../standalone"
 require_relative "../warnings"
 
-module Test
-  # `T::Sig::WithoutRuntime.sig` never evaluates its block, so keep each one for
-  # `test/sorbet/without_runtime_spec.rb` to check that its types exist.
-  module WithoutRuntimeSignatures
-    def self.signatures = @signatures ||= []
-
-    def sig(arg0 = nil, &blk)
-      WithoutRuntimeSignatures.signatures << blk
-      super
-    end
-  end
-end
-T::Sig::WithoutRuntime.singleton_class.prepend(Test::WithoutRuntimeSignatures)
-
 Warnings.fail_on(/circular require considered harmful/)
 Warnings.ignore(/CGI library is removed from Ruby 4\.0\./) { require "cgi" }
 

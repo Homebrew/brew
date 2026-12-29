@@ -15,6 +15,8 @@ require "utils/tty"
 require "utils/formatter"
 require "utils/output"
 
+autoload :Formula, "formula"
+
 module Homebrew
   module CLI
     class Parser

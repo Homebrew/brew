@@ -59,7 +59,7 @@ class GitHubPackages
     end
   end
 
-  T::Sig::WithoutRuntime.sig { params(uri: URI::Generic).returns(T.nilable(T::Hash[String, T.untyped])) }
+  sig { params(uri: URI::Generic).returns(T.nilable(T::Hash[String, T.untyped])) }
   def schema_resolver(uri)
     @schema_json&.fetch(uri.to_s.gsub(/#.*/, ""))
   end

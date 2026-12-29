@@ -8,7 +8,7 @@ module OS
     module Cask
       module Config
         module ClassMethods
-          T::Sig::WithoutRuntime.sig { returns(::Cask::Config::ConfigHash) }
+          sig { returns(::Cask::Config::ConfigHash) }
           def defaults
             {
               languages: LazyObject.new { Mac.languages },

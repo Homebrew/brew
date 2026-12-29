@@ -95,10 +95,6 @@ RSpec.describe Pathname do
       end
     end
 
-    it "does not evaluate the patcher signature at runtime" do
-      expect(T::Utils.signature_for_instance_method(ELFShim, :patchelf_patcher)).to be_nil
-    end
-
     # file is copied as modified_elf to avoid caching issues
     it "only interpreter" do
       prefixes.each do |new_prefix|

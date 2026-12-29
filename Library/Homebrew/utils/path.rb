@@ -283,14 +283,14 @@ module Utils
       { "PATH" => formula_opt_bin_path(formula_name, *paths).to_s }
     end
 
-    T::Sig::WithoutRuntime.sig { params(_path: Pathname, _package_type: Symbol).returns(T::Boolean) }
+    sig { params(_path: Pathname, _package_type: Symbol).returns(T::Boolean) }
     def self.loadable_package_path?(_path, _package_type)
       odeprecated "Utils::Path.loadable_package_path?", "explicit internal Formulary/CaskLoader.from_path calls"
       false
     end
 
     # Accept bare package names or user/tap/name references, never filesystem paths.
-    T::Sig::WithoutRuntime.sig { params(name: T.anything).returns(T::Boolean) }
+    sig { params(name: T.anything).returns(T::Boolean) }
     def self.valid_package_name?(name)
       case name
       when String
