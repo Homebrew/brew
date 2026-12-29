@@ -142,10 +142,6 @@ GEM
       rbi (~> 0.4, >= 0.4.3)
       rbs (>= 4.1.1)
       spoom (~> 1.8)
-    ruby-lsp (0.26.11)
-      language_server-protocol (~> 3.17.0)
-      prism (>= 1.2, < 2.0)
-      rbs (>= 3, < 5)
     ruby-macho (7.0.0)
     ruby-prof (2.0.5)
       base64
@@ -237,7 +233,6 @@ DEPENDENCIES
   rubocop-performance
   rubocop-rspec
   rubocop-sorbet
-  ruby-lsp
   ruby-macho
   ruby-prof
   ruby-progressbar
@@ -319,7 +314,6 @@ CHECKSUMS
   rubocop-performance (1.27.0) sha256=eeeb1374d062a368ee1c787b70eb0b0cc4b184cb1f8565f424760946146d61ce
   rubocop-rspec (3.11.0) sha256=3be37ecf0330634f4e53e0491ed71424daf004e33120bb6c7c5e17d67267c091
   rubocop-sorbet (0.17.2) sha256=0d34ae2f268c7d36d39102bdafdbbec4bc9a65bedac6cc3732a20692dbe96558
-  ruby-lsp (0.26.11) sha256=4cc8f1587237ff8c9031680b5491df901a82559eeaa1ae96863ffe700b32583d
   ruby-macho (7.0.0) sha256=8264de61e98f1eadf546c69bc7b1da573cb29e5bf0fc0497aeaaab54d241b529
   ruby-prof (2.0.5) sha256=dbc3b5112089538ac33303145db0cbd77cbdcdbc05b09e44a967ff72a36d6c0e
   ruby-progressbar (1.13.0) sha256=80fc9c47a9b640d6834e0dc7b3c94c9df37f08cb072b7761e4a71e22cff29b33

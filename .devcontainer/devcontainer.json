@@ -10,7 +10,6 @@
       // Installing all necessary extensions for vscode
       // Taken from: .vscode/extensions.json
       "extensions": [
-        "Shopify.ruby-lsp",
         "sorbet.sorbet-vscode-extension",
         "github.vscode-github-actions",
         "anykeyh.simplecov-vscode",

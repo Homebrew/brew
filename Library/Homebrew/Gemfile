@@ -60,9 +60,6 @@ group :typecheck, optional: true do
   gem "spoom", require: false
   gem "tapioca", require: false
 end
-group :vscode, optional: true do
-  gem "ruby-lsp", require: false
-end
 group :contributions, optional: true do
   gem "csv", require: false
 end
