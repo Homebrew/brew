@@ -35,13 +35,10 @@ module Homebrew
         end
 
         # Display resource version info for formulae
-        resource_versions = version_info.resource_versions
-        display_resource_versions(resource_versions)
+        display_resource_versions(version_info.resource_versions)
 
-        if !args.no_pull_requests? &&
-           !message?(new_version.general) &&
-           !versions_equal &&
-           !all_newer_than_upstream
+        can_bump = !message?(new_version.general) && !all_newer_than_upstream
+        if can_bump && !args.no_pull_requests? && !versions_equal
           duplicates = duplicate_pull_requests || "none"
           puts "Duplicate pull requests:  #{duplicates}"
           unless duplicate_pull_requests
@@ -50,11 +47,7 @@ module Homebrew
           end
         end
 
-        if (!args.open_pr? && !args.write_pr_to) ||
-           message?(new_version.general) ||
-           all_newer_than_upstream
-          return
-        end
+        return if !can_bump || (!args.open_pr? && !args.write_pr_to)
 
         if GitHub.too_many_open_prs?(formula_or_cask.tap)
           odie "You have too many PRs open: close or merge some first!"
@@ -78,6 +71,17 @@ module Homebrew
         version_args = version_args_for_bump(current_version:, new_version:, multiple_versions:, name:)
         return if version_args.blank?
 
+        run_bump_pr(formula_or_cask, version_info, version_args, outdated_synced_formulae)
+      end
+
+      private
+
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask), version_info: VersionBumpInfo,
+               version_args: T::Array[String], outdated_synced_formulae: T.nilable(T::Array[String]))
+          .void
+      }
+      def run_bump_pr(formula_or_cask, version_info, version_args, outdated_synced_formulae)
         bump_pr_args = [
           "bump-#{version_info.type}-pr",
           formula_or_cask.full_name,
@@ -93,6 +97,7 @@ module Homebrew
           bump_pr_args << "--bump-synced=#{outdated_synced_formulae.join(",")}"
         end
 
+        resource_versions = version_info.resource_versions
         # Pass all livecheck-checked resources to bump-formula-pr, including
         # up-to-date and failed ones, so it can track what was checked
         if version_info.type == :formula && !resource_versions.empty?
@@ -106,8 +111,6 @@ module Homebrew
         result = system HOMEBREW_BREW_FILE, *bump_pr_args
         Homebrew.failed = true unless result
       end
-
-      private
 
       sig { params(title_name: String, formulae: T::Array[String]).void }
       def display_version_syncing(title_name, formulae)

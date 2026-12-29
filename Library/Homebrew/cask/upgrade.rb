@@ -44,57 +44,48 @@ module Cask
       greedy = true if Homebrew::EnvConfig.upgrade_greedy?
       on_self_update = ->(cask, installed) { Installer.new(cask).refresh_self_update(installed) } if refresh_metadata
 
-      outdated_casks = if casks.empty?
-        Caskroom.casks(config: Config.from_args(args)).select do |cask|
-          if cask.disabled?
-            summary_disabled&.push(cask.full_name)
-            opoo "Not upgrading #{cask.token}, it is #{DeprecateDisable.message(cask)}" unless quiet
-            next false
-          end
+      named = casks.any?
+      candidates = named ? casks : Caskroom.casks(config: Config.from_args(args))
+      outdated_casks = candidates.select do |cask|
+        raise CaskNotInstalledError, cask if named && !cask.installed? && !force
 
+        if cask.disabled?
+          summary_disabled&.push(cask.full_name)
+          opoo "Not upgrading #{cask.token}, it is #{DeprecateDisable.message(cask)}" unless quiet
+          next false
+        end
+
+        unless named
           cask_greedy = greedy || greedy_casks.include?(cask.token)
-          cask.outdated_version(greedy: cask_greedy, greedy_latest:, greedy_auto_updates:, &on_self_update)
+          next cask.outdated_version(greedy: cask_greedy, greedy_latest:, greedy_auto_updates:, &on_self_update)
         end
-      else
-        casks.select do |cask|
-          raise CaskNotInstalledError, cask if !cask.installed? && !force
 
-          if cask.disabled?
-            summary_disabled&.push(cask.full_name)
-            opoo "Not upgrading #{cask.token}, it is #{DeprecateDisable.message(cask)}" unless quiet
-            next false
-          end
-
-          version = cask.version
-          if version.nil?
-            opoo "Not upgrading #{cask.token}, no version is available for the current platform" unless quiet
-            false
-          elsif cask.outdated_version(greedy: true, &on_self_update)
-            true
-          elsif cask.auto_updates_app?
-            opoo "Not upgrading #{cask.token}, no newer app version was detected" unless quiet
-            false
-          elsif version.latest?
-            opoo "Not upgrading #{cask.token}, the downloaded artifact has not changed" unless quiet
-            false
-          else
-            opoo "Not upgrading #{cask.token}, the latest version is already installed" unless quiet
-            false
-          end
+        version = cask.version
+        reason = if version.nil?
+          "no version is available for the current platform"
+        elsif cask.outdated_version(greedy: true, &on_self_update)
+          next true
+        elsif cask.auto_updates_app?
+          "no newer app version was detected"
+        elsif version.latest?
+          "the downloaded artifact has not changed"
+        else
+          "the latest version is already installed"
         end
+        opoo "Not upgrading #{cask.token}, #{reason}" unless quiet
+        false
       end
 
-      pinned_casks = outdated_casks.select(&:pinned?)
-      outdated_casks -= pinned_casks
+      pinned_casks, outdated_casks = outdated_casks.partition(&:pinned?)
       pinned_versions = pinned_casks.map do |cask|
         VersionChange.new(name: cask.full_name, old_version: cask.installed_version.to_s,
                           new_version: cask.version.to_s)
       end
       summary_pinned&.concat(pinned_versions)
 
-      if pinned_casks.any? && ((!quiet && summary_pinned.nil?) || casks.any?)
+      if pinned_casks.any? && ((!quiet && summary_pinned.nil?) || named)
         message = "Not upgrading #{pinned_casks.count} pinned #{::Utils.pluralize("package", pinned_casks.count)}:"
-        casks.any? ? ofail(message) : opoo(message)
+        named ? ofail(message) : opoo(message)
         $stderr.puts Formatter.version_changes(pinned_versions).join("\n") if
           !quiet && summary_pinned.nil?
       end

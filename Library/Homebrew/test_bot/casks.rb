@@ -49,20 +49,8 @@ module Homebrew
 
         path = cask.sourcefile_path || raise("No tap file for #{cask.full_name}")
         installer = Cask::Installer.new(cask, verbose: args.verbose?)
-        if cleanup?(args)
-          conflicts = T.let(nil, T.nilable(T::Array[String]))
-          test("Resolve conflicts", cask.full_name, dry_run: false) { conflicts = installer.installed_conflicts }
-          return unless conflicts
-
-          test "brew", "uninstall", "--cask", *conflicts if conflicts.present?
-          test "brew", "uninstall", "--cask", "--force", "--zap", cask.full_name
-        end
-
-        dependencies = T.let([], T::Array[Cask::Cask])
-        resolved = test("Resolve dependencies", cask.full_name) do
-          dependencies = installer.missing_cask_and_formula_dependencies.grep(Cask::Cask)
-        end
-        return unless resolved.passed?
+        dependencies = prepare_cask_test(cask, installer, args)
+        return unless dependencies
 
         snapshot = (@dry_run ? {} : Cask::CI::Check.all) if cleanup?(args) && Utils::Bottles.tag.macos?
         already_installed = cask.installed?
@@ -94,6 +82,29 @@ module Homebrew
             end
           end
         end
+      end
+
+      private
+
+      sig {
+        params(cask: Cask::Cask, installer: Cask::Installer, args: Homebrew::Cmd::TestBotCmd::Args)
+          .returns(T.nilable(T::Array[Cask::Cask]))
+      }
+      def prepare_cask_test(cask, installer, args)
+        if cleanup?(args)
+          conflicts = T.let(nil, T.nilable(T::Array[String]))
+          test("Resolve conflicts", cask.full_name, dry_run: false) { conflicts = installer.installed_conflicts }
+          return unless conflicts
+
+          test "brew", "uninstall", "--cask", *conflicts if conflicts.present?
+          test "brew", "uninstall", "--cask", "--force", "--zap", cask.full_name
+        end
+
+        dependencies = T.let([], T::Array[Cask::Cask])
+        resolved = test("Resolve dependencies", cask.full_name) do
+          dependencies = installer.missing_cask_and_formula_dependencies.grep(Cask::Cask)
+        end
+        dependencies if resolved.passed?
       end
     end
   end

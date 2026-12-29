@@ -84,8 +84,8 @@ module Cask
       app_unchanged = tab.source.values_at("bundle_short_version", "bundle_version") ==
                       [installed_cask.bundle_short_version, installed_cask.bundle_long_version]
       recorded_short_version, recorded_build = installed_version.split(",")
-      recorded_build_matches = recorded_build && recorded_short_version == installed_short_version &&
-                               [raw_bundle_version, installed_bundle_version].include?(recorded_build)
+      recorded_build_matches = recorded_short_version == installed_short_version &&
+                               [raw_bundle_version, installed_bundle_version].compact.include?(recorded_build)
       return recorded_version_outdated?(installed_version) if app_unchanged || recorded_build_matches
 
       # An app that updated itself past the cask cannot be reinstalled at its own version, so

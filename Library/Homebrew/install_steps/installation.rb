@@ -62,39 +62,44 @@ module Homebrew
         when "update_desktop_database"
           run_formula_tool("desktop-file-utils", "update-desktop-database", resolve_step_path(step, "path"))
         when "delete_keychain_certificate"
-          certificate_hash = nil
-          if step.key?("matching_certificate")
-            certificate = resolve_step_path(step, "matching_certificate")
-            return unless certificate.exist?
-
-            certificate_hash = run_command_output("/usr/bin/openssl", "x509", "-fingerprint", "-sha256", "-noout",
-                                                  "-in", certificate)
-                               .lines
-                               .first
-                               .to_s
-                               .split("=", 2)[1]
-                               .to_s
-                               .delete(":")
-                               .strip
-                               .upcase
-            return if certificate_hash.blank?
-          end
-
-          certificate_hashes = run_command_output(
-            "/usr/bin/security", "find-certificate", "-a", "-c", step_string(step, "name"), "-Z",
-            sudo: true
-          ).lines.filter_map { |line| line[/\ASHA-256 hash:\s*(\S+)/, 1]&.upcase }
-
-          if certificate_hash
-            run_command "/usr/bin/security", "delete-certificate", "-Z", certificate_hash, sudo: true if
-              certificate_hashes.include?(certificate_hash)
-          else
-            certificate_hashes.each do |matching_certificate_hash|
-              run_command "/usr/bin/security", "delete-certificate", "-Z", matching_certificate_hash, sudo: true
-            end
-          end
+          delete_keychain_certificate(step)
         else
           raise ArgumentError, "unknown install step: #{step.fetch("type")}"
+        end
+      end
+
+      sig { params(step: Step).void }
+      def delete_keychain_certificate(step)
+        certificate_hash = nil
+        if step.key?("matching_certificate")
+          certificate = resolve_step_path(step, "matching_certificate")
+          return unless certificate.exist?
+
+          certificate_hash = run_command_output("/usr/bin/openssl", "x509", "-fingerprint", "-sha256", "-noout",
+                                                "-in", certificate)
+                             .lines
+                             .first
+                             .to_s
+                             .split("=", 2)[1]
+                             .to_s
+                             .delete(":")
+                             .strip
+                             .upcase
+          return if certificate_hash.blank?
+        end
+
+        certificate_hashes = run_command_output(
+          "/usr/bin/security", "find-certificate", "-a", "-c", step_string(step, "name"), "-Z",
+          sudo: true
+        ).lines.filter_map { |line| line[/\ASHA-256 hash:\s*(\S+)/, 1]&.upcase }
+
+        if certificate_hash
+          run_command "/usr/bin/security", "delete-certificate", "-Z", certificate_hash, sudo: true if
+            certificate_hashes.include?(certificate_hash)
+        else
+          certificate_hashes.each do |matching_certificate_hash|
+            run_command "/usr/bin/security", "delete-certificate", "-Z", matching_certificate_hash, sudo: true
+          end
         end
       end
     end

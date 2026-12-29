@@ -71,14 +71,7 @@ module Homebrew
         if testable
           test "brew", "install", "--only-dependencies", "--include-test", dependent.full_name
 
-          dependent_dependencies.each do |dependency|
-            dependency_f = dependency.to_formula
-            next if dependency_f.keg_only?
-            next if dependency_f.linked?
-
-            unlink_conflicts dependency_f
-            test "brew", "link", dependency_f.full_name
-          end
+          link_test_dependencies(dependent_dependencies)
 
           test "brew", "test", "--retry", "--verbose",
                named_args:      dependent.full_name,
@@ -105,6 +98,18 @@ module Homebrew
             file:  dependent.path.to_s.delete_prefix("#{repository}/"),
             title: "#{dependent} should be bottled for #{Homebrew::TestBot.runner_os_title}",
           )
+        end
+      end
+
+      sig { params(dependencies: T::Array[Dependency]).void }
+      def link_test_dependencies(dependencies)
+        dependencies.each do |dependency|
+          dependency_f = dependency.to_formula
+          next if dependency_f.keg_only?
+          next if dependency_f.linked?
+
+          unlink_conflicts dependency_f
+          test "brew", "link", dependency_f.full_name
         end
       end
 

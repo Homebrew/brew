@@ -40,35 +40,7 @@ module Homebrew
 
         formula = cached_formula(formula_name)
         if formula.blank? && formula_name.delete_suffix!("_bottle_manifest")
-          return false unless valid_cache_formula_name?(formula_name)
-
-          formula = cached_formula(formula_name)
-          return false if formula.blank?
-
-          formula_excluded_versions_from_cleanup = excluded_versions_from_cleanup(formula)
-          return false if formula_excluded_versions_from_cleanup.include?(version.to_s)
-
-          if pathname.to_s.include?("_bottle_manifest")
-            # Not `sub!`: `version` keeps its rebuild for the comparison below.
-            excluded_version = version.to_s.sub(/-\d+$/, "")
-            return false if formula_excluded_versions_from_cleanup.include?(excluded_version)
-          end
-
-          # A manifest goes when its bottle does and not before, so that a cached
-          # bottle can still be verified offline: with a scrub of a formula whose
-          # latest version is not installed, once its version is superseded or,
-          # if it is newer than the formula, once the latest version is installed.
-          latest_version_installed = formula.latest_version_installed?
-          return true if scrub && !latest_version_installed
-          return latest_version_installed if (bottle = formula.bottle).blank?
-
-          resource_version = bottle.resource.version
-          return false unless resource_version
-
-          current_version = GitHubPackages.version_rebuild(resource_version, bottle.rebuild)
-          return version != current_version if latest_version_installed
-
-          return version < current_version
+          return stale_bottle_manifest?(formula_name, version, scrub)
         end
 
         return false if formula.blank?
@@ -92,6 +64,37 @@ module Homebrew
         return true if Utils::Bottles.file_outdated?(formula, pathname)
 
         false
+      end
+
+      sig { params(formula_name: String, version: Version, scrub: T::Boolean).returns(T::Boolean) }
+      def stale_bottle_manifest?(formula_name, version, scrub)
+        return false unless valid_cache_formula_name?(formula_name)
+
+        formula = cached_formula(formula_name)
+        return false if formula.blank?
+
+        excluded = excluded_versions_from_cleanup(formula)
+        return false if excluded.include?(version.to_s)
+
+        # Not `sub!`: `version` keeps its rebuild for the comparison below.
+        excluded_version = version.to_s.sub(/-\d+$/, "")
+        return false if excluded.include?(excluded_version)
+
+        # A manifest goes when its bottle does and not before, so that a cached
+        # bottle can still be verified offline: with a scrub of a formula whose
+        # latest version is not installed, once its version is superseded or,
+        # if it is newer than the formula, once the latest version is installed.
+        latest_version_installed = formula.latest_version_installed?
+        return true if scrub && !latest_version_installed
+        return latest_version_installed if (bottle = formula.bottle).blank?
+
+        resource_version = bottle.resource.version
+        return false unless resource_version
+
+        current_version = GitHubPackages.version_rebuild(resource_version, bottle.rebuild)
+        return version != current_version if latest_version_installed
+
+        version < current_version
       end
 
       sig { params(pathname: Pathname, scrub: T::Boolean).returns(T::Boolean) }

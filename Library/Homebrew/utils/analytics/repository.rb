@@ -95,13 +95,8 @@ module Utils
         data = cache.exist? ? JSON.parse(cache.read) : {}
         sources = HOMEBREW_LIBRARY_PATH.glob("utils/analytics/repository{.rb,/*.rb}")
         generator = Digest::SHA256.hexdigest(sources.map { |file| Digest::SHA256.file(file).hexdigest }.join)
-        if data["head"] && data.values_at("mailmap", "generator") == [mailmap, generator]
-          begin
-            git("merge-base", "--is-ancestor", data.fetch("head"), "HEAD")
-          rescue ErrorDuringExecution
-            data = {}
-          end
-        else
+        if !data["head"] || data.values_at("mailmap", "generator") != [mailmap, generator] ||
+           !ancestor_of_head?(data.fetch("head"))
           data = {}
         end
         year = Time.now.utc.year
@@ -123,12 +118,7 @@ module Utils
         revisions = data.fetch("year_end_revisions", {})
         fill_year_end_revisions(revisions, year)
 
-        release_years = tags.lines.filter_map do |line|
-          tag, annotated_date, commit_date = line.chomp.split("\t", -1)
-          next unless tag&.match?(/\Av?\d+(?:\.\d+){1,2}\z/)
-
-          timestamp_year(annotated_date.presence || commit_date)
-        end.tally
+        release_years = releases_by_year(tags)
         catalogues = data.fetch("catalogues", {})
         maintainers = data.fetch("maintainers", {})
         rows = ["current", *(2009..year).map(&:to_s).reverse].map do |period|
@@ -224,6 +214,24 @@ module Utils
       end
 
       private
+
+      sig { params(tags: String).returns(T::Hash[String, Integer]) }
+      def releases_by_year(tags)
+        tags.lines.filter_map do |line|
+          tag, annotated_date, commit_date = line.chomp.split("\t", -1)
+          next unless tag&.match?(/\Av?\d+(?:\.\d+){1,2}\z/)
+
+          timestamp_year(annotated_date.presence || commit_date)
+        end.tally
+      end
+
+      sig { params(revision: String).returns(T::Boolean) }
+      def ancestor_of_head?(revision)
+        git("merge-base", "--is-ancestor", revision, "HEAD")
+        true
+      rescue ErrorDuringExecution
+        false
+      end
 
       sig { params(mode: T.nilable(String), path: String).returns(T::Boolean) }
       def cask_entry?(mode, path)

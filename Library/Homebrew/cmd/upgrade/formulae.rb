@@ -43,30 +43,7 @@ module Homebrew
         end
 
         if prefetch_only
-          prefetch_download_queue = download_queue || Homebrew::DownloadQueue.default
-          dependent_formulae_installer = Upgrade.dependent_formula_installers(
-            context.dependants,
-            context.formulae_installer.map(&:formula),
-            **upgrade_options,
-          )
-          valid_formula_installers = Install.enqueue_formulae((context.formulae_installer +
-                                                               dependent_formulae_installer)
-                                                                .uniq { |fi| fi.formula.full_name },
-                                                              download_queue: prefetch_download_queue)
-          prefetch_names&.replace(valid_formula_installers.map { |fi| fi.formula.name })
-          prefetch_upgrades&.replace(formula_version_changes(valid_formula_installers.map(&:formula)))
-          valid_dependent_formulae_installer = valid_formula_installers & dependent_formulae_installer
-          @prefetched_formulae_upgrade_context = FormulaeUpgradeContext.new(
-            formulae_to_install:          context.formulae_to_install,
-            formulae_installer:           valid_formula_installers & context.formulae_installer,
-            dependants:                   Upgrade::Dependents.new(
-              upgradeable: valid_dependent_formulae_installer.map(&:formula),
-              pinned:      context.dependants.pinned,
-              skipped:     context.dependants.skipped,
-            ),
-            pinned_formulae:              context.pinned_formulae,
-            dependent_formulae_installer: valid_dependent_formulae_installer,
-          )
+          prefetch_formulae(context, download_queue:, prefetch_names:, prefetch_upgrades:)
           return true
         end
 
@@ -136,6 +113,41 @@ module Homebrew
 
         @prefetched_formulae_upgrade_context = nil if use_prefetched_context
         true
+      end
+
+      private
+
+      sig {
+        params(context: FormulaeUpgradeContext, download_queue: T.nilable(Homebrew::DownloadQueue),
+               prefetch_names: T.nilable(T::Array[String]),
+               prefetch_upgrades: T.nilable(T::Array[VersionChange]))
+          .void
+      }
+      def prefetch_formulae(context, download_queue:, prefetch_names:, prefetch_upgrades:)
+        prefetch_download_queue = download_queue || Homebrew::DownloadQueue.default
+        dependent_formulae_installer = Upgrade.dependent_formula_installers(
+          context.dependants,
+          context.formulae_installer.map(&:formula),
+          **upgrade_options,
+        )
+        valid_formula_installers = Install.enqueue_formulae((context.formulae_installer +
+                                                             dependent_formulae_installer)
+                                                              .uniq { |fi| fi.formula.full_name },
+                                                            download_queue: prefetch_download_queue)
+        prefetch_names&.replace(valid_formula_installers.map { |fi| fi.formula.name })
+        prefetch_upgrades&.replace(formula_version_changes(valid_formula_installers.map(&:formula)))
+        valid_dependent_formulae_installer = valid_formula_installers & dependent_formulae_installer
+        @prefetched_formulae_upgrade_context = FormulaeUpgradeContext.new(
+          formulae_to_install:          context.formulae_to_install,
+          formulae_installer:           valid_formula_installers & context.formulae_installer,
+          dependants:                   Upgrade::Dependents.new(
+            upgradeable: valid_dependent_formulae_installer.map(&:formula),
+            pinned:      context.dependants.pinned,
+            skipped:     context.dependants.skipped,
+          ),
+          pinned_formulae:              context.pinned_formulae,
+          dependent_formulae_installer: valid_dependent_formulae_installer,
+        )
       end
     end
   end

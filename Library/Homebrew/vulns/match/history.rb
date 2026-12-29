@@ -57,14 +57,7 @@ module Homebrew
           reasons << :unrepresentable_interval
         end
 
-        if observations.any? do |row|
-          row.patched && (intervals.empty? || intervals.any? do |interval|
-            fixed = interval.fixed
-            row.version >= PkgVersion.parse(interval.introduced) && (!fixed || row.version <= PkgVersion.parse(fixed))
-          end)
-        end
-          reasons << :advisory_patch_requires_review
-        end
+        reasons << :advisory_patch_requires_review if patched_in_interval?(observations, intervals)
 
         return ReconciledHistory.new(state: :unresolved, reasons: reasons.uniq.sort) if reasons.any?
         return ReconciledHistory.new(state: :never_affected, reasons: []) if intervals.empty?
@@ -112,6 +105,16 @@ module Homebrew
       end
 
       private
+
+      sig { params(observations: T::Array[HistoricalObservation], intervals: T::Array[Interval]).returns(T::Boolean) }
+      def patched_in_interval?(observations, intervals)
+        observations.any? do |row|
+          row.patched && (intervals.empty? || intervals.any? do |interval|
+            fixed = interval.fixed
+            row.version >= PkgVersion.parse(interval.introduced) && (!fixed || row.version <= PkgVersion.parse(fixed))
+          end)
+        end
+      end
 
       sig { params(observations: T::Array[HistoricalObservation]).returns(T::Array[Interval]) }
       def affected_intervals(observations)

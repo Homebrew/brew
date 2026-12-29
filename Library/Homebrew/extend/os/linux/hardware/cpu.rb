@@ -166,10 +166,7 @@ module OS
               when 0xcf, 0x8f then :sapphirerapids
               end
             when 0x0f
-              case cpu_model
-              when 0x06 then :presler
-              when 0x03, 0x04 then :prescott
-              end
+              { 0x06 => :presler, 0x03 => :prescott, 0x04 => :prescott }[cpu_model]
             end
           end
 

@@ -20,7 +20,6 @@ module Homebrew
         @initial_package_count = Homebrew.messages.package_count
         dry_run = args.dry_run?
         ask = !args.no_ask? && !dry_run
-        skip_upgrades_after_failed_ask_preview = T.let(false, T::Boolean)
 
         named = args.named.presence
         formulae, casks, unavailable_errors = upgrade_targets(ask:)
@@ -33,29 +32,33 @@ module Homebrew
         # When names were given, we must also prevent empty resolved lists
         # from triggering the "upgrade all" path (which happens when all
         # names failed resolution).
-        only_upgrade_formulae = (named || formulae.present?) && casks.blank?
-        only_upgrade_casks = (named || casks.present?) && formulae.blank?
+        if named || formulae.present? || casks.present?
+          formulae = formulae.presence
+          casks = casks.presence
+        end
 
         formulae_prefetched = T.let(false, T::Boolean)
         prefetched_casks = T.let(false, T::Boolean)
         ask_upgrade_planned = T.let(false, T::Boolean)
         planned_fetch_names = T.let([], T::Array[String])
         if ask
-          planned_fetch_names = preview_upgrades(only_upgrade_casks ? nil : formulae,
-                                                 only_upgrade_formulae ? nil : casks)
+          planned_fetch_names = preview_upgrades(formulae, casks)
           ask_upgrade_planned = final_upgrade_summary.all_version_changes.present?
-          skip_upgrades_after_failed_ask_preview = Homebrew.failed? && !ask_upgrade_planned
-          @final_upgrade_summary = FinalUpgradeSummary.new unless skip_upgrades_after_failed_ask_preview
+          if Homebrew.failed? && !ask_upgrade_planned
+            formulae = casks = nil
+          else
+            @final_upgrade_summary = FinalUpgradeSummary.new
+          end
         end
 
-        if !dry_run && (!ask || ask_upgrade_planned) && !(only_upgrade_formulae && only_upgrade_casks)
+        if !dry_run && (!ask || ask_upgrade_planned) && (formulae || casks)
           shared_download_queue = Homebrew::DownloadQueue.new(pour: true)
           # The preview before the prompt already knows what will be
           # upgraded, so print the heading before the prefetch works it out again.
           early_fetch_heading = Install.combined_fetch_downloads_heading(formula_names: planned_fetch_names)
           shared_download_queue.print_heading(early_fetch_heading) if early_fetch_heading
           begin
-            unless only_upgrade_casks
+            if formulae
               formulae_prefetched = upgrade_outdated_formulae!(
                 formulae,
                 prefetch_only:        true,
@@ -65,7 +68,7 @@ module Homebrew
                 show_upgrade_summary: false,
               )
             end
-            unless only_upgrade_formulae
+            if casks
               prefetched_casks = prefetch_outdated_casks!(
                 casks,
                 download_queue:      shared_download_queue,
@@ -91,14 +94,14 @@ module Homebrew
           end
         end
 
-        if !only_upgrade_casks && !skip_upgrades_after_failed_ask_preview
+        if formulae
           upgrade_outdated_formulae!(
             formulae,
             use_prefetched:       formulae_prefetched,
             show_upgrade_summary: false,
           )
         end
-        if !only_upgrade_formulae && !skip_upgrades_after_failed_ask_preview
+        if casks
           if prefetched_casks
             upgrade_outdated_casks!(
               prefetched_cask_upgrade_casks,

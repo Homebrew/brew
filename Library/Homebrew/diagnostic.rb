@@ -1548,14 +1548,7 @@ module Homebrew
         direct_groups_by_type = { deleted: [], untapped: [], no_tap: [] }
         dependency_groups_by_type = { deleted: [], untapped: [], no_tap: [] }
         (official_taps + other_taps).each do |tap|
-          type, header = if tap.nil?
-            [:no_tap, "No tap recorded (possibly installed manually):\n"]
-          elsif tap.core_tap? || tap.installed? ||
-                (tap.official? && DEPRECATED_OFFICIAL_TAPS.include?(tap.repository))
-            [:deleted, "Deleted from #{tap}:\n"]
-          else
-            [:untapped, "From untapped #{tap}:\n"]
-          end
+          type, header = deleted_formula_group(tap)
 
           direct, dependencies = kegs_by_tap.fetch(tap).partition do |keg|
             direct_kegs.include?(keg)
@@ -1926,6 +1919,18 @@ module Homebrew
       end
 
       private
+
+      sig { params(tap: T.nilable(Tap)).returns([Symbol, String]) }
+      def deleted_formula_group(tap)
+        if tap.nil?
+          [:no_tap, "No tap recorded (possibly installed manually):\n"]
+        elsif tap.core_tap? || tap.installed? ||
+              (tap.official? && DEPRECATED_OFFICIAL_TAPS.include?(tap.repository))
+          [:deleted, "Deleted from #{tap}:\n"]
+        else
+          [:untapped, "From untapped #{tap}:\n"]
+        end
+      end
 
       sig { params(formulae: T::Array[Formula]).returns(T::Set[String]) }
       def installed_formula_dependency_names(formulae)

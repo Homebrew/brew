@@ -41,15 +41,7 @@ module Homebrew
       type = casks ? "casks" : "formulae"
       requested = requested_packages(tap, casks:)
       alias_prefix = tap.core_tap? ? "" : "#{tap.name}/"
-      allowed = if requested.present? && casks
-        requested
-      elsif requested.present?
-        requested.map { |arg| Utils.name_from_full_name(tap.alias_table.fetch("#{alias_prefix}#{arg}", arg)) }
-      elsif tap.official?
-        tap.autobump
-      else
-        (casks ? tap.cask_files_by_name : tap.formula_files_by_name).keys
-      end
+      allowed = allowed_bumps(tap, requested, alias_prefix, casks:)
       odie "Unexpected #{type} in the prepared bump." unless allowed.include?(name)
 
       proposal = JSON.parse(File.read(file)).fetch(name)
@@ -105,5 +97,22 @@ module Homebrew
       pr = proposal.slice("title", "body")
       File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |io| io.puts "branch=#{branch}", "pr=#{pr.to_json}" }
     end
+
+    sig {
+      params(tap: Tap, requested: T::Array[String], alias_prefix: String, casks: T::Boolean)
+        .returns(T::Array[String])
+    }
+    def self.allowed_bumps(tap, requested, alias_prefix, casks:)
+      if requested.present? && casks
+        requested
+      elsif requested.present?
+        requested.map { |arg| Utils.name_from_full_name(tap.alias_table.fetch("#{alias_prefix}#{arg}", arg)) }
+      elsif tap.official?
+        tap.autobump
+      else
+        (casks ? tap.cask_files_by_name : tap.formula_files_by_name).keys
+      end
+    end
+    private_class_method :allowed_bumps
   end
 end

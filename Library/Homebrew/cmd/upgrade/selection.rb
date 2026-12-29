@@ -18,39 +18,7 @@ module Homebrew
         end
 
         quiet = args.quiet? || (dry_run && !args.dry_run?)
-        not_outdated = T.let([], T::Array[Formula])
-        if formulae.blank?
-          outdated = Formula.installed.select do |f|
-            formula_outdated?(f)
-          end
-        elsif minimum_version.present?
-          outdated, not_outdated = formulae.partition do |f|
-            f.outdated?(fetch_head: args.fetch_HEAD?)
-          end
-          outdated, minimum_version_skipped = outdated.partition do |f|
-            MinimumVersion.formula_outdated_kegs(f, minimum_version, fetch_head: args.fetch_HEAD?).present?
-          end
-
-          minimum_version_skipped.each do |f|
-            next if quiet
-
-            opoo "Not upgrading #{f.full_specified_name}, the installed version is not below " \
-                 "the minimum version #{minimum_version}"
-          end
-        else
-          outdated, not_outdated = formulae.partition do |f|
-            formula_outdated?(f)
-          end
-        end
-
-        not_outdated.each do |f|
-          latest_keg = f.installed_kegs.max_by(&:scheme_and_version)
-          if latest_keg.nil?
-            ofail "#{f.full_specified_name} not installed"
-          else
-            opoo "#{f.full_specified_name} #{latest_keg.version} already installed" unless quiet
-          end
-        end
+        outdated = outdated_formulae(formulae, quiet:)
 
         return if outdated.blank?
 
@@ -90,21 +58,11 @@ module Homebrew
           ofail "Not upgrading #{pinned.count} pinned #{Utils.pluralize("package", pinned.count)}:"
         end
 
-        if formulae_installer.blank?
-          return FormulaeUpgradeContext.new(
-            formulae_to_install:,
-            formulae_installer:  formulae_installer,
-            dependants:          Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: []),
-            pinned_formulae:     pinned,
-          )
+        dependants = if formulae_installer.blank?
+          Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: [])
+        else
+          Upgrade.dependants(formulae_to_install, dry_run:, ask: !args.no_ask?, **upgrade_options)
         end
-
-        dependants = Upgrade.dependants(
-          formulae_to_install,
-          dry_run:,
-          ask: !args.no_ask?,
-          **upgrade_options,
-        )
 
         FormulaeUpgradeContext.new(
           formulae_to_install:,
@@ -115,6 +73,41 @@ module Homebrew
       end
 
       private
+
+      sig { params(formulae: T::Array[Formula], quiet: T::Boolean).returns(T::Array[Formula]) }
+      def outdated_formulae(formulae, quiet:)
+        return Formula.installed.select { |f| formula_outdated?(f) } if formulae.blank?
+
+        if minimum_version.present?
+          outdated, not_outdated = formulae.partition do |f|
+            f.outdated?(fetch_head: args.fetch_HEAD?)
+          end
+          outdated, minimum_version_skipped = outdated.partition do |f|
+            MinimumVersion.formula_outdated_kegs(f, minimum_version, fetch_head: args.fetch_HEAD?).present?
+          end
+
+          minimum_version_skipped.each do |f|
+            next if quiet
+
+            opoo "Not upgrading #{f.full_specified_name}, the installed version is not below " \
+                 "the minimum version #{minimum_version}"
+          end
+        else
+          outdated, not_outdated = formulae.partition do |f|
+            formula_outdated?(f)
+          end
+        end
+
+        not_outdated.each do |f|
+          latest_keg = f.installed_kegs.max_by(&:scheme_and_version)
+          if latest_keg.nil?
+            ofail "#{f.full_specified_name} not installed"
+          else
+            opoo "#{f.full_specified_name} #{latest_keg.version} already installed" unless quiet
+          end
+        end
+        outdated
+      end
 
       sig { returns(T.nilable(String)) }
       def minimum_version = args.minimum_version || args.min_version

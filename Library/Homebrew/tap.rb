@@ -582,30 +582,16 @@ class Tap # rubocop:disable Metrics/ClassLength
                       (official? && old_name != redirect_target.name) ||
                       (redirect_target.implicitly_trusted?(remote: redirected_remote) &&
                        (!official_git_checkout? || old_name != redirect_target.name))
-    if !unsafe_redirect && !Homebrew::Trust.trusted_tap?(self)
-      destination_tap = if redirected_tap && redirected_tap.name != name && !redirected_tap.installed?
-        redirected_tap
-      else
-        self
-      end
-      unsafe_redirect = Homebrew::Trust.trusted_entries(:tap).any? do |reference|
-        destination_tap.matches_reference?(reference, remote: redirected_remote)
-      end
-      unsafe_redirect ||= [:formula, :cask, :command].any? do |type|
-        Homebrew::Trust.trusted_entries(type).any? do |entry|
-          reference = entry.rpartition("/").first
-          reference == destination_tap.name ||
-            destination_tap.matches_reference?(reference, remote: redirected_remote)
-        end
-      end
-    end
+    move_tap = redirected_tap && redirected_tap.name != name && !redirected_tap.installed?
+    destination_tap = move_tap ? redirected_tap : self
+    unsafe_redirect ||= redirect_inherits_trust?(destination_tap, redirected_remote)
     if unsafe_redirect
       raise TapRedirectNotAllowedError,
             "Refusing automatic redirect from #{old_name} to #{redirected_remote}.\n" \
             "Untap #{old_name}, then tap the new location directly to review its source and trust."
     end
 
-    if redirected_tap && redirected_tap.name != name && !redirected_tap.installed?
+    if move_tap
       redirected_tap.path.dirname.mkpath
       FileUtils.mv(old_path, redirected_tap.path)
       rmdir_if_possible(old_path.parent)
@@ -701,11 +687,7 @@ class Tap # rubocop:disable Metrics/ClassLength
     if core_tap? || (core_cask_tap? && clone_target.nil? && !custom_remote)
       worktree_source_tap_path = worktree_source_tap_path_for(path: HOMEBREW_REPOSITORY)
     end
-    if (core_tap? || core_cask_tap?) && !Homebrew::EnvConfig.no_install_from_api? && !force &&
-       worktree_source_tap_path.blank?
-      odie "#{name} does not need to be tapped because Homebrew uses its API.\n" \
-           "To edit its files locally, pass #{Formatter.option("--force")}."
-    end
+    check_api_tap!(worktree_source_tap_path, force:)
 
     clear_cache
     Tap.clear_cache
@@ -727,14 +709,7 @@ class Tap # rubocop:disable Metrics/ClassLength
         update_remote_from_git_redirect!(result.stderr, quiet:, update_receipts: false)
       end
 
-      if verify && !Homebrew::EnvConfig.developer? && !Readall.valid_tap?(
-        self,
-        aliases:       true,
-        formula_files: formula_files.select { Homebrew::Trust.trusted_formula_file?(it) },
-        cask_files:    cask_files.select { Homebrew::Trust.trusted_cask_file?(it) },
-      )
-        raise "Cannot tap #{name}: invalid syntax in tap!"
-      end
+      verify_tap! if verify
     rescue Interrupt, RuntimeError
       Utils::Interrupts.ignore do
         # wait for git to possibly cleanup the top directory when interrupt happens.
@@ -1441,6 +1416,45 @@ class Tap # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  sig { params(destination_tap: Tap, redirected_remote: String).returns(T::Boolean) }
+  def redirect_inherits_trust?(destination_tap, redirected_remote)
+    return false if Homebrew::Trust.trusted_tap?(self)
+
+    return true if Homebrew::Trust.trusted_entries(:tap).any? do |reference|
+      destination_tap.matches_reference?(reference, remote: redirected_remote)
+    end
+
+    [:formula, :cask, :command].any? do |type|
+      Homebrew::Trust.trusted_entries(type).any? do |entry|
+        reference = entry.rpartition("/").first
+        reference == destination_tap.name ||
+          destination_tap.matches_reference?(reference, remote: redirected_remote)
+      end
+    end
+  end
+
+  sig { void }
+  def verify_tap!
+    return if Homebrew::EnvConfig.developer?
+    return if Readall.valid_tap?(
+      self,
+      aliases:       true,
+      formula_files: formula_files.select { Homebrew::Trust.trusted_formula_file?(it) },
+      cask_files:    cask_files.select { Homebrew::Trust.trusted_cask_file?(it) },
+    )
+
+    raise "Cannot tap #{name}: invalid syntax in tap!"
+  end
+
+  sig { params(worktree_source_tap_path: T.nilable(Pathname), force: T::Boolean).void }
+  def check_api_tap!(worktree_source_tap_path, force:)
+    if (core_tap? || core_cask_tap?) && !Homebrew::EnvConfig.no_install_from_api? && !force &&
+       worktree_source_tap_path.blank?
+      odie "#{name} does not need to be tapped because Homebrew uses its API.\n" \
+           "To edit its files locally, pass #{Formatter.option("--force")}."
+    end
+  end
 
   sig { params(old_name: String, old_path: Pathname).void }
   def update_redirected_receipts(old_name, old_path)

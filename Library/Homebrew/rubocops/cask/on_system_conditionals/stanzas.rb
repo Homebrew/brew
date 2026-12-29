@@ -52,17 +52,7 @@ module RuboCop
           argument = sha256_node.first_argument
           return unless argument
 
-          if argument.is_a?(RuboCop::AST::HashNode)
-            allowed_keys = SHA256_KEYS.fetch(os).values.uniq
-            allowed_keys << :x86_64 if os == :macos
-            pairs = argument.pairs.filter_map do |pair|
-              key = symbol_key(pair)
-              [key, pair.value.source.to_s] if key && pair.value.str_type? && allowed_keys.include?(key)
-            end
-            return if pairs.length != argument.pairs.length
-
-            return pairs
-          end
+          return explicit_sha256_pairs(argument, os) if argument.is_a?(RuboCop::AST::HashNode)
           return unless argument.str_type?
 
           toplevel_depends_on_nodes = toplevel_stanzas.filter_map do |stanza|
@@ -99,6 +89,19 @@ module RuboCop
             symbol_arch_values.filter_map { |arch| SHA256_KEYS.fetch(os)[arch] }.uniq
           end
           keys.map { |key| [key, argument.source.to_s] }
+        end
+
+        sig { params(argument: RuboCop::AST::HashNode, os: Symbol).returns(T.nilable(T::Array[[Symbol, String]])) }
+        def explicit_sha256_pairs(argument, os)
+          allowed_keys = SHA256_KEYS.fetch(os).values.uniq
+          allowed_keys << :x86_64 if os == :macos
+          pairs = argument.pairs.filter_map do |pair|
+            key = symbol_key(pair)
+            [key, pair.value.source.to_s] if key && pair.value.str_type? && allowed_keys.include?(key)
+          end
+          return if pairs.length != argument.pairs.length
+
+          pairs
         end
 
         sig { params(block: RuboCop::AST::BlockNode, node: RuboCop::AST::SendNode).returns(T::Boolean) }

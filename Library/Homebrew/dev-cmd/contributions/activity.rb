@@ -21,28 +21,7 @@ module Homebrew
 
           $stderr.puts "Excluding self-merges for #{user} in #{repository}..." if progress
           counts = results.fetch(user).fetch(repository)
-          verified_merges = Set.new
-          numbers = merged_pull_requests.sort_by(&:to_i)
-          numbers.each_slice(MAX_PR_AUTHOR_BATCH) do |batch|
-            authors = pull_request_authors(repository, batch, to:)
-            batch.each do |number|
-              author = authors.fetch(number)
-              if author.nil?
-                counts[:unverified_merges] = counts.fetch(:unverified_merges, 0) + 1
-                next
-              end
-              next if author.casecmp?(github_user)
-
-              verified_merges << number
-            end
-            limit = skip_reviews_if_lead_met ? MAINTAINER_ACTIVITY_THRESHOLD : MAX_CONTRIBUTIONS
-            next if verified_merges.length < limit
-
-            counts[:merges_skipped] = 1 if batch.last != numbers.last
-            break
-          end
-          merged_pull_requests.replace(verified_merges)
-          counts[:merged_pr_merger] = [verified_merges.length, MAX_CONTRIBUTIONS].min
+          verify_merges(repository, github_user, merged_pull_requests, counts, to:, skip_reviews_if_lead_met:)
         end
 
         repositories.each do |repository|
@@ -115,6 +94,36 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(repository: String, github_user: String, merged_pull_requests: T::Set[String],
+               counts: T::Hash[Symbol, Integer], to: String, skip_reviews_if_lead_met: T::Boolean)
+          .void
+      }
+      def verify_merges(repository, github_user, merged_pull_requests, counts, to:, skip_reviews_if_lead_met:)
+        verified_merges = Set.new
+        numbers = merged_pull_requests.sort_by(&:to_i)
+        numbers.each_slice(MAX_PR_AUTHOR_BATCH) do |batch|
+          authors = pull_request_authors(repository, batch, to:)
+          batch.each do |number|
+            author = authors.fetch(number)
+            if author.nil?
+              counts[:unverified_merges] = counts.fetch(:unverified_merges, 0) + 1
+              next
+            end
+            next if author.casecmp?(github_user)
+
+            verified_merges << number
+          end
+          limit = skip_reviews_if_lead_met ? MAINTAINER_ACTIVITY_THRESHOLD : MAX_CONTRIBUTIONS
+          next if verified_merges.length < limit
+
+          counts[:merges_skipped] = 1 if batch.last != numbers.last
+          break
+        end
+        merged_pull_requests.replace(verified_merges)
+        counts[:merged_pr_merger] = [verified_merges.length, MAX_CONTRIBUTIONS].min
+      end
 
       sig { params(counts: T::Hash[Symbol, Integer], type: Symbol).void }
       def increment_contribution_count(counts, type)

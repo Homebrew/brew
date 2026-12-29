@@ -86,12 +86,7 @@ module FormulaCellarChecks
         mismatches_expected.any? { |pattern| file.fnmatch?("#{formula.prefix.realpath}/#{pattern}", glob_flags) }
       end
       mismatches_expected = false
-      return if mismatches.empty? && compatible_universal_binaries.empty?
     end
-
-    return if mismatches.empty? && universal_binaries_expected
-    return if compatible_universal_binaries.empty? && mismatches_expected
-    return if universal_binaries_expected && mismatches_expected
 
     s = ""
 
@@ -112,7 +107,7 @@ module FormulaCellarChecks
       EOS
     end
 
-    s
+    s.presence
   end
 
   private

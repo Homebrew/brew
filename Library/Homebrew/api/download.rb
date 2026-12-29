@@ -25,8 +25,8 @@ module Homebrew
       begin
         # Keep conditional requests in sync with utils/api.sh and cmd/update.sh.
         use_etag = HOMEBREW_CURL_SUPPORTS_ETAGS && url == primary_url
-        if conditional && target.exist? && !target.empty?
-          if use_etag && etag_path.exist? && !etag_path.empty? &&
+        if conditional && target.size?
+          if use_etag && etag_path.size? &&
              etag_url_path.exist? && etag_url_path.read == url
             args.prepend("--etag-compare", etag_path.to_s)
           elsif !HOMEBREW_CURL_SUPPORTS_ETAGS && url == primary_url
@@ -49,7 +49,7 @@ module Homebrew
           FileUtils.rm_f([etag_path, etag_url_path])
           FileUtils.mv(new_target, target)
         end
-        if use_etag && new_etag_path.exist? && !new_etag_path.empty?
+        if use_etag && new_etag_path.size?
           FileUtils.mv(new_etag_path, etag_path)
           File.write(etag_url_path, url)
         elsif etag_path.exist? && result&.stdout != "304"

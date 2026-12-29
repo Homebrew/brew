@@ -98,30 +98,17 @@ module Homebrew
             return false
           end
 
-          pin_only = !tap_changed && cask_installed?(name) && !upgrading?(no_upgrade, name, options)
+          installed_from_tap = !tap_changed && cask_installed?(name)
+          pin_only = installed_from_tap && !upgrading?(no_upgrade, name, options)
           install_result = if pin_only
             true
-          elsif !tap_changed && cask_installed?(name)
+          elsif installed_from_tap
             update_status = options[:greedy] ? "may not be" : "not"
             status = "#{update_status} up-to-date"
             puts "Upgrading #{name} cask. It is installed but #{status}." if verbose
             Bundle.brew("upgrade", "--cask", full_name, verbose:)
           else
-            cask_args = options.fetch(:args, {})
-            args = (cask_args.is_a?(Hash) ? cask_args : {}).filter_map do |k, v|
-              case v
-              when TrueClass
-                "--#{k}"
-              when FalseClass, NilClass
-                nil
-              else
-                "--#{k}=#{v}"
-              end
-            end
-
-            args << "--force" if force
-            args << "--adopt" unless args.include?("--force")
-            args.uniq!
+            args = cask_install_args(options, force:)
 
             with_args = " with #{args.join(" ")}" if args.present?
             if verbose
@@ -154,6 +141,25 @@ module Homebrew
         end
 
         private
+
+        sig { params(options: Homebrew::Bundle::EntryOptions, force: T::Boolean).returns(T::Array[String]) }
+        def cask_install_args(options, force:)
+          cask_args = options.fetch(:args, {})
+          args = (cask_args.is_a?(Hash) ? cask_args : {}).filter_map do |k, v|
+            case v
+            when TrueClass
+              "--#{k}"
+            when FalseClass, NilClass
+              nil
+            else
+              "--#{k}=#{v}"
+            end
+          end
+
+          args << "--force" if force
+          args << "--adopt" unless args.include?("--force")
+          args.uniq
+        end
 
         sig { params(no_upgrade: T::Boolean, name: String, options: Homebrew::Bundle::EntryOptions).returns(T::Boolean) }
         def upgrading?(no_upgrade, name, options)

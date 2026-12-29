@@ -55,23 +55,7 @@ module RuboCop
         # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
-          depends_on_pairs(node).each do |pair|
-            key = symbol_key(pair)
-            next unless MACOS_DEPENDENCY_STANZAS.include?(key)
-
-            match = pair.value.str_content&.match(/\A\s*(?<comparator>>=|<=)\s*:(?<version>\S+)\s*\z/)
-            next unless match
-
-            replacement_key = if match[:comparator] == "<="
-              :maximum_macos
-            else
-              :macos
-            end
-            message = "Use `depends_on #{replacement_key}: :#{match[:version]}`."
-            add_offense(pair.value, message:) do |corrector|
-              corrector.replace(pair, "#{replacement_key}: :#{match[:version]}")
-            end
-          end
+          check_macos_comparators(node)
           check_redundant_bare_macos(node)
           check_conflicting_os_requirements(node)
 
@@ -122,6 +106,27 @@ module RuboCop
         # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
+
+        sig { params(node: RuboCop::AST::SendNode).void }
+        def check_macos_comparators(node)
+          depends_on_pairs(node).each do |pair|
+            key = symbol_key(pair)
+            next unless MACOS_DEPENDENCY_STANZAS.include?(key)
+
+            match = pair.value.str_content&.match(/\A\s*(?<comparator>>=|<=)\s*:(?<version>\S+)\s*\z/)
+            next unless match
+
+            replacement_key = if match[:comparator] == "<="
+              :maximum_macos
+            else
+              :macos
+            end
+            message = "Use `depends_on #{replacement_key}: :#{match[:version]}`."
+            add_offense(pair.value, message:) do |corrector|
+              corrector.replace(pair, "#{replacement_key}: :#{match[:version]}")
+            end
+          end
+        end
 
         sig { params(node: RuboCop::AST::SendNode).void }
         def check_redundant_bare_macos(node)

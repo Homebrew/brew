@@ -32,32 +32,7 @@ module Homebrew
 
         content = super
 
-        source = handler&.statement&.source
-        namespace = object.namespace.to_s if object&.type == :method
-
-        # Only match `odeprecated`/`odisabled` for this method.
-        if namespace &&
-           (match = source&.match(/\so(deprecated|disabled)\s+"((?:\\"|[^"])*)"(?:\s*,\s*"((?:\\"|[^"])*))?"/m)) &&
-           (method = match[2].sub(/\#{self(?:\.class)?}/, namespace)) &&
-           method.match?(/(.|#|`)#{Regexp.escape(object.name.to_s)}`/)
-          type = match[1]
-          replacement = match[3]
-          replacement = replacement.sub(/\#{self(?:\.class)?}/, namespace)
-
-          if (method_name = method[/\A`([^`]*)`\Z/, 1]) && method_name.count(".#") <= 1
-            method_name = method_name.delete_prefix(namespace)
-            method = ("{#{method_name}}" if method_name.delete_prefix(".") != object.name(true).to_s)
-          end
-
-          if replacement &&
-             (replacement_method_name = replacement[/\A`([^`]*)`\Z/, 1]) &&
-             replacement_method_name.count(".#") <= 1
-            replacement_method_name = replacement_method_name.delete_prefix(namespace)
-            replacement = "{#{replacement_method_name}}"
-          end
-
-          tags << create_tag("deprecated", deprecation_description(type, method, replacement))
-        end
+        add_deprecation_tag
 
         api = tags.find { |tag| tag.tag_name == "api" }&.text
         is_private = tags.any? { |tag| tag.tag_name == "private" }
@@ -88,21 +63,44 @@ module Homebrew
 
       private
 
-      sig {
-        params(type: T.nilable(String), method: T.nilable(String), replacement: T.nilable(String))
-          .returns(String)
-      }
-      def deprecation_description(type, method, replacement)
-        method = nil if method&.include?('#{')
-        replacement = nil if replacement&.include?('#{')
-        if method
-          description = "Calling #{method} is #{type}"
-          description += ", use #{replacement} instead" if replacement
-          "#{description}."
-        elsif replacement
-          "Use #{replacement} instead."
-        else
-          ""
+      sig { void }
+      def add_deprecation_tag
+        source = handler&.statement&.source
+        namespace = object.namespace.to_s if object&.type == :method
+
+        # Only match `odeprecated`/`odisabled` for this method.
+        if namespace &&
+           (match = source&.match(/\so(deprecated|disabled)\s+"((?:\\"|[^"])*)"(?:\s*,\s*"((?:\\"|[^"])*))?"/m)) &&
+           (method = match[2].sub(/\#{self(?:\.class)?}/, namespace)) &&
+           method.match?(/(.|#|`)#{Regexp.escape(object.name.to_s)}`/)
+          type = match[1]
+          replacement = match[3]
+          replacement = replacement.sub(/\#{self(?:\.class)?}/, namespace)
+
+          if (method_name = method[/\A`([^`]*)`\Z/, 1]) && method_name.count(".#") <= 1
+            method_name = method_name.delete_prefix(namespace)
+            method = ("{#{method_name}}" if method_name.delete_prefix(".") != object.name(true).to_s)
+          end
+
+          if replacement &&
+             (replacement_method_name = replacement[/\A`([^`]*)`\Z/, 1]) &&
+             replacement_method_name.count(".#") <= 1
+            replacement_method_name = replacement_method_name.delete_prefix(namespace)
+            replacement = "{#{replacement_method_name}}"
+          end
+
+          method = nil if method&.include?('#{')
+          replacement = nil if replacement&.include?('#{')
+          text = if method
+            description = "Calling #{method} is #{type}"
+            description += ", use #{replacement} instead" if replacement
+            "#{description}."
+          elsif replacement
+            "Use #{replacement} instead."
+          else
+            ""
+          end
+          tags << create_tag("deprecated", text)
         end
       end
     end

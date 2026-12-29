@@ -25,26 +25,21 @@ module Cask
       return [] if outdated_casks.empty?
 
       if !Homebrew::EnvConfig.no_env_hints? && !named && !greedy && greedy_casks.empty?
-        output_hint = false
         if !greedy_auto_updates && outdated_casks.any?(&:auto_updates)
           puts "Also trying to upgrade casks that update themselves (`auto_updates true`)."
           puts "To skip these upgrades, set `HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1`."
-          output_hint ||= true
         end
         if !greedy_auto_updates && !greedy_latest
           puts "Some self-updating apps and casks without a fixed version may still require"
           puts "`--greedy`, `HOMEBREW_UPGRADE_GREEDY` or `HOMEBREW_UPGRADE_GREEDY_CASKS`."
-          output_hint ||= true
-        end
-        if greedy_auto_updates && !greedy_latest
+        elsif !greedy_latest
           puts "To include casks without a fixed version, pass `--greedy-latest`."
-          output_hint ||= true
-        end
-        if !greedy_auto_updates && greedy_latest
+        elsif !greedy_auto_updates
           puts "Some self-updating apps may still require `--greedy-auto-updates`."
-          output_hint ||= true
         end
-        puts "Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`)." if output_hint
+        if !greedy_latest || !greedy_auto_updates
+          puts "Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`)."
+        end
       end
 
       outdated_casks.filter_map do |c|

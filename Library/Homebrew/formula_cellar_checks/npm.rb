@@ -9,23 +9,7 @@ module FormulaCellarChecks
     formula_tap = formula.tap
     return if formula_tap.blank? || !formula_tap.core_tap?
 
-    # Audit exceptions apply to a versioned formula from its unversioned name.
-    formula_name = formula.unversioned_formula_name || formula.name
-    expected = formula_tap.audit_exception(:prebuilt_binary_allowlist, formula_name)
-    return if expected == true
-
-    expected = [expected] if expected.is_a?(String)
-    glob_flags = File::FNM_DOTMATCH | File::FNM_EXTGLOB | File::FNM_PATHNAME
-    candidates = Keg.new(formula.prefix).binary_executable_or_library_files.select do |file|
-      # Prebuilt addons are a policy question of their own, but a downloaded
-      # one shows that the helpers shipped beside it could not be built.
-      next true if file.extname == ".node"
-      next false unless binary_program?(file)
-
-      next true unless expected.is_a?(Array)
-
-      expected.none? { |pattern| file.fnmatch?("#{formula.prefix.realpath}/#{pattern}", glob_flags) }
-    end
+    candidates = npm_binary_candidates(formula, formula_tap)
     return if candidates.all? { |file| file.extname == ".node" }
 
     cache = Homebrew::PackageManagerCache.path("npm_cache")/"_cacache"
@@ -86,6 +70,27 @@ module FormulaCellarChecks
   end
 
   private
+
+  sig { params(formula: Formula, formula_tap: Tap).returns(T::Array[Pathname]) }
+  def npm_binary_candidates(formula, formula_tap)
+    # Audit exceptions apply to a versioned formula from its unversioned name.
+    formula_name = formula.unversioned_formula_name || formula.name
+    expected = formula_tap.audit_exception(:prebuilt_binary_allowlist, formula_name)
+    return [] if expected == true
+
+    expected = [expected] if expected.is_a?(String)
+    glob_flags = File::FNM_DOTMATCH | File::FNM_EXTGLOB | File::FNM_PATHNAME
+    Keg.new(formula.prefix).binary_executable_or_library_files.select do |file|
+      # Prebuilt addons are a policy question of their own, but a downloaded
+      # one shows that the helpers shipped beside it could not be built.
+      next true if file.extname == ".node"
+      next false unless binary_program?(file)
+
+      next true unless expected.is_a?(Array)
+
+      expected.none? { |pattern| file.fnmatch?("#{formula.prefix.realpath}/#{pattern}", glob_flags) }
+    end
+  end
 
   sig { params(cache: Pathname).returns(T::Hash[Pathname, [String, T.class_of(Digest::Base), String]]) }
   def npm_archives(cache)

@@ -338,6 +338,18 @@ module ELFShim
         return Fields.new(dynamic_elf: false, dylib_id: nil, needed: [], interpreter:, rpath: nil, dt_flags_1: nil)
       end
 
+      read_dynamic_fields(file, dynamic_header, program_headers, address, interpreter)
+    rescue EOFError
+      nil
+    end
+
+    sig {
+      params(file: File, dynamic_header: T::Hash[Symbol, Integer],
+             program_headers: T::Array[T::Hash[Symbol, Integer]], address: String,
+             interpreter: T.nilable(String))
+        .returns(T.nilable(Fields))
+    }
+    def read_dynamic_fields(file, dynamic_header, program_headers, address, interpreter)
       # The dynamic section's [d_tag, d_val] pairs up to DT_NULL. Like elftools,
       # use the first entry for each tag, which is the one `assoc` finds.
       entries = read_bytes(file, dynamic_header.fetch(:p_offset), dynamic_header.fetch(:p_filesz))
@@ -371,8 +383,6 @@ module ELFShim
         rpath:       (read_string(file, strtab_offset + rpath_index) if rpath_index),
         dt_flags_1:  entries.assoc(DT_FLAGS_1)&.last,
       )
-    rescue EOFError
-      nil
     end
 
     sig { params(file: File, offset: Integer, bytesize: Integer).returns(String) }

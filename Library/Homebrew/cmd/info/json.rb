@@ -32,58 +32,43 @@ module Homebrew
       def print_json(json, all_packages)
         raise FormulaOrCaskUnspecifiedError if !(all_packages || args.installed?) && args.no_named?
 
-        json = case json_version(json)
-        when :v1, :default
-          raise UsageError, "Cannot specify `--cask` when using `--json=v1`!" if args.cask?
+        v2 = json_version(json) == :v2
+        raise UsageError, "Cannot specify `--cask` when using `--json=v1`!" if !v2 && args.cask?
 
-          formulae = if all_packages
+        if all_packages || args.installed?
+          formulae = if args.cask?
+            []
+          elsif all_packages
             Formula.all.sort
-          elsif args.installed?
+          else
             Formula.installed.sort
-          else
-            named_info_packages(only: :formula).grep(Formula)
           end
-
-          if args.variations?
-            formulae.map(&:to_hash_with_variations)
-          else
-            formulae.map(&:to_hash)
-          end
-        when :v2
-          formulae, casks = if all_packages
-            formulae = [] if args.cask?
-            formulae ||= Formula.all.sort
-            casks = [] if args.formula?
+          casks = if !v2 || args.formula?
+            []
+          elsif all_packages
             require "cask/cask"
-            casks ||= Cask::Cask.all.sort_by(&:full_name)
-            [formulae, casks]
-          elsif args.installed?
-            formulae = [] if args.cask?
-            formulae ||= Formula.installed.sort
-            casks = [] if args.formula?
-            casks ||= Cask::Caskroom.casks.sort_by(&:full_name)
-            [formulae, casks]
+            Cask::Cask.all.sort_by(&:full_name)
           else
-            packages = named_info_packages
-            [packages.grep(Formula), packages.grep(Cask::Cask)]
-          end
-
-          if args.variations?
-            {
-              "formulae" => formulae.map(&:to_hash_with_variations),
-              "casks"    => casks.map(&:to_hash_with_variations),
-            }
-          else
-            {
-              "formulae" => formulae.map(&:to_hash),
-              "casks"    => casks.map(&:to_h),
-            }
+            Cask::Caskroom.casks.sort_by(&:full_name)
           end
         else
-          raise
+          packages = named_info_packages(only: v2 ? args.only_formula_or_cask : :formula)
+          formulae = packages.grep(Formula)
+          casks = packages.grep(Cask::Cask) if v2
         end
 
-        puts JSON.pretty_generate(json)
+        formula_data = if args.variations?
+          formulae.map(&:to_hash_with_variations)
+        else
+          formulae.map(&:to_hash)
+        end
+        unless v2
+          puts JSON.pretty_generate(formula_data)
+          return
+        end
+
+        cask_data = args.variations? ? casks.map(&:to_hash_with_variations) : casks.map(&:to_h)
+        puts JSON.pretty_generate("formulae" => formula_data, "casks" => cask_data)
       end
     end
   end

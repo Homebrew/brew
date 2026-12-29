@@ -25,7 +25,7 @@ module Homebrew
     sig {
       params(source: T.any(Formula, Cask::Cask, Resource), livecheck: ::Livecheck,
              reference: T.nilable(::Livecheck), parent: T::Boolean)
-        .returns([Options, T.nilable(T.any(Symbol, String)), T::Array[String]])
+        .returns([Options, T.nilable(T.any(Symbol, String)), T::Array[String], T.nilable(Symbol)])
     }
     def self.version_sources(source, livecheck, reference, parent:)
       options = reference ? reference.options.merge(livecheck.options) : livecheck.options.deep_dup
@@ -38,7 +38,8 @@ module Homebrew
       else
         checkable_urls(source).dup
       end
-      [options, url_spec, urls]
+      url_symbol = url_spec if url_spec.is_a?(Symbol)
+      [options, url_spec, urls, url_symbol]
     end
     private_class_method :version_sources
 
@@ -67,12 +68,11 @@ module Homebrew
       source = reference_package || package
       resource = package.is_a?(Resource)
       parent = resource && livecheck.formula == :parent
-      options, url_spec, remaining_urls = version_sources(source, livecheck, reference, parent:)
+      options, url_spec, remaining_urls, url_symbol = version_sources(source, livecheck, reference, parent:)
       url_options = options.url_options.compact
       regex, strategy_block, livecheck_strategy = matching_options(livecheck, reference)
       checked_urls = []
       cask = package if package.is_a?(Cask::Cask)
-      url_symbol = url_spec if url_spec.is_a?(Symbol)
 
       while (original_url = remaining_urls.shift)
         begin
@@ -98,10 +98,7 @@ module Homebrew
 
           next unless strategy_applicable?(strategy, strategies, livecheck_strategy, url_spec:)
 
-          if options.homebrew_curl.nil? && use_homebrew_curl?(source, url, strategy: strategy_name)
-            options.homebrew_curl = true
-          end
-          puts "Homebrew curl?:   Yes" if debug && options.homebrew_curl
+          configure_curl(options, source, url, strategy_name, debug:)
 
           data = if parent && formula_latest
             { matches: { formula_latest => Version.new(formula_latest) }, cached: true }
@@ -112,11 +109,10 @@ module Homebrew
           end
           checked_urls << url
           matches, messages = data.values_at(:matches, :messages)
-          if messages.is_a?(Array) && matches.blank?
-            puts messages unless json
+          if (errors = strategy_error_messages(messages, matches, json:))
             next if remaining_urls.present?
 
-            return status_hash(package, "error", messages, full_name:)
+            return status_hash(package, "error", errors, full_name:)
           end
 
           if debug
@@ -137,15 +133,51 @@ module Homebrew
           end
           yield matches, meta, registry
         rescue => e
-          raise unless resource
-
-          Homebrew.failed = true
-          error = report_error(package, e, json:, quiet: quiet && !json, debug:)
-          return error if error && remaining_urls.empty?
+          error = resource_error(package, e, json:, quiet:, debug:, remaining_urls:)
+          return error if error
         end
       end
       nil
     end
     private_class_method :find_versions
+
+    sig {
+      params(options: Options, source: T.any(Formula, Cask::Cask, Resource), url: String,
+             strategy_name: T.nilable(String), debug: T::Boolean)
+        .void
+    }
+    def self.configure_curl(options, source, url, strategy_name, debug:)
+      if options.homebrew_curl.nil? && use_homebrew_curl?(source, url, strategy: strategy_name)
+        options.homebrew_curl = true
+      end
+      puts "Homebrew curl?:   Yes" if debug && options.homebrew_curl
+    end
+    private_class_method :configure_curl
+
+    sig {
+      params(package: T.any(Formula, Cask::Cask, Resource), error: StandardError, json: T::Boolean,
+             quiet: T::Boolean, debug: T::Boolean, remaining_urls: T::Array[String])
+        .returns(T.nilable(Output::StatusHash))
+    }
+    def self.resource_error(package, error, json:, quiet:, debug:, remaining_urls:)
+      raise error unless package.is_a?(Resource)
+
+      Homebrew.failed = true
+      status = report_error(package, error, json:, quiet: quiet && !json, debug:)
+      status if remaining_urls.empty?
+    end
+    private_class_method :resource_error
+
+    sig {
+      params(messages: Object, matches: T.nilable(T::Hash[String, Version]), json: T::Boolean)
+        .returns(T.nilable(T::Array[String]))
+    }
+    def self.strategy_error_messages(messages, matches, json:)
+      return if !messages.is_a?(Array) || matches.present?
+
+      puts messages unless json
+      messages
+    end
+    private_class_method :strategy_error_messages
   end
 end

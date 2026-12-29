@@ -62,18 +62,7 @@ module Utils
 
       args << "--show-error" if show_error
 
-      if user_agent != :curl
-        args << "--user-agent" << case user_agent
-        when :browser, :fake
-          HOMEBREW_USER_AGENT_FAKE_SAFARI
-        when :default, nil
-          HOMEBREW_USER_AGENT_CURL
-        when String
-          user_agent
-        else
-          raise TypeError, ":user_agent must be :browser/:fake, :default, :curl, or a String"
-        end
-      end
+      args << "--user-agent" << curl_user_agent(user_agent) if user_agent != :curl
 
       args << "--header" << "Accept-Language: en"
       case header
@@ -110,6 +99,21 @@ module Utils
 
       (args + extra_args).map(&:to_s)
     end
+
+    sig { params(user_agent: T.nilable(T.any(String, Symbol))).returns(String) }
+    def curl_user_agent(user_agent)
+      case user_agent
+      when :browser, :fake
+        HOMEBREW_USER_AGENT_FAKE_SAFARI
+      when :default, nil
+        HOMEBREW_USER_AGENT_CURL
+      when String
+        user_agent
+      else
+        raise TypeError, ":user_agent must be :browser/:fake, :default, :curl, or a String"
+      end
+    end
+    private_class_method :curl_user_agent
 
     sig { params(url: String, resolved_url: String).returns(T::Boolean) }
     def insecure_redirect?(url:, resolved_url:)

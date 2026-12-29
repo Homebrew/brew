@@ -26,13 +26,7 @@ module Homebrew
         # Conditionally format output based on type of formula_or_cask
         current_versions = if multiple_versions[:current] &&
                               (current_version.linux_arm || current_version.linux_intel)
-          [:arm, :intel, :linux_arm, :linux_intel].filter_map do |type|
-            version = current_version.public_send(type)
-            next unless version
-
-            architecture = type.to_s.tr("_", " ")
-            "#{architecture}: #{version}#{version_info.version_notes(type)}"
-          end.join("\n                          ")
+          architecture_versions(current_version, notes: version_info)
         elsif multiple_versions[:current]
           arm_version = current_version.arm || current_version.general
           intel_version = current_version.intel || current_version.general
@@ -43,13 +37,7 @@ module Homebrew
         end
 
         new_versions = if multiple_versions[:new] && (new_version.linux_arm || new_version.linux_intel)
-          [:arm, :intel, :linux_arm, :linux_intel].filter_map do |type|
-            version = new_version.public_send(type)
-            next unless version
-
-            architecture = type.to_s.tr("_", " ")
-            "#{architecture}: #{version}"
-          end.join("\n                          ")
+          architecture_versions(new_version, notes: nil)
         elsif multiple_versions[:new] && new_version.arm && new_version.intel
           "arm:   #{new_version.arm}
                           intel: #{new_version.intel}"
@@ -74,6 +62,19 @@ module Homebrew
         puts <<~EOS unless skip_repology?(formula_or_cask)
           Latest Repology version:  #{repology_latest}
         EOS
+      end
+
+      private
+
+      sig { params(versions: BumpVersionParser, notes: T.nilable(VersionBumpInfo)).returns(String) }
+      def architecture_versions(versions, notes:)
+        [:arm, :intel, :linux_arm, :linux_intel].filter_map do |type|
+          version = versions.public_send(type)
+          next unless version
+
+          architecture = type.to_s.tr("_", " ")
+          "#{architecture}: #{version}#{notes&.version_notes(type)}"
+        end.join("\n                          ")
       end
     end
   end

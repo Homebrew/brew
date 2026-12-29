@@ -35,20 +35,7 @@ module Homebrew
         )
       end
 
-      unless @core_tap
-        dep.options.each do |opt|
-          next if dep_f.option_defined?(opt)
-          next if dep_f.requirements.any? do |r|
-            if r.recommended?
-              opt.name == "with-#{r.name}"
-            elsif r.optional?
-              opt.name == "without-#{r.name}"
-            end
-          end
-
-          problem "Dependency '#{dep}' does not define option: #{opt.name.inspect}"
-        end
-      end
+      check_dependency_options(dep, dep_f) unless @core_tap
 
       problem "Don't use 'git' as a dependency (it's always available)" if @new_formula && dep.name == "git"
 
@@ -80,6 +67,22 @@ module Homebrew
     end
 
     private
+
+    sig { params(dep: Dependency, dep_f: Formula).void }
+    def check_dependency_options(dep, dep_f)
+      dep.options.each do |opt|
+        next if dep_f.option_defined?(opt)
+        next if dep_f.requirements.any? do |r|
+          if r.recommended?
+            opt.name == "with-#{r.name}"
+          elsif r.optional?
+            opt.name == "without-#{r.name}"
+          end
+        end
+
+        problem "Dependency '#{dep}' does not define option: #{opt.name.inspect}"
+      end
+    end
 
     sig { params(dep: Dependency, dep_f: Formula).void }
     def check_dependency_status(dep, dep_f)

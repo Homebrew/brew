@@ -54,14 +54,7 @@ module Homebrew
               contribution_count(counts.slice(*MAINTAINER_CONTRIBUTION_TYPES))
             end]
           end
-          capped_users = results.filter_map do |user, repositories|
-            capped = repositories.values.any? do |counts|
-              counts.fetch(:reviews_skipped, 0).positive? || counts.fetch(:merges_skipped, 0).positive? ||
-                counts.fetch(:unverified_merges, 0).positive? ||
-                counts.slice(*MAINTAINER_CONTRIBUTION_TYPES).values.any? { |count| count >= MAX_CONTRIBUTIONS }
-            end
-            user.downcase if capped
-          end
+          capped_users = capped_maintainers(results)
           activity_end = activity_period_end(period_end)
           activity_start = activity_end.prev_month(ACTIVITY_PERIOD_MONTHS).iso8601
           activity = maintainer_activity_report(activity_start, activity_end.iso8601,
@@ -293,6 +286,18 @@ module Homebrew
         sig { params(from: Date, to: Date).returns(String) }
         def summary_period(from, to)
           "#{from.iso8601} through #{to.prev_day.iso8601}"
+        end
+
+        sig { params(results: T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]).returns(T::Array[String]) }
+        def capped_maintainers(results)
+          results.filter_map do |user, repositories|
+            capped = repositories.values.any? do |counts|
+              counts.fetch(:reviews_skipped, 0).positive? || counts.fetch(:merges_skipped, 0).positive? ||
+                counts.fetch(:unverified_merges, 0).positive? ||
+                counts.slice(*MAINTAINER_CONTRIBUTION_TYPES).values.any? { |count| count >= MAX_CONTRIBUTIONS }
+            end
+            user.downcase if capped
+          end
         end
       end
     end

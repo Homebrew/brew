@@ -59,28 +59,37 @@ module Homebrew
                                                within: checksum_scope)
         else
           opoo "Multiple checksum replacements required; ignoring specified `--sha256` argument." if new_hash
-          (cask.languages.presence || [nil]).each do |language|
-            new_cask = Cask::CaskLoader.from_content(contents)
-            next unless new_cask.url
-
-            new_cask.config = if language.blank?
-              tmp_cask.config
-            else
-              tmp_cask.config.merge(Cask::Config.new(explicit: { languages: [language] }))
-            end
-            download = Cask::Download.new(new_cask).fetch(verify_download_integrity: false)
-            Utils::Tar.validate_file(download)
-
-            if new_cask.sha256.to_s != download.sha256
-              contents = replace_cask_stanza_value(contents, :sha256, new_cask.sha256.to_s, download.sha256,
-                                                   within: checksum_scope)
-            end
-          end
+          contents = download_checksums(contents, cask, tmp_cask, checksum_scope)
         end
         contents
       end
 
       private
+
+      sig {
+        params(contents: String, cask: Cask::Cask, tmp_cask: Cask::Cask, checksum_scope: T.nilable(Symbol))
+          .returns(String)
+      }
+      def download_checksums(contents, cask, tmp_cask, checksum_scope)
+        (cask.languages.presence || [nil]).each do |language|
+          new_cask = Cask::CaskLoader.from_content(contents)
+          next unless new_cask.url
+
+          new_cask.config = if language.blank?
+            tmp_cask.config
+          else
+            tmp_cask.config.merge(Cask::Config.new(explicit: { languages: [language] }))
+          end
+          download = Cask::Download.new(new_cask).fetch(verify_download_integrity: false)
+          Utils::Tar.validate_file(download)
+
+          if new_cask.sha256.to_s != download.sha256
+            contents = replace_cask_stanza_value(contents, :sha256, new_cask.sha256.to_s, download.sha256,
+                                                 within: checksum_scope)
+          end
+        end
+        contents
+      end
 
       sig { params(old_cask: Cask::Cask, tag: Utils::Bottles::Tag).returns(T::Boolean) }
       def supports_tag?(old_cask, tag)

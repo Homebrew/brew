@@ -83,29 +83,7 @@ module Homebrew
 
       sig { params(files: T.nilable(T::Array[String])).void }
       def run_specs(files)
-        parallel = !args.no_parallel?
-
-        only = args.only
-        files ||= if only
-          only.split(",").flat_map do |test|
-            test_name, line = test.split(":", 2)
-            tests = if line.present?
-              parallel = false
-              ["test/#{test_name}_spec.rb:#{line}"]
-            else
-              Dir.glob("test/{#{test_name},#{test_name}/**/*}_spec.rb")
-            end
-            raise UsageError, "Invalid `--only` argument: #{test}" if tests.blank?
-
-            tests
-          end
-        else
-          Dir.glob("test/**/*_spec.rb")
-        end
-
-        if only && files.blank?
-          raise UsageError, "The `--only` argument requires a valid file or folder name!"
-        end
+        files, parallel = spec_files(files)
 
         if args.changed? && files.blank?
           opoo "No tests are directly associated with the changed files."
@@ -137,7 +115,7 @@ module Homebrew
         end
 
         parallel_args += ["--runtime-log", File.file?(worker_log_path) ? worker_log_path : parallel_rspec_log_path]
-        worker_log_path += ".partial" if only || args.changed? || args.fail_fast?
+        worker_log_path += ".partial" if args.only || args.changed? || args.fail_fast?
         ENV["PARALLEL_RSPEC_LOG_PATH"] = worker_log_path
 
         puts "Randomized with seed #{seed}"
@@ -296,6 +274,35 @@ module Homebrew
       end
 
       private
+
+      sig { params(files: T.nilable(T::Array[String])).returns([T::Array[String], T::Boolean]) }
+      def spec_files(files)
+        parallel = !args.no_parallel?
+
+        only = args.only
+        files ||= if only
+          only.split(",").flat_map do |test|
+            test_name, line = test.split(":", 2)
+            tests = if line.present?
+              parallel = false
+              ["test/#{test_name}_spec.rb:#{line}"]
+            else
+              Dir.glob("test/{#{test_name},#{test_name}/**/*}_spec.rb")
+            end
+            raise UsageError, "Invalid `--only` argument: #{test}" if tests.blank?
+
+            tests
+          end
+        else
+          Dir.glob("test/**/*_spec.rb")
+        end
+
+        if only && files.blank?
+          raise UsageError, "The `--only` argument requires a valid file or folder name!"
+        end
+
+        [files, parallel]
+      end
 
       sig { params(seed: T.any(Integer, String)).returns(T::Array[String]) }
       def rspec_args(seed)

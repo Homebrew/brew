@@ -19,18 +19,7 @@ module Utils
           .returns(T::Array[BlockNode])
       }
       def patches_for_removal(node, &block)
-        # Retain stable-only patches to avoid leaving a redundant `stable` block.
-        return [] unless node.each_ancestor.all? do |parent|
-          parent.class_type? || parent.begin_type? ||
-          (parent.is_a?(BlockNode) && parent.send_node.receiver.nil? &&
-           [:patch, *OnSystem::BLOCK_NAMES].include?(parent.method_name))
-        end
-        return [] unless node.arguments.empty?
-
-        if node.method_name == :patch && (arguments = node.send_node.arguments).present?
-          strip = literal_value(arguments.first)
-          return [] if arguments.length != 1 || !strip.is_a?(Symbol) || !strip.to_s.match?(/\Ap\d+\z/)
-        end
+        return [] unless supported_patch_scope?(node)
 
         children = body_children(node.body)
         calls = scoped_nodes(children)
@@ -103,6 +92,27 @@ module Utils
       end
 
       private
+
+      sig { params(node: BlockNode).returns(T::Boolean) }
+      def supported_patch_scope?(node)
+        # Retain stable-only patches to avoid leaving a redundant `stable` block.
+        return false unless node.each_ancestor.all? do |parent|
+          parent.class_type? || parent.begin_type? ||
+          (parent.is_a?(BlockNode) && parent.send_node.receiver.nil? &&
+           [:patch, *OnSystem::BLOCK_NAMES].include?(parent.method_name))
+        end
+        return false unless node.arguments.empty?
+
+        return true if node.method_name != :patch
+
+        arguments = node.send_node.arguments
+        return true if arguments.empty?
+
+        strip = literal_value(arguments.first)
+        return false if arguments.length != 1 || !strip.is_a?(Symbol)
+
+        strip.to_s.match?(/\Ap\d+\z/)
+      end
 
       sig { params(stanza_node: Node, remove_leading_comments: T::Boolean).void }
       def remove_stanza_node(stanza_node, remove_leading_comments: false)

@@ -43,20 +43,7 @@ module Homebrew
           range_events
         end
 
-        eco = { fix: fixed ? "bump" : nil }
-        if history
-          eco[:range_state] = fixed ? "fixed" : "affected"
-        elsif status
-          eco[:range_state] = status.state.to_s
-        end
-        eco[:upstream_fixed_in] = status.fixed_in if status&.fixed_in
-        # Attribute the resource whose subject decided the state, falling back
-        # to the highest-precision evidence when nothing was comparable.
-        if (resource = status_evidence&.resource || hit.resource)
-          eco[:resource] = resource
-          eco[:resource_purl] = (status_evidence if status_evidence&.resource)&.key ||
-                                hit.evidence.find { |e| e.resource == resource }&.key
-        end
+        eco = ecosystem_metadata(hit, status, status_evidence, fixed, history)
 
         record = {
           schema_version:    OsvExport::SCHEMA_VERSION,
@@ -118,6 +105,31 @@ module Homebrew
         else
           "low"
         end
+      end
+
+      private
+
+      sig {
+        params(hit: Hit, status: T.nilable(Vulnerability::RangeStatus), status_evidence: T.nilable(Evidence),
+               fixed: T.nilable(String), history: T.nilable(ReconciledHistory))
+          .returns(T::Hash[Symbol, T.nilable(String)])
+      }
+      def ecosystem_metadata(hit, status, status_evidence, fixed, history)
+        eco = { fix: fixed ? "bump" : nil }
+        if history
+          eco[:range_state] = fixed ? "fixed" : "affected"
+        elsif status
+          eco[:range_state] = status.state.to_s
+        end
+        eco[:upstream_fixed_in] = status.fixed_in if status&.fixed_in
+        # Attribute the resource whose subject decided the state, falling back
+        # to the highest-precision evidence when nothing was comparable.
+        if (resource = status_evidence&.resource || hit.resource)
+          eco[:resource] = resource
+          eco[:resource_purl] = (status_evidence if status_evidence&.resource)&.key ||
+                                hit.evidence.find { |e| e.resource == resource }&.key
+        end
+        eco
       end
     end
   end

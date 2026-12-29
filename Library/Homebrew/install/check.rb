@@ -51,11 +51,7 @@ module Homebrew
         installed_version = head ? installed_head_version : formula.pkg_version
         return true if install_existing_version?(formula, installed_version, only_dependencies:, overwrite:, quiet:)
       elsif !installed && (old_formula = formula.old_installed_formulae.first)
-        if !old_formula.linked? && !old_formula.keg_only?
-          warn_unlinked(old_formula, old_formula.any_installed_version)
-        elsif !quiet
-          opoo "#{old_formula.full_name} #{old_formula.any_installed_version} is already installed."
-        end
+        warn_old_formula(old_formula, quiet:)
       elsif formula.migration_needed? && !force
         # Check if the formula we try to install is the same as installed
         # but not migrated one. If --force is passed then install anyway.
@@ -86,6 +82,16 @@ module Homebrew
 
       false
     end
+
+    sig { params(old_formula: Formula, quiet: T::Boolean).void }
+    def self.warn_old_formula(old_formula, quiet:)
+      if !old_formula.linked? && !old_formula.keg_only?
+        warn_unlinked(old_formula, old_formula.any_installed_version)
+      elsif !quiet
+        opoo "#{old_formula.full_name} #{old_formula.any_installed_version} is already installed."
+      end
+    end
+    private_class_method :warn_old_formula
 
     sig {
       params(formula: Formula, installed_version: T.nilable(PkgVersion), only_dependencies: T::Boolean,

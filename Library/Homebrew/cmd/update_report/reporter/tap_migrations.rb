@@ -32,52 +32,7 @@ class Reporter
 
     # This means it is a cask
     if Array(report[:DC]).include? full_name
-      return unless (HOMEBREW_PREFIX/"Caskroom"/name).exist?
-
-      new_tap = Tap.fetch(new_tap_name)
-      return unless ensure_trusted_tap_installed!(name, new_name, new_tap)
-
-      if new_tap.core_cask_tap? || new_tap.cask_tokens.intersect?([new_full_name, new_name])
-        cask_tab = Cask::CaskLoader.load_installed_tab(name)
-        return if cask_tab.tap != tap
-
-        # Installing an up-to-date cask does not switch its receipt to the new tap.
-        return unless ensure_trusted_migration_target!(:cask, new_full_name, reinstall: true)
-
-        # Resolve renames while the receipt still identifies the source migration.
-        begin
-          if new_name != name
-            Cask::Migrator.new(Cask::Cask.new(name), Cask::CaskLoader.load(new_full_name)).migrate
-            cask_tab = Cask::CaskLoader.load_installed_tab(new_name)
-          end
-        rescue => e
-          onoe e
-          return
-        end
-
-        cask_tab.tap = new_tap
-        cask_tab.write
-        return
-      end
-
-      return unless ensure_trusted_migration_target!(:formula, new_full_name)
-
-      ohai "#{name} has been moved to Homebrew.", <<~EOS
-        To uninstall the cask, run:
-          brew uninstall --cask --force #{name}
-      EOS
-      return if (HOMEBREW_CELLAR/Utils.name_from_full_name(new_name)).directory?
-
-      ohai "Installing #{new_name}..."
-      begin
-        system HOMEBREW_BREW_FILE.to_s, "install", "--overwrite", new_full_name
-      # Rescue any possible exception types.
-      rescue Exception => e # rubocop:disable Lint/RescueException
-        if Homebrew::EnvConfig.developer?
-          require "utils/backtrace"
-          onoe [e.message, Utils::Backtrace.clean(e)].join("\n")
-        end
-      end
+      migrate_cask_entry(name, new_name, new_tap_name, new_full_name)
       return
     end
 
@@ -124,6 +79,58 @@ class Reporter
       # update tap for each Tab
       tabs.each { |tab| tab.tap = new_tap }
       tabs.each(&:write)
+    end
+  end
+
+  private
+
+  sig { params(name: String, new_name: String, new_tap_name: String, new_full_name: String).void }
+  def migrate_cask_entry(name, new_name, new_tap_name, new_full_name)
+    return unless (HOMEBREW_PREFIX/"Caskroom"/name).exist?
+
+    new_tap = Tap.fetch(new_tap_name)
+    return unless ensure_trusted_tap_installed!(name, new_name, new_tap)
+
+    if new_tap.core_cask_tap? || new_tap.cask_tokens.intersect?([new_full_name, new_name])
+      cask_tab = Cask::CaskLoader.load_installed_tab(name)
+      return if cask_tab.tap != tap
+
+      # Installing an up-to-date cask does not switch its receipt to the new tap.
+      return unless ensure_trusted_migration_target!(:cask, new_full_name, reinstall: true)
+
+      # Resolve renames while the receipt still identifies the source migration.
+      begin
+        if new_name != name
+          Cask::Migrator.new(Cask::Cask.new(name), Cask::CaskLoader.load(new_full_name)).migrate
+          cask_tab = Cask::CaskLoader.load_installed_tab(new_name)
+        end
+      rescue => e
+        onoe e
+        return
+      end
+
+      cask_tab.tap = new_tap
+      cask_tab.write
+      return
+    end
+
+    return unless ensure_trusted_migration_target!(:formula, new_full_name)
+
+    ohai "#{name} has been moved to Homebrew.", <<~EOS
+      To uninstall the cask, run:
+        brew uninstall --cask --force #{name}
+    EOS
+    return if (HOMEBREW_CELLAR/Utils.name_from_full_name(new_name)).directory?
+
+    ohai "Installing #{new_name}..."
+    begin
+      system HOMEBREW_BREW_FILE.to_s, "install", "--overwrite", new_full_name
+    # Rescue any possible exception types.
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      if Homebrew::EnvConfig.developer?
+        require "utils/backtrace"
+        onoe [e.message, Utils::Backtrace.clean(e)].join("\n")
+      end
     end
   end
 end

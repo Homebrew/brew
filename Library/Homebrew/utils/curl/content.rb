@@ -68,26 +68,8 @@ module Utils
           url_protected_by_cloudflare?(response) || url_protected_by_incapsula?(response)
         end
 
-        # TODO: `utils/shared_audits` requires this file in turn.
-        require "utils/shared_audits"
-
-        # https://github.com/Homebrew/brew/issues/13789
-        # If the `:homepage` of a formula is private, it will fail an `audit`
-        # since there's no way to specify a `strategy` with `using:` and
-        # GitHub does not authorize access to the web UI using token
-        #
-        # Strategy:
-        # If the `:homepage` 404s, it's a GitHub link and we have a token then
-        # check the API (which does use tokens) for the repository
-        github_repo_regex = %r{https?://github\.com/(?<user>[^/]+)/(?<repo>[^/]+)/?.*}
-        user = url[github_repo_regex, :user]
-        repo = url[github_repo_regex, :repo]
-        if url_type != SharedAudits::URL_TYPE_HOMEPAGE || details[:status_code] != "404" ||
-           user.nil? || repo.nil? || Homebrew::EnvConfig.github_api_token.blank?
-          return "The #{url_type} #{url} is not reachable (HTTP status code #{details[:status_code]})"
-        end
-
-        return "Unable to find homepage" if SharedAudits.github_repo_data(user, repo).nil?
+        error = http_status_error(url, url_type, details[:status_code])
+        return error if error
       end
 
       if details[:final_url].present? && insecure_redirect?(url:, resolved_url: details[:final_url])
@@ -110,15 +92,52 @@ module Utils
 
       return unless check_content
 
-      http_content = normalized_http_content(details[:file])
-      https_content = normalized_http_content(secure_details[:file])
+      compare_http_content(details[:file], secure_details[:file], url, url_type, http_with_https_available:, strict:)
+    end
+
+    sig { params(url: String, url_type: String, status_code: String).returns(T.nilable(String)) }
+    def http_status_error(url, url_type, status_code)
+      # TODO: `utils/shared_audits` requires this file in turn.
+      require "utils/shared_audits"
+
+      # https://github.com/Homebrew/brew/issues/13789
+      # If the `:homepage` of a formula is private, it will fail an `audit`
+      # since there's no way to specify a `strategy` with `using:` and
+      # GitHub does not authorize access to the web UI using token
+      #
+      # Strategy:
+      # If the `:homepage` 404s, it's a GitHub link and we have a token then
+      # check the API (which does use tokens) for the repository
+      github_repo_regex = %r{https?://github\.com/(?<user>[^/]+)/(?<repo>[^/]+)/?.*}
+      user = url[github_repo_regex, :user]
+      repo = url[github_repo_regex, :repo]
+      if url_type != SharedAudits::URL_TYPE_HOMEPAGE || status_code != "404" ||
+         user.nil? || repo.nil? || Homebrew::EnvConfig.github_api_token.blank?
+        return "The #{url_type} #{url} is not reachable (HTTP status code #{status_code})"
+      end
+
+      "Unable to find homepage" if SharedAudits.github_repo_data(user, repo).nil?
+    end
+    private_class_method :http_status_error
+
+    sig {
+      params(http_file: T.nilable(String), https_file: T.nilable(String), url: String, url_type: String,
+             http_with_https_available: T::Boolean, strict: T::Boolean)
+        .returns(T.nilable(String))
+    }
+    def compare_http_content(http_file, https_file, url, url_type, http_with_https_available:, strict:)
+      http_content = normalized_http_content(http_file)
+      https_content = normalized_http_content(https_file)
       return if !http_content || !https_content
-      return use_https if http_with_https_available && http_content == https_content
+      if http_with_https_available && http_content == https_content
+        return "The #{url_type} #{url} should use HTTPS rather than HTTP"
+      end
       return unless strict
       return unless similar_content_length?(http_content, https_content)
 
       "The #{url_type} #{url} may be able to use HTTPS rather than HTTP. Please verify it in a browser."
     end
+    private_class_method :compare_http_content
 
     # Generated IDs and timestamps can change the content without changing its size.
     sig { params(http: String, https: String).returns(T::Boolean) }
