@@ -82,19 +82,7 @@ module RuboCop
         end
 
         if [:write, :atomic_write].include?(send_node.method_name)
-          if send_node.receiver&.const_type? && send_node.receiver&.const_name == "File"
-            return if !send_node.method?(:write) || send_node.arguments.length != 2
-
-            return write_step_line(
-              install_step_path(send_node.arguments.fetch(0)),
-              send_node.arguments.fetch(1),
-              default_base,
-            )
-          end
-
-          return if send_node.receiver.nil? || send_node.arguments.length != 1
-
-          return write_step_line(install_step_path(send_node.receiver), send_node.arguments.fetch(0), default_base)
+          return write_call_step_line(send_node, default_base)
         end
 
         if permission_actions && send_node.receiver.nil?
@@ -132,6 +120,23 @@ module RuboCop
                             install_step_path(send_node.arguments.fetch(1)),
                             default_source_base, default_target_base)
         end
+      end
+
+      sig { params(send_node: RuboCop::AST::SendNode, default_base: Symbol).returns(T.nilable(String)) }
+      def write_call_step_line(send_node, default_base)
+        if send_node.receiver&.const_type? && send_node.receiver&.const_name == "File"
+          return if !send_node.method?(:write) || send_node.arguments.length != 2
+
+          return write_step_line(
+            install_step_path(send_node.arguments.fetch(0)),
+            send_node.arguments.fetch(1),
+            default_base,
+          )
+        end
+
+        return if send_node.receiver.nil? || send_node.arguments.length != 1
+
+        write_step_line(install_step_path(send_node.receiver), send_node.arguments.fetch(0), default_base)
       end
     end
   end

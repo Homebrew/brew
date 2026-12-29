@@ -129,9 +129,6 @@ module Homebrew
           cleanup_formulae = formulae
           cleanup_casks = casks
           cleanup_taps = taps
-          extension_types = Homebrew::Bundle.extensions.select(&:cleanup_supported?).to_h do |extension|
-            [extension.type, true]
-          end.merge(extension_types)
           casks = casks ? casks_to_uninstall(global:, file:) : []
           formulae = formulae ? formulae_to_uninstall(global:, file:) : []
           taps = taps ? taps_to_untap(global:, file:) : []
@@ -139,7 +136,7 @@ module Homebrew
           raise ArgumentError, "dsl is unset!" unless dsl
 
           cleanup_extensions = Homebrew::Bundle.extensions.select(&:cleanup_supported?).filter_map do |extension|
-            next unless extension_types.fetch(extension.type, false)
+            next unless extension_types.fetch(extension.type, true)
 
             [extension, extension.cleanup_items(dsl.entries)]
           end
@@ -149,28 +146,8 @@ module Homebrew
             # Protect Brewfile formulae from autoremove during uninstall and cleanup.
             Homebrew::Bundle.mark_as_installed_on_request!(dsl.entries)
 
-            if casks.any?
-              args = if zap
-                ["--zap"]
-              else
-                []
-              end
-              if Kernel.system HOMEBREW_BREW_FILE, "uninstall", "--cask", *args, "--force", *casks
-                cask_count = Utils.pluralize("cask", casks.size, include_count: true)
-                puts "Uninstalled #{cask_count}"
-              else
-                ofail "Failed to uninstall casks. Some may have been removed."
-              end
-            end
-
-            if formulae.any?
-              if Kernel.system HOMEBREW_BREW_FILE, "uninstall", "--formula", "--force", *formulae
-                formula_count = Utils.pluralize("formula", formulae.size, include_count: true)
-                puts "Uninstalled #{formula_count}"
-              else
-                ofail "Failed to uninstall formulae. Some may have been removed."
-              end
-            end
+            uninstall("cask", casks, zap:)
+            uninstall("formula", formulae)
 
             if taps.any? && !Kernel.system(HOMEBREW_BREW_FILE, "untap", *taps)
               ofail "Failed to untap. Some taps may have been removed."
@@ -185,23 +162,12 @@ module Homebrew
             cleanup = system_output_no_stderr(HOMEBREW_BREW_FILE, "cleanup")
             puts cleanup unless cleanup.empty?
           else
-            would_uninstall = false
+            would_uninstall = T.let(false, T::Boolean)
+            { "uninstall casks" => casks, "uninstall formulae" => formulae, "untap" => taps }.each do |action, items|
+              next if items.empty?
 
-            if casks.any?
-              puts "Would uninstall casks:"
-              puts Formatter.columns casks
-              would_uninstall = true
-            end
-
-            if formulae.any?
-              puts "Would uninstall formulae:"
-              puts Formatter.columns formulae
-              would_uninstall = true
-            end
-
-            if taps.any?
-              puts "Would untap:"
-              puts Formatter.columns taps
+              puts "Would #{action}:"
+              puts Formatter.columns items
               would_uninstall = true
             end
 
@@ -234,6 +200,19 @@ module Homebrew
 
             puts "Run `brew bundle cleanup --force` with the same options to make these changes."
             exit 1 if would_uninstall
+          end
+        end
+
+        sig { params(type: String, names: T::Array[String], zap: T::Boolean).void }
+        private_class_method def self.uninstall(type, names, zap: false)
+          return if names.empty?
+
+          args = zap ? ["--zap"] : []
+          if Kernel.system HOMEBREW_BREW_FILE, "uninstall", "--#{type}", *args, "--force", *names
+            count = Utils.pluralize(type, names.size, include_count: true)
+            puts "Uninstalled #{count}"
+          else
+            ofail "Failed to uninstall #{Utils.pluralize(type, 2)}. Some may have been removed."
           end
         end
 

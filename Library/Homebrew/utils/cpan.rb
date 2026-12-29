@@ -97,18 +97,7 @@ module CPAN
 
     odie "\"#{formula.name}\" has no CPAN resources to update." if cpan_resources.empty?
 
-    unless print_only
-      non_cpan_resource_names = other_resources.map(&:name)
-      livecheck_resource_names = cpan_resources.select(&:livecheck_defined?).map(&:name)
-      odie <<~EOS unless non_cpan_resource_names.empty?
-        "#{formula.name}" contains non-CPAN resources: #{non_cpan_resource_names.sort.join(", ")}
-        Please update the resources manually.
-      EOS
-      odie <<~EOS unless livecheck_resource_names.empty?
-        "#{formula.name}" contains CPAN resources with livecheck blocks: #{livecheck_resource_names.sort.join(", ")}
-        Please update the resources manually.
-      EOS
-    end
+    validate_resources!(formula, cpan_resources, other_resources) unless print_only
 
     show_info = !print_only && !quiet
 
@@ -162,15 +151,7 @@ module CPAN
       return true
     end
 
-    ohai "Updating resource blocks" unless quiet
-    formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
-    if formula_ast.replace_resource_stanzas(
-      resource_section,
-      replace_existing: formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") },
-    ) == :multiple_groups
-      odie "Unable to update resource blocks for \"#{formula.name}\" automatically. Please update them manually."
-    end
-    formula.path.atomic_write(formula_ast.process)
+    write_resources!(formula, resource_section, quiet:)
 
     if package_errors.present?
       ofail "Unable to resolve some dependencies. Please check #{formula.path} for RESOURCE-ERROR comments."
@@ -182,6 +163,35 @@ module CPAN
 
     true
   end
+
+  sig { params(formula: Formula, cpan_resources: T::Array[Resource], other_resources: T::Array[Resource]).void }
+  def self.validate_resources!(formula, cpan_resources, other_resources)
+    non_cpan_resource_names = other_resources.map(&:name)
+    livecheck_resource_names = cpan_resources.select(&:livecheck_defined?).map(&:name)
+    odie <<~EOS unless non_cpan_resource_names.empty?
+      "#{formula.name}" contains non-CPAN resources: #{non_cpan_resource_names.sort.join(", ")}
+      Please update the resources manually.
+    EOS
+    odie <<~EOS unless livecheck_resource_names.empty?
+      "#{formula.name}" contains CPAN resources with livecheck blocks: #{livecheck_resource_names.sort.join(", ")}
+      Please update the resources manually.
+    EOS
+  end
+  private_class_method :validate_resources!
+
+  sig { params(formula: Formula, resource_section: String, quiet: T::Boolean).void }
+  def self.write_resources!(formula, resource_section, quiet:)
+    ohai "Updating resource blocks" unless quiet
+    formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
+    if formula_ast.replace_resource_stanzas(
+      resource_section,
+      replace_existing: formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") },
+    ) == :multiple_groups
+      odie "Unable to update resource blocks for \"#{formula.name}\" automatically. Please update them manually."
+    end
+    formula.path.atomic_write(formula_ast.process)
+  end
+  private_class_method :write_resources!
 
   sig {
     params(resource: Resource, block: T.nilable(String), url: String, checksum: String,

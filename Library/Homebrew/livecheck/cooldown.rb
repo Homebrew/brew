@@ -48,12 +48,7 @@ module Homebrew
         # in the same format as the latest response.
         releases = case strategy
         when "Crate"
-          current_is_prerelease = Semver.prerelease?(current_str)
-          version_info[:releases].to_a.filter_map do |raw, date, match|
-            next if !current_is_prerelease && Semver.prerelease?(raw)
-
-            [match, date]
-          end
+          crate_release_history(version_info[:releases].to_a, current_str)
         when "Npm"
           npm_releases(url, current: current_str, custom_block: !block.nil?)
         when "Pypi"
@@ -66,11 +61,7 @@ module Homebrew
           block ||= Strategy::Pypi::DEFAULT_BLOCK if regex
           history
         when "RubyGems"
-          match = Strategy::RubyGems::URL_MATCH_REGEX.match(original_url.to_s)
-          return [latest, nil] unless match
-          return [latest, nil] if (content = cooldown_content(url&.sub(%r{/latest\.json\z}, ".json"))).blank?
-
-          rubygems_releases(content, match[:platform] || "ruby", current: current_str, custom_block: !block.nil?)
+          rubygems_release_history(original_url, url, current_str, custom_block: !block.nil?)
         end
         return [latest, nil] unless releases
 
@@ -98,6 +89,32 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(original_url: T.nilable(String), url: T.nilable(String), current_str: String,
+               custom_block: T::Boolean)
+          .returns(T.nilable(T::Array[Release]))
+      }
+      def rubygems_release_history(original_url, url, current_str, custom_block:)
+        match = Strategy::RubyGems::URL_MATCH_REGEX.match(original_url.to_s)
+        return unless match
+        return if (content = cooldown_content(url&.sub(%r{/latest\.json\z}, ".json"))).blank?
+
+        rubygems_releases(content, match[:platform] || "ruby", current: current_str, custom_block:)
+      end
+
+      sig {
+        params(releases: T::Array[[String, T.nilable(String), String]], current_str: String)
+          .returns(T::Array[[String, T.nilable(String)]])
+      }
+      def crate_release_history(releases, current_str)
+        current_is_prerelease = Semver.prerelease?(current_str)
+        releases.filter_map do |raw, date, match|
+          next if !current_is_prerelease && Semver.prerelease?(raw)
+
+          [match, date]
+        end
+      end
 
       sig {
         params(formula_or_cask: T.any(Formula, Cask::Cask), versions: T::Array[String], strategy: T.nilable(String),

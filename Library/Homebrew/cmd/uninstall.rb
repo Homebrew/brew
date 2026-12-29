@@ -110,12 +110,7 @@ module Homebrew
             Cleanup.autoremove(dry_run: true, removed_kegs: kegs_to_uninstall, removed_casks: casks_to_uninstall)
           end
         else
-          trusted_items_to_remove.uniq.each do |type, name|
-            next unless (tap_name = Utils.tap_from_full_name(name))
-            next if Homebrew::Trust.trusted?(:tap, tap_name)
-
-            Homebrew::Trust.untrust!(type, name)
-          end
+          untrust_packages(trusted_items_to_remove)
 
           if ENV["HOMEBREW_AUTOREMOVE"].present?
             opoo "Homebrew removes unused dependencies by default. You can unset `HOMEBREW_AUTOREMOVE`.\n" \
@@ -132,6 +127,16 @@ module Homebrew
       end
 
       private
+
+      sig { params(trusted_items_to_remove: T::Array[[Symbol, String]]).void }
+      def untrust_packages(trusted_items_to_remove)
+        trusted_items_to_remove.uniq.each do |type, name|
+          next unless (tap_name = Utils.tap_from_full_name(name))
+          next if Homebrew::Trust.trusted?(:tap, tap_name)
+
+          Homebrew::Trust.untrust!(type, name)
+        end
+      end
 
       sig { params(casks: T::Array[Cask::Cask], casks_to_uninstall: T::Array[Cask::Cask], dry_run: T::Boolean).void }
       def zap_casks(casks, casks_to_uninstall, dry_run:)

@@ -61,21 +61,7 @@ module Homebrew
           check_subcommand_violations(named_args)
         end
 
-        if @subcommands.present?
-          parsed_subcommand = subcommand_name(named_args)
-          # This odeprecated should stick around indefinitely.
-          if parsed_subcommand && (subcommand = subcommand_for_name(parsed_subcommand)) &&
-             (subcommand.odeprecated || subcommand.odisabled)
-            odeprecated "the `#{subcommand.name}` subcommand", subcommand.replacement,
-                        disable: subcommand.odisabled
-          end
-          set_args_method(:subcommand, parsed_subcommand)
-          named_args = if parsed_subcommand && named_args.present?
-            named_args.drop(1)
-          else
-            []
-          end
-        end
+        named_args = parse_subcommand(named_args) if @subcommands.present?
         @args.freeze_named_args!(named_args, cask_options: @cask_options, without_api: @named_args_without_api)
         remaining_args = if non_options.empty?
           remaining
@@ -100,6 +86,21 @@ module Homebrew
       end
 
       private
+
+      T::Sig::WithoutRuntime.sig { params(named_args: T::Array[String]).returns(T::Array[String]) }
+      def parse_subcommand(named_args)
+        parsed_subcommand = subcommand_name(named_args)
+        # This odeprecated should stick around indefinitely.
+        if parsed_subcommand && (subcommand = subcommand_for_name(parsed_subcommand)) &&
+           (subcommand.odeprecated || subcommand.odisabled)
+          odeprecated "the `#{subcommand.name}` subcommand", subcommand.replacement,
+                      disable: subcommand.odisabled
+        end
+        set_args_method(:subcommand, parsed_subcommand)
+        return [] unless parsed_subcommand
+
+        named_args.drop(1)
+      end
 
       T::Sig::WithoutRuntime.sig { params(named_args: T::Array[String]).void }
       def check_constraints(named_args)

@@ -21,22 +21,7 @@ module Homebrew
       return [] if deps.blank?
 
       upgradeable = deps.upgradeable.dup
-      pinned      = deps.pinned
-      skipped     = deps.skipped
-      if pinned.present? && show_pinned_summary
-        plural = Utils.pluralize("dependent", pinned.count)
-        opoo "Not upgrading #{pinned.count} pinned #{plural}:"
-        puts(pinned.map do |f|
-          "#{f.full_specified_name} #{f.pkg_version}"
-        end.join(", "))
-      end
-      if skipped.present?
-        opoo <<~EOS
-          The following dependents of upgraded formulae are outdated but will not
-          be upgraded because they are not bottled:
-            #{skipped.join("\n  ")}
-        EOS
-      end
+      report_skipped_dependents(deps, show_pinned_summary:)
 
       installed_formulae = FormulaInstaller.installed
       upgraded_formulae = T.let([], T::Array[Formula])
@@ -116,5 +101,26 @@ module Homebrew
       end
       upgraded_formulae
     end
+
+    sig { params(deps: Dependents, show_pinned_summary: T::Boolean).void }
+    def self.report_skipped_dependents(deps, show_pinned_summary:)
+      pinned      = deps.pinned
+      skipped     = deps.skipped
+      if pinned.present? && show_pinned_summary
+        plural = Utils.pluralize("dependent", pinned.count)
+        opoo "Not upgrading #{pinned.count} pinned #{plural}:"
+        puts(pinned.map do |f|
+          "#{f.full_specified_name} #{f.pkg_version}"
+        end.join(", "))
+      end
+      return if skipped.blank?
+
+      opoo <<~EOS
+        The following dependents of upgraded formulae are outdated but will not
+        be upgraded because they are not bottled:
+          #{skipped.join("\n  ")}
+      EOS
+    end
+    private_class_method :report_skipped_dependents
   end
 end

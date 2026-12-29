@@ -537,6 +537,41 @@ module RuboCop
             end
           end
 
+          audit_jar_scripts(body_node, openjdk_version, message, variables)
+
+          # e.g. java_version = "25"; Language::Java.overridable_java_home_env(java_version)
+          variables.uniq!
+          variables.each do |variable|
+            java_version_assignment(body_node, variable:) do |java_version_node|
+              java_version = nil
+              java_version = string_content(java_version_node) if java_version_node.str_type?
+              next if java_version == openjdk_version
+
+              correct = openjdk_version ? "\"#{openjdk_version}\"" : "nil"
+              offending_node(java_version_node)
+              problem message do |corrector|
+                corrector.replace(java_version_node, correct)
+              end
+            end
+          end
+        end
+
+        def_node_search :java_home_method_call, <<~PATTERN
+          $(send (const (const nil? :Language) :Java) ${:java_home :java_home_env :overridable_java_home_env} $...)
+        PATTERN
+
+        def_node_search :java_version_assignment, <<~PATTERN
+          (lvasgn %variable ${nil | str})
+        PATTERN
+
+        private
+
+        sig {
+          params(body_node: RuboCop::AST::Node, openjdk_version: T.nilable(String), message: String,
+                 variables: T::Array[Symbol])
+            .void
+        }
+        def audit_jar_scripts(body_node, openjdk_version, message, variables)
           # e.g. bin.write_jar_script libexec/"<name>.jar", "<name>", java_version: "25"
           find_instance_method_call(body_node, :bin, :write_jar_script) do |method|
             next unless (last_param = parameters(method).last)
@@ -567,31 +602,7 @@ module RuboCop
               end
             end
           end
-
-          # e.g. java_version = "25"; Language::Java.overridable_java_home_env(java_version)
-          variables.uniq!
-          variables.each do |variable|
-            java_version_assignment(body_node, variable:) do |java_version_node|
-              java_version = nil
-              java_version = string_content(java_version_node) if java_version_node.str_type?
-              next if java_version == openjdk_version
-
-              correct = openjdk_version ? "\"#{openjdk_version}\"" : "nil"
-              offending_node(java_version_node)
-              problem message do |corrector|
-                corrector.replace(java_version_node, correct)
-              end
-            end
-          end
         end
-
-        def_node_search :java_home_method_call, <<~PATTERN
-          $(send (const (const nil? :Language) :Java) ${:java_home :java_home_env :overridable_java_home_env} $...)
-        PATTERN
-
-        def_node_search :java_version_assignment, <<~PATTERN
-          (lvasgn %variable ${nil | str})
-        PATTERN
       end
 
       # This cop makes sure that Python versions are consistent.
@@ -810,24 +821,7 @@ module RuboCop
           return if install.blank?
 
           calls = find_every_method_call_by_name(install, :generate_completions_from_executable).filter_map do |call|
-            options = call.last_argument
-            next if call.receiver || !call.parent&.begin_type? || !options.is_a?(RuboCop::AST::HashNode)
-            next if options.braces? || options.children.any?(&:kwsplat_type?)
-
-            pair = options.pairs.find { |option| symbol_key(option) == :shells }
-            shells = pair&.value
-            next if !pair || !shells.is_a?(RuboCop::AST::ArrayNode) || !shells.values.one?
-            next unless call.arguments[0...-1]&.all? { |arg| literal_command_argument?(arg) }
-
-            other_pairs = options.pairs - [pair]
-            next unless other_pairs.all? { |option| option.key.sym_type? && option.value.basic_literal? }
-
-            shell = shells.values.first
-            next unless shell.sym_type?
-            next unless [:bash, :zsh, :fish].include?(shell.value)
-            next if call.any_descendant?(:str, :dstr, :xstr, &:heredoc?)
-
-            [call, pair, other_pairs, shell.value]
+            single_shell_call(call)
           end
 
           groups = calls.chunk_while do |(call, _, other_pairs), (following, _, next_other_pairs)|
@@ -858,6 +852,34 @@ module RuboCop
               end
             end
           end
+        end
+
+        private
+
+        sig {
+          params(call: RuboCop::AST::SendNode)
+            .returns(T.nilable([RuboCop::AST::SendNode, RuboCop::AST::PairNode, T::Array[RuboCop::AST::PairNode],
+                                Symbol]))
+        }
+        def single_shell_call(call)
+          options = call.last_argument
+          return if call.receiver || !call.parent&.begin_type? || !options.is_a?(RuboCop::AST::HashNode)
+          return if options.braces? || options.children.any?(&:kwsplat_type?)
+
+          pair = options.pairs.find { |option| symbol_key(option) == :shells }
+          shells = pair&.value
+          return if !pair || !shells.is_a?(RuboCop::AST::ArrayNode) || !shells.values.one?
+          return unless call.arguments[0...-1]&.all? { |arg| literal_command_argument?(arg) }
+
+          other_pairs = options.pairs - [pair]
+          return unless other_pairs.all? { |option| option.key.sym_type? && option.value.basic_literal? }
+
+          shell = shells.values.first
+          return unless shell.sym_type?
+          return unless [:bash, :zsh, :fish].include?(shell.value)
+          return if call.any_descendant?(:str, :dstr, :xstr, &:heredoc?)
+
+          [call, pair, other_pairs, shell.value]
         end
       end
 
@@ -1071,18 +1093,17 @@ module RuboCop
 
           conditional_dependencies(body_node) do |node, method, param, dep_node|
             dep = string_content(dep_node)
-            if node.if?
-              if (method == :include? && regex_match_group(param, /^with-#{dep}$/)) ||
-                 (method == :with? && regex_match_group(param, /^#{dep}$/))
-                offending_node(dep_node.parent)
-                problem "Replace `#{node.source}` with `#{dep_node.parent&.source} => :optional`"
-              end
+            flag, option = if node.if?
+              ["with", :optional]
             elsif node.unless?
-              if (method == :include? && regex_match_group(param, /^without-#{dep}$/)) ||
-                 (method == :without? && regex_match_group(param, /^#{dep}$/))
-                offending_node(dep_node.parent)
-                problem "Replace `#{node.source}` with `#{dep_node.parent&.source} => :recommended`"
-              end
+              ["without", :recommended]
+            else
+              next
+            end
+            if (method == :include? && regex_match_group(param, /^#{flag}-#{dep}$/)) ||
+               (method == :"#{flag}?" && regex_match_group(param, /^#{dep}$/))
+              offending_node(dep_node.parent)
+              problem "Replace `#{node.source}` with `#{dep_node.parent&.source} => :#{option}`"
             end
           end
 

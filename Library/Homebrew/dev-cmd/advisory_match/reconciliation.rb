@@ -11,16 +11,7 @@ module Homebrew
       def reconcile_formula(matcher, formula, hits, emitter, latest_macos:)
         return if matcher.skip_formula?(formula.name)
 
-        resource_records = emitter.reconciliation_resource_records(formula.name).reject do |record|
-          if hits.any? { |hit| record.upstream.intersect?(hit.identifiers) }
-            true
-          elsif matcher.preserve_homebrew_ranges?(formula.name, record.upstream)
-            emitter.skip_reconciliation(record.id, [:preserved])
-            true
-          else
-            false
-          end
-        end
+        resource_records = unmatched_resources(matcher, formula, hits, emitter)
         resource_hits = matcher.resource_advisories_for(resource_records, formula_name: formula.name)
         hits = matcher.dedup_by_aliases(hits + resource_hits)
         resource_records.each do |record|
@@ -116,6 +107,23 @@ resource_hits:) do |view, platform_hits, pending|
         return unless (path = args.overrides)
 
         Homebrew::Vulns::AdvisoryOverrides.from_file(Pathname(path))
+      end
+
+      private
+
+      sig {
+        params(matcher: Homebrew::Vulns::Match, formula: Formula, hits: T::Array[Homebrew::Vulns::Match::Hit],
+               emitter: DirEmitter)
+          .returns(T::Array[Homebrew::Vulns::Match::ResourceRecord])
+      }
+      def unmatched_resources(matcher, formula, hits, emitter)
+        emitter.reconciliation_resource_records(formula.name).reject do |record|
+          next true if hits.any? { |hit| record.upstream.intersect?(hit.identifiers) }
+          next false unless matcher.preserve_homebrew_ranges?(formula.name, record.upstream)
+
+          emitter.skip_reconciliation(record.id, [:preserved])
+          true
+        end
       end
     end
   end

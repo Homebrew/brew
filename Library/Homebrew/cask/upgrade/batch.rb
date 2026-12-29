@@ -68,46 +68,12 @@ module Cask
       prefetched_errors&.each { |error| ofail error }
       failed = T.let(prefetched_errors.present?, T::Boolean)
 
-      created_download_queue = T.let(false, T::Boolean)
-      download_queue ||= if !dry_run && !skip_prefetch
-        created_download_queue = true
-        Homebrew::DownloadQueue.new(pour: true)
-      end
       prefetched_cask_installers ||= []
-
       if !dry_run && !skip_prefetch
-        prefetch_download_queue = download_queue || Homebrew::DownloadQueue.default
-        begin
-          prefetched_cask_installers.clear
-          upgradable_casks.select! do |(_, cask)|
-            # These options are nilable here but `Installer.new` only accepts booleans.
-            # rubocop:disable Style/DoubleNegation
-            installer = Installer.new(cask, binaries: !!binaries, verbose: !!verbose, force: !!force,
-                                             skip_cask_deps: !!skip_cask_deps, require_sha: !!require_sha,
-                                             upgrade: true,
-                                             download_queue: prefetch_download_queue, defer_fetch: true)
-            # rubocop:enable Style/DoubleNegation
-            begin
-              installer.check_requirements
-            rescue CaskError => e
-              ofail e
-              failed = true
-              next false
-            end
-
-            prefetched_cask_installers << installer
-            true
-          end
-
-          prefetched_cask_installers.replace(Homebrew::Install.enqueue_cask_installers(prefetched_cask_installers))
-          prefetch_download_queue.fetch(heading: Homebrew::Install.combined_fetch_downloads_heading(
-            cask_names: prefetched_cask_installers.map { |installer| installer.cask.full_name },
-          ))
-          Homebrew::Install.fetch_cask_dependencies(prefetched_cask_installers,
-                                                    download_queue: prefetch_download_queue)
-        ensure
-          prefetch_download_queue.shutdown if created_download_queue
-        end
+        count = upgradable_casks.size
+        download_queue = prefetch_upgrades(upgradable_casks, prefetched_cask_installers, download_queue:,
+                                           binaries:, verbose:, force:, skip_cask_deps:, require_sha:)
+        failed = true if upgradable_casks.size < count
       end
 
       return false if upgradable_casks.empty? && !failed
@@ -157,5 +123,50 @@ module Cask
 
       !failed
     end
+
+    sig {
+      params(upgradable_casks: T::Array[[Cask, Cask]], prefetched_cask_installers: T::Array[Installer],
+             download_queue: T.nilable(Homebrew::DownloadQueue), binaries: T.nilable(T::Boolean),
+             verbose: T.nilable(T::Boolean), force: T.nilable(T::Boolean), skip_cask_deps: T.nilable(T::Boolean),
+             require_sha: T.nilable(T::Boolean))
+        .returns(Homebrew::DownloadQueue)
+    }
+    def self.prefetch_upgrades(upgradable_casks, prefetched_cask_installers, download_queue:,
+                               binaries:, verbose:, force:, skip_cask_deps:, require_sha:)
+      created_download_queue = download_queue.nil?
+      prefetch_download_queue = download_queue || Homebrew::DownloadQueue.new(pour: true)
+      begin
+        prefetched_cask_installers.clear
+        upgradable_casks.select! do |(_, cask)|
+          # These options are nilable here but `Installer.new` only accepts booleans.
+          # rubocop:disable Style/DoubleNegation
+          installer = Installer.new(cask, binaries: !!binaries, verbose: !!verbose, force: !!force,
+                                           skip_cask_deps: !!skip_cask_deps, require_sha: !!require_sha,
+                                           upgrade: true,
+                                           download_queue: prefetch_download_queue, defer_fetch: true)
+          # rubocop:enable Style/DoubleNegation
+          begin
+            installer.check_requirements
+          rescue CaskError => e
+            ofail e
+            next false
+          end
+
+          prefetched_cask_installers << installer
+          true
+        end
+
+        prefetched_cask_installers.replace(Homebrew::Install.enqueue_cask_installers(prefetched_cask_installers))
+        prefetch_download_queue.fetch(heading: Homebrew::Install.combined_fetch_downloads_heading(
+          cask_names: prefetched_cask_installers.map { |installer| installer.cask.full_name },
+        ))
+        Homebrew::Install.fetch_cask_dependencies(prefetched_cask_installers,
+                                                  download_queue: prefetch_download_queue)
+      ensure
+        prefetch_download_queue.shutdown if created_download_queue
+      end
+      prefetch_download_queue
+    end
+    private_class_method :prefetch_upgrades
   end
 end

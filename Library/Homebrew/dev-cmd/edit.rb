@@ -28,14 +28,7 @@ module Homebrew
 
       sig { override.void }
       def run
-        ENV["COLORTERM"] = ENV.fetch("HOMEBREW_COLORTERM", nil)
-        # Recover $TMPDIR for emacsclient
-        ENV["TMPDIR"] = ENV.fetch("HOMEBREW_TMPDIR", nil)
-
-        # VS Code remote development relies on this env var to work
-        if Utils::Editor.command(silent: true) == "code" && ENV.include?("HOMEBREW_VSCODE_IPC_HOOK_CLI")
-          ENV["VSCODE_IPC_HOOK_CLI"] = ENV.fetch("HOMEBREW_VSCODE_IPC_HOOK_CLI", nil)
-        end
+        restore_editor_environment!
 
         unless (HOMEBREW_REPOSITORY/".git").exist?
           odie <<~EOS
@@ -113,6 +106,19 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def restore_editor_environment!
+        ENV["COLORTERM"] = ENV.fetch("HOMEBREW_COLORTERM", nil)
+        # Recover $TMPDIR for emacsclient
+        ENV["TMPDIR"] = ENV.fetch("HOMEBREW_TMPDIR", nil)
+
+        # VS Code remote development relies on this env var to work
+        return if Utils::Editor.command(silent: true) != "code"
+        return unless ENV.include?("HOMEBREW_VSCODE_IPC_HOOK_CLI")
+
+        ENV["VSCODE_IPC_HOOK_CLI"] = ENV.fetch("HOMEBREW_VSCODE_IPC_HOOK_CLI", nil)
+      end
 
       sig { params(path: Pathname).returns(T::Boolean) }
       def core_formula_path?(path)

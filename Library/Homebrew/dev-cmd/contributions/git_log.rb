@@ -30,18 +30,7 @@ module Homebrew
           [fields.fetch(:commit_hash), fields.fetch_values(:author_name, :author_email)]
         end
 
-        merges = records.filter_map do |fields|
-          parents = fields.fetch(:parent_hashes).split
-          next if parents.length < 2
-
-          match = fields.fetch(:commit_message).match(%r{\AMerge pull request #(\d+) from ([^/\s]+)/})
-          next unless match
-
-          pull_request_id, source_owner = match.captures
-          next if pull_request_id.nil? || source_owner.nil?
-
-          [fields, parents.fetch(1), pull_request_id, source_owner.downcase]
-        end
+        merges = pull_request_merges(records)
 
         # Resolve identities for each commit based on the author and committer information
         merges.each do |_, source_commit, _, source_owner|
@@ -105,6 +94,25 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(records: T::Array[T::Hash[Symbol, String]])
+          .returns(T::Array[[T::Hash[Symbol, String], String, String, String]])
+      }
+      def pull_request_merges(records)
+        records.filter_map do |fields|
+          parents = fields.fetch(:parent_hashes).split
+          next if parents.length < 2
+
+          match = fields.fetch(:commit_message).match(%r{\AMerge pull request #(\d+) from ([^/\s]+)/})
+          next unless match
+
+          pull_request_id, source_owner = match.captures
+          next if pull_request_id.nil? || source_owner.nil?
+
+          [fields, parents.fetch(1), pull_request_id, source_owner.downcase]
+        end
+      end
 
       sig {
         params(users: T::Hash[String, String], github_identities: T.nilable(T::Hash[String, T::Array[String]]))

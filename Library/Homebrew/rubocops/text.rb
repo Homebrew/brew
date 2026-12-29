@@ -81,6 +81,13 @@ module RuboCop
             problem "Use separate `make` calls"
           end
 
+          audit_path_concatenation(body_node)
+        end
+
+        private
+
+        sig { params(body_node: RuboCop::AST::Node).void }
+        def audit_path_concatenation(body_node)
           find_every_method_call_by_name(body_node, :+).each do |plus_node|
             next unless (receiver = plus_node.receiver)&.send_type?
             next unless (path_arg = plus_node.first_argument&.str_content)

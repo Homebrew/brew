@@ -61,21 +61,7 @@ module Utils
           when SendNode
             next if node.receiver
 
-            value = node.first_argument
-            if node.arguments.one? && ((node.method?(:revision) && value&.int_type?) ||
-               ([:sha256, :version].include?(node.method_name) && value&.str_type?))
-              remove_stanza_node(node)
-            elsif [:url, :mirror].include?(node.method_name) && value&.str_type?
-              origin = value.str_content&.slice(BUMP_URL_ORIGIN)
-              tree_rewriter.replace(value.source_range, origin.inspect) if origin
-              node.arguments.grep(RuboCop::AST::HashNode).each do |options|
-                options.pairs.each do |pair|
-                  next if [:tag, :revision].exclude?(literal_value(pair.key)) || !pair.value.str_type?
-
-                  tree_rewriter.replace(pair.value.source_range, '""')
-                end
-              end
-            end
+            normalise_bump_stanza(node)
           end
         end
         process
@@ -102,6 +88,27 @@ module Utils
 
           value = node.arguments.fetch(0)
           [node, value.str_content&.slice(BUMP_URL_ORIGIN) || node.source.to_s]
+        end
+      end
+
+      private
+
+      sig { params(node: SendNode).void }
+      def normalise_bump_stanza(node)
+        value = node.first_argument
+        if node.arguments.one? && ((node.method?(:revision) && value&.int_type?) ||
+           ([:sha256, :version].include?(node.method_name) && value&.str_type?))
+          remove_stanza_node(node)
+        elsif [:url, :mirror].include?(node.method_name) && value&.str_type?
+          origin = value.str_content&.slice(BUMP_URL_ORIGIN)
+          tree_rewriter.replace(value.source_range, origin.inspect) if origin
+          node.arguments.grep(RuboCop::AST::HashNode).each do |options|
+            options.pairs.each do |pair|
+              next if [:tag, :revision].exclude?(literal_value(pair.key)) || !pair.value.str_type?
+
+              tree_rewriter.replace(pair.value.source_range, '""')
+            end
+          end
         end
       end
     end

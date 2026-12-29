@@ -16,6 +16,16 @@ module Homebrew
       ])
       FORMULA_CALLS = T.let(formula_calls.freeze, T::Array[Symbol])
 
+      allowed_calls = {
+        formula:  FORMULA_CALLS,
+        source:   SOURCE_CALLS + [:depends_on, :uses_from_macos, :option],
+        resource: SOURCE_CALLS,
+        patch:    SOURCE_CALLS + [:resolves, :apply],
+        bottle:   [:sha256, :sha1, :root_url, :cellar, :prefix, :rebuild],
+      }
+      ALLOWED_CALLS = T.let(allowed_calls.freeze, T::Hash[Symbol, T::Array[Symbol]])
+      private_constant :ALLOWED_CALLS
+
       sig { params(formula: Formula).returns(T::Boolean) }
       def self.formula?(formula)
         source?(Formulary.formula_contents(formula.path))
@@ -44,14 +54,7 @@ module Homebrew
         return true if body.nil?
         return false unless body.is_a?(Prism::StatementsNode)
 
-        allowed = case context
-        when :formula then FORMULA_CALLS
-        when :source then SOURCE_CALLS + [:depends_on, :uses_from_macos, :option]
-        when :resource then SOURCE_CALLS
-        when :patch then SOURCE_CALLS + [:resolves, :apply]
-        when :bottle then [:sha256, :sha1, :root_url, :cellar, :prefix, :rebuild]
-        else []
-        end
+        allowed = ALLOWED_CALLS.fetch(context, [])
         body.body.all? do |node|
           # These methods and Formula.test's block are stored, never invoked by
           # loading or matching. No arbitrary helpers or metadata overrides.

@@ -42,18 +42,7 @@ module Homebrew
           ignore_failures = !args.test_default_formula? && !bottled_on_current_version && !new_formula
 
           unless build_bottle?(formula, args:)
-            if GitHub::Actions.env_set?
-              puts GitHub::Actions::Annotation.new(
-                :warning,
-                "#{formula} has unbottled dependencies, so a bottle will not be built.",
-                title: "No bottle built for #{formula}",
-                file:  formula.path.to_s.delete_prefix("#{repository}/"),
-              )
-            else
-              onoe "Not building a bottle for #{formula} because it has unbottled dependencies."
-            end
-
-            skipped formula_name, "No bottle built."
+            report_unbottled_dependencies(formula, formula_name)
             return
           end
 
@@ -138,6 +127,22 @@ module Homebrew
             test "brew", "uninstall", "--formulae", "--force", "--ignore-dependencies", *@unchanged_dependencies
           end
         end
+      end
+
+      sig { params(formula: Formula, formula_name: String).void }
+      def report_unbottled_dependencies(formula, formula_name)
+        if GitHub::Actions.env_set?
+          puts GitHub::Actions::Annotation.new(
+            :warning,
+            "#{formula} has unbottled dependencies, so a bottle will not be built.",
+            title: "No bottle built for #{formula}",
+            file:  formula.path.to_s.delete_prefix("#{repository}/"),
+          )
+        else
+          onoe "Not building a bottle for #{formula} because it has unbottled dependencies."
+        end
+
+        skipped formula_name, "No bottle built."
       end
     end
   end

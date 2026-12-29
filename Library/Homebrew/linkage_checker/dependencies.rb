@@ -12,24 +12,19 @@ class LinkageChecker
     formula = self.formula
     return if formula.nil?
 
-    filter_out = proc do |dep|
+    declared_deps = formula.deps.reject do |dep|
       next true if dep.build? || dep.test?
 
       (dep.optional? || dep.recommended?) && formula.build.without?(dep)
     end
 
-    declared_deps_full_names = formula.deps
-                                      .reject { |dep| filter_out.call(dep) }
-                                      .map(&:name)
+    declared_deps_full_names = declared_deps.map(&:name)
     declared_deps_names = declared_deps_full_names.map do |dep|
       Utils.name_from_full_name(dep)
     end
 
     # Get dependencies marked with :no_linkage
-    no_linkage_deps_full_names = formula.deps
-                                        .reject { |dep| filter_out.call(dep) }
-                                        .select(&:no_linkage?)
-                                        .map(&:name)
+    no_linkage_deps_full_names = declared_deps.select(&:no_linkage?).map(&:name)
     no_linkage_deps_names = no_linkage_deps_full_names.map do |dep|
       Utils.name_from_full_name(dep)
     end

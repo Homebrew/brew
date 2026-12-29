@@ -207,6 +207,22 @@ module PyPI
     found_packages = pip_report(input_packages, python_name:, print_stderr:,
                                 ignore_cooldown_package: ignore_main_package_cooldown ? main_package : nil)
     # Resolve the dependency tree of excluded packages to prune the above
+    populate_resources(section, found_packages, exclude_packages, extra_packages, main_package,
+                       python_name:, print_stderr:, show_info:, ignore_errors:)
+
+    section.write(formula, print_only:, quiet:)
+
+    true
+  end
+
+  sig {
+    params(section: ResourceSection, found_packages: T::Array[Package], exclude_packages: T::Array[Package],
+           extra_packages: T::Array[Package], main_package: T.nilable(Package), python_name: String,
+           print_stderr: T::Boolean, show_info: T::Boolean, ignore_errors: T::Boolean)
+      .void
+  }
+  def self.populate_resources(section, found_packages, exclude_packages, extra_packages, main_package,
+                              python_name:, print_stderr:, show_info:, ignore_errors:)
     exclude_packages.delete_if { |package| found_packages.exclude? package }
     if exclude_packages.present?
       ohai "Retrieving PyPI dependencies for excluded \"#{exclude_packages.join(" ")}\"..." if show_info
@@ -225,11 +241,8 @@ module PyPI
     end
 
     odie "Excluded superfluous packages: #{exclude_packages.join(", ")}" if exclude_packages.any?
-
-    section.write(formula, print_only:, quiet:)
-
-    true
   end
+  private_class_method :populate_resources
 
   sig { params(formula_name: String, dependencies: T::Array[String], install_dependencies: T::Boolean).void }
   private_class_method def self.ensure_dependencies(formula_name, dependencies, install_dependencies:)

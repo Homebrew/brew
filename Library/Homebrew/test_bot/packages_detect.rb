@@ -114,28 +114,8 @@ module Homebrew
             diff_end_sha1 = current_sha1
           end
         elsif (tap = self.tap.presence) && tap.full_name.casecmp(github_repository)&.zero?
-          # Use GitHub Actions variables for pull request jobs.
-          if (base_ref = ENV.fetch("GITHUB_BASE_REF", nil)).present?
-            unless tap.official?
-              test git.to_s, "-C", repository.to_s, "fetch",
-                   "origin", "+refs/heads/#{base_ref}"
-            end
-            origin_ref = "origin/#{base_ref}"
-            diff_start_sha1 = rev_parse(origin_ref)
-            diff_end_sha1 = github_sha
-          # Use GitHub Actions variables for merge group jobs.
-          elsif ENV.fetch("GITHUB_EVENT_NAME", nil) == "merge_group"
-            origin_ref = "origin/main" if rev_parse(origin_ref).blank?
-            diff_start_sha1 = rev_parse(origin_ref)
-            raise UsageError, "Cannot resolve merge group base #{origin_ref}." if diff_start_sha1.blank?
-
-            diff_end_sha1 = github_sha
-          # Use GitHub Actions variables for branch jobs.
-          else
-            test git.to_s, "-C", repository.to_s, "fetch", "origin", "+#{github_ref}" unless tap.official?
-            origin_ref = "origin/#{github_ref.gsub(%r{^refs/heads/}, "")}"
-            diff_end_sha1 = diff_start_sha1 = github_sha
-          end
+          origin_ref, diff_start_sha1 = github_revision_base(tap, github_ref, github_sha)
+          diff_end_sha1 = github_sha
         end
 
         if diff_start_sha1.present? && diff_end_sha1.present?
@@ -207,6 +187,31 @@ module Homebrew
 
       private
 
+      sig { params(tap: Tap, github_ref: String, github_sha: String).returns([String, String]) }
+      def github_revision_base(tap, github_ref, github_sha)
+        # Use GitHub Actions variables for pull request jobs.
+        if (base_ref = ENV.fetch("GITHUB_BASE_REF", nil)).present?
+          unless tap.official?
+            test git.to_s, "-C", repository.to_s, "fetch",
+                 "origin", "+refs/heads/#{base_ref}"
+          end
+          origin_ref = "origin/#{base_ref}"
+          diff_start_sha1 = rev_parse(origin_ref)
+        # Use GitHub Actions variables for merge group jobs.
+        elsif ENV.fetch("GITHUB_EVENT_NAME", nil) == "merge_group"
+          origin_ref = "origin/HEAD"
+          origin_ref = "origin/main" if rev_parse(origin_ref).blank?
+          diff_start_sha1 = rev_parse(origin_ref)
+          raise UsageError, "Cannot resolve merge group base #{origin_ref}." if diff_start_sha1.blank?
+        # Use GitHub Actions variables for branch jobs.
+        else
+          test git.to_s, "-C", repository.to_s, "fetch", "origin", "+#{github_ref}" unless tap.official?
+          origin_ref = "origin/#{github_ref.gsub(%r{^refs/heads/}, "")}"
+          diff_start_sha1 = github_sha
+        end
+        [origin_ref, diff_start_sha1]
+      end
+
       sig { params(args: Homebrew::Cmd::TestBotCmd::Args).void }
       def detect_packages!(args:)
         test_header(:PackagesDetect, method: :detect_packages!)
@@ -253,20 +258,7 @@ module Homebrew
           end
         end
 
-        portable = /\Aportable-/
-        if args.test_default_formula?
-          @added_formulae = @added_formulae.grep_v(portable)
-          modified_formulae = modified_formulae.grep_v(portable) + DEFAULT_TEST_FORMULAE
-        elsif @added_formulae.present? && @added_formulae.all?(portable)
-          @added_formulae = ["portable-ruby"]
-        elsif modified_formulae.present? && modified_formulae.all?(portable)
-          modified_formulae = ["portable-ruby"]
-        elsif modified_formulae.any?(portable) &&
-              !(ENV["GITHUB_EVENT_NAME"] == "merge_group" && args.only_packages_detect?)
-          odie "Portable Ruby (and related formulae) cannot be tested in the same job as other formulae!"
-        end
-
-        @testing_formulae += @added_formulae + modified_formulae
+        modified_formulae = select_test_formulae!(modified_formulae, args)
 
         # TODO: Remove `GITHUB_EVENT_NAME` check when package detection
         #       is fixed for branch jobs.
@@ -315,6 +307,28 @@ module Homebrew
         summary.each do |label, names|
           puts format("    %<label>-17s %<names>s", label:, names: names.join(" ").presence || "(none)")
         end
+      end
+
+      sig {
+        params(modified_formulae: T::Array[String], args: Homebrew::Cmd::TestBotCmd::Args)
+          .returns(T::Array[String])
+      }
+      def select_test_formulae!(modified_formulae, args)
+        portable = /\Aportable-/
+        if args.test_default_formula?
+          @added_formulae = @added_formulae.grep_v(portable)
+          modified_formulae = modified_formulae.grep_v(portable) + DEFAULT_TEST_FORMULAE
+        elsif @added_formulae.present? && @added_formulae.all?(portable)
+          @added_formulae = ["portable-ruby"]
+        elsif modified_formulae.present? && modified_formulae.all?(portable)
+          modified_formulae = ["portable-ruby"]
+        elsif modified_formulae.any?(portable) &&
+              !(ENV["GITHUB_EVENT_NAME"] == "merge_group" && args.only_packages_detect?)
+          odie "Portable Ruby (and related formulae) cannot be tested in the same job as other formulae!"
+        end
+
+        @testing_formulae += @added_formulae + modified_formulae
+        modified_formulae
       end
 
       sig { params(ref: String).returns(String) }

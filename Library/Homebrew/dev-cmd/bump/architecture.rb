@@ -30,14 +30,8 @@ module Homebrew
         system_options.each do |os, arch, version_key|
           SimulateSystem.with(os:, arch:) do
             loaded_formula_or_cask = formula_or_cask.is_a?(Formula) ? formula_or_cask : formula_or_cask.refresh_copy
-            current_version_value = case loaded_formula_or_cask
-            when Formula
-              loaded_formula_or_cask.stable&.version || raise("unexpected nil stable version")
-            when Cask::Cask
-              next unless (loaded_version = loaded_formula_or_cask.version)
-
-              Version.new(loaded_version)
-            end
+            current_version_value = current_package_version(loaded_formula_or_cask)
+            next unless current_version_value
 
             deprecated[version_key] = loaded_formula_or_cask.deprecated?
 
@@ -93,17 +87,7 @@ module Homebrew
           deprecated = { general: deprecated.value?(true) }
         end
 
-        # Collect resource version info for formulae with resources that have
-        # explicit livecheck blocks, only when the formula has a newer version
-        resource_versions =
-          if formula_or_cask.is_a?(Formula) &&
-             (new_version_general = new_version.general).is_a?(Version) &&
-             (current_version_general = current_version.general) &&
-             new_version_general > current_version_general
-            collect_resource_versions(formula_or_cask, new_version_general.to_s)
-          else
-            []
-          end
+        resource_versions = resource_updates(formula_or_cask, current_version, new_version)
 
         if !args.no_pull_requests? &&
            !newer_than_upstream.all? { |_k, v| v == true }
@@ -134,6 +118,35 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask), current_version: BumpVersionParser,
+               new_version: BumpVersionParser)
+          .returns(T::Array[ResourceVersionInfo])
+      }
+      def resource_updates(formula_or_cask, current_version, new_version)
+        # Collect resource version info for formulae with resources that have
+        # explicit livecheck blocks, only when the formula has a newer version
+        return [] unless formula_or_cask.is_a?(Formula)
+
+        latest = new_version.general
+        current = current_version.general
+        return [] if !latest.is_a?(Version) || !current || latest <= current
+
+        collect_resource_versions(formula_or_cask, latest.to_s)
+      end
+
+      sig { params(package: T.any(Formula, Cask::Cask)).returns(T.nilable(Version)) }
+      def current_package_version(package)
+        case package
+        when Formula
+          package.stable&.version || raise("unexpected nil stable version")
+        when Cask::Cask
+          return unless (loaded_version = package.version)
+
+          Version.new(loaded_version)
+        end
+      end
 
       sig { params(new_version: BumpVersionParser, current_version: BumpVersionParser).returns(T.nilable(String)) }
       def pull_request_version_for_bump(new_version, current_version)

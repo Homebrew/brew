@@ -181,23 +181,7 @@ module Utils
           old = package.builds[platform]
           next if old.nil?
 
-          old_version = old.version
-          version = build.version
-          next if old_version.nil? || version.nil?
-
-          if old_version != version
-            before = Version.new(old_version)
-            after = Version.new(version)
-            if after > before
-              VERSION_PARTS.find { |part| before.public_send(part) != after.public_send(part) } || "other"
-            else
-              "other"
-            end
-          elsif build.revision > old.revision
-            "revision_bumps"
-          elsif build.revision == old.revision && build.rebuild > old.rebuild
-            "bottle_rebuilds"
-          end
+          build_change(old, build)
         end
         if (version_change = (%w[major minor patch other] & changed).first)
           events << version_change
@@ -283,6 +267,27 @@ module Utils
       end
 
       private
+
+      sig { params(old: Build, build: Build).returns(T.nilable(String)) }
+      def build_change(old, build)
+        old_version = old.version
+        version = build.version
+        return if old_version.nil? || version.nil?
+
+        if old_version != version
+          before = Version.new(old_version)
+          after = Version.new(version)
+          if after > before
+            VERSION_PARTS.find { |part| before.public_send(part) != after.public_send(part) } || "other"
+          else
+            "other"
+          end
+        elsif build.revision > old.revision
+          "revision_bumps"
+        elsif build.revision == old.revision && build.rebuild > old.rebuild
+          "bottle_rebuilds"
+        end
+      end
 
       sig { params(target: String, start_year: T.nilable(Integer)).returns(Checkpoint) }
       def load_checkpoint(target, start_year)

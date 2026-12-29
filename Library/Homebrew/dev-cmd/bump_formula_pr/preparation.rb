@@ -47,7 +47,7 @@ module Homebrew
           check_new_version(commit_formula, tap_remote_repo, url: old_url, tag: new_tag) if new_version.blank?
           false
         elsif commit_formula_spec.checksum&.hexdigest.blank?
-          if new_tag.blank? && new_version.blank? && new_revision.blank?
+          if [new_tag, new_version, new_revision].all?(&:blank?)
             raise UsageError, "#{formula}: no `--tag` or `--version` argument specified!"
           end
 

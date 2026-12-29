@@ -189,21 +189,7 @@ module Cask
       return unless online?
       return if download.nil? || @download_failed
 
-      # `filter_map` rather than `select` so that Sorbet narrows the artifact types.
-      artifacts = cask.artifacts.filter_map do |artifact|
-        case artifact
-        when Artifact::Pkg, Artifact::App, Artifact::Binary
-          artifact
-        when Artifact::Installer
-          artifact if include_all_signable_artifacts ||
-                      (include_manual_installers &&
-                        artifact.manual_install &&
-                        [".app", ".pkg"].include?(artifact.path.extname.downcase))
-        when Artifact::Moved
-          artifact if include_all_signable_artifacts &&
-                      [Artifact::Suite, Artifact::Artifact, *GATEKEEPER_BUNDLE_ARTIFACTS].any? { artifact.is_a?(it) }
-        end
-      end
+      artifacts = auditable_artifacts(include_manual_installers:, include_all_signable_artifacts:)
 
       if @artifacts_extracted && @tmpdir
         yield artifacts, @tmpdir if block_given?
@@ -893,24 +879,27 @@ module Cask
       sparkle_min_os = cask_sparkle_min_os
 
       app_min_os = [bundle_min_os, sparkle_min_os].compact.max
+      return unless app_min_os
+
       debug_messages = []
       debug_messages << "from artifact: #{bundle_min_os.to_sym}" if bundle_min_os
       debug_messages << "from upstream: #{sparkle_min_os.to_sym}" if sparkle_min_os
-      odebug "Detected minimum macOS: #{app_min_os.to_sym} (#{debug_messages.join(" | ")})" if app_min_os
-      return if app_min_os.nil? || app_min_os <= HOMEBREW_MACOS_OLDEST_ALLOWED
+      odebug "Detected minimum macOS: #{app_min_os.to_sym} (#{debug_messages.join(" | ")})"
+      return if app_min_os <= HOMEBREW_MACOS_OLDEST_ALLOWED
 
       on_system_block_min_os = cask.on_system_block_min_os
       depends_on_min_os = cask.depends_on.macos&.minimum_version
 
       cask_min_os = [on_system_block_min_os, depends_on_min_os].compact.max
+      declared_version = cask_min_os&.to_sym
       debug_messages = []
       debug_messages << "from on_system block: #{on_system_block_min_os.to_sym}" if on_system_block_min_os
       if depends_on_min_os && depends_on_min_os > HOMEBREW_MACOS_OLDEST_ALLOWED
         debug_messages << "from depends_on stanza: #{depends_on_min_os.to_sym}"
       end
       minimum_os_source = debug_messages.join(" | ").presence || "default"
-      odebug "Declared minimum macOS: #{cask_min_os&.to_sym} (#{minimum_os_source})"
-      return if cask_min_os&.to_sym == app_min_os.to_sym
+      odebug "Declared minimum macOS: #{declared_version} (#{minimum_os_source})"
+      return if declared_version == app_min_os.to_sym
       # ignore declared minimum OS < 11.x when auditing as ARM a cask with arch-specific artifacts
       return if OnSystem.arch_condition_met?(:arm) &&
                 cask.on_system_blocks_exist? &&
@@ -924,7 +913,7 @@ module Cask
         else
           "a depends_on stanza"
         end
-        "#{definition} with a minimum macOS version of #{cask_min_os.to_sym.inspect}"
+        "#{definition} with a minimum macOS version of #{declared_version.inspect}"
       else
         "no minimum macOS version"
       end
@@ -1238,6 +1227,28 @@ module Cask
     end
 
     private
+
+    sig {
+      params(include_manual_installers: T::Boolean, include_all_signable_artifacts: T::Boolean)
+        .returns(T::Array[T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)])
+    }
+    def auditable_artifacts(include_manual_installers:, include_all_signable_artifacts:)
+      # `filter_map` rather than `select` so that Sorbet narrows the artifact types.
+      cask.artifacts.filter_map do |artifact|
+        case artifact
+        when Artifact::Pkg, Artifact::App, Artifact::Binary
+          artifact
+        when Artifact::Installer
+          artifact if include_all_signable_artifacts ||
+                      (include_manual_installers &&
+                        artifact.manual_install &&
+                        [".app", ".pkg"].include?(artifact.path.extname.downcase))
+        when Artifact::Moved
+          artifact if include_all_signable_artifacts &&
+                      [Artifact::Suite, Artifact::Artifact, *GATEKEEPER_BUNDLE_ARTIFACTS].any? { artifact.is_a?(it) }
+        end
+      end
+    end
 
     sig { params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)).returns(Pathname) }
     def artifact_source(artifact)

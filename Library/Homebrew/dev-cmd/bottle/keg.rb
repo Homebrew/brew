@@ -66,18 +66,9 @@ module Homebrew
             )
           end
           if is_usr_local_prefix
-            relocatable = false if keg_contain_absolute_symlink_starting_with?(prefix, keg)
-            paths = if tap.disabled_new_usr_local_relocation_formulae.exclude?(formula.name)
-              keg.new_usr_local_replacement_pairs.values.map { it.fetch(:old) }
-            else
-              ["#{prefix}/etc", "#{prefix}/var", "#{prefix}/share/vim"]
-            end
-            paths.each do |path|
-              relocatable = false if keg_contain?(
-                path, keg, ignores,
-                binary_relocation_files:, binary_relocation_diagnostics:
-              )
-            end
+            relocatable &= usr_local_relocatable?(
+              formula, keg, tap, ignores, binary_relocation_files:, binary_relocation_diagnostics:
+            )
           end
           skip_relocation = relocatable && !keg.require_relocation?
         end
@@ -110,6 +101,29 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(formula: Formula, keg: Keg, tap: Tap, ignores: T::Array[Regexp],
+               binary_relocation_files: T::Array[Pathname],
+               binary_relocation_diagnostics: T::Array[T::Hash[String, T.any(String, Integer)]])
+          .returns(T::Boolean)
+      }
+      def usr_local_relocatable?(formula, keg, tap, ignores, binary_relocation_files:, binary_relocation_diagnostics:)
+        prefix = HOMEBREW_PREFIX.to_s
+        relocatable = !keg_contain_absolute_symlink_starting_with?(prefix, keg)
+        paths = if tap.disabled_new_usr_local_relocation_formulae.exclude?(formula.name)
+          keg.new_usr_local_replacement_pairs.values.map { it.fetch(:old) }
+        else
+          ["#{prefix}/etc", "#{prefix}/var", "#{prefix}/share/vim"]
+        end
+        paths.each do |path|
+          relocatable = false if keg_contain?(
+            path, keg, ignores,
+            binary_relocation_files:, binary_relocation_diagnostics:
+          )
+        end
+        relocatable
+      end
 
       sig { params(formula: Formula, tab: Tab, tar_path: Pathname, bottle_path: Pathname).void }
       def archive_keg(formula, tab, tar_path, bottle_path)

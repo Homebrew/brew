@@ -22,11 +22,10 @@ module Homebrew
 
       retry_count = 0
       url = "#{Homebrew::EnvConfig.api_domain}/#{endpoint}"
-      default_url = "#{HOMEBREW_API_DEFAULT_DOMAIN}/#{endpoint}"
       primary_url = url
 
       read_only_cache = Homebrew.running_as_root_but_not_owned_by_root?
-      if read_only_cache && (!target.exist? || target.empty?)
+      if read_only_cache && !target.size?
         require "shellwords"
 
         brew = HOMEBREW_BREW_FILE.to_s.shellescape
@@ -60,38 +59,9 @@ module Homebrew
           download_lock.lock_or_wait(quiet: Context.current.quiet?)
           skip_download = skip_download?(target:, stale_seconds:)
         end
-        download_succeeded = T.let(false, T::Boolean)
-        begin
-          download_succeeded = download_json_api_file(url, target, endpoint:, primary_url:, insecure_download:,
-                                                     skip_download:)
-        rescue ErrorDuringExecution
-          if url == default_url
-            raise unless target.exist?
-            raise if target.empty?
-          elsif retry_count.zero? || !target.exist? || target.empty?
-            # Fall back to the default API domain and try again
-            # This block will be executed only once, because we set `url` to `default_url`
-            url = default_url
-            target.unlink if target.exist? && target.empty?
-            skip_download = false
-
-            retry
-          end
-
-          opoo "#{target.basename}: update failed, falling back to cached version."
-        end
-
-        # Only refresh the cache mtime after a successful curl revalidation/download.
-        # Touching after a failed download would mark a stale cache as fresh and
-        # cause `skip_download?` to short-circuit subsequent retries until cleanup.
-        if download_succeeded
-          mtime = if insecure_download
-            Time.new(1970, 1, 1)
-          else
-            Time.now
-          end
-          FileUtils.touch(target, mtime:)
-        end
+        url, skip_download, download_succeeded = refresh_json_api_file(
+          url, target, endpoint:, primary_url:, insecure_download:, skip_download:, retry_count:
+        )
 
         payload_data = cached_jws_payload(target) if endpoint.end_with?(".jws.json") && !download_succeeded
         if payload_data
@@ -139,5 +109,48 @@ module Homebrew
     ensure
       download_lock&.unlock
     end
+
+    sig {
+      params(url: String, target: Pathname, endpoint: String, primary_url: String, insecure_download: T::Boolean,
+             skip_download: T::Boolean, retry_count: Integer)
+        .returns([String, T::Boolean, T::Boolean])
+    }
+    def self.refresh_json_api_file(url, target, endpoint:, primary_url:, insecure_download:, skip_download:,
+                                   retry_count:)
+      default_url = "#{HOMEBREW_API_DEFAULT_DOMAIN}/#{endpoint}"
+      download_succeeded = T.let(false, T::Boolean)
+      begin
+        download_succeeded = download_json_api_file(url, target, endpoint:, primary_url:, insecure_download:,
+                                                   skip_download:)
+      rescue ErrorDuringExecution
+        if url == default_url
+          raise unless target.size?
+        elsif retry_count.zero? || !target.size?
+          # Fall back to the default API domain and try again
+          # This block will be executed only once, because we set `url` to `default_url`
+          url = default_url
+          target.unlink if target.exist? && target.empty?
+          skip_download = false
+
+          retry
+        end
+
+        opoo "#{target.basename}: update failed, falling back to cached version."
+      end
+
+      # Only refresh the cache mtime after a successful curl revalidation/download.
+      # Touching after a failed download would mark a stale cache as fresh and
+      # cause `skip_download?` to short-circuit subsequent retries until cleanup.
+      if download_succeeded
+        mtime = if insecure_download
+          Time.new(1970, 1, 1)
+        else
+          Time.now
+        end
+        FileUtils.touch(target, mtime:)
+      end
+      [url, skip_download, download_succeeded]
+    end
+    private_class_method :refresh_json_api_file
   end
 end

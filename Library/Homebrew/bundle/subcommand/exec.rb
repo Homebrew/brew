@@ -161,37 +161,7 @@ module Homebrew
           sanitise_paths!(command)
 
           if subcommand == "env"
-            ENV.sort.each do |key, value|
-              # Skip exporting Homebrew internal variables that won't be used by other tools.
-              # Those Homebrew needs have already been set to global constants and/or are exported again later.
-              # Setting these globally can interfere with nested Homebrew invocations/environments.
-              if key != "HOMEBREW_INSIDE_BUNDLE" && key.start_with?("HOMEBREW_", "PORTABLE_RUBY_")
-                ENV.delete(key)
-                next
-              end
-
-              # No need to export empty values.
-              next if value.blank?
-
-              # Skip exporting things that were the same in the old environment.
-              old_value = old_env[key]
-              next if old_value == value
-
-              # Look for PATH-like environment variables
-              if key.include?("PATH") && value.match?(PATH_LIKE_ENV_REGEX)
-                old_values = old_value.to_s.split(File::PATH_SEPARATOR)
-                path = PATH.new(value)
-                           .reject do |path_value|
-                  # Exclude existing/old values as they've already been exported.
-                  old_values.include?(path_value)
-                end
-                next if path.blank?
-
-                puts "export #{key}=\"#{Utils::Shell.sh_quote(path.to_s)}:${#{key}:-}\""
-              else
-                puts "export #{key}=\"#{Utils::Shell.sh_quote(value)}\""
-              end
-            end
+            print_environment(old_env)
             return
           elsif subcommand == "sh"
             preferred_path = Utils::Shell.preferred_path(default: "/bin/bash")
@@ -227,6 +197,42 @@ module Homebrew
             exec(*args)
           end
         end
+
+        sig { params(old_env: T::Hash[String, String]).void }
+        def self.print_environment(old_env)
+          ENV.sort.each do |key, value|
+            # Skip exporting Homebrew internal variables that won't be used by other tools.
+            # Those Homebrew needs have already been set to global constants and/or are exported again later.
+            # Setting these globally can interfere with nested Homebrew invocations/environments.
+            if key != "HOMEBREW_INSIDE_BUNDLE" && key.start_with?("HOMEBREW_", "PORTABLE_RUBY_")
+              ENV.delete(key)
+              next
+            end
+
+            # No need to export empty values.
+            next if value.blank?
+
+            # Skip exporting things that were the same in the old environment.
+            old_value = old_env[key]
+            next if old_value == value
+
+            # Look for PATH-like environment variables
+            if key.include?("PATH") && value.match?(PATH_LIKE_ENV_REGEX)
+              old_values = old_value.to_s.split(File::PATH_SEPARATOR)
+              path = PATH.new(value)
+                         .reject do |path_value|
+                # Exclude existing/old values as they've already been exported.
+                old_values.include?(path_value)
+              end
+              next if path.blank?
+
+              puts "export #{key}=\"#{Utils::Shell.sh_quote(path.to_s)}:${#{key}:-}\""
+            else
+              puts "export #{key}=\"#{Utils::Shell.sh_quote(value)}\""
+            end
+          end
+        end
+        private_class_method :print_environment
 
         sig { params(command: String).void }
         def self.sanitise_paths!(command)

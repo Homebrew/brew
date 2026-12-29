@@ -19,7 +19,25 @@ module Homebrew
         initial_revision, current_revision = revisions
 
         brew_updated = initial_revision != current_revision
-        old_tag, new_tag = report_brew_update(initial_revision, current_revision) if brew_updated
+        if brew_updated
+          auto_update_header
+
+          old_tag = Settings.read "latesttag"
+
+          new_tag = Utils.popen_read(
+            "git", "-C", HOMEBREW_REPOSITORY, "tag", "--list", "--sort=-version:refname", "*.*"
+          ).lines.fetch(0).chomp
+
+          Settings.write "latesttag", new_tag if new_tag != old_tag
+
+          initial_version = shorten_revision(initial_revision)
+          current_version = shorten_revision(current_revision)
+          if new_tag != old_tag
+            initial_version = "#{old_tag} (#{initial_version})" if old_tag.present?
+            current_version = "#{new_tag} (#{current_version})"
+          end
+          ohai "Updated Homebrew from #{initial_version} to #{current_version}."
+        end
 
         # Check if we can parse the JSON and do any Ruby-side follow-up.
         Homebrew::API.write_names_and_aliases unless Homebrew::EnvConfig.no_install_from_api?
@@ -40,15 +58,7 @@ module Homebrew
         end
 
         updated = brew_updated || updated_taps.present?
-        if updated
-          if hub.empty?
-            puts no_changes_message unless args.quiet?
-          else
-            report_tap_changes(hub)
-          end
-        elsif !args.auto_update? && !ENV["HOMEBREW_UPDATE_FAILED"]
-          puts "Already up-to-date." unless args.quiet?
-        end
+        report_tap_changes(hub, updated:)
 
         if brew_updated
           warn_if_branch_not_updated("Homebrew/brew", GitRepository.new(HOMEBREW_REPOSITORY), current_revision)
@@ -105,28 +115,6 @@ module Homebrew
         puts if args.auto_update?
       end
 
-      sig { params(initial_revision: String, current_revision: String).returns([T.nilable(String), String]) }
-      def report_brew_update(initial_revision, current_revision)
-        auto_update_header
-
-        old_tag = Settings.read "latesttag"
-
-        new_tag = Utils.popen_read(
-          "git", "-C", HOMEBREW_REPOSITORY, "tag", "--list", "--sort=-version:refname", "*.*"
-        ).lines.fetch(0).chomp
-
-        Settings.write "latesttag", new_tag if new_tag != old_tag
-
-        initial_version = shorten_revision(initial_revision)
-        current_version = shorten_revision(current_revision)
-        if new_tag != old_tag
-          initial_version = "#{old_tag} (#{initial_version})" if old_tag.present?
-          current_version = "#{new_tag} (#{current_version})"
-        end
-        ohai "Updated Homebrew from #{initial_version} to #{current_version}."
-        [old_tag, new_tag]
-      end
-
       sig { void }
       def warn_if_tap_branches_not_updated
         # Unlike the reports above, include the core taps as `update.sh` also
@@ -140,8 +128,17 @@ module Homebrew
         end
       end
 
-      sig { params(hub: ReporterHub).void }
-      def report_tap_changes(hub)
+      sig { params(hub: ReporterHub, updated: T::Boolean).void }
+      def report_tap_changes(hub, updated:)
+        unless updated
+          puts "Already up-to-date." if !args.auto_update? && !ENV["HOMEBREW_UPDATE_FAILED"] && !args.quiet?
+          return
+        end
+        if hub.empty?
+          puts no_changes_message unless args.quiet?
+          return
+        end
+
         if ENV.fetch("HOMEBREW_UPDATE_REPORT_ONLY_INSTALLED", false)
           opoo "HOMEBREW_UPDATE_REPORT_ONLY_INSTALLED is now the default behaviour, " \
                "so you can unset it from your environment."

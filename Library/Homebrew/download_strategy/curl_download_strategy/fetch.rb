@@ -49,23 +49,7 @@ class CurlDownloadStrategy
           end
         end
 
-        # The cached location is no longer fresh if either:
-        # - Last-Modified value is newer than the file's timestamp
-        # - Content-Length value is different than the file's size
-        if cached_location_valid && (!content_type.is_a?(String) || !content_type.start_with?("text/"))
-          if last_modified && last_modified > (mtime = cached_location.mtime)
-            ohai "Ignoring #{cached_location}",
-                 "Cached modified time #{mtime.iso8601} is before " \
-                 "Last-Modified header: #{last_modified.iso8601}"
-            cached_location_valid = false
-          end
-          if @file_size&.nonzero? && @file_size != (size = cached_location.size)
-            ohai "Ignoring #{cached_location}",
-                 "Cached size #{size} differs from " \
-                 "Content-Length header: #{@file_size}"
-            cached_location_valid = false
-          end
-        end
+        cached_location_valid &&= cached_download_fresh?(last_modified, content_type)
 
         if cached_location_valid
           puts "Already downloaded: #{cached_location}"
@@ -102,6 +86,29 @@ class CurlDownloadStrategy
   end
 
   private
+
+  sig { params(last_modified: T.nilable(Time), content_type: T.nilable(String)).returns(T::Boolean) }
+  def cached_download_fresh?(last_modified, content_type)
+    return true if content_type&.start_with?("text/")
+
+    # The cached location is no longer fresh if either:
+    # - Last-Modified value is newer than the file's timestamp
+    # - Content-Length value is different than the file's size
+    fresh = true
+    if last_modified && last_modified > (mtime = cached_location.mtime)
+      ohai "Ignoring #{cached_location}",
+           "Cached modified time #{mtime.iso8601} is before " \
+           "Last-Modified header: #{last_modified.iso8601}"
+      fresh = false
+    end
+    if @file_size&.nonzero? && @file_size != (size = cached_location.size)
+      ohai "Ignoring #{cached_location}",
+           "Cached size #{size} differs from " \
+           "Content-Length header: #{@file_size}"
+      fresh = false
+    end
+    fresh
+  end
 
   sig { returns(T::Array[String]) }
   def download_urls

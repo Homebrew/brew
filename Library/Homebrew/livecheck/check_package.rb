@@ -46,9 +46,6 @@ module Homebrew
         return version_error(formula_or_cask, NO_CURRENT_VERSION_MSG, json:, quiet:, full_name:)
       end
 
-      current_str = current.to_s
-      current = LivecheckVersion.create(formula_or_cask, current)
-
       latest = if head_only && downloader.is_a?(VCSDownloadStrategy)
         Version.new(downloader.fetch_last_commit)
       else
@@ -66,8 +63,42 @@ module Homebrew
                              version_info:, resources: resource_version_info)
       end
 
+      info = package_version_info(formula_or_cask, name, current, latest, version_info:,
+                                  resource_version_info:, newer_only:)
+      return unless info
+
+      if json
+        progress.increment
+        info.delete(:meta) unless verbose
+        return info
+      end
+      puts if debug
+      print_latest_version(info, verbose:, ambiguous_cask:)
+      print_resources_info(resource_version_info, verbose:) if resource_version_info
+      true
+    rescue => e
+      Homebrew.failed = true
+      progress.increment if json
+      report_error(formula_or_cask, e, json:, quiet:, debug:, full_name:, ambiguous_cask:).tap do
+        print_resources_info(resource_version_info, verbose:) if !json && !quiet && resource_version_info
+      end
+    end
+
+    sig {
+      params(formula_or_cask: T.any(Formula, Cask::Cask), name: String, current: Version,
+             latest: Version, version_info: T.nilable(T::Hash[Symbol, T.anything]),
+             resource_version_info: T.nilable(T::Array[T::Hash[Symbol, T.anything]]), newer_only: T::Boolean)
+        .returns(T.nilable(T::Hash[Symbol, T.anything]))
+    }
+    def self.package_version_info(formula_or_cask, name, current, latest, version_info:,
+                                  resource_version_info:, newer_only:)
+      formula = formula_or_cask if formula_or_cask.is_a?(Formula)
+      head_only = formula&.head_only?
+      current_str = current.to_s
+      current = LivecheckVersion.create(formula_or_cask, current)
+
       if (m = latest.to_s.match(/(.*)-release$/)) && !current.to_s.match(/.*-release$/)
-        latest = Version.new(m[1])
+        latest = Version.new(m[1].to_s)
       end
 
       latest_str = latest.to_s
@@ -92,23 +123,9 @@ module Homebrew
       info[:meta].merge!(version_info[:meta]) if version_info&.key?(:meta)
 
       info[:resources] = resource_version_info if resource_version_info
-
-      if json
-        progress.increment
-        info.delete(:meta) unless verbose
-        return info
-      end
-      puts if debug
-      print_latest_version(info, verbose:, ambiguous_cask:)
-      print_resources_info(resource_version_info, verbose:) if resource_version_info
-      true
-    rescue => e
-      Homebrew.failed = true
-      progress.increment if json
-      report_error(formula_or_cask, e, json:, quiet:, debug:, full_name:, ambiguous_cask:).tap do
-        print_resources_info(resource_version_info, verbose:) if !json && !quiet && resource_version_info
-      end
+      info
     end
+    private_class_method :package_version_info
 
     sig {
       params(package: T.any(Formula, Cask::Cask), message: String, json: T::Boolean, quiet: T::Boolean,
