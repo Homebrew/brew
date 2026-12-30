@@ -119,6 +119,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
       system("git", "config", "user.email", "tests@brew.sh", exception: true)
       system("git", "add", ".", exception: true)
       system("git", "commit", "-m", "Initial", exception: true)
+      system("git", "update-ref", "refs/remotes/origin/HEAD", "HEAD", exception: true)
     end
   end
 
@@ -272,6 +273,17 @@ RSpec.describe Homebrew::DevCmd::Bump do
     it "rejects an unexpected title" do
       expect { commit_proposal(title: "Merge me") }
         .to raise_error(SystemExit).and output(/Unexpected title in the prepared bump/).to_stderr
+    end
+
+    it "leaves a cask that changed after the run started for the next run", :aggregate_failures do
+      tap.path.cd do
+        path.write(updated.sub("1.1,20", "1.0,15"))
+        system("git", "commit", "--all", "--message=Merged during the run", exception: true)
+        system("git", "update-ref", "refs/remotes/origin/HEAD", "HEAD", exception: true)
+        system("git", "reset", "--hard", "HEAD~1", exception: true)
+      end
+      expect { commit_proposal }.to output(/for the next run/).to_stderr
+      expect([tap.git_repository.branch_name, output_path.exist?]).to eq(["main", false])
     end
 
     it "commits a prepared cask on the local bump branch" do
