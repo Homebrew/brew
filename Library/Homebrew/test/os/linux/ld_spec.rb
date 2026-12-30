@@ -45,6 +45,19 @@ RSpec.describe OS::Linux::Ld do
     end
   end
 
+  describe "::ld_so_diagnostics" do
+    it "asks the dynamic linker that Homebrew links to" do
+      prefix = mktmpdir
+      stub_const("HOMEBREW_PREFIX", prefix)
+      (prefix/"ld-linux.so").write("#!/bin/sh\necho \"$@\"\n")
+      (prefix/"ld-linux.so").chmod(0755)
+      (prefix/"lib").mkpath
+      (prefix/"lib/ld.so").make_symlink(prefix/"ld-linux.so")
+
+      expect(described_class.ld_so_diagnostics).to eq("--list-diagnostics\n")
+    end
+  end
+
   describe "::sysconfdir" do
     it "returns path.sysconfdir" do
       allow(described_class).to receive(:ld_so_diagnostics).and_return(diagnostics)
@@ -108,6 +121,13 @@ RSpec.describe OS::Linux::Ld do
 
     it "parses library paths successfully" do
       expect(described_class.library_paths(ld_etc/"ld.so.conf")).to eq(%w[/foo/bar /baz/qux /g/h/i /a/b/c /d/e/f])
+    end
+
+    it "only parses a file once" do
+      library_paths = described_class.library_paths(ld_etc/"ld.so.conf")
+      (ld_etc/"ld.so.conf").write "/changed"
+
+      expect(described_class.library_paths(ld_etc/"ld.so.conf")).to eq(library_paths)
     end
   end
 end

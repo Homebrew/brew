@@ -91,6 +91,32 @@ RSpec.describe Homebrew::DevCmd::Cat do
     end
   end
 
+  context "when a source file doesn't exist" do
+    before { allow(Homebrew::EnvConfig).to receive(:bat?).and_return(false) }
+
+    it "suggests `brew info --github` for a missing formula", :aggregate_failures do
+      expect(SystemCommand).not_to receive(:safe_system)
+
+      expect { described_class.new(["--formula", "missing"]).run }.to output(<<~EOS).to_stderr
+        Error: #{CoreTap.instance.path}/Formula/missing.rb's source doesn't exist on disk.
+        The name may be wrong, or the tap hasn't been tapped. Instead try:
+          brew info --github --formula missing
+      EOS
+      expect(Homebrew).to have_failed
+    end
+
+    it "suggests `brew info --github` for a missing cask", :aggregate_failures do
+      expect(SystemCommand).not_to receive(:safe_system)
+
+      expect { described_class.new(["--cask", "missing"]).run }.to output(<<~EOS).to_stderr
+        Error: missing's source doesn't exist on disk.
+        The name may be wrong, or the tap hasn't been tapped. Instead try:
+          brew info --github --cask missing
+      EOS
+      expect(Homebrew).to have_failed
+    end
+  end
+
   it "prints the content of a given Formula and Cask", :cask, :integration_test do
     formula_file = setup_test_formula "testball"
 

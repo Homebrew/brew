@@ -25,6 +25,57 @@ RSpec.describe Homebrew::Cmd::TestBotCmd do
       .and output(/No padded bottle prefix is available for #{tag}/).to_stderr
   end
 
+  describe "#run" do
+    before do
+      %w[GITHUB_ACTIONS HOMEBREW_COLOR HOMEBREW_GITHUB_ACTIONS HOMEBREW_TEST_BOT].each { |name| ENV.delete(name) }
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(Homebrew::TestBot).to receive(:run!)
+    end
+
+    it "runs the test bot with its arguments" do
+      command = described_class.new([])
+      expect(Homebrew::TestBot).to receive(:run!).with(command.args)
+
+      command.run
+    end
+
+    it "marks the environment as a test-bot run before running the test bot" do
+      test_bot_environment = T.let(nil, T.nilable(String))
+      allow(Homebrew::TestBot).to receive(:run!) { test_bot_environment = ENV.fetch("HOMEBREW_TEST_BOT", nil) }
+      described_class.new([]).run
+
+      expect(test_bot_environment).to eq("1")
+    end
+
+    it "does not change the output settings outside GitHub Actions" do
+      described_class.new([]).run
+
+      expect(ENV.to_h.slice("HOMEBREW_COLOR", "HOMEBREW_GITHUB_ACTIONS")).to be_empty
+    end
+
+    it "enables colour and GitHub Actions output in GitHub Actions" do
+      ENV["GITHUB_ACTIONS"] = "true"
+      described_class.new([]).run
+
+      expect(ENV.to_h.slice("HOMEBREW_COLOR", "HOMEBREW_GITHUB_ACTIONS"))
+        .to eq("HOMEBREW_COLOR" => "1", "HOMEBREW_GITHUB_ACTIONS" => "1")
+    end
+
+    test_each [[[], "for a full run"], [["--only-formulae"], "when passed --only-formulae"]] do |options, condition|
+      it "installs the ast gems #{condition}" do
+        expect(Utils::GemSetup).to receive(:install_bundler_gems!).with(groups: ["ast"])
+
+        described_class.new(options).run
+      end
+    end
+
+    it "does not install any gems when only cleaning up" do
+      expect(Utils::GemSetup).not_to receive(:install_bundler_gems!)
+
+      described_class.new(["--only-cleanup-before"]).run
+    end
+  end
+
   context "when testing casks", :cask do
     before { ENV.delete("GITHUB_ACTIONS") }
 

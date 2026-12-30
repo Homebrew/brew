@@ -65,8 +65,11 @@ Utils::GemSetup.setup_gem_environment!(setup_path: false)
 
 # Install gems for Rubies we don't vendor for.
 if !gems_vendored && !ENV["HOMEBREW_SKIP_INITIAL_GEM_INSTALL"]
+  # Tests always run under a Ruby version that gems are vendored for.
+  # simplecov:disable
   Utils::GemSetup.install_bundler_gems!(setup_path: false)
   ENV["HOMEBREW_SKIP_INITIAL_GEM_INSTALL"] = "1"
+  # simplecov:enable
 end
 
 unless $LOAD_PATH.include?(HOMEBREW_LIBRARY_PATH.to_s)

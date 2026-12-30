@@ -92,7 +92,7 @@ module Test
       end
 
       # Returns diagnostics for pending or filtered examples assigned to this CI worker.
-      # Only unmet :needs_macos, :needs_linux or :needs_network requirements
+      # Only unmet :needs_macos, :needs_linux, :needs_generic_os or :needs_network requirements
       # and prerequisites missing under `brew test-bot` permit a skip.
       def self.unexpected_ci_skips(examples)
         examples.filter_map do |example|
@@ -105,6 +105,7 @@ module Test
           # An example requiring both operating systems can never run.
           next if metadata[:needs_macos] && !metadata[:needs_linux] && !OS.mac?
           next if metadata[:needs_linux] && !metadata[:needs_macos] && !OS.linux?
+          next if metadata[:needs_generic_os] && (OS.mac? || OS.linux?)
 
           reason = result.pending_message || "filtered out"
           "#{example.location} #{example.full_description} (#{reason})"
@@ -215,6 +216,10 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
 
   config.before(:each, :needs_macos) do
     skip "Not running on macOS." unless OS.mac?
+  end
+
+  config.before(:each, :needs_generic_os) do
+    skip "Not running on a generic OS." if OS.mac? || OS.linux?
   end
 
   config.before(:each, :needs_ci) do
@@ -411,6 +416,8 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
       ENV.replace(env)
       Homebrew::SimulateSystem.clear
       Context.current = Context::ContextStruct.new
+      # `with_context` leaves the context it restored in the thread, where it would override the line above.
+      Thread.current[:context] = nil
       # Shut down and drop any memoized download queue so an example that
       # stubbed `DownloadQueue.new` cannot leak a double into later examples
       # or the `at_exit` shutdown hook.

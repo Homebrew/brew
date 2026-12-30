@@ -29,6 +29,24 @@ RSpec.describe BuildEnvironment do
     end
   end
 
+  describe "::dump" do
+    it "prints the build variables that are set and resolves a symlinked compiler" do
+      clang = mktmpdir/"clang"
+      FileUtils.touch clang
+      cc = mktmpdir/"cc"
+      cc.make_symlink(clang)
+
+      expect { described_class.dump({ "CC" => cc.to_s, "MAKEFLAGS" => "-j4", "UNRELATED" => "1" }) }
+        .to output("CC: #{cc} => #{clang.realpath}\nMAKEFLAGS: -j4\n").to_stdout
+    end
+
+    it "omits the compiler variables when the compiler is Homebrew's" do
+      env = { "CC" => "clang", "CXX" => "clang++", "HOMEBREW_CC" => "clang", "MAKEFLAGS" => "-j4" }
+
+      expect { described_class.dump(env) }.to output("HOMEBREW_CC: clang\nMAKEFLAGS: -j4\n").to_stdout
+    end
+  end
+
   describe BuildEnvironment::DSL do
     let(:build_environment_dsl) do
       klass = described_class

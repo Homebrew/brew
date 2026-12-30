@@ -17,6 +17,34 @@ RSpec.describe Utils::AST::FormulaAST do
     RUBY
   end
 
+  describe ".new" do
+    it "finds the formula class after other top-level statements" do
+      formula_ast = described_class.new <<~RUBY
+        require "language/node"
+
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tar.gz"
+        end
+      RUBY
+
+      expect(formula_ast.children.map(&:source)).to eq(['url "https://brew.sh/foo-1.0.tar.gz"'])
+    end
+
+    it "prefers the class that inherits from `Formula` to other classes" do
+      formula_ast = described_class.new <<~RUBY
+        class FooDownloadStrategy < CurlDownloadStrategy
+          def stage; end
+        end
+
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tar.gz"
+        end
+      RUBY
+
+      expect(formula_ast.children.map(&:source)).to eq(['url "https://brew.sh/foo-1.0.tar.gz"'])
+    end
+  end
+
   describe "#test_commands" do
     it "extracts literal executables even when their arguments are interpolated" do
       ast = described_class.new <<~'RUBY'
@@ -357,6 +385,24 @@ RSpec.describe Utils::AST::FormulaAST do
     end
   end
 
+  describe "#patches_for_removal" do
+    it "keeps a patch that contains more than declarations" do
+      formula = <<~RUBY
+        class Foo < Formula
+          patch do
+            url "https://example.com/fix.patch"
+            sha256 "#{"b" * 64}" if OS.mac?
+          end
+        end
+      RUBY
+      ast = described_class.new(formula)
+
+      ast.remove_patches { |node| ast.patches_for_removal(node) { true } }
+
+      expect(ast.process).to eq(formula)
+    end
+  end
+
   describe "#resource" do
     it "finds resource block in a formula" do
       formula_ast = described_class.new <<~RUBY
@@ -427,6 +473,27 @@ RSpec.describe Utils::AST::FormulaAST do
             "GPL-3.0-or-later" => { with: "Autoconf-exception-3.0" },
           ]
           revision 1
+        end
+      RUBY
+    end
+
+    it "adds a stanza without a defined position before the first unrecognised component" do
+      formula_ast = described_class.new <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tar.gz"
+          license :mit
+          unrecognised "a"
+        end
+      RUBY
+
+      formula_ast.add_stanza(:undefined, "b")
+
+      expect(formula_ast.process).to eq <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tar.gz"
+          license :mit
+          undefined "b"
+          unrecognised "a"
         end
       RUBY
     end
@@ -513,6 +580,71 @@ RSpec.describe Utils::AST::FormulaAST do
           # keep with url
           version "1.0"
           license :mit
+        end
+      RUBY
+    end
+
+    it "adds stanzas after a comment on the same line as the stanza" do
+      formula_ast = described_class.new <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tar.gz" # keep with url
+          license :mit
+        end
+      RUBY
+
+      formula_ast.add_stanzas_after(:url, [[:version, "1.0"]])
+
+      expect(formula_ast.process).to eq <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tar.gz" # keep with url
+          version "1.0"
+          license :mit
+        end
+      RUBY
+    end
+  end
+
+  describe "#remove_stable_stanza" do
+    it "removes the stable stanza" do
+      formula_ast = described_class.new <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tar.gz"
+          version "1.0"
+          license :mit
+        end
+      RUBY
+
+      formula_ast.remove_stable_stanza(:version)
+
+      expect(formula_ast.process).to eq <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tar.gz"
+          license :mit
+        end
+      RUBY
+    end
+  end
+
+  describe "#add_stable_stanzas_after" do
+    it "adds stanzas inside the `stable` block" do
+      formula_ast = described_class.new <<~RUBY
+        class Foo < Formula
+          stable do
+            url "https://brew.sh/foo-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+          end
+        end
+      RUBY
+
+      formula_ast.add_stable_stanzas_after(:url, [[:version, "1.0"]])
+
+      expect(formula_ast.process).to eq <<~RUBY
+        class Foo < Formula
+          stable do
+            url "https://brew.sh/foo-1.0.tar.gz"
+            version "1.0"
+            sha256 "#{"a" * 64}"
+          end
         end
       RUBY
     end

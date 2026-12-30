@@ -64,8 +64,6 @@ module Homebrew
         if trust!(item_type, entry)
           $stderr.ohai "Trusted #{item_type} #{full_name}"
         end
-      rescue Tap::InvalidNameError
-        nil
       end
     end
 

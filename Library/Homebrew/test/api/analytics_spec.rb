@@ -36,6 +36,18 @@ RSpec.describe Homebrew::API::Analytics do
       expect { described_class.fetch("install", 30) }.to raise_error(ArgumentError, /No file found/)
     end
 
+    it "falls back to the default API domain when a custom one does not have the file" do
+      ENV["HOMEBREW_API_DOMAIN"] = "https://mirror.example.com/api"
+      allow(Utils::Curl).to receive(:curl_output)
+        .with("--fail", "https://mirror.example.com/api/analytics/install/30d.json")
+        .and_return(instance_double(SystemCommand::Result, success?: false))
+      allow(Utils::Curl).to receive(:curl_output)
+        .with("--fail", "#{HOMEBREW_API_DEFAULT_DOMAIN}/analytics/install/30d.json")
+        .and_return(instance_double(SystemCommand::Result, success?: true, stdout: '{"items":[]}'))
+
+      expect(described_class.fetch("install", 30)).to eq("items" => [])
+    end
+
     it "raises an error if the JSON file is invalid" do
       mock_curl_output "foo"
 

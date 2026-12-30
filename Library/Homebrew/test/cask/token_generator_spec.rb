@@ -66,6 +66,58 @@ RSpec.describe Cask::TokenGenerator do
 
       expect(described_class.generate(app.to_s)).to eq "cafe"
     end
+
+    it "decomposes accented letters to ASCII" do
+      expect(described_class.generate("Café Crème.app")).to eq "cafe-creme"
+    end
+
+    context "with an app bundle whose name on disk is not ASCII" do
+      sig { returns(Pathname) }
+      let(:app) { mktmpdir/"カフェ.app" }
+
+      sig { params(strings: T::Hash[String, String]).void }
+      def stub_info_plist(strings)
+        info_plist = app/"Contents/Info.plist"
+        info_plist.dirname.mkpath
+        FileUtils.touch info_plist
+        allow(described_class).to receive(:system_command)
+          .and_return(instance_double(SystemCommand::Result, success?: false))
+        strings.each do |key, value|
+          allow(described_class).to receive(:system_command)
+            .with("/usr/libexec/PlistBuddy", args: ["-c", "Print #{key}", info_plist], print_stderr: false)
+            .and_return(instance_double(SystemCommand::Result, success?: true, stdout: "#{value}\n"))
+        end
+      end
+
+      it "prefers the bundle's display name" do
+        stub_info_plist("CFBundleDisplayName" => "Coffee Shop", "CFBundleExecutable" => "coffee")
+
+        expect(described_class.generate(app.to_s)).to eq "coffee-shop"
+      end
+
+      it "skips bundle names that are not ASCII" do
+        stub_info_plist("CFBundleDisplayName" => "カフェ", "CFBundleExecutable" => "CoffeeShop")
+
+        expect(described_class.generate(app.to_s)).to eq "coffeeshop"
+      end
+
+      test_each(%w[en.lproj English.lproj]) do |localisation|
+        it "reads the English name from #{localisation} when the property list has none" do
+          strings_file = app/"Contents/Resources"/localisation/"InfoPlist.strings"
+          strings_file.dirname.mkpath
+          strings_file.binwrite(%Q(/* Localised */\nCFBundleDisplayName = "Coffee Shop";\n).encode(Encoding::UTF_16LE))
+
+          expect(described_class.generate(app.to_s)).to eq "coffee-shop"
+        end
+      end
+
+      it "falls back to the name on disk when the bundle has no English name" do
+        app = mktmpdir/"Café Crème.app"
+        app.mkpath
+
+        expect(described_class.generate(app.to_s)).to eq "cafe-creme"
+      end
+    end
   end
 
   describe "::warnings" do

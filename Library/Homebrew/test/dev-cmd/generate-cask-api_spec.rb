@@ -29,5 +29,22 @@ RSpec.describe Homebrew::DevCmd::GenerateCaskApi do
         expect(JSON.parse(Pathname("_data/cask/c.json").read).fetch("desc")).to eq("Updated")
       end
     end
+
+    it "writes the internal cask API for each bottle tag" do
+      bottle_tag = Utils::Bottles::Tag.from_symbol(:arm64_sonoma)
+      stub_const("OnSystem::VALID_OS_ARCH_TAGS", [bottle_tag])
+      allow(Homebrew::API::Cask::CaskStructGenerator).to receive(:generate_cask_struct_hash)
+        .with({ "token" => "c", "desc" => "First" }, bottle_tag:)
+        .and_return(instance_double(Homebrew::API::CaskStruct, serialize: { "token" => "c" }))
+
+      mktmpdir.cd do
+        described_class.new([]).run
+
+        expect(JSON.parse(Pathname("api/internal/cask.arm64_sonoma.json").read)).to eq(
+          "casks" => { "c" => { "token" => "c" } }, "renames" => {}, "tap_git_head" => "cask-head",
+          "tap_migrations" => {}
+        )
+      end
+    end
   end
 end

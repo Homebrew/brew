@@ -294,6 +294,15 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
       expect { loader.load(config: nil) }.not_to change(marker, :exist?).from(false)
     end
 
+    it "restores the Rosetta caveat from internal API data" do
+      struct = Homebrew::API::CaskStruct.new(version: "1.0", url_args: ["https://brew.sh/test.zip"],
+                                             caveats_rosetta: true)
+      cask = described_class.new("rosetta-cask", from_json: struct.serialize, from_internal_json: true)
+                            .load(config: nil)
+
+      expect(cask.caveats_object.invoked?(:requires_rosetta)).to be(true)
+    end
+
     context "with stage-only, package and uninstall artifacts" do
       let(:base_source) do
         {

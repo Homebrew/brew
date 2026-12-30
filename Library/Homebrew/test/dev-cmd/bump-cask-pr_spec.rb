@@ -91,6 +91,193 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
       end
     end
 
+    context "with a cask in the official cask tap" do
+      let(:cask_path) do
+        write_test_file(CoreCaskTap.instance.new_cask_path("test"), <<~RUBY)
+          cask "test" do
+            version "1.2.3,4"
+            sha256 "#{"a" * 64}"
+
+            url "https://brew.sh/test-\#{version}.dmg"
+          end
+        RUBY
+      end
+
+      let!(:original) { cask_path.read }
+
+      def new_sha256 = "b" * 64
+      def pull_request_url = "https://github.com/Homebrew/homebrew-cask/pull/1"
+
+      def bump_command(*flags)
+        CoreCaskTap.instance.clear_cache
+        described_class.new([*flags, "test"])
+      end
+
+      # `$CHILD_STATUS` is only set by a real child process.
+      def expect_brew_command(command, *args, succeed: true)
+        expect(command).to receive(:system).with(HOMEBREW_BREW_FILE.to_s, *args).ordered do
+          Kernel.system(succeed ? "true" : "false")
+        end
+      end
+
+      before do
+        allow(CoreCaskTap.instance).to receive_messages(allow_bump?: true, git?: true, git_head: "c" * 40,
+                                                        remote_repository: "Homebrew/homebrew-cask")
+        allow(GitHub).to receive_messages(too_many_open_prs?: false, check_for_duplicate_pull_requests: nil)
+      end
+
+      it "installs the cask tap once before giving up on an unavailable cask", :aggregate_failures do
+        command = described_class.new(["--version=1.2.4", "missing"])
+        expect(CoreCaskTap.instance).to receive(:install).with(force: true).once
+
+        expect { command.run }.to raise_error(Cask::CaskUnavailableError)
+      end
+
+      it "refuses to bump when too many pull requests are open" do
+        allow(GitHub).to receive(:too_many_open_prs?).and_return(true)
+
+        expect { bump_command("--version=1.2.4").run }
+          .to output(/You have too many PRs open: close or merge some first!/).to_stderr
+          .and raise_error(SystemExit)
+      end
+
+      it "refuses to bump when the tap has no remote repository" do
+        allow(CoreCaskTap.instance).to receive(:remote_repository).and_return(nil)
+
+        expect { bump_command("--version=1.2.4").run }
+          .to output(%r{homebrew/cask tap does not have a remote repository!}).to_stderr
+          .and raise_error(SystemExit)
+      end
+
+      it "checks for open pull requests for the cask, then any pull request for the new version",
+         :aggregate_failures do
+        file = "Casks/t/test.rb"
+        expect(GitHub).to receive(:check_for_duplicate_pull_requests)
+          .with("test", "Homebrew/homebrew-cask", state: "open", file:, quiet: false, official_tap: true)
+          .ordered
+        expect(GitHub).to receive(:check_for_duplicate_pull_requests)
+          .with("test", "Homebrew/homebrew-cask", version: "1.2.4", file:, quiet: false, official_tap: true)
+          .ordered
+
+        bump_command("--write-pr-to=#{mktmpdir}", "--no-audit", "--no-style", "--version=1.2.4,5",
+                     "--sha256=#{new_sha256}").run
+      end
+
+      it "keeps the full version in the title when only the part after the comma changes" do
+        directory = mktmpdir
+
+        bump_command("--write-pr-to=#{directory}", "--no-audit", "--no-style", "--version=1.2.3,5",
+                     "--sha256=#{new_sha256}").run
+
+        expect(JSON.parse((directory/"test.json").read)).to include("title" => "test 1.2.3,5")
+      end
+
+      it "replaces the URL along with the version when given a new URL", :aggregate_failures do
+        new_url = "https://brew.sh/downloads/test.dmg"
+
+        expect do
+          bump_command("--write-only", "--no-audit", "--no-style", "--url=#{new_url}", "--version=1.2.4",
+                       "--sha256=#{new_sha256}").run
+        end.to output(/Skipping `brew audit`\n.*Skipping `brew style --fix`\n/m).to_stdout
+        expect(cask_path.read).to eq <<~RUBY
+          cask "test" do
+            version "1.2.4"
+            sha256 "#{new_sha256}"
+
+            url "#{new_url}"
+          end
+        RUBY
+      end
+
+      it "marks a pull request that only bumps the ARM version", :aggregate_failures do
+        expect(Homebrew::Bump).to receive(:create_pr).with(
+          having_attributes(pr_title: "test 1.2.4 (arm only)", branch_name: "bump-test-1.2.4-arm-only"),
+          dry_run: false, no_fork: false, fork_org: nil, commit: false,
+        )
+
+        expect { bump_command("--no-audit", "--no-style", "--version-arm=1.2.4", "--sha256=:no_check").run }
+          .to output.to_stdout
+      end
+
+      it "marks a pull request that only bumps the Intel version", :aggregate_failures do
+        expect(Homebrew::Bump).to receive(:create_pr).with(
+          having_attributes(pr_title: "test 1.2.4 (intel only)", branch_name: "bump-test-1.2.4-intel-only"),
+          dry_run: false, no_fork: false, fork_org: nil, commit: false,
+        )
+
+        expect { bump_command("--no-audit", "--no-style", "--version-intel=1.2.4", "--sha256=:no_check").run }
+          .to output.to_stdout
+      end
+
+      it "opens the created pull request in the browser", :aggregate_failures do
+        allow(Homebrew::Bump).to receive(:create_pr).and_return(pull_request_url)
+        expect(Utils::Browser).to receive(:open).with(pull_request_url)
+
+        expect { bump_command("--no-audit", "--no-style", "--version=1.2.4", "--sha256=#{new_sha256}").run }
+          .to output.to_stdout
+      end
+
+      it "prints the created pull request URL instead of opening it with `--no-browse`", :aggregate_failures do
+        allow(Homebrew::Bump).to receive(:create_pr).and_return(pull_request_url)
+        expect(Utils::Browser).not_to receive(:open)
+
+        expect do
+          bump_command("--no-browse", "--no-audit", "--no-style", "--version=1.2.4", "--sha256=#{new_sha256}").run
+        end.to output(/^#{Regexp.escape(pull_request_url)}$/).to_stdout
+      end
+
+      it "prints the audit and style commands of an autobump dry run without changing the cask",
+         :aggregate_failures do
+        ENV["HOMEBREW_TEST_BOT_AUTOBUMP"] = "1"
+        allow(Homebrew::Bump).to receive(:create_pr)
+
+        expect { bump_command("--dry-run", "--version=1.2.4", "--sha256=#{new_sha256}").run }
+          .to output(<<~EOS).to_stdout
+            ==> brew audit --cask --online --fix --skip-style --only=min_os test
+            ==> brew audit --cask --online --fix test --except=min_os,rosetta,signing
+            ==> brew style --fix test.rb
+          EOS
+        expect(cask_path.read).to eq(original)
+      end
+
+      it "prints that a dry run would skip the audit and style checks when asked to" do
+        allow(Homebrew::Bump).to receive(:create_pr)
+
+        expect do
+          bump_command("--dry-run", "--no-audit", "--no-style", "--version=1.2.4", "--sha256=#{new_sha256}").run
+        end.to output("==> Skipping `brew audit`\n==> Skipping `brew style --fix`\n").to_stdout
+      end
+
+      it "fixes `min_os` before auditing an autobump", :aggregate_failures do
+        ENV["HOMEBREW_TEST_BOT_AUTOBUMP"] = "1"
+        command = bump_command("--write-only", "--no-style", "--version=1.2.4", "--sha256=#{new_sha256}")
+        expect_brew_command(command, "audit", "--cask", "--online", "--fix", "--skip-style", "--only=min_os", "test")
+        expect_brew_command(command, "audit", "--cask", "--online", "--fix", "test",
+                            "--except=min_os,rosetta,signing")
+
+        expect { command.run }.to output(/Skipping `brew style --fix`/).to_stdout
+      end
+
+      it "restores the cask and fails when the audit fails", :aggregate_failures do
+        command = bump_command("--write-only", "--no-style", "--version=1.2.4", "--sha256=#{new_sha256}")
+        expect_brew_command(command, "audit", "--cask", "--online", "--fix", "test", "--except=", succeed: false)
+
+        expect { command.run }.to output(/`brew audit` failed!/).to_stderr.and raise_error(SystemExit)
+        expect(cask_path.read).to eq(original)
+      end
+
+      it "restores the cask and fails when the style check fails", :aggregate_failures do
+        command = bump_command("--write-only", "--no-audit", "--version=1.2.4", "--sha256=#{new_sha256}")
+        expect_brew_command(command, "style", "--fix", cask_path.to_s, succeed: false)
+
+        expect { command.run }
+          .to output(/`brew style --fix` failed!/).to_stderr
+          .and output(/Skipping `brew audit`/).to_stdout
+          .and raise_error(SystemExit)
+        expect(cask_path.read).to eq(original)
+      end
+    end
+
     context "with a cask disabled only on the current architecture" do
       let(:cask_path) { CoreCaskTap.instance.new_cask_path("test") }
 
@@ -812,6 +999,91 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
       expect do
         bump_cask_pr.replace_version_and_checksum(cask, :no_check, new_version, contents)
       end.to raise_error(Cask::CaskError, /shared across operating systems/)
+    end
+
+    context "when a root version stanza is shared across operating systems" do
+      def shared_version_cask
+        <<~RUBY
+          cask "foo" do
+            version "1.0"
+            sha256 "#{old_hash}"
+
+            on_macos do
+              app "Foo.app"
+            end
+            on_linux do
+              binary "foo"
+            end
+
+            url "https://brew.sh/foo-\#{version}.zip"
+            name "Foo"
+          end
+        RUBY
+      end
+
+      it "refuses an architecture bump" do
+        new_version = Homebrew::BumpVersionParser.new(arm: "2.0")
+
+        expect do
+          bump_cask_pr.replace_version_and_checksum(cask_from_contents(shared_version_cask), :no_check, new_version,
+                                                    shared_version_cask)
+        end.to raise_error(Cask::CaskError, /require existing platform-scoped `version` stanzas/)
+      end
+
+      it "refuses a Linux bump" do
+        new_version = Homebrew::BumpVersionParser.new(linux_intel: "2.0")
+
+        expect do
+          bump_cask_pr.replace_version_and_checksum(cask_from_contents(shared_version_cask), :no_check, new_version,
+                                                    shared_version_cask)
+        end.to raise_error(Cask::CaskError, /require existing platform-scoped `version` stanzas/)
+      end
+    end
+
+    it "calculates a checksum for the download of each language" do
+      contents = <<~RUBY
+        cask "foo" do
+          version "1.0"
+
+          language "en", default: true do
+            sha256 "#{old_hash}"
+            "en"
+          end
+          language "de" do
+            sha256 "#{intel_hash}"
+            "de"
+          end
+
+          url "https://brew.sh/foo-\#{language}-\#{version}.dmg"
+          name "Foo"
+        end
+      RUBY
+      new_version = Homebrew::BumpVersionParser.new(general: "2.0")
+      downloads = mktmpdir
+      allow(Cask::Download).to receive(:new) do |language_cask|
+        filename = File.basename(language_cask.url.to_s)
+        instance_double(Cask::Download, fetch: write_test_file(downloads/filename, filename))
+      end
+      allow(Utils::Tar).to receive(:validate_file)
+
+      expect(bump_cask_pr.replace_version_and_checksum(cask_from_contents(contents), nil, new_version, contents))
+        .to eq <<~RUBY
+          cask "foo" do
+            version "2.0"
+
+            language "en", default: true do
+              sha256 "#{Digest::SHA256.hexdigest("foo-en-2.0.dmg")}"
+              "en"
+            end
+            language "de" do
+              sha256 "#{Digest::SHA256.hexdigest("foo-de-2.0.dmg")}"
+              "de"
+            end
+
+            url "https://brew.sh/foo-\#{language}-\#{version}.dmg"
+            name "Foo"
+          end
+        RUBY
     end
 
     it "leaves nested architecture stanzas unchanged when matching values could be replaced globally" do

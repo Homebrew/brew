@@ -151,6 +151,58 @@ RSpec.describe Homebrew::Trust, :trust_store do
     end
   end
 
+  describe ".target without a type" do
+    before do
+      tap_path = Tap.fetch("thirdparty", "foo").path
+      %w[Formula/both.rb Casks/both.rb cmd/brew-tool.rb].each do |file|
+        (tap_path/file).dirname.mkpath
+        FileUtils.touch tap_path/file
+      end
+    end
+
+    it "infers a command" do
+      expect(described_class.target("thirdparty/foo/tool")).to eq([:command, "thirdparty/foo/tool"])
+    end
+
+    it "infers the type of a trusted item that the tap no longer provides" do
+      described_class.trust!(:cask, "thirdparty/foo/gone")
+
+      expect(described_class.target("thirdparty/foo/gone", include_existing: true))
+        .to eq([:cask, "thirdparty/foo/gone"])
+    end
+
+    it "rejects a name that is both a formula and a cask" do
+      expect { described_class.target("thirdparty/foo/both") }
+        .to raise_error(UsageError, %r{Ambiguous trust target thirdparty/foo/both})
+    end
+
+    it "rejects a name that the tap does not provide" do
+      expect { described_class.target("thirdparty/foo/missing") }
+        .to raise_error(UsageError, %r{No formula, cask or command found for thirdparty/foo/missing})
+    end
+  end
+
+  it "rejects an unsupported trust target type" do
+    expect { described_class.target("thirdparty/foo/bar", type: :bottle) }
+      .to raise_error(UsageError, /Unsupported trust target type: bottle/)
+  end
+
+  describe ".trusted?" do
+    it "matches a custom-remote tap item stored under an equivalent form of the remote" do
+      tap_path = Tap.fetch("thirdparty", "custom").path
+      tap_path.mkpath
+      system "git", "-C", tap_path.to_s, "init"
+      system "git", "-C", tap_path.to_s, "remote", "add", "origin", "https://gitlab.com/other/repo"
+      described_class.trust!(:formula, "https://gitlab.com/other/repo.git/bar")
+
+      expect(described_class.trusted?(:formula, "thirdparty/custom/bar")).to be(true)
+    end
+
+    it "is false for an invalid tap name" do
+      expect(described_class.trusted?(:tap, "not-a-tap")).to be(false)
+    end
+  end
+
   it "keys an item by a declared custom remote before the tap is installed" do
     result = described_class.target("thirdparty/custom/bar", type:       :formula,
                                                              tap_remote: "https://gitlab.com/other/repo")
@@ -277,6 +329,25 @@ RSpec.describe Homebrew::Trust, :trust_store do
       .to match([be(true), be(false)])
   ensure
     described_class.clear!(:tap)
+  end
+
+  context "with several trusted taps" do
+    before do
+      described_class.trust!(:tap, "thirdparty/foo")
+      described_class.trust!(:tap, "thirdparty/bar")
+    end
+
+    it "keeps the other taps when untrusting one" do
+      described_class.untrust!(:tap, "thirdparty/foo")
+
+      expect(described_class.trusted_entries(:tap)).to eq(["thirdparty/bar"])
+    end
+
+    it "keeps the other taps when invalidating the references to one" do
+      described_class.invalidate_tap_references!("thirdparty/foo")
+
+      expect(described_class.trusted_entries(:tap)).to eq(["thirdparty/bar"])
+    end
   end
 
   it "does not lose entries when trusting concurrently" do
@@ -655,6 +726,11 @@ RSpec.describe Homebrew::Trust, :trust_store do
       expect { described_class.trust!(:tap, "thirdparty/foo") }
         .to raise_error(Homebrew::InsecureTrustStoreError, /trust store is not a regular file/)
     end
+
+    it "refuses to replace the directory" do
+      expect { described_class.replace!([[:tap, "thirdparty/foo"]]) }
+        .to raise_error(Homebrew::InsecureTrustStoreError, /trust store is not a regular file/)
+    end
   end
 
   context "with a symlinked trust store" do
@@ -695,6 +771,20 @@ RSpec.describe Homebrew::Trust, :trust_store do
       end
     end
 
+    context "with a symlink owned by another user" do
+      before { FileUtils.ln_s target_dir/"trust.json", trust_file }
+
+      it "rejects the symlink" do
+        allow(File).to receive(:lstat).and_call_original
+        allow(File).to receive(:lstat).with(trust_file.to_s)
+                                      .and_return(instance_double(File::Stat, uid: Process.euid + 1))
+
+        expect { described_class.trust!(:tap, "thirdparty/foo") }
+          .to raise_error(Homebrew::InsecureTrustStoreError,
+                          /symlink #{Regexp.escape(trust_file.to_s)} is not owned by the current user/)
+      end
+    end
+
     context "with a second symlink" do
       before do
         FileUtils.ln_s target_dir/"real-trust.json", target_dir/"trust.json"
@@ -704,6 +794,39 @@ RSpec.describe Homebrew::Trust, :trust_store do
       it "rejects the second symlink" do
         expect { described_class.trust!(:tap, "thirdparty/foo") }
           .to raise_error(Homebrew::InsecureTrustStoreError, /Refusing to write insecure trust store/)
+      end
+    end
+
+    context "with a directory as its target" do
+      before do
+        (target_dir/"trust.json").mkpath
+        FileUtils.ln_s target_dir/"trust.json", trust_file
+      end
+
+      it "refuses to replace the directory" do
+        expect { described_class.replace!([[:tap, "thirdparty/foo"]]) }
+          .to raise_error(Homebrew::InsecureTrustStoreError, /target is not a regular file/)
+      end
+    end
+
+    context "with a target in a missing directory" do
+      before { FileUtils.ln_s target_dir/"missing/trust.json", trust_file }
+
+      it "rejects the missing directory" do
+        expect { described_class.trust!(:tap, "thirdparty/foo") }
+          .to raise_error(Homebrew::InsecureTrustStoreError, /target directory does not exist/)
+      end
+    end
+
+    context "with a target in a directory owned by another user" do
+      before { FileUtils.ln_s File::NULL, trust_file }
+
+      it "rejects the directory" do
+        skip "Needs a directory that the current user does not own." if Process.euid.zero?
+
+        expect { described_class.trust!(:tap, "thirdparty/foo") }
+          .to raise_error(Homebrew::InsecureTrustStoreError,
+                          %r{target directory /dev is not owned by the current user})
       end
     end
   end

@@ -60,6 +60,42 @@ RSpec.describe Utils::Bottles::Tag do
 
       expect(monterey_intel).to eq monterex_x86_64
     end
+
+    it "does not equal an object that is neither a tag nor a symbol" do
+      expect(described_class.from_symbol(:sequoia)).not_to eq("sequoia")
+    end
+  end
+
+  describe "#eql?" do
+    it "does not match the tag's symbol, unlike #==" do
+      expect(described_class.from_symbol(:sequoia)).not_to eql(:sequoia)
+    end
+  end
+
+  describe "#default_prefix" do
+    before do
+      stub_const("HOMEBREW_LINUX_DEFAULT_PREFIX", "/linux")
+      stub_const("HOMEBREW_MACOS_ARM_DEFAULT_PREFIX", "/macos-arm")
+      stub_const("HOMEBREW_DEFAULT_PREFIX", "/macos-intel")
+    end
+
+    test_each_hash({
+      arm64_linux:   "/linux",
+      x86_64_linux:  "/linux",
+      arm64_sequoia: "/macos-arm",
+      sequoia:       "/macos-intel",
+    }) do |tag, prefix|
+      it "is the #{prefix} prefix for #{tag}" do
+        expect(described_class.from_symbol(tag).default_prefix).to eq(prefix)
+      end
+    end
+
+    it "raises when the default prefix for the platform is unknown" do
+      stub_const("HOMEBREW_MACOS_ARM_DEFAULT_PREFIX", nil)
+
+      expect { described_class.from_symbol(:arm64_sequoia).default_prefix }
+        .to raise_error(RuntimeError, /No default prefix is known for arm64_sequoia/)
+    end
   end
 
   describe "#standardized_arch" do

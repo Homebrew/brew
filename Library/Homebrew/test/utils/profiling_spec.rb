@@ -33,6 +33,19 @@ RSpec.describe Utils::Profiling do
 
       expect([klass.new.check_example, $times]).to match(["base_extended", have_key(:check_example)])
     end
+
+    it "prints the time spent in each wrapped method when the process exits" do
+      $times = nil
+      print_stats = T.let(nil, T.nilable(Proc))
+      allow(Kernel).to receive(:at_exit) { |&block| print_stats = block }
+      klass = Class.new do
+        def check_something = "result"
+      end
+      described_class.inject_stats!(klass, /^check_/)
+      klass.new.check_something
+
+      expect { print_stats&.call }.to output(/\Acheck_something:  \d+\.\d{4} sec\n\z/).to_stdout
+    end
   end
 end
 # rubocop:enable Style/GlobalVars

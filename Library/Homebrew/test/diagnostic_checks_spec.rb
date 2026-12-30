@@ -21,6 +21,10 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     EOS
   end
 
+  specify "#fatal_setup_build_environment_checks only has checks on macOS" do
+    expect(checks.fatal_setup_build_environment_checks.empty?).to be(!OS.mac?)
+  end
+
   describe "#examine_git_origin" do
     let(:git) { HOMEBREW_SHIMS_PATH/"shared/git" }
     let(:repository) { GitRepository.new(mktmpdir) }

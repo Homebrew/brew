@@ -94,6 +94,15 @@ RSpec.describe Homebrew::FormulaCreator do
         described_class.new(url: test.fetch(:url), name: test[:name], version: test[:version], fetch: true)
       end
     end
+
+    it "keeps the repository URL when GitHub has no latest release" do
+      allow(GitHub).to receive(:repository).with("example", "foo")
+      allow(GitHub).to receive(:get_latest_release).with("example", "foo")
+                                                   .and_raise(GitHub::API::HTTPNotFoundError.new("Not Found"))
+      creator = described_class.new(url: "https://github.com/example/foo", fetch: true)
+
+      expect(creator).to have_attributes(url: "https://github.com/example/foo", version: be_null)
+    end
   end
 
   describe "#write_formula!" do
@@ -103,6 +112,44 @@ RSpec.describe Homebrew::FormulaCreator do
 
         expect { formula.write_formula! }
           .to raise_error(SystemExit).and output(/Invalid formula name.*--set-name/m).to_stderr
+      end
+    end
+
+    it "rejects a URL that has no version when none is given" do
+      formula = described_class.new(url: "https://brew.sh/foo.tgz")
+
+      expect { formula.write_formula! }
+        .to raise_error(SystemExit).and output(/Version cannot be determined from URL.*--set-version/).to_stderr
+    end
+
+    it "rejects a download that is an HTML page" do
+      page = write_test_file(mktmpdir/"foo-0.1.tgz", "\n<!DOCTYPE html>\n<html></html>\n")
+      allow(Resource).to receive(:new).and_return(instance_double(Resource, url: nil, "owner=": nil, fetch: page))
+      formula = described_class.new(url: "https://brew.sh/foo-0.1.tgz", fetch: true)
+
+      expect { formula.write_formula! }.to raise_error(RuntimeError, "Downloaded URL is not archive")
+    end
+
+    it "writes the formula into the given tap" do
+      tap = Tap.fetch("homebrew", "foo")
+      formula = described_class.new(url: "https://brew.sh/bar-0.1.tgz", tap: tap.name)
+
+      expect(formula.write_formula!).to eq(tap.new_formula_path("bar"))
+    end
+
+    context "when using the python template" do
+      sig { params(core_formula_names: T::Array[String]).returns(String) }
+      def python_formula(core_formula_names)
+        allow(CoreTap.instance).to receive(:formula_names).and_return(core_formula_names)
+        described_class.new(url: "https://brew.sh/foo-0.1.tgz", mode: :python).write_formula!.read
+      end
+
+      it "depends on the newest versioned Python formula" do
+        expect(python_formula(%w[python@3.9 python@3.14 python-setuptools])).to include('depends_on "python@3.14"')
+      end
+
+      it "depends on the unversioned Python formula when there is no versioned one" do
+        expect(python_formula(%w[python-setuptools])).to include('depends_on "python"')
       end
     end
 

@@ -76,6 +76,12 @@ RSpec.describe Homebrew::Style do
         offenses = described_class.check_style_json([alias_path], only_cops: ["Homebrew/SingleUseMethod"])
         expect(offenses.for_path(formula.realpath).map(&:cop_name)).to eq(["Homebrew/SingleUseMethod"])
       end
+
+      it "finds no single tap for a file outside every tap checkout" do
+        other_file = write_test_file(mktmpdir/"other.rb", "# frozen_string_literal: true\n")
+
+        expect(described_class.single_tap_paths([other_file])).to be_nil
+      end
     end
 
     it "requires test resources outside test blocks in homebrew/core without strict audits" do
@@ -139,6 +145,64 @@ RSpec.describe Homebrew::Style do
       expect { described_class.check_style_and_print([file]) }
         .to output("::error file=foo.rb,line=3,col=7::Trailing whitespace detected.\n").to_stdout
     end
+
+    context "when checking shell scripts and workflows" do
+      let(:dir) { mktmpdir }
+      let(:script) { write_test_file(dir/"script.sh", "#!/bin/bash\n") }
+      let(:shellcheck_offenses) do
+        [{ "path"     => script.to_s,
+           "offenses" => [{ "message" => "Double quote to prevent globbing.", "cop_name" => "SC2086",
+                            "severity" => "refactor", "corrected" => true,
+                            "location" => { "line" => 3, "column" => 3 } }] }]
+      end
+
+      before do
+        allow(described_class).to receive_messages(shellcheck: Pathname("shellcheck"), shfmt: Pathname("shfmt"),
+                                                   actionlint: Pathname("actionlint"), run_rubocop: true,
+                                                   run_shellcheck: true, run_shfmt!: true, run_actionlint!: true)
+      end
+
+      it "annotates each offense on GitHub Actions" do
+        ENV["GITHUB_ACTIONS"] = "true"
+        ENV["GITHUB_WORKSPACE"] = dir.to_s
+        allow(described_class).to receive(:run_shellcheck).with([script], :print, any_args).and_return(false)
+        allow(described_class).to receive(:run_shellcheck).with([script], :json, any_args)
+                                                          .and_return(shellcheck_offenses)
+
+        expect { described_class.check_style_and_print([script]) }
+          .to output(/\A::error file=script\.sh,line=3,col=\d+::Double quote to prevent globbing\.\n\z/).to_stdout
+      end
+
+      it "reports whether an offense was corrected" do
+        allow(described_class).to receive(:run_shellcheck).with([script], :json, any_args)
+                                                          .and_return(shellcheck_offenses)
+
+        expect(described_class.check_style_json([script]).for_path(script.realpath).map(&:corrected?)).to eq([true])
+      end
+
+      it "checks the shell scripts in a directory other than vendored ones", :aggregate_failures do
+        ENV.delete("GITHUB_ACTIONS")
+        write_test_file(dir/"vendor/vendored.sh", "#!/bin/bash\n")
+        expect(described_class).to receive(:run_shellcheck).with([script], :print, any_args).and_return(false)
+
+        expect(described_class.check_style_and_print([dir])).to be false
+      end
+
+      it "runs actionlint on GitHub workflows", :aggregate_failures do
+        workflow = write_test_file(dir/".github/workflows/ci.yml", "name: CI\n")
+        write_test_file(dir/"config.yml", "name: Config\n")
+        expect(described_class).to receive(:run_actionlint!).with([workflow], any_args).and_return(false)
+
+        expect(described_class.check_style_and_print([workflow, dir/"config.yml"])).to be false
+      end
+
+      it "skips actionlint when the actionlint workflow is checked", :aggregate_failures do
+        workflow = write_test_file(dir/".github/workflows/actionlint.yml", "name: actionlint\n")
+        expect(described_class).not_to receive(:run_actionlint!)
+
+        expect(described_class.check_style_and_print([workflow])).to be true
+      end
+    end
   end
 
   describe "extensionless shell scripts" do
@@ -156,6 +220,21 @@ RSpec.describe Homebrew::Style do
 
     it "includes package scripts in whole-repository shell checks" do
       expect(described_class.shell_scripts).to include(script)
+    end
+
+    it "checks every shell script when the repository itself is named", :aggregate_failures do
+      ENV.delete("GITHUB_ACTIONS")
+      allow(described_class).to receive_messages(actionlint: Pathname("actionlint"), run_actionlint!: true)
+      expect(described_class).to receive(:run_shellcheck).with(include(script), :print, any_args).and_return(false)
+
+      expect(described_class.check_style_and_print([repository])).to be false
+    end
+
+    it "finds the repository's GitHub workflows" do
+      workflow = write_test_file(repository/".github/workflows/ci.yml", "name: CI\n")
+      write_test_file(repository/".github/dependabot.yml", "version: 2\n")
+
+      expect(described_class.github_workflow_files).to eq([workflow])
     end
 
     test_each([:run_shellcheck, :run_shfmt!]) do |linter|
@@ -385,6 +464,61 @@ RSpec.describe Homebrew::Style do
       expect(first_chunk).not_to include("script3.sh")
     end
 
+    it "converts shellcheck findings into RuboCop-style offenses" do
+      script = files.fetch(0).realpath
+      finding = { file: script.to_s, line: 2, endLine: 3, column: 6, endColumn: 8, level: "style", code: 2086,
+                  message: "Double quote to prevent globbing.", fix: { replacements: [{ line: 2 }] } }
+      fake_shellcheck.write "#!/bin/bash\ncat <<'JSON'\n#{JSON.generate([finding])}\nJSON\n"
+
+      expect(described_class.run_shellcheck([script], :json, shellcheck_path: fake_shellcheck)).to eq(
+        [{
+          "path"     => script.to_s,
+          "offenses" => [{
+            "message"     => "Double quote to prevent globbing.",
+            "cop_name"    => "SC2086",
+            "severity"    => "refactor",
+            "corrected"   => false,
+            "correctable" => true,
+            "location"    => { "start_line" => 2, "start_column" => 6, "last_line" => 3, "last_column" => 8,
+                               "line" => 2, "column" => 6 },
+          }],
+        }],
+      )
+    end
+
+    it "prints shellcheck output and reports failure when printing results", :aggregate_failures do
+      fake_shellcheck.write <<~SCRIPT
+        #!/bin/bash
+        echo "$*" >> "#{log}"
+        echo "In script1.sh line 2:"
+        echo "shellcheck failed" >&2
+        exit 1
+      SCRIPT
+      allow(Tty).to receive(:color?).and_return(true)
+      out = StringIO.new
+      err = StringIO.new
+
+      expect(described_class.run_shellcheck(files.first(1), :print, shellcheck_path: fake_shellcheck, out:, err:))
+        .to be false
+      expect(out.string).to eq("In script1.sh line 2:\n")
+      expect(err.string).to eq("shellcheck failed\n")
+      expect(chunks.fetch(0)).to start_with("--format=tty ").and include(" --color=always ")
+    end
+
+    it "applies the fixes shellcheck suggests before reporting results", :aggregate_failures do
+      fake_shellcheck.write <<~SCRIPT
+        #!/bin/bash
+        if [[ "$1" == "--format=diff" ]]; then echo "--- a/script1.sh"; else echo "[]"; fi
+      SCRIPT
+      patch_input = StringIO.new
+      expect(Utils).to receive(:safe_popen_write).with("patch", "-g", "0", "-f", "-d", "/", "-p0")
+                                                 .and_yield(patch_input)
+
+      described_class.run_shellcheck(files.first(1), :json, fix: true, shellcheck_path: fake_shellcheck)
+
+      expect(patch_input.string).to eq("--- a/script1.sh\n")
+    end
+
     context "when shellcheck exceeds its timeout" do
       let(:dir) { mktmpdir }
 
@@ -428,6 +562,56 @@ RSpec.describe Homebrew::Style do
         end
 
         described_class.run_rubocop([ruby_file], :json, fix: true, todo: true)
+      end
+    end
+
+    context "when no files or the whole repository are given" do
+      let(:result) { double(status: double(exitstatus: 0), stdout: '{"files":[]}') }
+
+      test_each_hash({ "no files" => [], "the repository" => [HOMEBREW_REPOSITORY] }) do |description, paths|
+        it "checks the Homebrew library when given #{description}" do
+          expect(described_class).to receive(:system_command).with(
+            anything,
+            hash_including(args:  include(HOMEBREW_LIBRARY_PATH).and(exclude("--config")),
+                           chdir: HOMEBREW_LIBRARY_PATH),
+          ).and_return(result)
+
+          described_class.run_rubocop(paths.dup, :json)
+        end
+      end
+    end
+
+    context "when checking the documentation" do
+      let(:result) { double(status: double(exitstatus: 0), stdout: '{"files":[]}') }
+
+      it "uses the documentation config" do
+        expect(described_class).to receive(:system_command).with(
+          anything,
+          hash_including(args: include("--config", "#{HOMEBREW_REPOSITORY}/docs/docs_rubocop_style.yml")),
+        ).and_return(result)
+
+        described_class.run_rubocop([HOMEBREW_REPOSITORY/"docs"], :json)
+      end
+    end
+
+    context "when the style cache is not writable" do
+      let(:result) { double(status: double(exitstatus: 0), stdout: '{"files":[]}') }
+      let(:cache_dir) { HOMEBREW_CACHE/"style" }
+
+      before do
+        cache_dir.mkpath
+        cache_dir.chmod 0555
+      end
+
+      after { cache_dir.chmod 0755 }
+
+      it "disables the RuboCop cache" do
+        expect(described_class).to receive(:system_command).with(
+          anything,
+          hash_including(args: include("--cache", "false").and(exclude("--parallel")), env: {}),
+        ).and_return(result)
+
+        described_class.run_rubocop([ruby_file], :json)
       end
     end
 

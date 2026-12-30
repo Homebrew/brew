@@ -8,6 +8,15 @@ RSpec.describe UnpackStrategy::P7Zip do
 
   include_examples "UnpackStrategy::detect"
 
+  describe "#dependencies" do
+    it "needs the p7zip formula" do
+      p7zip = formula("p7zip", url: "https://brew.sh/p7zip-1.0.tar.gz")
+      allow(Formula).to receive(:[]).with("p7zip").and_return(p7zip)
+
+      expect(described_class.new(path).dependencies).to eq([p7zip])
+    end
+  end
+
   it "disables wildcard matching for archive names" do
     archive = mktmpdir/"archive?.7z"
     unpack_dir = mktmpdir

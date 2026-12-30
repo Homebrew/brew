@@ -29,6 +29,64 @@ RSpec.describe Homebrew::DevCmd::Create do
     expect { create.run }.to raise_error(SystemExit).and output(/Foo\.Bar.*--set-name/m).to_stderr
   end
 
+  context "when asking to confirm the formula name detected from the URL" do
+    subject(:create) { described_class.new(["--no-fetch", url]) }
+
+    before { allow(Utils::Editor).to receive(:open) }
+
+    it "uses the entered name" do
+      allow($stdin).to receive(:gets).and_return("otherball\n")
+
+      expect { create.run }
+        .to output(/\AFormula name \[testball\]: Please audit and test formula.*brew test otherball\n\z/m).to_stdout
+    end
+
+    it "keeps the detected name when none is entered" do
+      allow($stdin).to receive(:gets).and_return("\n")
+
+      expect { create.run }
+        .to output(/\AFormula name \[testball\]: Please audit and test formula.*brew test testball\n\z/m).to_stdout
+    end
+  end
+
+  it "refuses to create a formula with a disallowed name" do
+    expect { described_class.new(["--no-fetch", "--set-name=pip", url]).run }
+      .to raise_error(SystemExit).and output(<<~EOS).to_stderr
+        Error: The formula 'pip' is not allowed to be created.
+        pip is part of the python formula:
+          brew install python
+
+        To create it anyway, pass `--force`.
+      EOS
+  end
+
+  it "refuses to create a formula whose name is already an alias" do
+    write_test_file(formula_file, <<~RUBY)
+      class Testball < Formula
+        url "https://brew.sh/testball-0.1.tbz"
+      end
+    RUBY
+    CoreTap.instance.alias_dir.mkpath
+    FileUtils.ln_s formula_file, CoreTap.instance.alias_dir/"testball-alias"
+    # `Formula.aliases` is memoised for the whole process, so it may predate this alias.
+    allow(Formula).to receive(:aliases).and_return(["testball-alias"])
+
+    expect { described_class.new(["--no-fetch", "--set-name=testball-alias", url]).run }
+      .to raise_error(SystemExit)
+      .and output(/The formula 'testball' is already aliased to 'testball-alias'\./).to_stderr
+  end
+
+  it "adds Python resources to a formula created with `--python`", :aggregate_failures do
+    require "utils/pypi"
+    allow(Utils::Editor).to receive(:open)
+    allow(Utils::GemSetup).to receive(:install_bundler_gems!).with(groups: ["ast"])
+    expect(PyPI).to receive(:update_python_resources!)
+      .with(an_object_having_attributes(name: "testball"), ignore_non_pypi_packages: true)
+
+    expect { described_class.new(["--no-fetch", "--python", "--set-name=testball", url]).run }
+      .to output(/Please audit and test formula before submitting/).to_stdout
+  end
+
   it "creates formula and cask files with the download's checksum", :aggregate_failures, :integration_test do
     checksum = %Q(sha256 "#{TESTBALL_SHA256}")
     brew "create", "--set-name=Testball", url, "HOMEBREW_EDITOR" => "/bin/cat"
@@ -55,6 +113,15 @@ RSpec.describe Homebrew::DevCmd::Create do
   it "does not prefill a livecheck block when the app is not installed" do
     expect(described_class.new([url]).find_appcast_for(Pathname("/Applications/Nonexistent Homebrew Test.app")))
       .to be_nil
+  end
+
+  it "announces the appcast found in an app", :aggregate_failures do
+    app = (mktmpdir/"Test.app").tap(&:mkpath)
+    appcast = Cask::Appcast::Result.new(url: "https://brew.sh/appcast.xml", strategy: :sparkle)
+    allow(Cask::Appcast).to receive(:find).with(app).and_return(appcast)
+
+    expect { expect(described_class.new([url]).find_appcast_for(app)).to eq(appcast) }
+      .to output("==> Found :sparkle appcast: https://brew.sh/appcast.xml\n").to_stdout
   end
 
   describe "#generate_zap_for" do
@@ -182,6 +249,35 @@ RSpec.describe Homebrew::DevCmd::Create do
             ]
           end
         RUBY
+      end
+    end
+
+    context "when the URL has no version" do
+      let(:create) do
+        described_class.new(["--cask", "--set-name=Test", "--no-fetch", "https://brew.sh/downloads/test.zip"])
+      end
+
+      it "leaves the version and checksum empty and the URL as given" do
+        expect(cask_file)
+          .to include(%Q(  version ""\n  sha256 ""\n\n  url "https://brew.sh/downloads/test.zip"\n))
+      end
+    end
+
+    context "without `--set-name`" do
+      let(:create) { described_class.new(["--cask", "--no-fetch", url]) }
+
+      it "asks for the cask name, defaulting to the download's name", :aggregate_failures do
+        allow($stdin).to receive(:gets).and_return("\n")
+
+        expect { create.run }.to output("Cask name [testball-0.1]: ").to_stdout
+        expect(CoreCaskTap.instance.new_cask_path("testball-01").read).to include('  name "testball-0.1"')
+      end
+
+      it "names the cask as entered", :aggregate_failures do
+        allow($stdin).to receive(:gets).and_return("Other Ball\n")
+
+        expect { create.run }.to output("Cask name [testball-0.1]: ").to_stdout
+        expect(CoreCaskTap.instance.new_cask_path("other-ball").read).to include('  name "Other Ball"')
       end
     end
 

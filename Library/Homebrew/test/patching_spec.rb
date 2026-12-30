@@ -240,6 +240,26 @@ RSpec.describe "patching", type: :system do
     end
   end
 
+  context "with a symlink outside an API source checkout" do
+    let(:f) do
+      repository = HOMEBREW_CACHE/"api-source/homebrew/core/0123abc"
+      repository.mkpath
+      outside = mktmpdir/"outside.diff"
+      FileUtils.cp patch_fixture("noop-a"), outside
+      FileUtils.ln_s outside, repository/"escape.diff"
+
+      formula(path: repository/"Formula/testball.rb") do
+        T.bind(self, T.class_of(Formula))
+        patch { file "escape.diff" }
+      end
+    end
+
+    specify "rejects the local patch when there is no download cache" do
+      expect { f.stable.patches.last.contents }
+        .to raise_error(ArgumentError, "Patch file must be within the formula repository.")
+    end
+  end
+
   context "with a resource" do
     let(:f) do
       resource_url = "file://#{tarball_fixture("testball-0.1.tbz")}"
@@ -262,6 +282,48 @@ RSpec.describe "patching", type: :system do
 
     specify "applies a single patch" do
       expect(f).to have_its_resource_patched
+    end
+  end
+
+  describe "single patch dsl with directory" do
+    let(:patched_formula) do
+      patch_url = "file://#{patch_fixture("noop-b")}"
+      patch_sha256 = patch_fixture_sha256("noop-b")
+
+      formula do
+        T.bind(self, T.class_of(Formula))
+        patch do
+          url patch_url
+          sha256 patch_sha256
+          directory "libexec"
+        end
+      end
+    end
+
+    it "applies the patch" do
+      expect(patched_formula).to be_patched
+    end
+  end
+
+  describe "single patch dsl outside of a build" do
+    let(:patched_formula) do
+      patch_url, patch_sha256 = noop_patch
+
+      formula do
+        T.bind(self, T.class_of(Formula))
+        patch do
+          url patch_url
+          sha256 patch_sha256
+        end
+      end
+    end
+
+    it "fetches the patch that was not downloaded before applying it" do
+      noop = write_test_file(mktmpdir/"libexec/NOOP", "#!/bin/bash\necho NOOP")
+
+      noop.dirname.parent.cd { patched_formula.patch }
+
+      expect(noop.read).to eq("#!/bin/bash\necho ABCD")
     end
   end
 

@@ -1,6 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "diagnostic"
 require "os"
 
 RSpec.describe OS::ThirdPartyHomebrew do
@@ -91,5 +92,49 @@ RSpec.describe OS::ThirdPartyHomebrew do
 
     expect([other_prefix, described_class.detect(macos: false), described_class.detect(macos: true)])
       .to eq([nil, nil, managed])
+  end
+
+  describe OS do
+    sig { returns(OS::ThirdPartyHomebrew) }
+    let(:provider) { OS::ThirdPartyHomebrew.new(issues_url: "https://example.com/issues") }
+
+    describe ".third_party_homebrew?" do
+      it "is true when a third-party configuration is detected" do
+        allow(described_class).to receive(:third_party_homebrew).and_return(provider)
+
+        expect(described_class.third_party_homebrew?).to be(true)
+      end
+
+      it "is false when no third-party configuration is detected" do
+        allow(described_class).to receive(:third_party_homebrew).and_return(nil)
+
+        expect(described_class.third_party_homebrew?).to be(false)
+      end
+    end
+
+    describe ".not_tier_one_configuration?" do
+      it "is true for a third-party configuration" do
+        allow(described_class).to receive(:third_party_homebrew).and_return(provider)
+
+        expect(described_class.not_tier_one_configuration?).to be(true)
+      end
+
+      it "is true without an issues URL" do
+        stub_const("OS::ISSUES_URL", nil)
+        allow(described_class).to receive(:third_party_homebrew).and_return(nil)
+
+        expect(described_class.not_tier_one_configuration?).to be(true)
+      end
+
+      test_each_hash({ 1 => false, 2 => true }) do |support_tier, not_tier_one|
+        it "is #{not_tier_one} with an issues URL in support tier #{support_tier}" do
+          stub_const("OS::ISSUES_URL", "https://docs.brew.sh/Troubleshooting")
+          allow(described_class).to receive(:third_party_homebrew).and_return(nil)
+          allow(Homebrew::Diagnostic).to receive(:support_tier).and_return(support_tier)
+
+          expect(described_class.not_tier_one_configuration?).to be(not_tier_one)
+        end
+      end
+    end
   end
 end

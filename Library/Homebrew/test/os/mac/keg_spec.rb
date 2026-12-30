@@ -34,6 +34,18 @@ RSpec.describe Keg do
     end
   end
 
+  describe "#delete_rpath" do
+    it "reports the rpath that could not be deleted" do
+      keg_path.mkpath
+      file = MachOPathname.wrap(keg_path/"lib/a.dylib")
+      allow(file).to receive(:delete_rpath).and_raise(MachO::MachOError)
+
+      expect { keg.delete_rpath("/opt/rpath", file) }
+        .to raise_error(MachO::MachOError)
+        .and output("Error: Failed deleting rpath /opt/rpath in #{file}\n").to_stderr
+    end
+  end
+
   describe "::file_linked_libraries" do
     let(:file) { MachOPathname.wrap(keg_path/"lib/a.dylib") }
 
@@ -138,6 +150,27 @@ RSpec.describe Keg do
       end
     end
 
+    context "when signing a temporary copy also fails on Intel" do
+      before do
+        write_test_file(Pathname(file), "unsigned")
+        allow(Hardware::CPU).to receive(:arm?).and_return(false)
+        allow(SystemCommand).to receive(:quiet_system).and_return(false)
+        allow(SystemCommand).to receive(:run).with("codesign", hash_including(args: ["--verify", file]))
+                                             .and_return(instance_double(SystemCommand::Result,
+                                                                         stderr: "#{file}: invalid signature"))
+        allow(SystemCommand).to receive(:run).with("codesign", hash_including(args: array_including("--sign")))
+                                             .and_return(instance_double(SystemCommand::Result,
+                                                                         success?: false,
+                                                                         stderr:   "detritus not allowed"))
+      end
+
+      it "reports the failure and keeps the original binary", :aggregate_failures do
+        expect { keg.codesign_patched_binary(file) }
+          .to output(/Failed applying an ad-hoc signature to #{Regexp.escape(file)}:\ndetritus not allowed/).to_stderr
+        expect(File.read(file)).to eq("unsigned")
+      end
+    end
+
     context "when binary replacement fails after a successful signing retry on Intel" do
       before do
         Pathname(file).dirname.mkpath
@@ -154,6 +187,31 @@ RSpec.describe Keg do
       it "raises an error" do
         expect { keg.codesign_patched_binary(file) }.to raise_error(Errno::EACCES)
       end
+    end
+  end
+
+  describe "#prepare_debug_symbols" do
+    let(:dylib) { keg_path/"lib/libfoo.dylib" }
+
+    before do
+      dylib.dirname.mkpath
+      cp dylib_path("x86_64"), dylib
+    end
+
+    it "extracts debug symbols from each Mach-O file" do
+      expect(SystemCommand).to receive(:run).with("dsymutil", hash_including(args: [dylib.to_s]))
+                                            .and_return(instance_double(SystemCommand::Result, success?: true))
+
+      keg.prepare_debug_symbols
+    end
+
+    it "fails when debug symbols cannot be extracted", :aggregate_failures do
+      allow(SystemCommand).to receive(:run)
+        .and_return(instance_double(SystemCommand::Result, success?: false, stderr: "no debug symbols"))
+
+      expect { keg.prepare_debug_symbols }
+        .to output(/Failed to extract symbols from #{Regexp.escape(dylib.to_s)}:\nno debug symbols/).to_stderr
+      expect(Homebrew).to be_failed
     end
   end
 

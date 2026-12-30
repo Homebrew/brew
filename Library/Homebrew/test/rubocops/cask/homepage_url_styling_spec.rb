@@ -53,4 +53,19 @@ RSpec.describe RuboCop::Cop::Cask::HomepageUrlStyling, :config do
 
     expect_no_corrections
   end
+
+  it "reports an offense when an interpolated homepage URL has no slash after the domain" do
+    expect_offense <<~'RUBY'
+      cask 'foo' do
+        homepage "https://foo.brew.sh?version=#{version}"
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'https://foo.brew.sh?version=#{version}' must have a slash after the domain.
+      end
+    RUBY
+
+    expect_correction <<~'RUBY'
+      cask 'foo' do
+        homepage "https://foo.brew.sh/?version=#{version}"
+      end
+    RUBY
+  end
 end

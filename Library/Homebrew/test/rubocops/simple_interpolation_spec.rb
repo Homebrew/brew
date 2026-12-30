@@ -30,6 +30,14 @@ RSpec.describe RuboCop::Cop::Homebrew::SimpleInterpolation, :config do
     RUBY
   end
 
+  it "registers an offense for a range only when a bound needs computing" do
+    expect_offense(<<~'RUBY')
+      "#{1..size} #{first..} #{..last}"
+      "#{first..(size + 1)}"
+       ^^^^^^^^^^^^^^^^^^^^ Move this expression outside the interpolation.
+    RUBY
+  end
+
   it "ignores empty interpolation, literal text and expressions outside interpolation" do
     expect_no_offenses(<<~'RUBY')
       "#{} #@queue"

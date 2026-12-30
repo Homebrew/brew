@@ -340,7 +340,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
     it "allows incompatible OS and network requirements on an offline Linux runner" do
       expect(described_class.unexpected_ci_skips([
         example_with(nil, needs_macos: true), example_with(nil, needs_network: true),
-        example_with(:passed), example_with(:failed)
+        example_with(nil, needs_generic_os: true), example_with(:passed), example_with(:failed)
       ])).to be_empty
     end
 
@@ -503,7 +503,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
       "dev-cmd/bump_cask_pr/version"       => "dev-cmd/bump-cask-pr",
       "cmd/update_report/reporter/changes" => "cmd/update-report",
       "tab/tab/lookup"                     => "tab",
-      "utils/github/commits"               => "utils/github",
+      "utils/github/workflows"             => "utils/github",
       "extend/os/mac/diagnostic/xcode"     => "os/mac/diagnostic",
     }) do |file, parent|
       it "falls back to the parent spec for #{file}" do

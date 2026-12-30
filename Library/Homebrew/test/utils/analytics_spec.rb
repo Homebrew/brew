@@ -4,6 +4,7 @@
 require "utils/analytics"
 require "formula_installer"
 require "cmd/info"
+require "api"
 
 RSpec.describe Utils::Analytics do
   describe "::with_wsl_suffix_if_needed" do
@@ -80,6 +81,12 @@ RSpec.describe Utils::Analytics do
       allow(OS).to receive(:wsl?).and_return(true)
 
       expect(described_class.default_package_fields[:os_name_and_version]).to eq("#{OS_VERSION}#{Utils::Analytics::WSL_SUFFIX}")
+    end
+
+    it "reports a minimum version when the Homebrew version is not numeric" do
+      stub_const("HOMEBREW_VERSION", "unknown")
+
+      expect(described_class.default_package_fields[:version]).to eq(">=4.1.22")
     end
   end
 
@@ -200,6 +207,16 @@ RSpec.describe Utils::Analytics do
       end
     end
 
+    it "still reports the other formulae when one formula's receipt is unreadable" do
+      unreadable = formula_installer("unreadable")
+      allow(unreadable).to receive(:installed_on_request?).and_raise(JSON::ParserError)
+      expect(described_class).to receive(:write_influx).with(
+        'formula_install,ci=false,on_request=true package="foo",tap_name="homebrew/core" 123',
+      )
+
+      described_class.report_installs(formulae: [unreadable, formula_installer("foo")])
+    end
+
     it "leaves out failed downloads and private casks" do
       expect(described_class).to receive(:write_influx).with(
         'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123',
@@ -286,9 +303,83 @@ RSpec.describe Utils::Analytics do
 
       expect { described_class.deferred_curl("https://example.com", ["--max-time", "3"]) }.not_to raise_error
     end
+
+    context "when debugging analytics" do
+      before do
+        ENV["HOMEBREW_ANALYTICS_DEBUG"] = "1"
+        allow(Utils::Curl).to receive(:curl_executable).and_return("/usr/bin/curl")
+        allow(Utils::Curl).to receive(:curl_args) { |*args, **| args }
+      end
+
+      it "prints the command and the response, keeping the body of a failed request" do
+        allow(Utils::Curl).to receive(:curl_supports_fail_with_body?).and_return(true)
+        allow(Utils).to receive(:safe_popen_read).and_return("{\"code\":\"invalid\"}\n")
+
+        expect do
+          described_class.deferred_curl("https://example.com", ["--max-time", "3"])
+        end.to output(<<~EOS).to_stdout
+          /usr/bin/curl --max-time 3 --silent --no-fail --fail-with-body "https://example.com"
+          {"code":"invalid"}
+        EOS
+      end
+
+      it "asks an older curl to print the HTTP status after the response", :aggregate_failures do
+        allow(Utils::Curl).to receive(:curl_supports_fail_with_body?).and_return(false)
+        expect(Utils).to receive(:safe_popen_read)
+          .with("/usr/bin/curl", "--max-time", "3", "--silent", "--no-fail", "--write-out",
+                a_string_matching(/\A\nHTTP status: .+\n\z/), "https://example.com", err: :out)
+          .and_return("response\nHTTP status: 400\n")
+
+        expect { described_class.deferred_curl("https://example.com", ["--max-time", "3"]) }
+          .to output(a_string_ending_with("\"https://example.com\"\nresponse\nHTTP status: 400\n")).to_stdout
+      end
+    end
   end
 
   describe "::report_build_error" do
+    context "when analytics are enabled" do
+      let(:err) { BuildError.new(f, "badprg", %w[arg1 arg2], {}) }
+      let(:f) { instance_double(Formula, name: "foo", path: "blah", tap:) }
+      let(:tap) { instance_double(Tap, name: "homebrew/core", should_report_analytics?: true) }
+
+      before do
+        ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
+        ENV.delete("HOMEBREW_NO_ANALYTICS")
+        allow(Time).to receive(:now).and_return(Time.at(123))
+        allow(described_class).to receive_messages(default_package_tags: { ci: false }, default_package_fields: {})
+      end
+
+      it "reports the formula with its sorted unique options" do
+        err.options = %w[--with-b --HEAD --with-b]
+        expect(described_class).to receive(:write_influx).with(
+          a_string_including("build_error,", 'package="foo",tap_name="homebrew/core",options="--HEAD --with-b"'),
+        )
+
+        described_class.report_build_error(err)
+      end
+
+      it "does not report an error without a formula" do
+        err.formula = nil
+        expect(described_class).not_to receive(:write_influx)
+
+        described_class.report_build_error(err)
+      end
+
+      it "does not report a formula without a tap" do
+        allow(f).to receive(:tap).and_return(nil)
+        expect(described_class).not_to receive(:write_influx)
+
+        described_class.report_build_error(err)
+      end
+
+      it "does not report a formula from a tap that is excluded from analytics" do
+        allow(tap).to receive(:should_report_analytics?).and_return(false)
+        expect(described_class).not_to receive(:write_influx)
+
+        described_class.report_build_error(err)
+      end
+    end
+
     context "when tap is installed" do
       let(:err) { BuildError.new(f, "badprg", %w[arg1 arg2], {}) }
       let(:f) do
@@ -429,6 +520,201 @@ RSpec.describe Utils::Analytics do
     expect { described_class.table_output("install", "30", results) }
       .to output(/110 |  100.00%/).to_stdout
       .and not_to_output.to_stderr
+  end
+
+  describe "::table_output with options" do
+    it "uses a custom name column heading" do
+      expect { described_class.table_output("install", "30", { "ack" => 10 }, name_header: "Package") }
+        .to output(/^Index \| Package +\| Count \|  Percent$/).to_stdout
+    end
+
+    it "prints zero percentages when nothing was counted" do
+      expect { described_class.table_output("install", "30", { "ack" => 0 }) }
+        .to output(/^1 +\| ack +\| +0 \| +0\.00%$/).to_stdout
+    end
+  end
+
+  describe "::output" do
+    let(:args) { Homebrew::Cmd::Info.new(["--analytics"]).args }
+    let(:items) do
+      [
+        { "formula" => "wget", "count" => "1,000" },
+        { "formula" => "wget --HEAD", "count" => "100" },
+        { "formula" => "wgetpaste", "count" => "10" },
+      ]
+    end
+
+    before do
+      allow(Homebrew::API::Analytics).to receive(:fetch).with("install", "30").and_return({ "items" => items })
+    end
+
+    it "prints formula installs over the last 30 days by default" do
+      expect { described_class.output(args:) }.to output(
+        /^==> install \(30 days\)\nIndex \| Name \(with options\) +\|.*^1 +\| wget +\| 1,000 \| +90\.09%$/m,
+      ).to_stdout
+    end
+
+    it "only counts the filtered formula and its option variants" do
+      expect { described_class.output(args:, filter: "wget") }
+        .to output(/^Total \| +\| 1,100 \| +100\.00%$/).to_stdout
+    end
+
+    it "reports a filter that matches nothing" do
+      expect { described_class.output(args:, filter: "curl") }
+        .to output(/No results matching `curl` found!/).to_stderr
+        .and not_to_output.to_stdout
+    end
+
+    it "prints nothing when there are no items" do
+      items.clear
+
+      expect { described_class.output(args:) }.not_to output.to_stdout
+    end
+
+    it "prints nothing when the analytics request fails" do
+      allow(Homebrew::API::Analytics).to receive(:fetch).and_raise(ArgumentError, "No file found")
+
+      expect { described_class.output(args:) }.not_to output.to_stdout
+    end
+
+    it "lists OS versions under a macOS version heading" do
+      allow(Homebrew::API::Analytics).to receive(:fetch).with("os-version", "30")
+                                                        .and_return({ "items" => [{ "os_version" => "macOS 26",
+                                                                                    "count"      => "5" }] })
+      os_version_args = Homebrew::Cmd::Info.new(["--analytics", "--category=os-version"]).args
+
+      expect { described_class.output(args: os_version_args) }
+        .to output(/^Index \| macOS Version +\|.*^1 +\| macOS 26 +\|/m).to_stdout
+    end
+
+    it "lists cask installs under a token heading for the requested number of days" do
+      allow(Homebrew::API::Analytics).to receive(:fetch).with("cask-install", "90")
+                                                        .and_return({ "items" => [{ "cask"  => "firefox",
+                                                                                    "count" => "7" }] })
+      cask_args = Homebrew::Cmd::Info.new(["--analytics", "--category=cask-install", "--days=90"]).args
+
+      expect { described_class.output(args: cask_args) }
+        .to output(/^==> cask-install \(90 days\)\nIndex \| Token +\|.*^1 +\| firefox +\|/m).to_stdout
+    end
+  end
+
+  describe "::output_analytics" do
+    let(:analytics) do
+      {
+        "install"            => { "30d" => { "wget" => 1_000, "wget --HEAD" => 500 }, "90d" => { "wget" => 3_000 } },
+        "install_on_request" => { "30d" => { "wget" => 900 } },
+      }
+    end
+
+    it "summarises each category by default" do
+      args = Homebrew::Cmd::Info.new(["wget"]).args
+
+      expect { described_class.output_analytics(analytics, args:) }.to output(<<~EOS).to_stdout
+        ==> Analytics
+        install: 1,500 (30 days), 3,000 (90 days)
+        install-on-request: 900 (30 days)
+      EOS
+    end
+
+    it "prints a table for every category and period with --analytics" do
+      args = Homebrew::Cmd::Info.new(["--analytics", "wget"]).args
+
+      expect { described_class.output_analytics(analytics, args:) }.to output(
+        /\A==>\ Analytics\n
+         ==>\ install\ \(30\ days\)\n[^=]+
+         ==>\ install\ \(90\ days\)\n[^=]+
+         ==>\ install-on-request\ \(30\ days\)\n[^=]+\z/x,
+      ).to_stdout
+    end
+
+    it "only prints the table for the requested category and period" do
+      args = Homebrew::Cmd::Info.new(["--analytics", "--days=90", "--category=install", "wget"]).args
+
+      expect { described_class.output_analytics(analytics, args:) }
+        .to output(/\A==> Analytics\n==> install \(90 days\)\n[^=]+\z/).to_stdout
+    end
+  end
+
+  describe "::formula_output" do
+    let(:analytics) { { "install" => { "30d" => { "wget" => 1_500 } } } }
+    let(:args) { Homebrew::Cmd::Info.new(["wget"]).args }
+    let(:wget) { instance_double(Formula, name: "wget") }
+
+    before do
+      ENV.delete("HOMEBREW_NO_ANALYTICS")
+      ENV.delete("HOMEBREW_NO_GITHUB_API")
+      allow(Homebrew::API).to receive(:formula_name?).with("wget").and_return(true)
+    end
+
+    it "summarises the formula's analytics" do
+      allow(Homebrew::API::Analytics).to receive(:formula_analytics).with("wget").and_return(analytics)
+
+      expect { described_class.formula_output(wget, args:) }
+        .to output("==> Analytics\ninstall: 1,500 (30 days)\n").to_stdout
+    end
+
+    it "prints nothing when the formula has no analytics" do
+      allow(Homebrew::API::Analytics).to receive(:formula_analytics).with("wget").and_return(nil)
+
+      expect { described_class.formula_output(wget, args:) }.not_to output.to_stdout
+    end
+
+    it "prints nothing when the analytics request fails" do
+      allow(Homebrew::API::Analytics).to receive(:formula_analytics).and_raise(ArgumentError, "No file found")
+
+      expect { described_class.formula_output(wget, args:) }.not_to output.to_stdout
+    end
+  end
+
+  describe "::cask_output" do
+    let(:analytics) { { "install" => { "30d" => { "firefox" => 2_500 } } } }
+    let(:args) { Homebrew::Cmd::Info.new(["firefox"]).args }
+    let(:firefox) { instance_double(Cask::Cask, token: "firefox") }
+
+    before do
+      ENV.delete("HOMEBREW_NO_ANALYTICS")
+      ENV.delete("HOMEBREW_NO_GITHUB_API")
+      allow(Homebrew::API).to receive(:cask_token?).with("firefox").and_return(true)
+    end
+
+    it "summarises the cask's analytics" do
+      allow(Homebrew::API::Analytics).to receive(:cask_analytics).with("firefox").and_return(analytics)
+
+      expect { described_class.cask_output(firefox, args:) }
+        .to output("==> Analytics\ninstall: 2,500 (30 days)\n").to_stdout
+    end
+
+    it "prints nothing when the cask has no analytics" do
+      allow(Homebrew::API::Analytics).to receive(:cask_analytics).with("firefox").and_return(nil)
+
+      expect { described_class.cask_output(firefox, args:) }.not_to output.to_stdout
+    end
+
+    it "prints nothing when the analytics request fails" do
+      allow(Homebrew::API::Analytics).to receive(:cask_analytics).and_raise(ArgumentError, "No file found")
+
+      expect { described_class.cask_output(firefox, args:) }.not_to output.to_stdout
+    end
+  end
+
+  describe "::enable!" do
+    before do
+      Homebrew::Settings.clear_cache
+      HOMEBREW_REPOSITORY.cd { system "git", "init", "--quiet" }
+      ENV.delete("HOMEBREW_NO_ANALYTICS")
+    end
+
+    it "turns analytics back on and forgets the previous UUID", :aggregate_failures do
+      described_class.disable!
+      Homebrew::Settings.write :analyticsuuid, "previous-uuid"
+
+      expect { described_class.enable! }.to change(described_class, :disabled?).from(true).to(false)
+      expect(Homebrew::Settings.read(:analyticsuuid)).to be_nil
+    end
+
+    it "marks the analytics messages as displayed" do
+      expect { described_class.enable! }.to change(described_class, :messages_displayed?).from(false).to(true)
+    end
   end
 
   describe "::output_github_packages_downloads" do

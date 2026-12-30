@@ -277,6 +277,18 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
       expect(Homebrew).to have_failed
     end
 
+    it "warns that `HOMEBREW_AUTOREMOVE` is no longer needed" do
+      ENV["HOMEBREW_AUTOREMOVE"] = "1"
+      cmd = described_class.new(["test-cask"])
+      allow(cmd.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([cask])
+      allow(Homebrew::Cleanup).to receive(:autoremove)
+
+      expect { cmd.run }.to output(<<~EOS).to_stderr
+        Warning: Homebrew removes unused dependencies by default. You can unset `HOMEBREW_AUTOREMOVE`.
+        To keep unused dependencies, set `HOMEBREW_NO_AUTOREMOVE=1`.
+      EOS
+    end
+
     it "doesn't autoremove with `HOMEBREW_NO_AUTOREMOVE`" do
       ENV["HOMEBREW_NO_AUTOREMOVE"] = "1"
       cmd = described_class.new(["test-cask"])
@@ -285,6 +297,38 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
       expect(Homebrew::Cleanup).not_to receive(:autoremove)
 
       cmd.run
+    end
+  end
+
+  context "when zapping casks that are not installed" do
+    sig { params(args: String).returns(Homebrew::Cmd::UninstallCmd) }
+    def zap_command(*args)
+      cmd = described_class.new(["--zap", *args])
+      casks = cmd.args.named.map { |token| Cask::Cask.new(token) }
+      allow(cmd.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return(casks)
+      cmd
+    end
+
+    before do
+      allow(Cask::Uninstall).to receive(:check_dependent_casks)
+      allow(Homebrew::Cleanup).to receive(:autoremove)
+    end
+
+    it "reports each of them when previewing" do
+      expect { zap_command("--dry-run", "one", "two").run }
+        .to output("Error: Cask 'one' is not installed.\nError: Cask 'two' is not installed.\n").to_stderr
+    end
+
+    it "reports a single failure" do
+      expect { zap_command("one").run }.to output("Error: Cask 'one' is not installed.\n").to_stderr
+    end
+
+    it "reports several failures together" do
+      expect { zap_command("one", "two").run }.to output(<<~EOS).to_stderr
+        Error: Problems with multiple casks:
+        Cask 'one' is not installed.
+        Cask 'two' is not installed.
+      EOS
     end
   end
 

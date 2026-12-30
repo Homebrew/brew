@@ -122,6 +122,34 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps, :config do
     RUBY
   end
 
+  it "autocorrects implicit formula var paths in path lists" do
+    expect_offense(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        post_install_steps do
+          remove ["foo/a", "foo/b"]
+          ^^^^^^^^^^^^^^^^^^^^^^^^^ Formula install-step paths must specify their base explicitly.
+          remove ["{{var}}/foo/a", "foo/b"]
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formula install-step paths must specify their base explicitly.
+          remove ["{{var}}/foo/a", "/tmp/b"]
+        end
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        post_install_steps do
+          remove ["foo/a", "foo/b"], base: :var
+          remove ["{{var}}/foo/a", "foo/b"], base: :var
+          remove ["{{var}}/foo/a", "/tmp/b"]
+        end
+      end
+    RUBY
+  end
+
   it "accepts formula paths with explicit bases or absolute tokens" do
     expect_no_offenses(<<~RUBY)
       class Foo < Formula
@@ -334,6 +362,32 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps, :config do
     RUBY
   end
 
+  it "autocorrects a trailing legacy keyword and a legacy step with an empty options hash" do
+    expect_offense(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        post_install_steps do
+          move "source", "target", overwrite: false, force: true
+                                                     ^^^^^ Use `overwrite:` instead of legacy install step keyword `force:`.
+          ln_sf "source", "target", {}
+          ^^^^^ Use `symlink` instead of legacy install step `ln_sf`.
+        end
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        post_install_steps do
+          move "source", "target", overwrite: true
+          symlink "source", "target", overwrite: true
+        end
+      end
+    RUBY
+  end
+
   it "reports an offense when a scope contains Ruby code" do
     expect_offense(<<~RUBY)
       class Foo < Formula
@@ -386,6 +440,62 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps, :config do
           touch "foo/state", base: :var
           move "move-source", "move-target"
           symlink "move-target", "linked-target", source_base: :relative, overwrite: true
+        end
+      end
+    RUBY
+  end
+
+  it "autocorrects `post_install` directory creation and symlinks between bases" do
+    expect_offense(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        def post_install
+        ^^^^^^^^^^^^^^^^ Use `post_install_steps` for simple file preparation.
+          FileUtils.mkdir_p var/"foo"
+          mkdir etc/"foo"
+          ln_s opt_prefix/"share/foo", var/"foo/share"
+        end
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        post_install_steps do
+          mkdir_p "foo", base: :var
+          mkdir_p "foo", base: :etc
+          symlink "share/foo", "foo/share", source_base: :opt_prefix, target_base: :var
+        end
+      end
+    RUBY
+  end
+
+  it "removes a `post_install` method that is fully converted into existing steps" do
+    expect_offense(<<~'RUBY')
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        post_install_steps do
+        ^^^^^^^^^^^^^^^^^^^^^ `post_install` and `post_install_steps` cannot both be used.
+          mkdir_p "foo", base: :var
+        end
+
+        def post_install
+        ^^^^^^^^^^^^^^^^ Use `post_install_steps` for simple file preparation.
+          bin.each_child { |f| (HOMEBREW_PREFIX/"bin").install_symlink f => "#{f.basename}-#{version.major}" }
+        end
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        post_install_steps do
+          mkdir_p "foo", base: :var
+          symlink_children "bin", suffix: "-{{version.major}}"
         end
       end
     RUBY
@@ -873,6 +983,70 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps, :config do
         service do
           run opt_bin/"foo"
           working_dir var/"run/foo"
+        end
+      end
+    RUBY
+  end
+
+  it "autocorrects redundant service path directories created with `mkdir_p` in `post_install`" do
+    expect_offense(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        def post_install
+        ^^^^^^^^^^^^^^^^ `post_install` only creates directories created by `brew services`.
+          mkdir_p var/"run/foo"
+          FileUtils.mkdir_p var/"log/foo"
+        end
+
+        service do
+          run opt_bin/"foo"
+          working_dir var/"run/foo"
+          log_path var/"log/foo/out.log"
+        end
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        service do
+          run opt_bin/"foo"
+          working_dir var/"run/foo"
+          log_path var/"log/foo/out.log"
+        end
+      end
+    RUBY
+  end
+
+  it "treats `post_install_steps` directories without a base as relative to `var`" do
+    expect_offense(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        post_install_steps do
+        ^^^^^^^^^^^^^^^^^^^^^ `post_install_steps` only creates directories created by `brew services`.
+          mkdir_p "run/foo"
+          mkdir_p "log/foo", {}
+        end
+
+        service do
+          run opt_bin/"foo"
+          working_dir var/"run/foo"
+          log_path var/"log/foo/out.log"
+        end
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        service do
+          run opt_bin/"foo"
+          working_dir var/"run/foo"
+          log_path var/"log/foo/out.log"
         end
       end
     RUBY

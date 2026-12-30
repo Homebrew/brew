@@ -103,6 +103,21 @@ RSpec.describe RuboCop::Cop::Cask::Variables, :config do
     RUBY
   end
 
+  it "reports an offense for a non-`arch` variable with a `nil` value" do
+    expect_offense <<~RUBY
+      cask 'foo' do
+        folder = Hardware::CPU.arm? ? "arm64" : nil
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `folder = on_arch_conditional arm: "arm64"` instead of `folder = Hardware::CPU.arm? ? "arm64" : nil`.
+      end
+    RUBY
+
+    expect_correction <<~RUBY
+      cask 'foo' do
+        folder = on_arch_conditional arm: "arm64"
+      end
+    RUBY
+  end
+
   it "reports an offense for an `if` without an `else`" do
     expect_offense <<~RUBY
       cask 'foo' do

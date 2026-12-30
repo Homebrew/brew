@@ -99,6 +99,76 @@ RSpec.describe Homebrew::DevCmd::PrPull do
     it "rejects an invalid URL before changing the tap" do
       expect { pr_pull.pull_request!("not-a-url", tap) }.to raise_error(SystemExit)
     end
+
+    it "rejects a pull request that changes a file of another open pull request with a long build" do
+      allow(GitHub).to receive_messages(pull_request_labels: [], issues: [
+        { "number" => 1, "pull_request" => {} }, { "number" => 2, "pull_request" => {} }, { "number" => 3 }
+      ])
+      allow(GitHub).to receive(:get_pull_request_changed_files)
+        .and_return([{ "filename" => "Formula/foo.rb" }, { "filename" => "Formula/bar.rb" }])
+      allow(GitHub).to receive(:get_pull_request_changed_files).with("Homebrew/homebrew-foo", 2)
+                                                               .and_return([{ "filename" => "Formula/foo.rb" }])
+      command = described_class.new(["--branch-okay", "--head-sha=#{"a" * 40}", "1"])
+
+      expect { command.pull_request!("1", tap) }.to raise_error(SystemExit).and output(<<~EOS).to_stderr
+        Error: You are trying to merge a pull request that conflicts with a long running build in:
+        {
+          "Homebrew/homebrew-foo/pull/2": [
+            "Formula/foo.rb"
+          ]
+        }
+      EOS
+    end
+  end
+
+  describe "#pull_request! without cherry-picking" do
+    def head_sha = "a" * 40
+
+    def pull(*options)
+      args = ["--branch-okay", "--no-cherry-pick", "--clean", "--no-upload", "--head-sha=#{head_sha}", *options, "1"]
+      described_class.new(args).pull_request!("1", tap)
+    end
+
+    before do
+      ENV.delete("GITHUB_SHA")
+      allow(GitHub).to receive_messages(pull_request_labels: [], issues: [], get_workflow_run: [],
+                                        get_artifact_urls: [])
+      tap.cask_dir.mkpath
+      init_tap(cask_file => cask)
+      git("update-ref", "refs/remotes/origin/HEAD", "HEAD")
+    end
+
+    it "fetches the workflow run of the expected head when a formula changed since origin/HEAD" do
+      commit("foo 2.0", formula_file => formula_version)
+      expect(GitHub).to receive(:get_workflow_run).with(
+        "Homebrew", "homebrew-foo", "1", workflow_id: "tests.yml", artifact_pattern: "bottles{,_*}", head_sha:
+      ).and_return([])
+
+      pull
+    end
+
+    it "skips artifacts when only a cask changed", :aggregate_failures do
+      commit("food 2.0", cask_file => cask_version)
+      expect(GitHub).not_to receive(:get_workflow_run)
+
+      expect { pull }.to output(/Skipping artifacts for #1 as the formulae don't need bottles/).to_stdout
+    end
+
+    it "skips artifacts when a changed cask cannot be loaded" do
+      commit("break food", cask_file => "not a cask")
+      expect(GitHub).not_to receive(:get_workflow_run)
+
+      pull
+    end
+
+    it "warns and skips artifacts when formula loading is disabled", :aggregate_failures do
+      ENV["HOMEBREW_DISABLE_LOAD_FORMULA"] = "1"
+      commit("foo 2.0", formula_file => formula_version)
+      expect(GitHub).not_to receive(:get_workflow_run)
+
+      expect { pull }
+        .to output(/Can't check if updated bottles are necessary as `\$HOMEBREW_DISABLE_LOAD_FORMULA`/).to_stderr
+    end
   end
 
   describe "#download_artifacts!" do
@@ -107,6 +177,19 @@ RSpec.describe Homebrew::DevCmd::PrPull do
       allow(GitHub).to receive(:get_workflow_run)
         .and_return([[], "Homebrew", "foo", "1", "tests.yml", GitHub::CREATE_ISSUE_FORK_OR_PR_SCOPES, "bottles{,_*}"])
       expect(GitHub).not_to receive(:get_artifact_urls)
+
+      cmd.download_artifacts!("Homebrew", "foo", "1", head_sha: "abc")
+    end
+
+    it "downloads the workflow run artifacts before uploading them with matching options", :aggregate_failures do
+      cmd = described_class.new(["--keep-old", "--warn-on-upload-failure", "--root-url=https://brew.sh/bottles", "1"])
+      workflow_run = [[{ "id" => 1 }], "Homebrew", "foo", "1", "tests.yml", [], "bottles{,_*}"]
+      allow(GitHub).to receive(:get_workflow_run).and_return(workflow_run)
+      allow(GitHub).to receive(:get_artifact_urls).with(workflow_run).and_return(["https://brew.sh/artifact.zip"])
+      expect(GitHub).to receive(:download_artifact).with("https://brew.sh/artifact.zip", "1").ordered
+      expect(Utils::BrewCommand).to receive(:run!)
+        .with("pr-upload", "--keep-old", "--warn-on-upload-failure", "--root-url=https://brew.sh/bottles")
+        .ordered
 
       cmd.download_artifacts!("Homebrew", "foo", "1", head_sha: "abc")
     end
@@ -290,6 +373,37 @@ RSpec.describe Homebrew::DevCmd::PrPull do
                                            .and_return(instance_double(SystemCommand::Result, exit_status: 129))
       expect_rejected_pick(/Git 2\.38/)
     end
+
+    context "with an expected head SHA other than the pull request head" do
+      subject(:pr_pull) { described_class.new(["--branch-okay", "--clean", "--head-sha=#{"a" * 40}", "1"]) }
+
+      it "rejects the pull request without changing the target", :aggregate_failures do
+        commit("foo 2.0", formula_file => formula_version)
+        expect_rejected_pick(/Pull request #1 is at #{git("rev-parse", "pr")} but expected a{40}\./)
+      end
+    end
+
+    context "with --dry-run" do
+      subject(:pr_pull) do
+        described_class.new(["--dry-run", "--branch-okay", "--clean", "--head-sha=#{"a" * 40}", "1"])
+      end
+
+      it "prints the Git commands without changing the target", :aggregate_failures do
+        original = git("rev-parse", "HEAD")
+
+        expect { pr_pull.pull_request!("1", tap) }.to output(
+          %r{^git fetch --force origin \+refs/pull/1/head\ngit merge-base HEAD FETCH_HEAD\ngit cherry-pick --ff},
+        ).to_stdout
+        expect(git("rev-parse", "HEAD")).to eq(original)
+      end
+
+      it "warns when the pull request is labelled autosquash" do
+        allow(GitHub).to receive(:pull_request_labels).and_return(["autosquash"])
+
+        expect { pr_pull.pull_request!("1", tap) }
+          .to output(/Pull request is labelled `autosquash`: do you need to pass `--autosquash`\?/).to_stderr
+      end
+    end
   end
 
   describe "#autosquash!" do
@@ -397,6 +511,30 @@ RSpec.describe Homebrew::DevCmd::PrPull do
         git("merge", "--strategy=ours", "-m", "merge", "main")
         expect_rejected_series(/merge commit/)
       end
+
+      it "rejects a commit to a file that is not a formula or cask before loading formulae", :aggregate_failures do
+        commit("add readme", tap.path/"README.md" => "docs")
+        expect_rejected_series(/can only squash commits that modify formula or cask files/)
+      end
+    end
+
+    context "with a single commit for a formula" do
+      before do
+        init_tap({})
+        git("branch", "base")
+      end
+
+      it "rewords the commit to the bump subject and keeps its original subject" do
+        commit("update foo", formula_file => formula_version)
+        pr_pull.autosquash!("base", tap:)
+        expect(tap.git_repository.commit_message).to start_with("foo 2.0\n\nupdate foo")
+      end
+
+      it "keeps a subject that already starts with the formula name" do
+        commit("foo: bump revision", formula_file => formula_revision)
+        pr_pull.autosquash!("base", tap:)
+        expect(git("log", "-1", "--format=%s")).to eq("foo: bump revision")
+      end
     end
 
     context "when squashing raises an error" do
@@ -443,12 +581,12 @@ RSpec.describe Homebrew::DevCmd::PrPull do
         cd(tap.path) { SystemCommand.safe_system Utils::Git.git, "init" }
       end
 
-      def commit_and_sign(file, message)
+      def commit_and_sign(file, message, **options)
         cd tap.path do
           SystemCommand.safe_system Utils::Git.git, "add", file
           SystemCommand.safe_system Utils::Git.git, "commit", "-m", message
         end
-        pr_pull.signoff!(tap.git_repository)
+        pr_pull.signoff!(tap.git_repository, **options)
       end
 
       it "signs off a formula" do
@@ -461,6 +599,23 @@ RSpec.describe Homebrew::DevCmd::PrPull do
         cask_file.write(cask)
         commit_and_sign(cask_file, "food 1.0 (new cask)")
         expect(tap.git_repository.commit_message).to include("Signed-off-by:")
+      end
+
+      it "closes the pull request and signs off for its approving reviewers" do
+        allow(GitHub).to receive(:repository_approved_reviews)
+          .with("Homebrew", "homebrew-foo", "123")
+          .and_return([{ "name" => "Reviewer", "email" => "reviewer@example.com" }])
+
+        commit_and_sign(formula_file, "foo 1.0 (new formula)", pull_request: "123")
+
+        expect(tap.git_repository.commit_message)
+          .to include("\n\nCloses #123.\n\n", "Signed-off-by: Reviewer <reviewer@example.com>")
+      end
+
+      it "prints the Git command without amending the commit in a dry run", :aggregate_failures do
+        expect { commit_and_sign(formula_file, "foo 1.0 (new formula)", dry_run: true) }
+          .to output(/^commit\n--amend\n--signoff\n/).to_stdout
+        expect(tap.git_repository.commit_message).to eq("foo 1.0 (new formula)")
       end
     end
   end

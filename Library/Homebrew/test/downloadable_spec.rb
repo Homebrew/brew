@@ -70,6 +70,14 @@ RSpec.describe Downloadable::VerificationCache do
     expect(cache.sha256(file)).to eq(checksum.hexdigest)
   end
 
+  it "hashes a file whose path cannot be resolved each time", :aggregate_failures do
+    allow(file).to receive(:realpath).and_raise(Errno::ENOENT)
+    expect(Digest::SHA256).to receive(:file).twice.and_call_original
+
+    cache.sha256(file)
+    expect(cache.sha256(file)).to eq(checksum.hexdigest)
+  end
+
   describe "::check_repeated_hashing" do
     before do
       ENV["HOMEBREW_CHECK_REPEATED_HASHING"] = "1"

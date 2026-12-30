@@ -31,6 +31,14 @@ RSpec.describe Homebrew::API::Cask do
     end
   end
 
+  describe "::tap_migrations" do
+    it "returns the cask tap migrations from the API" do
+      mock_curl_download stdout: '{"old-cask": "homebrew/core"}'
+
+      expect(described_class.tap_migrations).to eq({ "old-cask" => "homebrew/core" })
+    end
+  end
+
   describe "::all_casks" do
     let(:casks_json) do
       <<~EOS
@@ -54,6 +62,13 @@ RSpec.describe Homebrew::API::Cask do
       mock_curl_download stdout: casks_json
       casks_output = described_class.all_casks
       expect(casks_output).to eq casks_hash
+    end
+
+    it "keeps the old tokens of a renamed cask" do
+      mock_curl_download stdout: '[{"token": "foo", "old_tokens": ["old-foo"], "url": "https://brew.sh/foo"}]'
+
+      expect(described_class.all_casks)
+        .to eq("foo" => { "old_tokens" => ["old-foo"], "url" => "https://brew.sh/foo" })
     end
   end
 end

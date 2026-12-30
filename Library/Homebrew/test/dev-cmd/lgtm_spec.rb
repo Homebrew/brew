@@ -195,6 +195,39 @@ default_remote: nil)
       end
     end
 
+    context "when run outside a tap" do
+      before do
+        allow(Tap).to receive(:from_path).and_return(nil)
+        allow(diagnostic_checks).to receive(:check_brew_git_origin)
+          .and_return(Homebrew::Diagnostic::Finding.new("The current git origin is wrong."))
+      end
+
+      it "warns about Homebrew's origin and runs the changed tests instead of audits", :aggregate_failures do
+        expect_brew "typecheck"
+        expect_brew "style", "--changed", "--fix"
+        expect_brew "tests", "--changed"
+
+        expect { lgtm.run }.to output("Warning: The current git origin is wrong.\n").to_stderr
+      end
+    end
+
+    context "when run outside a tap with --online" do
+      let(:args) { ["--online"] }
+
+      before do
+        allow(Tap).to receive(:from_path).and_return(nil)
+        allow(diagnostic_checks).to receive(:check_brew_git_origin).and_return(nil)
+      end
+
+      it "runs the changed tests with --online", :aggregate_failures do
+        expect_brew "typecheck"
+        expect_brew "style", "--changed", "--fix"
+        expect_brew "tests", "--changed", "--online"
+
+        expect { lgtm.run }.not_to output.to_stderr
+      end
+    end
+
     context "when untracked formulae or casks exist" do
       let(:tap) do
         instance_double(Tap, name: "homebrew/core", core_tap?: true, git_repository: nil)

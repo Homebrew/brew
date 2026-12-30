@@ -95,6 +95,27 @@ RSpec.describe Homebrew::API::FormulaStruct do
       expect(described_class.format_arg_pair([:foo], last: nil)).to eq [:foo, nil]
       expect(described_class.format_arg_pair([:foo, :bar], last: nil)).to eq [:foo, :bar]
     end
+
+    it "rejects other numbers of elements when signatures are not checked", :integration_test do
+      stdout, = ruby_script(TEST_FIXTURE_DIR/"scripts/api_format_arg_pair.rb", '["foo", "bar", "baz"]',
+                            env: { "HOMEBREW_TEST_TMPDIR" => TEST_TMPDIR, "HOMEBREW_SORBET_RUNTIME" => nil })
+
+      expect(stdout).to eq("Expected one or two elements, got [\"foo\", \"bar\", \"baz\"]\n")
+    end
+  end
+
+  describe "#==" do
+    it "is not equal to something that is not a formula struct" do
+      struct = described_class.new(
+        desc:                 "test",
+        homepage:             "https://example.com",
+        license:              "MIT",
+        ruby_source_checksum: "abc123",
+        stable_version:       "1.0.0",
+      )
+
+      expect(struct).not_to eq(struct.serialize)
+    end
   end
 
   describe "predicate methods" do

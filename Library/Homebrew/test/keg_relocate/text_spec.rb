@@ -149,6 +149,15 @@ RSpec.describe Keg do
     expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).count).to eq 1
   end
 
+  specify "::text_matches_in_file reports paths outside the Cellar when filtering by dependency" do
+    outside = mktmpdir/"outside.txt"
+    FileUtils.touch outside
+    file.binwrite("\0#{outside}\0")
+
+    expect(described_class.text_matches_in_file(file, outside.dirname.to_s, [], [], ["foo"]))
+      .to eq [[outside.to_s, "1"]]
+  end
+
   specify "::each_candidate_string still yields runs that are not valid UTF-8" do
     setup_file
 
@@ -222,6 +231,29 @@ RSpec.describe Keg do
     specify "ignores recorded paths that do not exist" do
       expect { keg.replace_text_in_files(setup_relocation, files: [Pathname("missing.txt")]) }
         .not_to raise_error
+    end
+
+    specify "rewrites a file in place when its directory is not writable" do
+      setup_file placeholders: true
+      dir.chmod 0555
+
+      keg.replace_text_in_files(setup_relocation(placeholders: true), files: [file])
+
+      expect(file.read).to start_with "#{dir}/file.txt\n"
+    ensure
+      dir.chmod 0755
+    end
+
+    specify "replaces the whole prefix in Homebrew-created files when relocating selectively", :aggregate_failures do
+      stub_const("HOMEBREW_PREFIX", Pathname("/usr/local"))
+      allow(Formula).to receive(:[]).with("foo").and_raise(FormulaUnavailableError.new("foo"))
+      service = dir/"homebrew.foo.service"
+      [file, service].each { |text_file| text_file.atomic_write "/usr/local/bin/foo\n" }
+
+      keg.replace_text_in_files(keg.prepare_relocation_to_placeholders, files: [file, service])
+
+      expect(file.read).to eq "/usr/local/bin/foo\n"
+      expect(service.read).to eq "@@HOMEBREW_PREFIX@@/bin/foo\n"
     end
   end
 

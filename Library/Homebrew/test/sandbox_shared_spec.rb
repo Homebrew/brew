@@ -477,7 +477,7 @@ RSpec.describe Sandbox do
       end
     end
 
-    it "retains temporary files when requested" do
+    it "retains temporary files when requested", :fork_coverage do
       sandbox.run RbConfig.ruby, "-e", "exit", retain_tmp: true
 
       expect(HOMEBREW_TEMP.children.length).to eq(1)

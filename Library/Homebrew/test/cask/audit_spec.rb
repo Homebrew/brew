@@ -103,6 +103,17 @@ RSpec.describe Cask::Audit, :cask do
 
       audit.signing_failure?(pkg, mktmpdir, expected: false)
     end
+
+    context "with an artifact type that has no signing check" do
+      let(:cask) { Cask::Cask.new("unknown-artifact") { font "Audit.ttf" } }
+
+      it "reports the artifact type without counting it as a signing failure", :aggregate_failures do
+        allow(Cask::Quarantine).to receive(:detect).and_return(true)
+
+        expect(audit.signing_failure?(cask.artifacts.first, mktmpdir, expected: false)).to be(false)
+        expect(audit).to error_with("Unknown artifact type: Cask::Artifact::Font")
+      end
+    end
   end
 
   describe "#result" do
@@ -525,6 +536,21 @@ RSpec.describe Cask::Audit, :cask do
         run
       end
     end
+
+    context "when the tap only allows a simple user agent for the homepage" do
+      let(:cask) { Cask::Cask.new("simple-user-agent", tap: CoreCaskTap.instance) { homepage "https://brew.sh/" } }
+
+      it "checks the homepage with curl's own user agent" do
+        allow(CoreCaskTap.instance).to receive(:audit_exception).and_return(nil)
+        allow(CoreCaskTap.instance).to receive(:audit_exception)
+          .with(:simple_user_agent_for_homepage, "simple-user-agent")
+          .and_return(true)
+
+        expect(audit).to receive(:curl_check_http_content)
+          .with("https://brew.sh/", "homepage URL", hash_including(user_agents: ["curl"]))
+        run
+      end
+    end
   end
 
   describe "#run! checking binary URL availability" do
@@ -544,6 +570,78 @@ RSpec.describe Cask::Audit, :cask do
                                                                check_content: false, strict: false)
           run
         end
+      end
+    end
+
+    context "with a secure connection audit skiplist" do
+      let(:cask) { Cask::Cask.new("binary-url", tap: CoreCaskTap.instance) { url "https://brew.sh/binary.dmg" } }
+
+      def stub_url_check(problem:, skiplisted:)
+        allow(audit).to receive(:curl_check_http_content).and_return(problem)
+        allow(CoreCaskTap.instance).to receive(:audit_exception)
+          .with(:secure_connection_audit_skiplist, "binary-url", "https://brew.sh/binary.dmg")
+          .and_return(skiplisted)
+      end
+
+      it "reports problems with URLs that are not skiplisted" do
+        stub_url_check(problem: "The binary URL is not reachable", skiplisted: false)
+        expect(run).to error_with("The binary URL is not reachable")
+      end
+
+      it "ignores problems with skiplisted URLs" do
+        stub_url_check(problem: "The binary URL is not reachable", skiplisted: true)
+        expect(run).to pass
+      end
+
+      it "reports skiplisted URLs that no longer have a problem" do
+        stub_url_check(problem: nil, skiplisted: true)
+        expect(run).to error_with(
+          "https://brew.sh/binary.dmg is in the secure connection audit skiplist but does not need to be skipped",
+        )
+      end
+    end
+  end
+
+  describe "#run! checking livecheck URL availability" do
+    let(:audit_options) { { online: true, only: ["livecheck_https_availability"] } }
+    let(:livecheck_url) { "https://brew.sh/appcast.xml" }
+    let(:cask) do
+      livecheck_url_ = livecheck_url
+      Cask::Cask.new("livecheck-url") do
+        version "1.0"
+        url "https://brew.sh/livecheck-url.zip"
+
+        livecheck do
+          url livecheck_url_
+          regex(/v?(\d+(?:\.\d+)+)/i)
+        end
+      end
+    end
+
+    def expect_livecheck_url_check
+      expect(audit).to receive(:curl_check_http_content)
+        .with(livecheck_url, "livecheck URL", hash_including(user_agents: [:default, :browser], check_content: true))
+    end
+
+    it "skips HTTPS URLs when livecheck works" do
+      audit.livecheck_result = :auto_detected
+      expect(audit).not_to receive(:curl_check_http_content)
+      run
+    end
+
+    it "checks HTTPS URLs when livecheck fails" do
+      audit.livecheck_result = false
+      expect_livecheck_url_check
+      run
+    end
+
+    context "when the livecheck URL does not use HTTPS" do
+      let(:livecheck_url) { "http://brew.sh/appcast.xml" }
+
+      it "checks the URL even when livecheck works" do
+        audit.livecheck_result = :auto_detected
+        expect_livecheck_url_check
+        run
       end
     end
   end
@@ -633,6 +731,13 @@ RSpec.describe Cask::Audit, :cask do
       let(:cask_token) { "java" }
 
       it { is_expected.to pass }
+    end
+
+    context "when a token in an official tap ends in a version designation" do
+      let(:audit_options) { super().merge(only: ["token_bad_words"]) }
+      let(:cask) { Cask::Cask.new("token-beta", tap: CoreCaskTap.instance) }
+
+      it { is_expected.to error_with("cask token contains version designation 'beta'") }
     end
   end
 
@@ -839,6 +944,12 @@ RSpec.describe Cask::Audit, :cask do
       it "tolerates the signature verification failure" do
         expect(run).not_to error_with(/Signature verification failed/)
       end
+
+      it "reports that the disable reason is outdated once every artifact passes" do
+        allow(audit).to receive(:system_command).and_return(instance_double(SystemCommand::Result, success?: true))
+
+        expect(run).to error_with(/failed Gatekeeper checks but all artifacts now pass!/)
+      end
     end
 
     context "when cask is disabled for a reason other than Gatekeeper" do
@@ -1013,6 +1124,52 @@ RSpec.describe Cask::Audit, :cask do
         expect(run).to error_with(/Signature verification failed/)
       end
     end
+
+    context "when a manual app installer fails Gatekeeper" do
+      let(:cask) { signing_cask("installer manual: 'Audit Installer.app'") }
+
+      it "errors" do
+        stub_check("gktool", "scan", tmpdir/"Audit Installer.app")
+        expect(run).to error_with(/Signature verification failed for Audit Installer\.app:/)
+      end
+    end
+
+    context "when a manual package installer fails its assessment" do
+      let(:cask) { signing_cask("installer manual: 'Audit Installer.pkg'") }
+
+      it "errors" do
+        stub_check("spctl", "--assess", "--type", "install", tmpdir/"Audit Installer.pkg")
+        expect(run).to error_with(/Signature verification failed for Audit Installer\.pkg:/)
+      end
+    end
+
+    context "when the cask only has a binary" do
+      let(:cask) { signing_cask("binary 'audit'") }
+
+      it "errors when the binary is not notarized" do
+        FileUtils.install TEST_FIXTURE_DIR/"mach/a.out", tmpdir/"audit", mode: 0755
+        stub_check("codesign", "--verify", "-R=notarized", "--check-notarization", tmpdir/"audit")
+        expect(run).to error_with(/Signature verification failed for audit:/)
+      end
+
+      it "does not check shell scripts, which cannot be signed" do
+        (tmpdir/"audit").write("#!/bin/sh\n")
+        expect(audit).not_to receive(:system_command)
+        run
+      end
+    end
+
+    context "when gktool is not installed" do
+      let(:cask) { signing_cask("app 'Audit.app'") }
+
+      it "warns and skips the bundle check", :aggregate_failures do
+        allow(audit).to receive(:which).with("gktool").and_return(nil)
+        expect(audit).not_to receive(:system_command)
+
+        expect { run }.to output(/gktool not found, skipping bundle signing audit/).to_stderr
+        expect(audit).to pass
+      end
+    end
   end
 
   describe "#run! homepage domain age" do
@@ -1123,6 +1280,110 @@ RSpec.describe Cask::Audit, :cask do
       expect(Cask::Quarantine).not_to receive(:system_command)
 
       audit.extract_artifacts
+    end
+
+    context "when the download can be unpacked" do
+      let(:downloaded_path) { Pathname("/tmp/artifact-extraction.tar.gz") }
+      let(:container) { instance_double(UnpackStrategy, dependencies: [], extract_nestedly: nil) }
+      let(:cask) do
+        Cask::Cask.new("artifact-extraction") do
+          version "1.0"
+          sha256 :no_check
+          url "https://brew.sh/artifact-extraction.tar.gz"
+          container nested: "nested.dmg"
+          binary "artifact-extraction"
+          installer script: "install.sh"
+          installer manual: "Manual Installer.app"
+        end
+      end
+
+      def extracted_artifacts(**options)
+        extracted = []
+        audit.extract_artifacts(**options) { |artifacts, _| extracted.concat(artifacts) }
+        extracted
+      end
+
+      def nested_container_path = an_object_satisfying { |path| path.basename.to_s == "nested.dmg" }
+
+      before do
+        allow(audit.download).to receive(:fetch).with(timeout: 600).and_return(downloaded_path)
+        allow(UnpackStrategy).to receive(:detect).with(downloaded_path, type: nil, merge_xattrs: true)
+                                                 .and_return(container)
+        allow(UnpackStrategy).to receive(:detect).with(nested_container_path, merge_xattrs: true)
+                                                 .and_return(instance_double(UnpackStrategy, extract_nestedly: nil))
+        allow(ObjectSpace).to receive(:define_finalizer)
+        allow(Cask::Installer).to receive(:new)
+          .and_return(instance_double(Cask::Installer, process_rename_operations: nil))
+        allow(Cask::Quarantine).to receive(:propagate)
+      end
+
+      it "omits installers unless they are asked for" do
+        expect(extracted_artifacts).to eq(cask.artifacts.grep(Cask::Artifact::Binary))
+      end
+
+      it "includes manual installers when asked for them" do
+        expect(extracted_artifacts(include_manual_installers: true).grep(Cask::Artifact::Installer))
+          .to eq(cask.artifacts.grep(Cask::Artifact::Installer).select(&:manual_install))
+      end
+
+      it "includes every installer when asked for all signable artifacts" do
+        expect(extracted_artifacts(include_all_signable_artifacts: true).grep(Cask::Artifact::Installer))
+          .to eq(cask.artifacts.grep(Cask::Artifact::Installer))
+      end
+
+      it "reuses the extraction directory without downloading again", :aggregate_failures do
+        expect(audit.download).to receive(:fetch).once.and_return(downloaded_path)
+        extraction_directories = []
+
+        2.times { audit.extract_artifacts { |_, tmpdir| extraction_directories << tmpdir } }
+
+        expect(extraction_directories.uniq).to contain_exactly(a_kind_of(Pathname))
+      end
+
+      it "removes the extraction directory when it is finalised" do
+        finalizers = []
+        allow(ObjectSpace).to receive(:define_finalizer) { |_, finalizer| finalizers << finalizer }
+        extraction_directories = []
+        audit.extract_artifacts { |_, tmpdir| extraction_directories << tmpdir }
+
+        expect { finalizers.each(&:call) }.to change { extraction_directories.map(&:exist?) }.from([true]).to([false])
+      end
+
+      it "extracts the nested container into the same directory" do
+        nested_container = instance_double(UnpackStrategy)
+        allow(UnpackStrategy).to receive(:detect).with(nested_container_path, merge_xattrs: true)
+                                                 .and_return(nested_container)
+        extraction_directories = []
+        allow(container).to receive(:extract_nestedly) { |to:, **| extraction_directories << to }
+
+        expect(nested_container).to receive(:extract_nestedly)
+          .with(to: an_object_satisfying { |to| extraction_directories == [to] }, verbose: false)
+        audit.extract_artifacts
+      end
+
+      # Returns the installer of the container's only dependency that is not linked yet.
+      def stub_container_dependencies
+        unlinked, linked = %w[unlinked linked].map { |name| formula(name, url: "https://brew.sh/#{name}-1.0.tar.gz") }
+        allow(linked).to receive(:linked?).and_return(true)
+        allow(container).to receive(:dependencies).and_return([unlinked, linked])
+        formula_installer = instance_double(FormulaInstaller)
+        allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
+        allow(FormulaInstaller).to receive(:new)
+          .with(unlinked, show_header: true, installed_on_request: false, verbose: false)
+          .and_return(formula_installer)
+        allow(Homebrew::Install).to receive(:fetch_formulae).with([formula_installer])
+                                                            .and_return([formula_installer])
+        formula_installer
+      end
+
+      it "installs the container's unlinked formula dependencies before unpacking", :aggregate_failures do
+        formula_installer = stub_container_dependencies
+
+        expect(formula_installer).to receive(:install).ordered
+        expect(formula_installer).to receive(:finish).ordered
+        expect(container).to receive(:extract_nestedly).ordered
+        audit.extract_artifacts
+      end
     end
   end
 
@@ -1645,6 +1906,54 @@ RSpec.describe Cask::Audit, :cask do
 
       it { is_expected.to error_with(/cannot use the sha256 for an empty string/) }
     end
+
+    context "when the URL is unversioned and sha256 is not :no_check" do
+      let(:audit_options) { { only: ["sha256_no_check_if_unversioned"] } }
+      let(:cask) do
+        tmp_cask "unversioned-url", <<~RUBY
+          cask "unversioned-url" do
+            version "1.0"
+            sha256 "8dd95daa037ac02455435446ec7bc737b34567afe9156af7d20b2a83805c1d8a"
+            url "https://brew.sh/unversioned-url.zip"
+          end
+        RUBY
+      end
+
+      it { is_expected.to error_with("Use `sha256 :no_check` when URL is unversioned.") }
+    end
+  end
+
+  describe "#run! livecheck long version checks" do
+    let(:audit_options) { { strict: true, only: ["livecheck_unneeded_long_version"] } }
+    let(:download_url) { "https://brew.sh/long-version-1.0.zip" }
+    let(:cask) do
+      download_url_ = download_url
+      Cask::Cask.new("long-version") do
+        version "1.0,100"
+        url download_url_
+
+        livecheck do
+          url "https://brew.sh/appcast.xml"
+          strategy :sparkle
+        end
+      end
+    end
+
+    def message = /Download does not require additional version components/
+
+    it { is_expected.to error_with(message) }
+
+    context "when the URL uses the additional version component" do
+      let(:download_url) { "https://brew.sh/long-version-1.0-100.zip" }
+
+      it { is_expected.to pass }
+    end
+
+    context "when --strict is not passed" do
+      let(:audit_options) { super().merge(strict: false) }
+
+      it { is_expected.to pass }
+    end
   end
 
   describe "#run! hosting with livecheck checks" do
@@ -1766,6 +2075,24 @@ RSpec.describe Cask::Audit, :cask do
       end
 
       it { is_expected.to error_with(/cask conflicts with non-existing cask/) }
+    end
+
+    context "when a conflicting cask is missing from the core cask tap" do
+      let(:cask) do
+        Cask::Cask.new("test-conflicts-cask", tap:) do
+          conflicts_with cask: [
+            "foo",
+            "missing",
+          ]
+        end
+      end
+
+      before { allow(tap).to receive(:cask_tokens).and_return(["foo"]) }
+
+      it "only reports the missing cask" do
+        expect(run.errors.map { |error| error.fetch(:message) })
+          .to eq(["cask conflicts with non-existing cask `missing`"])
+      end
     end
   end
 
@@ -2033,6 +2360,64 @@ RSpec.describe Cask::Audit, :cask do
     end
   end
 
+  test_each_hash({
+    "gitlab"  => ["https://gitlab.com/acme/app/-/archive/v1.0/app-v1.0.tar.gz", "GitLab repo is archived"],
+    "forgejo" => ["https://codeberg.org/acme/app/archive/v1.0.tar.gz",
+                  "Forgejo repository is archived since 2026-01-01"],
+  }) do |forge, (download_url, message)|
+    describe "#run! #{forge} repository archived check" do
+      let(:audit_options) { { online: true, only: ["#{forge}_repository_archived"] } }
+      let(:cask) { Cask::Cask.new("archived-repository") { url download_url } }
+
+      it "reports archived repositories" do
+        allow(SharedAudits).to receive(:"#{forge}_repo_data").with("acme", "app")
+                                                             .and_return({ "archived"    => true,
+                                                                           "archived_at" => "2026-01-01" })
+        expect(run).to error_with(message)
+      end
+    end
+  end
+
+  test_each_hash({
+    "github"  => "https://github.com/acme/app/releases/download/v1.0/app.dmg",
+    "gitlab"  => "https://gitlab.com/acme/app/-/archive/v1.0/app-v1.0.tar.gz",
+    "forgejo" => "https://codeberg.org/acme/app/archive/v1.0.tar.gz",
+  }) do |forge, download_url|
+    describe "#run! #{forge} prerelease check" do
+      let(:audit_options) { { online: true, only: ["#{forge}_prerelease_version"] } }
+      let(:cask) do
+        Cask::Cask.new("prerelease") do
+          version "1.0"
+          url download_url
+        end
+      end
+
+      it "reports release problems for the tag in the URL" do
+        allow(SharedAudits).to receive(:"#{forge}_release").with("acme", "app", "v1.0", cask:)
+                                                           .and_return("v1.0 is a pre-release.")
+        expect(run).to error_with("v1.0 is a pre-release.")
+      end
+    end
+  end
+
+  test_each_hash({
+    "gitlab"    => "https://gitlab.com/acme/app/-/archive/v1.0/app-v1.0.tar.gz",
+    "bitbucket" => "https://bitbucket.org/acme/app/downloads/app-1.0.zip",
+    "forgejo"   => "https://codeberg.org/acme/app/archive/v1.0.tar.gz",
+  }) do |forge, download_url|
+    describe "#run! #{forge} repository notability" do
+      let(:audit_options) { { only: ["#{forge}_repository"], new_cask: true } }
+      let(:cask) { Cask::Cask.new("notability") { url download_url } }
+
+      it "reports repositories that are not notable enough for a self-submission" do
+        allow(SharedAudits).to receive(:self_submission_for_repo_owner?).with("acme").and_return(true)
+        allow(SharedAudits).to receive(forge.to_sym).with("acme", "app", self_submission: true)
+                                                    .and_return("repository not notable enough")
+        expect(run).to error_with("repository not notable enough")
+      end
+    end
+  end
+
   describe "#run! Rosetta checks" do
     let(:audit_options) { { online: true, only: ["rosetta"] } }
     let(:cask) do
@@ -2135,6 +2520,38 @@ RSpec.describe Cask::Audit, :cask do
 
     it "recognizes a suppressed requires_rosetta caveat" do
       expect(run).to pass
+    end
+
+    def stub_lipo_architectures(architectures)
+      allow(audit).to receive(:system_command)
+        .and_return(instance_double(SystemCommand::Result, success?: true, merged_output: architectures))
+    end
+
+    it "contradicts the caveat when no artifact requires Rosetta 2" do
+      stub_lipo_architectures("x86_64 arm64")
+      expect(run).to error_with("No artifacts require Rosetta 2 but the caveats say otherwise!")
+    end
+
+    it "rejects architectures that macOS no longer supports" do
+      stub_lipo_architectures("i386 ppc")
+      expect(run).to error_with("Artifacts architecture is no longer supported by macOS!")
+    end
+
+    context "when an app's Info.plist names no executable" do
+      include_context "when an app executable is a script outside Contents/MacOS"
+
+      it "checks the first executable in Contents/MacOS that is not a library" do
+        macos_directory = tmpdir/"Script.app/Contents/MacOS"
+        macos_directory.mkpath
+        executables = %w[libscript.dylib script].map { |name| macos_directory/name }
+        FileUtils.touch executables
+        FileUtils.chmod 0755, executables
+
+        expect(audit).to receive(:system_command)
+          .with("lipo", args: ["-archs", (macos_directory/"script").to_s], print_stderr: :debug)
+          .and_return(instance_double(SystemCommand::Result, success?: false))
+        run
+      end
     end
 
     context "when the cask is new" do
@@ -2362,6 +2779,150 @@ RSpec.describe Cask::Audit, :cask do
 
     it "normalizes 10.16.0 minimum macOS to Big Sur" do
       expect(audit.normalize_min_os("10.16.0")).to eq(MacOSVersion.from_symbol(:big_sur))
+    end
+
+    it "ignores a minimum macOS that is not a version" do
+      expect(audit.normalize_min_os("not-a-version")).to be_nil
+    end
+  end
+
+  describe "#run! minimum OS from extracted artifacts" do
+    let(:audit_options) { { online: true, only: ["min_os"] } }
+    let(:tmpdir) { mktmpdir }
+    let(:cask) do
+      Cask::Cask.new("bundle-min-os") do
+        version "1.0"
+        sha256 :no_check
+        url "https://brew.sh/bundle-min-os.zip"
+
+        app "Bundle Min OS.app"
+      end
+    end
+
+    def app = tmpdir/"Bundle Min OS.app"
+
+    def sequoia_required = /\AArtifact defined :sequoia as the minimum macOS version but the cask declared /
+
+    def stub_info_plist(bundle, plist)
+      info_plist = bundle/"Contents/Info.plist"
+      info_plist.dirname.mkpath
+      FileUtils.touch info_plist
+      allow(audit).to receive(:system_command!)
+        .with("plutil", args: ["-convert", "xml1", "-o", "-", info_plist.to_s])
+        .and_return(instance_double(SystemCommand::Result, plist:))
+    end
+
+    def install_main_binary(fixture)
+      stub_info_plist(app, { "CFBundleExecutable" => "bundle-min-os" })
+      FileUtils.install TEST_FIXTURE_DIR/"mach/#{fixture}", app/"Contents/MacOS/bundle-min-os", mode: 0755
+    end
+
+    # The fixtures only need Snow Leopard, which is too old to be worth reporting as an error.
+    def detected_from_artifact = /Detected minimum macOS: \w+ \(from artifact: \w+\)/
+
+    before do
+      allow(audit).to receive(:extract_artifacts).and_yield(cask.artifacts.to_a, tmpdir)
+    end
+
+    it "reports an app that needs a newer macOS than the cask declares" do
+      stub_info_plist(app, { "LSMinimumSystemVersion" => "15.0" })
+
+      expect(run).to error_with(/#{sequoia_required}no minimum macOS version\z/)
+    end
+
+    it "prefers the app's own Info.plist to those of nested bundles" do
+      stub_info_plist(app/"Contents/Frameworks/Helper.framework", { "LSMinimumSystemVersion" => "26.0" })
+      stub_info_plist(app, { "LSMinimumSystemVersion" => "15.0" })
+
+      expect(run).to error_with(sequoia_required)
+    end
+
+    context "when the Info.plist does not declare a minimum macOS" do
+      before { allow(Context).to receive(:current).and_return(Context::ContextStruct.new(debug: true)) }
+
+      it "reads it from a thin main binary" do
+        install_main_binary("x86_64.dylib")
+
+        expect { run }.to output(detected_from_artifact).to_stderr
+      end
+
+      it "reads it from the slices of a universal main binary for the audited architecture" do
+        install_main_binary("fat.dylib")
+
+        expect { Homebrew::SimulateSystem.with(arch: :intel) { run } }.to output(detected_from_artifact).to_stderr
+      end
+
+      it "finds none when a universal main binary has no slice for the audited architecture" do
+        install_main_binary("fat.dylib")
+
+        expect { Homebrew::SimulateSystem.with(arch: :arm) { run } }.not_to output(detected_from_artifact).to_stderr
+      end
+
+      it "finds none when the main executable is a script" do
+        stub_info_plist(app, { "CFBundleExecutable" => "bundle-min-os" })
+        (app/"Contents/MacOS").mkpath
+        (app/"Contents/MacOS/bundle-min-os").write("#!/bin/sh\n")
+        (app/"Contents/MacOS/bundle-min-os").chmod(0755)
+
+        expect { run }.not_to output(detected_from_artifact).to_stderr
+      end
+    end
+
+    context "when the cask sets its minimum macOS in an `on_system` block" do
+      let(:cask) do
+        Homebrew::SimulateSystem.with(os: :sequoia, arch: :arm) do
+          Cask::Cask.new("bundle-min-os") do
+            version "1.0"
+            sha256 :no_check
+            url "https://brew.sh/bundle-min-os.zip"
+
+            on_sonoma :or_newer do
+              app "Bundle Min OS.app"
+            end
+          end
+        end
+      end
+
+      it "names the block as the source of the declared minimum" do
+        stub_info_plist(app, { "LSMinimumSystemVersion" => "15.0" })
+
+        expect(run).to error_with(
+          /#{sequoia_required}an on_system block with a minimum macOS version of :sonoma\z/,
+        )
+      end
+    end
+
+    context "when the cask installs a package" do
+      let(:cask) do
+        Cask::Cask.new("bundle-min-os") do
+          version "1.0"
+          sha256 :no_check
+          url "https://brew.sh/bundle-min-os.zip"
+
+          pkg "Bundle Min OS.pkg"
+        end
+      end
+
+      def stub_package_expansion(&block)
+        allow(Sandbox).to receive(:capture)
+          .with("pkgutil", args:        ["--expand", tmpdir/"Bundle Min OS.pkg", tmpdir/"pkg-expanded"],
+                           write_paths: [tmpdir], &block)
+      end
+
+      it "reads the minimum macOS from the package's Distribution file" do
+        stub_package_expansion do
+          (tmpdir/"pkg-expanded").mkpath
+          (tmpdir/"pkg-expanded/Distribution").write('<installer-gui-script><os-version min="15.0"/>')
+        end
+
+        expect(run).to error_with(sequoia_required)
+      end
+
+      it "ignores packages that cannot be expanded" do
+        stub_package_expansion { raise ErrorDuringExecution.new(["pkgutil"], status: 1) }
+
+        expect(run).to pass
+      end
     end
   end
 

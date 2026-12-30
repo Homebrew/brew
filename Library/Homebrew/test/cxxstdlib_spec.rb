@@ -13,4 +13,10 @@ RSpec.describe CxxStdlib do
       expect([clang.type_string, lcxx.type_string]).to eq(["libstdc++", "libc++"])
     end
   end
+
+  describe "#inspect" do
+    it "shows the compiler and the standard library" do
+      expect(clang.inspect).to eq("#<CxxStdlib: clang libstdcxx>")
+    end
+  end
 end

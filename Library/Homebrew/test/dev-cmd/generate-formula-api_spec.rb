@@ -39,6 +39,14 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaApi do
     end
   end
 
+  it "fails when the executables database cannot be downloaded", :aggregate_failures do
+    allow(Homebrew::API).to receive(:download_executables_file_from_github_packages!).and_return(false)
+    expect(Formula).not_to receive(:generating_hash!)
+
+    expect { mktmpdir.cd { described_class.new([]).run } }
+      .to output("Error: Failed to download api/internal/executables.txt\n").to_stderr.and raise_error(SystemExit)
+  end
+
   it "writes formula executables to generated formula data", :aggregate_failures do
     allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load).and_return(nil)
 

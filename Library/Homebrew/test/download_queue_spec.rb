@@ -164,6 +164,29 @@ RSpec.describe Homebrew::DownloadQueue do
     expect(Homebrew).not_to have_failed
   end
 
+  it "does not report a download cancelled by an interrupt as a failure in serial mode", :aggregate_failures do
+    allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
+    allow(retryable_download).to receive(:fetch).and_raise(Interrupt)
+
+    download_queue.enqueue(downloadable)
+
+    expect { download_queue.fetch }.not_to output.to_stderr
+    expect(download_queue.failed_downloads).to be_empty
+  end
+
+  it "reports a failed download command by its own output and error", :aggregate_failures do
+    command_error = ErrorDuringExecution.new(["curl", "https://brew.sh/testball-0.1.tar.gz"],
+                                             status: 22, output: [[:stderr, "curl: (22) Not Found\n"]])
+    allow(retryable_download).to receive(:fetch).and_raise(DownloadError.new(downloadable, command_error))
+
+    download_queue.enqueue(downloadable)
+
+    expect { download_queue.fetch }.to output(
+      /\A✘ Bottle testball\nError: curl: \(22\) Not Found\nFailure while executing; `curl \S+` exited with 22\./,
+    ).to_stderr
+    expect(download_queue.failed_downloads).to eq([downloadable])
+  end
+
   context "with a corrupt cached download" do
     before do
       write_test_file(cached_download, "corrupt")
@@ -584,6 +607,29 @@ RSpec.describe Homebrew::DownloadQueue do
 
     it "leaves the final terminal column empty" do
       expect(Tty.strip_ansi(rendered_lines.fetch(0)).chomp.each_grapheme_cluster.count).to eq(Tty.width - 1)
+    end
+  end
+
+  context "with a pending download of unknown total size", timeout: 5 do
+    before do
+      stub_colour_terminal(width: 80)
+      progress_drawn = Queue.new
+      allow(downloadable).to receive_messages(fetched_size: 512, total_size: nil)
+      allow(downloadable).to receive(:phase) do
+        progress_drawn << true
+        :downloading
+      end
+      # Keep the download pending until its progress has been drawn.
+      allow(retryable_download).to receive(:fetch) do
+        progress_drawn.pop(timeout: 5)
+        cached_download
+      end
+
+      download_queue.enqueue(downloadable)
+    end
+
+    it "fills in for the missing total size" do
+      expect { download_queue.fetch }.to output(include("Downloading 512.0 B/-------")).to_stdout
     end
   end
 

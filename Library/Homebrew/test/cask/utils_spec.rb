@@ -8,6 +8,20 @@ RSpec.describe Cask::Utils do
   let(:link) { dir/"link" }
   let(:file) { dir/"file" }
 
+  describe "::full_disk_access_enabled?" do
+    before { ENV["HOME"] = dir.to_s }
+
+    it "is true when the TCC directory can be read" do
+      (dir/"Library/Application Support/com.apple.TCC").mkpath
+
+      expect(described_class.full_disk_access_enabled?).to be true
+    end
+
+    it "is false when the TCC directory cannot be read" do
+      expect(described_class.full_disk_access_enabled?).to be false
+    end
+  end
+
   describe "::gain_permissions_mkpath" do
     def expect_directory_creation
       expect(path).not_to exist
@@ -86,6 +100,17 @@ RSpec.describe Cask::Utils do
 
       path.chmod(0700)
     end
+
+    it "removes a directory in a read-only parent through the command" do
+      path.mkpath
+      FileUtils.chmod "-w", path.dirname
+
+      expect(command).to receive(:run!).with("rmdir", args: ["--", path], sudo: nil, print_stderr: false)
+
+      described_class.gain_permissions_rmdir(path, command:)
+    ensure
+      FileUtils.chmod "+w", path.dirname
+    end
   end
 
   describe "::ownership_problem?" do
@@ -141,6 +166,19 @@ RSpec.describe Cask::Utils do
   end
 
   describe "::gain_permissions" do
+    it "gains ownership once when another user owns the path", :aggregate_failures do
+      FileUtils.touch file
+      current_user = User.current.to_s
+      allow(Process).to receive(:euid).and_return(Process.euid + 1)
+      allow(command).to receive(:run)
+
+      expect(command).to receive(:run).with("chown", args: ["--", current_user, file], sudo: true).once
+
+      expect { described_class.gain_permissions(file, [], command) { raise Errno::EACCES, file.to_s } }
+        .to raise_error(Errno::EACCES)
+        .and output(/Using sudo to gain ownership of path '#{Regexp.escape(file.to_s)}'/).to_stdout
+    end
+
     it "does not gain ownership when the current user already owns the path", :aggregate_failures do
       FileUtils.touch file
       allow(command).to receive(:run)

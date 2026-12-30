@@ -20,6 +20,10 @@ RSpec.describe Homebrew::Cmd::Cellar do
       .and be_a_success
   end
 
+  it "prints Homebrew's Cellar without arguments" do
+    expect { described_class.new([]).run }.to output("#{HOMEBREW_CELLAR}\n").to_stdout
+  end
+
   it "prints the Cellar for a Formula" do
     cmd = described_class.new(["testball"])
     allow(cmd.args.named).to receive(:to_resolved_formulae)

@@ -43,6 +43,35 @@ RSpec.describe Homebrew::Cmd::TabCmd do
     end
   end
 
+  it "fails for packages that are not installed" do
+    cmd = described_class.new(["--installed-on-request", "foo", "local-caffeine"])
+    allow(cmd.args.named).to receive(:to_formulae_to_casks).and_return(
+      [[formula("foo", url: "https://brew.sh/foo-1.0")], [Cask::CaskLoader.from_path(cask_path("local-caffeine"))]],
+    )
+
+    expect { cmd.run }
+      .to output("Error: foo and local-caffeine are not installed.\n").to_stderr.and raise_error(SystemExit)
+  end
+
+  it "fails for a formula whose current keg has no receipt" do
+    cmd = described_class.new(["--installed-on-request", "foo"])
+    write_test_file(HOMEBREW_CELLAR/"foo/0.9"/AbstractTab::FILENAME, "{}")
+    (HOMEBREW_CELLAR/"foo/1.0").mkpath
+    allow(cmd.args.named).to receive(:to_formulae_to_casks)
+      .and_return([[formula("foo", url: "https://brew.sh/foo-1.0")], []])
+
+    expect { cmd.run }.to raise_error(ArgumentError, "Tab file for foo does not exist.")
+  end
+
+  it "unmarks a Cask with a receipt as installed on request", :aggregate_failures, :cask do
+    cask = Cask::CaskLoader.load("local-caffeine")
+    InstallHelper.stub_cask_installation(cask)
+
+    expect { described_class.new(["--no-installed-on-request", "--cask", "local-caffeine"]).run }
+      .to output("==> local-caffeine is now marked as not installed on request.\n").to_stdout
+    expect(cask_installed_on_request?(cask)).to be(false)
+  end
+
   context "with an installed cask without a receipt" do
     let(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
 

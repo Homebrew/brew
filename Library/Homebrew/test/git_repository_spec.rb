@@ -80,6 +80,56 @@ RSpec.describe GitRepository do
       config.write(%Q(#{config.read}[remote "origin"]\n\turl = #{other_url}\n))
       expect(git_repo.origin_url).to eq(other_url)
     end
+
+    it "returns nil when .git/config cannot be read" do
+      (clone_path/".git/config").chmod(0000)
+
+      expect(git_repo.origin_url).to be_nil
+    end
+  end
+
+  describe "#last_commit_date" do
+    it "returns the date of the last commit" do
+      ENV["GIT_COMMITTER_DATE"] = "2020-01-02T03:04:05+0000"
+      SystemCommand.safe_system Utils::Git.git, "-C", clone_path, "commit", "--allow-empty", "-m", "dated"
+
+      expect(git_repo.last_commit_date).to eq("2020-01-02")
+    end
+  end
+
+  describe "#origin_has_branch?" do
+    it "only finds branches that exist on origin", :aggregate_failures do
+      expect(git_repo.origin_has_branch?(branch_name)).to be true
+      expect(git_repo.origin_has_branch?("missing")).to be false
+    end
+  end
+
+  describe "#rename_branch" do
+    it "renames a local branch" do
+      git_repo.rename_branch(old: branch_name, new: "trunk")
+
+      expect(git_repo.branch_name).to eq("trunk")
+    end
+  end
+
+  describe "#set_upstream_branch" do
+    it "makes a local branch track a branch on origin" do
+      SystemCommand.safe_system Utils::Git.git, "-C", clone_path, "branch", "--no-track", "feature", "HEAD"
+
+      git_repo.set_upstream_branch(local: "feature", origin: branch_name)
+
+      expect(Utils.popen_read(Utils::Git.git, "-C", clone_path, "rev-parse", "--abbrev-ref", "feature@{upstream}"))
+        .to eq("origin/#{branch_name}\n")
+    end
+  end
+
+  describe "#set_head_origin_auto" do
+    it "restores the default origin branch" do
+      SystemCommand.safe_system Utils::Git.git, "-C", clone_path, "remote", "set-head", "origin", "--delete"
+
+      expect { git_repo.set_head_origin_auto }
+        .to change(git_repo, :origin_branch_name).from(nil).to(branch_name)
+    end
   end
 
   describe "#head_info" do

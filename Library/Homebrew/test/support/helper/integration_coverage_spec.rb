@@ -38,6 +38,31 @@ RSpec.describe Homebrew::TestIntegrationCoverage do
     end
   end
 
+  context "with a forked child that calls exec" do
+    sig { returns(String) }
+    let(:helper) { (HOMEBREW_LIBRARY_PATH/"test/support/helper/integration_coverage.rb").to_s }
+
+    sig { params(metadata: T::Hash[Symbol, T::Boolean]).returns(T::Array[String]) }
+    def recorded_files(metadata)
+      directory = mktmpdir
+      script = <<~RUBY
+        RSpec = Struct.new(:current_example).new(Struct.new(:metadata).new(#{metadata}))
+        Homebrew::TestIntegrationCoverage.trace_forked_children!(ARGV.fetch(0))
+        Process.wait(fork { exec("/usr/bin/true") })
+      RUBY
+      Open3.capture3(*HOMEBREW_RUBY_EXEC_ARGS, "-r#{helper}", "-e", script, directory.to_s)
+      directory.glob("fork.*.json").flat_map { |path| JSON.parse(path.read).keys }
+    end
+
+    it "records the lines that the child of a tagged example ran" do
+      expect(recorded_files({ fork_coverage: true })).to eq([helper])
+    end
+
+    it "does not trace the child of any other example" do
+      expect(recorded_files({})).to be_empty
+    end
+  end
+
   context "with multiple child results" do
     sig { returns(T::Array[SimpleCov::Result]) }
     subject(:stored_results) { [] }

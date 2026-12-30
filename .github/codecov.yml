@@ -8,3 +8,8 @@ coverage:
     patch:
       default:
         informational: true
+parsers:
+  cobertura:
+    # Count executed lines as covered. Without this a line with branches that
+    # one test shard executes and another does not is reported as missed.
+    partials_as_hits: true

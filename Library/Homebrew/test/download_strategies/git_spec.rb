@@ -80,6 +80,51 @@ RSpec.describe GitDownloadStrategy do
     end
   end
 
+  describe "#fetch with a cached repository at a tag" do
+    subject(:strategy) { described_class.new(url, name, version, tag: "v1").tap(&:quiet!) }
+
+    before do
+      allow(Utils::Git).to receive(:ensure_installed!)
+      allow(SystemCommand).to receive(:run)
+        .and_return(instance_double(SystemCommand::Result, success?: true, stdout: ""))
+    end
+
+    it "configures the remote to fetch only that tag" do
+      expect(SystemCommand).to receive(:run)
+        .with("git", hash_including(args: ["config", "remote.origin.fetch", "+refs/tags/v1:refs/tags/v1"]))
+        .and_return(instance_double(SystemCommand::Result))
+
+      strategy.fetch
+    end
+
+    context "with a submodule" do
+      let(:submodule_git_file) { cached_location/"child/.git" }
+
+      before do
+        FileUtils.touch cached_location/".gitmodules"
+        submodule_git_file.dirname.mkpath
+        allow(SystemCommand).to receive(:run)
+          .with("git", hash_including(args: ["submodule", "--quiet", "foreach", "--recursive", "pwd"]))
+          .and_return(instance_double(SystemCommand::Result, stdout: "#{submodule_git_file.dirname}\n"))
+      end
+
+      it "makes an absolute reference to the submodule's Git directory relative" do
+        submodule_git_file.write("gitdir: #{cached_location}/.git/modules/child\n")
+
+        strategy.fetch
+
+        expect(submodule_git_file.read).to eq("gitdir: ../.git/modules/child\n")
+      end
+
+      it "tells developers when the reference to the submodule's Git directory is unreadable" do
+        submodule_git_file.write("not a reference\n")
+        ENV["HOMEBREW_DEVELOPER"] = "1"
+
+        expect { strategy.fetch }.to output("Error: Failed to parse '#{submodule_git_file}'.\n").to_stderr
+      end
+    end
+  end
+
   describe "sparse checkout" do
     subject(:strategy) { described_class.new(url, name, version, only_path:) }
 

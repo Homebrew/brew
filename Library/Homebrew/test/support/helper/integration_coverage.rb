@@ -20,10 +20,74 @@ module Homebrew
       FileUtils.mkdir_p directory
       ENV[DIRECTORY_ENV] = directory
       Kernel.at_exit { store_results!(directory) }
+      trace_forked_children!(directory)
+    end
+
+    # A forked child of the test process never reaches the `at_exit` handler that
+    # stores its coverage, as it ends with `exec` or `exit!`.
+    def self.trace_forked_children!(directory)
+      @forked_child_directory = directory
+      Process.singleton_class.prepend(ForkedChild)
+      [Kernel, Process].each { |mod| mod.singleton_class.prepend(SaveBeforeLeaving) }
+      # A bare `exec` or `exit!` is a private method of every object.
+      Kernel.prepend(Module.new do
+        include SaveBeforeLeaving
+
+        # A `private` section would have to define these inherited methods again.
+        private :exec, :exit! # rubocop:disable Style/AccessModifierDeclarations
+      end)
+    end
+
+    module ForkedChild
+      def _fork
+        pid = super
+        Homebrew::TestIntegrationCoverage.trace_forked_child! if pid.zero?
+        pid
+      end
+    end
+
+    module SaveBeforeLeaving
+      def exec(...)
+        Homebrew::TestIntegrationCoverage.dump_forked_child!
+        super
+      end
+
+      def exit!(...)
+        Homebrew::TestIntegrationCoverage.dump_forked_child!
+        super
+      end
+    end
+
+    # Reading the counters that a child inherited takes longer than most children
+    # live and tracing costs about as much to switch on, so only trace the children of
+    # examples tagged `:fork_coverage`.
+    def self.trace_forked_child!
+      return if @forked_child_coverage || !RSpec.current_example&.metadata&.key?(:fork_coverage)
+
+      coverage = @forked_child_coverage = Hash.new { |files, path| files[path] = { lines: [] } }
+      TracePoint.new(:line) do |trace|
+        coverage[trace.path][:lines][trace.lineno - 1] = 1 if trace.lineno.positive?
+      end.enable
+    end
+
+    def self.dump_forked_child!
+      coverage = @forked_child_coverage
+      return if coverage.nil?
+
+      root = File.expand_path("../../..", __dir__)
+      coverage = coverage.to_a.select do |path, _|
+        path.start_with?("#{root}/") && !path.start_with?("#{root}/vendor/")
+      end.to_h
+      # Process IDs are reused, so they do not identify a child on their own.
+      result_path = File.join(@forked_child_directory, [
+        "fork", Process.pid, Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond), "json"
+      ].join("."))
+      File.write("#{result_path}.tmp", JSON.generate(coverage))
+      File.rename("#{result_path}.tmp", result_path)
     end
 
     def self.start!
-      Coverage.start(lines: true, branches: true, eval: true)
+      Coverage.start(lines: true, branches: true)
       Kernel.at_exit { dump! }
     end
 

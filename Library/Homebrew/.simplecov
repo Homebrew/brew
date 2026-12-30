@@ -13,9 +13,6 @@ SimpleCov.configure do
   # enables branch coverage as well as, the default, line coverage
   enable_coverage :branch
 
-  # enables coverage for `eval`ed code
-  enable_coverage :eval
-
   # ensure that we always default to line coverage
   primary_coverage :line
 

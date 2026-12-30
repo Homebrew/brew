@@ -101,6 +101,36 @@ RSpec.describe DependencyCollector do
       expect(collector.add(resource)).to eq(Dependency.new("libarchive", [:build, :test, :implicit]))
     end
 
+    it "creates a resource dependency for the Bazaar download strategy" do
+      resource = Resource.new
+      resource.download_strategy = BazaarDownloadStrategy
+      expect(collector.add(resource)).to eq(Dependency.new("breezy", [:build, :test, :implicit]))
+    end
+
+    it "creates a resource dependency from a '.zst' URL when zstd is not installed" do
+      resource = Resource.new
+      resource.url("https://brew.sh/foo.tar.zst")
+      ENV["PATH"] = mktmpdir.to_s
+      expect(collector.add(resource)).to eq(Dependency.new("zstd", [:build, :test, :implicit]))
+    end
+
+    it "creates no resource dependency from a '.zst' URL when zstd is installed" do
+      resource = Resource.new
+      resource.url("https://brew.sh/foo.tar.zst")
+      zstd = mktmpdir/"zstd"
+      FileUtils.touch zstd
+      zstd.chmod 0755
+      ENV["PATH"] = zstd.dirname.to_s
+      expect(collector.add(resource)).to be_nil
+    end
+
+    it "creates a tagged requirement from a Requirement subclass", :aggregate_failures do
+      requirement_class = Class.new(Requirement)
+
+      expect(collector.add(requirement_class => :build)).to eq(requirement_class.new([:build]))
+      expect(find_requirement(requirement_class)).to be_a_build_requirement
+    end
+
     it "raises a TypeError for unknown classes" do
       expect { collector.add(Class.new) }.to raise_error(TypeError)
     end
@@ -113,6 +143,32 @@ RSpec.describe DependencyCollector do
       resource = Resource.new
       resource.download_strategy = Class.new
       expect { collector.add(resource) }.to raise_error(TypeError)
+    end
+
+    it "raises an ArgumentError for a cached value that is neither a dependency nor a requirement" do
+      described_class.cache[:corrupted] = "foo"
+
+      expect { collector.add(:corrupted) }
+        .to raise_error(ArgumentError,
+                        "DependencyCollector#add passed something that isn't a Dependency or Requirement!")
+    end
+
+    it "depends on Git for a Git resource when Git is unavailable, unless macOS provides it" do
+      allow(Utils::Git).to receive(:available?).and_return(false)
+      resource = Resource.new
+      resource.url("git://brew.sh/foo/bar.git")
+      git_dependency = (Dependency.new("git", [:build, :test, :implicit]) unless OS.mac?)
+
+      expect(collector.add(resource)).to eq(git_dependency)
+    end
+
+    it "depends on Subversion for a Subversion resource when Subversion is unavailable" do
+      require "utils/svn"
+      allow(Utils::Svn).to receive(:available?).and_return(false)
+      resource = Resource.new
+      resource.url("svn://brew.sh/foo/bar")
+
+      expect(collector.add(resource)).to eq(Dependency.new("subversion", [:build, :test, :implicit]))
     end
   end
 

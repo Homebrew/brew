@@ -69,6 +69,39 @@ RSpec.describe UnpackStrategy::Tar do
     end
   end
 
+  context "when tar cannot decompress the archive itself" do
+    let(:unpack_dir) { mktmpdir }
+    let(:commands) { [] }
+
+    before do
+      allow(SystemCommand).to receive(:run) do |executable, args:, **|
+        commands << [executable, *args.map { |arg| File.basename(arg) }]
+        instance_double(SystemCommand::Result)
+      end
+    end
+
+    it "decompresses an xz archive with unxz before extracting it" do
+      allow(DependencyCollector).to receive(:tar_needs_xz_dependency?).and_return(true)
+
+      described_class.new(TEST_FIXTURE_DIR/"cask/container.xz").extract(to: unpack_dir)
+
+      expect(commands).to eq([
+        ["unxz", "-q", "-T0", "--", "container.xz"],
+        ["tar", "--extract", "--no-same-owner", "--file", "container.xz", "--directory", unpack_dir.basename.to_s],
+      ])
+    end
+
+    it "decompresses a zstd archive with unzstd before extracting it" do
+      described_class.new(TEST_FIXTURE_DIR/"cask/container.tar.zst").extract(to: unpack_dir)
+
+      expect(commands).to eq([
+        ["unzstd", "-q", "-T0", "--rm", "--", "container.tar.zst"],
+        ["tar", "--extract", "--no-same-owner", "--file", "container.tar.zst", "--directory",
+         unpack_dir.basename.to_s],
+      ])
+    end
+  end
+
   context "with a configured temporary directory" do
     let!(:temporary_directory) { mktmpdir }
 

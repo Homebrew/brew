@@ -107,6 +107,10 @@ RSpec.describe Homebrew::Cmd::Vulns do
         .to raise_error(UsageError, /`--max-summary` must be a non-negative integer/)
     end
 
+    it "accepts a numeric --max-summary value" do
+      expect(described_class.new(["--max-summary=80"]).max_summary).to eq(80)
+    end
+
     it "validates options before constructing the scanner", :aggregate_failures do
       expect(Homebrew::Vulns::Scanner).not_to receive(:new)
       expect { described_class.new(["--max-summary=bad", "--json"]).run }.to raise_error(UsageError)

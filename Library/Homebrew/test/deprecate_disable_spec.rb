@@ -180,6 +180,13 @@ RSpec.describe DeprecateDisable do
         .to eq "deprecated because it does not build.\nReplacement:\n  brew install --formula foo\n"
     end
 
+    it "returns an untyped replacement message when a formula and a cask share the replacement name" do
+      allow(deprecated_formula).to receive_messages(deprecation_replacement_formula: "foo",
+                                                    deprecation_replacement_cask:    "foo")
+      expect(described_class.message(deprecated_formula))
+        .to eq "deprecated because it does not build.\nReplacement:\n  brew install foo\n"
+    end
+
     it "returns a replacement cask message for a deprecated formula" do
       allow(deprecated_formula).to receive_messages(deprecation_replacement_formula: nil,
                                                     deprecation_replacement_cask:    "foo")

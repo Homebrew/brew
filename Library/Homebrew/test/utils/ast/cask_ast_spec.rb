@@ -112,6 +112,12 @@ RSpec.describe Utils::AST::CaskAST do
         .to eq([true, true, false])
     end
 
+    it "rejects a minimum macOS version when the checkout does not state a minimum" do
+      checkout = original.sub(":ventura", '"<= :ventura"')
+
+      expect(described_class.valid_bump?(checkout, updated, version: "1.0.1,2")).to be(false)
+    end
+
     it "accepts only the artifact case edits made by `brew audit --fix`" do
       changes = ["FOO.app", "Foo2.app"].map { |app| updated.sub("Foo.app", app) }
       changes << updated.sub('app "Foo.app"', 'app "Foo.app", target: "FOO.app"')

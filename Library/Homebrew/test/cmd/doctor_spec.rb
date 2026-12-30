@@ -20,6 +20,18 @@ RSpec.describe Homebrew::Cmd::Doctor do
       .to output(/"tier": 1/).to_stdout
   end
 
+  it "lists the available checks with --list-checks" do
+    expect { described_class.new(["--list-checks"]).run }
+      .to output(/^check_access_directories\n/).to_stdout
+  end
+
+  it "fails for an unknown check", :aggregate_failures do
+    expect { described_class.new(["check_nothing"]).run }.to output(
+      "Error: Unknown check 'check_nothing'. Run `brew doctor --list-checks` to see available checks.\n",
+    ).to_stderr
+    expect(Homebrew).to have_failed
+  end
+
   context "with separate prefix and repository Cellars" do
     before do
       stub_const("HOMEBREW_PREFIX", mktmpdir)

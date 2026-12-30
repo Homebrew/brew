@@ -675,6 +675,24 @@ RSpec.describe RuboCop::Cop::Cask::OnSystemConditionals, :config do
       RUBY
     end
 
+    it "reports but does not correct when only one OS block skips verification" do
+      expect_offense <<~RUBY
+        cask "foo" do
+          version "1.2.3"
+
+          on_macos do
+            sha256 :no_check
+          end
+          on_linux do
+          ^^^^^^^^^^^ Don't nest `sha256` stanzas in `on_macos` and `on_linux` blocks
+            sha256 "linux"
+          end
+        end
+      RUBY
+
+      expect_no_corrections
+    end
+
     it "does not add a second top-level `sha256` stanza" do
       expect_no_offenses <<~RUBY
         cask "foo" do
@@ -1318,6 +1336,15 @@ RSpec.describe RuboCop::Cop::Cask::OnSystemConditionals, :config do
           else
             version "2.0.0"
           end
+        end
+      RUBY
+    end
+
+    it "reports an offense when a `MacOS.version` comparison is used outside an `if` condition" do
+      expect_offense <<~RUBY
+        cask 'foo' do
+          auto_updates MacOS.version >= :big_sur
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^ Instead of `MacOS.version >= :big_sur`, use `on_{macos_version}` blocks.
         end
       RUBY
     end

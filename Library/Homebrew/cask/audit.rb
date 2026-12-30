@@ -1322,7 +1322,9 @@ module Cask
       when Artifact::Binary
         path.to_s.gsub(cask.appdir.to_s, tmpdir.to_s)
       else
+        # simplecov:disable
         T.absurd(artifact)
+        # simplecov:enable
       end
 
       result = system_command("lipo", args: ["-archs", binary_path], print_stderr: :debug)

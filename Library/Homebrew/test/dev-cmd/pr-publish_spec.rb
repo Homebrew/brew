@@ -36,5 +36,16 @@ RSpec.describe Homebrew::DevCmd::PrPublish do
 
       described_class.new(["12345"]).run
     end
+
+    it "refuses a pull request for another repository than the one passed to --tap", :aggregate_failures do
+      allow(GitHub).to receive(:pull_request_labels).and_return([])
+      expect(GitHub).not_to receive(:workflow_dispatch_event)
+
+      expect { described_class.new(["--tap=homebrew/cask", "https://github.com/Homebrew/homebrew-core/pull/1"]).run }
+        .to raise_error(SystemExit)
+        .and output(
+          %r{Pull request URL is for Homebrew/homebrew-core but `--tap=Homebrew/homebrew-cask` was specified!},
+        ).to_stderr
+    end
   end
 end

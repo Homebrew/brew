@@ -59,5 +59,53 @@ RSpec.describe RuboCop::Cop::FormulaAudit::AssertStatements, :config do
         end
       RUBY
     end
+
+    it "reports and corrects an offense when assert_predicate is used with `:exist?`" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url 'https://brew.sh/foo-1.0.tgz'
+          assert_predicate bin/"foo", :exist?
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `assert_path_exists <path_to_file>` instead of `assert_predicate bin/"foo", :exist?`
+          assert_predicate bin/"bar", :exist?, "bar is missing"
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `assert_path_exists <path_to_file>` instead of `assert_predicate bin/"bar", :exist?, "bar is missing"`
+          assert_predicate bin/"baz", :executable?
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url 'https://brew.sh/foo-1.0.tgz'
+          assert_path_exists bin/"foo"
+          assert_path_exists bin/"bar", "bar is missing"
+          assert_predicate bin/"baz", :executable?
+        end
+      RUBY
+    end
+
+    it "reports and corrects an offense when refute_predicate is used with `:exist?`" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url 'https://brew.sh/foo-1.0.tgz'
+          refute_predicate bin/"foo", :exist?
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `refute_path_exists <path_to_file>` instead of `refute_predicate bin/"foo", :exist?`
+          refute_predicate bin/"bar", :exist?, "bar is present"
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `refute_path_exists <path_to_file>` instead of `refute_predicate bin/"bar", :exist?, "bar is present"`
+          refute_predicate bin/"baz", :executable?
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url 'https://brew.sh/foo-1.0.tgz'
+          refute_path_exists bin/"foo"
+          refute_path_exists bin/"bar", "bar is present"
+          refute_predicate bin/"baz", :executable?
+        end
+      RUBY
+    end
   end
 end

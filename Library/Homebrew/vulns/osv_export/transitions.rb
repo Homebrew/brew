@@ -48,7 +48,10 @@ module Homebrew
             events = Array(range["events"])
             range.merge("events" => [*events, { "introduced" => introduced_version }])
           else
+            # Unreachable: `range_state` only returns the states handled above.
+            # simplecov:disable
             range
+            # simplecov:enable
           end
         end
       end

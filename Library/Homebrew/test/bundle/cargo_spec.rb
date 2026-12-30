@@ -194,6 +194,25 @@ RSpec.describe Homebrew::Bundle::Cargo do
     end
   end
 
+  describe ".package_outdated? for a Git install without a recorded revision" do
+    before do
+      described_class.reset!
+      allow(described_class).to receive(:package_manager_executable).and_return(Pathname("cargo"))
+      allow(SystemCommand).to receive(:run!)
+        .with(Pathname("cargo"), args: ["install", "--list"], print_stderr: true)
+        .and_return(instance_double(SystemCommand::Result, stdout: "example-tool v1.0.0 (https://example.com/tool):\n"))
+      allow(SystemCommand).to receive(:run!)
+        .with("git", args: ["ls-remote", "--exit-code", "https://example.com/tool", "HEAD"],
+                     env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false)
+        .and_return(instance_double(SystemCommand::Result, stdout: "abcdef1234567890\tHEAD\n"))
+    end
+
+    it "raises instead of guessing" do
+      expect { described_class.package_outdated?("example-tool", source: "https://example.com/tool") }
+        .to raise_error(RuntimeError, "Missing Cargo Git revision for example-tool")
+    end
+  end
+
   describe "upgrades" do
     it_behaves_like "an upgradable extension", "example-tool"
 
@@ -569,6 +588,16 @@ RSpec.describe Homebrew::Bundle::Cargo do
                                                  .and_return(false)
 
       expect(described_class.uninstall_package!("example", executable: Pathname("/tmp/rust/bin/cargo"))).to be(false)
+    end
+
+    it "uninstalls packages with Cargo's environment", :aggregate_failures do
+      expect(Homebrew::Bundle).to receive(:system)
+        .with("/tmp/rust/bin/cargo", "uninstall", "example", verbose: false) do
+          expect_cargo_environment(check_path: true)
+          true
+        end
+
+      expect { described_class.cleanup!(["example"]) }.to output("Uninstalled 1 cargo package\n").to_stdout
     end
 
     it "returns frozen empty array when cargo is not installed" do

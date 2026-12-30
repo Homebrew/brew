@@ -69,6 +69,13 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
 
       expect(described_class.service_file_label(service_file)).to eq("org.example.binary")
     end
+
+    it "returns nil for a plist that is not a dictionary" do
+      service_file = mktmpdir/"array.plist"
+      service_file.write("<plist><array><string>sh.brew.mysql</string></array></plist>")
+
+      expect(described_class.service_file_label(service_file)).to be_nil
+    end
   end
 
   describe "#service_file" do
@@ -359,6 +366,27 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
     end
   end
 
+  describe "#timer_dest" do
+    it "uses the primary systemd label in the destination directory" do
+      allow(Homebrew::Services::System).to receive_messages(launchctl?: false, root?: false, systemctl?: true)
+
+      expect(service.timer_dest).to eq(Pathname("/tmp_home/.config/systemd/user/sh.brew.mysql.timer"))
+    end
+  end
+
+  describe "#path_dirs" do
+    it "is empty for a formula without a service" do
+      expect(service.path_dirs).to eq([])
+    end
+
+    it "returns the directories used by the formula's service" do
+      allow(formula).to receive(:service?).and_return(true)
+      allow(service_object).to receive(:path_dirs).and_return([Pathname("/usr/local/var/mysql")])
+
+      expect(service.path_dirs).to eq([Pathname("/usr/local/var/mysql")])
+    end
+  end
+
   describe "#installed?" do
     it "outputs if the service formula is installed" do
       expect(service.installed?).to be(true)
@@ -633,6 +661,14 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.owner).to eq("root")
     end
 
+    it "falls back to the user of the service directory when the plist cannot be parsed" do
+      user_path = mktmpdir
+      (user_path/"sh.brew.mysql.plist").write("<plist><date>not a date</date></plist>")
+      allow(Homebrew::Services::System).to receive_messages(launchctl?: true, root?: false, user: "user", user_path:)
+
+      expect(service.owner).to eq("user")
+    end
+
     it "root if file present" do
       allow(service).to receive(:boot_path_service_file_present?).and_return(true)
       expect(service.owner).to eq("root")
@@ -699,6 +735,12 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
   end
 
   describe ".from" do
+    it "returns nil when the labelled formula cannot be loaded" do
+      allow(Formulary).to receive(:factory).with("mysql").and_raise(FormulaUnavailableError.new("mysql"))
+
+      expect(described_class.from("sh.brew.mysql")).to be_nil
+    end
+
     it "does not look up a formula whose service label contains a comma" do
       expect(Formulary).not_to receive(:factory)
 
@@ -911,6 +953,36 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
   end
 
   describe "#to_hash" do
+    test_each_hash({
+      "pid = 42"            => :started,
+      "last exit code = 0"  => :stopped,
+      "last exit code = 78" => :error,
+      "state = waiting"     => :other,
+    }) do |status_output, status|
+      it "reports a loaded service that prints `#{status_output}` as #{status}" do
+        allow(Homebrew::Services::System).to receive(:launchctl_find_service)
+          .and_return([status_output, true, :launchctl_print])
+
+        expect(service.to_hash).to include(status:)
+      end
+    end
+
+    it "reports a loaded timed service that last exited successfully as scheduled" do
+      allow(Homebrew::Services::System).to receive(:launchctl_find_service)
+        .and_return(["last exit code = 0", true, :launchctl_print])
+      allow(formula).to receive(:service?).and_return(true)
+      allow(service_object).to receive(:timed?).and_return(true)
+
+      expect(service.to_hash).to include(status: :scheduled, schedulable: true)
+    end
+
+    it "reports a loaded systemd service without status output as unknown" do
+      allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
+      allow(Homebrew::Services::System::Systemctl).to receive_messages(quiet_run: true, popen_read: "")
+
+      expect(service.to_hash).to include(status: :unknown, loaded: true)
+    end
+
     it "represents non-service values" do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
       allow_any_instance_of(described_class).to receive_messages(service?:              false,

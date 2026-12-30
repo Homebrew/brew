@@ -18,6 +18,14 @@ RSpec.describe Cask::Migrator do
       described_class.replace_caskfile_token(path, "old", "new-token")
       expect(path.read).to eq("cask \"new-token\" do\nend\n")
     end
+
+    it "refuses a caskfile whose header names another token" do
+      path = mktmpdir/"other.rb"
+      path.write("cask 'other' do\nend\n")
+
+      expect { described_class.replace_caskfile_token(path, "old", "new") }
+        .to raise_error(Cask::CaskError, "Could not find cask header for old in #{path}")
+    end
   end
 
   describe ".old_tokens_needing_migration" do

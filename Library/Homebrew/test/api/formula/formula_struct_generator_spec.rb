@@ -228,6 +228,32 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
         .to eq(hash["local_patch_checksums"])
     end
 
+    it "symbolises the condition for pouring the bottle" do
+      hash["pour_bottle_only_if"] = "clt_installed"
+
+      expect(struct.pour_bottle_args).to eq({ only_if: :clt_installed })
+    end
+
+    it "passes per-OS service run commands as keyword arguments" do
+      hash["service"] = { "run" => { "macos" => ["$HOMEBREW_PREFIX/bin/foo", "run"], "linux" => "foo" } }
+
+      expect(struct).to have_attributes(
+        service_run_args:   eq([]),
+        service_run_kwargs: eq({ macos: ["#{HOMEBREW_PREFIX}/bin/foo", "run"], linux: "foo" }),
+      )
+    end
+
+    it "has no run arguments for a service that only names an existing service file" do
+      hash["service"] = { "name" => { "macos" => "custom.plist.name" } }
+
+      expect(struct).to have_attributes(
+        service_name_args:  eq({ macos: "custom.plist.name" }),
+        service_run_args:   eq([]),
+        service_run_kwargs: eq({}),
+        service_run?:       be(false),
+      )
+    end
+
     context "when input contains placeholders" do
       def caveats_with_placeholder = "Message about $HOMEBREW_CELLAR/foo/1.0.0/bin/foo"
 
@@ -321,5 +347,19 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
   specify "::process_uses_from_macos" do
     output = described_class.process_uses_from_macos(symbolized_dependency_hash)
     expect(output).to eq uses_from_macos_args
+  end
+
+  describe "::process_requirements" do
+    it "keeps requirement tags that are already symbols" do
+      requirements = [{ "name" => "xcode", "specs" => [:stable], "contexts" => [:build] }]
+
+      expect(described_class.process_requirements(requirements, :stable)).to eq([{ xcode: [:build] }])
+    end
+
+    it "symbolises the keys of hash requirement tags" do
+      requirements = [{ "name" => "xcode", "specs" => ["stable"], "contexts" => [{ "since" => "big_sur" }] }]
+
+      expect(described_class.process_requirements(requirements, :stable)).to eq([{ xcode: [{ since: "big_sur" }] }])
+    end
   end
 end

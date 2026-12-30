@@ -85,6 +85,17 @@ RSpec.describe Caveats do
 
         expect(caveats).to include("#{f.opt_lib}/pkgconfig", "#{f.opt_share}/pkgconfig")
       end
+
+      it "gives CMAKE_PREFIX_PATH when f.lib/'cmake' is a directory" do
+        allow_any_instance_of(Object).to receive(:which).with(any_args).and_return(Pathname.new("blah"))
+        (f.lib/"cmake").mkpath
+
+        expect(caveats).to include("If `cmake` cannot find #{f.name}, set:", "CMAKE_PREFIX_PATH", f.opt_prefix.to_s)
+      end
+
+      it "omits the reason on request" do
+        expect(described_class.new(f).keg_only_text(skip_reason: true)).to eq("\n")
+      end
     end
 
     context "with formula, keg-only and service caveats" do
@@ -159,6 +170,17 @@ RSpec.describe Caveats do
         FileUtils.touch pwsh_completion_dir/f.name
         expect(caveats.completions_and_elisp.join).to include(HOMEBREW_PREFIX/"share/pwsh/completions")
       end
+
+      it "includes where Emacs Lisp files have been installed to" do
+        elisp_dir = path/"share/emacs/site-lisp"/f.name
+        elisp_dir.mkpath
+        FileUtils.touch elisp_dir/"#{f.name}.el"
+
+        expect(caveats.completions_and_elisp).to include(<<~EOS)
+          Emacs Lisp files have been installed to:
+            #{HOMEBREW_PREFIX}/share/emacs/site-lisp/#{f.name}
+        EOS
+      end
     end
   end
 
@@ -185,6 +207,17 @@ RSpec.describe Caveats do
         expect(test_f.service?).to be(true)
         expect(caveats).to include("#{test_f.bin}/php test")
         expect(caveats).to include("To start #{test_f.full_name} without a background service, run:")
+      end
+
+      it "warns that `brew services` does not work under tmux without a clipboard" do
+        ENV["HOMEBREW_TMUX"] = "1"
+        allow(Utils::Service).to receive(:running?).and_return(false)
+        allow(File).to receive(:executable?).and_call_original
+        allow(File).to receive(:executable?).with("/usr/bin/pbpaste").and_return(true)
+        allow(SystemCommand).to receive(:quiet_system).with("/usr/bin/pbpaste").and_return(false)
+
+        expect(described_class.new(test_f).caveats)
+          .to end_with("\nWarning: `brew services` does not work under `tmux`. Run it outside this session.\n")
       end
     end
 
@@ -431,6 +464,22 @@ RSpec.describe Caveats do
       allow(shadower).to receive(:realpath).and_return(shadower)
 
       expect(described_class.new(f).pinned_sibling_text).to be_nil
+    end
+
+    it "ignores an executable on PATH that no longer exists" do
+      missing = HOMEBREW_PREFIX/"bin/missing-foo"
+      allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(missing)
+
+      expect(described_class.new(f).shadowed_path_text).to be_nil
+    end
+
+    it "treats an executable that disappears during the check as an unrelated command" do
+      shadower = Pathname.new("/usr/local/bin/foo")
+      allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
+      allow(shadower).to receive(:realpath).and_invoke(-> { shadower }, -> { raise Errno::ENOENT })
+
+      expect(described_class.new(f).shadowed_path_text)
+        .to include("commands from /usr/local/bin instead of #{f.name}'s:\nfoo\n")
     end
 
     context "with a keg-only formula" do

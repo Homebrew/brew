@@ -47,6 +47,17 @@ RSpec.describe Language::Node do
         expect(path.read).to exclude("prepare").and exclude("prepack").and include("test")
       end
     end
+
+    it "warns and raises without packing when package.json is not valid JSON", :aggregate_failures do
+      mktmpdir.cd do
+        Pathname("package.json").write("{")
+        expect(Utils).not_to receive(:popen_read)
+
+        expect { described_class.pack_for_installation }
+          .to raise_error(JSON::ParserError)
+          .and output(/Could not parse package\.json/).to_stderr
+      end
+    end
   end
 
   describe "#std_npm_install_args" do

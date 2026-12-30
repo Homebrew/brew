@@ -182,6 +182,20 @@ RSpec.describe RuboCop::Cop::Cask::UninstallMethodsOrder, :config do
       end
     end
 
+    context "when on_upgrade is neither a symbol nor an array of symbols" do
+      it "registers offense on the value but does not autocorrect" do
+        expect_offense(<<~RUBY)
+          cask "foo" do
+            url "https://example.com/foo.zip"
+
+            uninstall signal:     [["TERM", "com.example.foo"]],
+                      on_upgrade: "signal"
+                                  ^^^^^^^^ `on_upgrade` value must be :signal or an array [:signal]
+          end
+        RUBY
+      end
+    end
+
     context "when on_upgrade matches available directives (signal: only)" do
       it "does not register offense for :signal" do
         expect_no_offenses(<<~RUBY)

@@ -12,7 +12,24 @@ RSpec.describe MacOS::FFI::AppKit, :needs_macos do
       expect(described_class.bundle_identifier_for_pid(finder_pid)).to eq "com.apple.finder"
     end
 
+    it "returns the bundle identifier as a string" do
+      identifier = Fiddle::Pointer["com.example.app"]
+      allow(MacOS::FFI::ObjectiveC).to receive(:message_send).and_return(identifier)
+
+      expect(described_class.bundle_identifier_for_pid(Process.pid)).to eq("com.example.app")
+    end
+
     it "returns nil for a process that is not an application" do
+      expect(described_class.bundle_identifier_for_pid(Process.pid)).to be_nil
+    end
+
+    it "returns nil for an application without a bundle identifier" do
+      application = Fiddle::Pointer.new(1)
+      allow(MacOS::FFI::ObjectiveC).to receive(:message_send).and_return(application)
+      allow(MacOS::FFI::ObjectiveC).to receive(:message_send)
+        .with(application, "bundleIdentifier", [], Fiddle::TYPE_VOIDP)
+        .and_return(Fiddle::Pointer.new(0))
+
       expect(described_class.bundle_identifier_for_pid(Process.pid)).to be_nil
     end
 

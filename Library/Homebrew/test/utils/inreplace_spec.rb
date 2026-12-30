@@ -31,6 +31,12 @@ RSpec.describe Utils::Inreplace do
       end.to raise_error(Utils::Inreplace::Error)
     end
 
+    it "raises error if only one of before and after is given" do
+      expect do
+        described_class.inreplace file.path, "a"
+      end.to raise_error(ArgumentError, "Must supply both before and after params")
+    end
+
     it "raises error if there is nothing to replace in block form" do
       expect do
         described_class.inreplace(file.path) do |s|

@@ -30,5 +30,13 @@ RSpec.describe Homebrew::TestBot::Setup do
 
       expect(ignore_doctor_failures).to eq [false, true]
     end
+
+    it "debugs `brew doctor` when requested" do
+      ENV["HOMEBREW_TEST_BOT_VERBOSE_DOCTOR"] = "1"
+      setup = described_class.new(dry_run: true)
+
+      expect(setup.run!(args: instance_double(Homebrew::Cmd::TestBotCmd::Args)).command)
+        .to eq(%w[brew doctor --debug])
+    end
   end
 end

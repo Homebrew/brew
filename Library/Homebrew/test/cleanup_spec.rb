@@ -12,6 +12,9 @@ RSpec.describe Homebrew::Cleanup do
   subject(:cleanup) { described_class.new }
 
   def ds_store = HOMEBREW_CELLAR/".DS_Store"
+
+  # `Cleanup.skip_clean_formula?` memoises this list for the whole process, so every example must set the same value.
+  def no_cleanup_formulae = "skipped-formula,skipped-alias"
   let(:lock_file) { Pathname.new("#{HOMEBREW_LOCKS}/foo") }
 
   before do
@@ -224,6 +227,76 @@ RSpec.describe Homebrew::Cleanup do
     end
   end
 
+  describe "::skip_clean_formula?" do
+    before { ENV["HOMEBREW_NO_CLEANUP_FORMULAE"] = no_cleanup_formulae }
+
+    it "is true for a formula listed by name" do
+      skipped = formula("skipped-formula", url: "https://brew.sh/skipped-formula-1.0.tar.gz")
+
+      expect(described_class.skip_clean_formula?(skipped)).to be(true)
+    end
+
+    it "is true for a formula listed by alias" do
+      aliased = formula("aliased-formula", url: "https://brew.sh/aliased-formula-1.0.tar.gz")
+      allow(aliased).to receive(:aliases).and_return(["skipped-alias"])
+
+      expect(described_class.skip_clean_formula?(aliased)).to be(true)
+    end
+
+    it "is false for a formula that is not listed" do
+      unlisted = formula("unlisted-formula", url: "https://brew.sh/unlisted-formula-1.0.tar.gz")
+
+      expect(described_class.skip_clean_formula?(unlisted)).to be(false)
+    end
+  end
+
+  describe "::periodic_clean!" do
+    before do
+      ENV["HOMEBREW_NO_AUTOREMOVE"] = "1"
+      periodic_clean_file = HOMEBREW_CACHE/".cleaned"
+      FileUtils.touch periodic_clean_file
+      two_months_ago = Time.now - (60 * 24 * 60 * 60)
+      File.utime(two_months_ago, two_months_ago, periodic_clean_file.to_s)
+    end
+
+    it "only announces the cleanup during a dry run", :aggregate_failures do
+      expect { described_class.periodic_clean!(dry_run: true) }
+        .to output(/\A==> Would run `brew cleanup` which has not been run in the last \d+ days\n/).to_stdout
+      expect(described_class.periodic_clean_due?).to be(true)
+    end
+
+    it "runs the cleanup when it is due", :aggregate_failures do
+      expect { described_class.periodic_clean! }
+        .to output(/\A==> `brew cleanup` has not been run in the last \d+ days, running now\.\.\.\n/).to_stdout
+      expect(described_class.periodic_clean_due?).to be(false)
+    end
+  end
+
+  describe "::dry_run_output" do
+    before { ENV["HOMEBREW_NO_AUTOREMOVE"] = "1" }
+
+    it "returns what a full cleanup would remove without removing it", :aggregate_failures do
+      incomplete = HOMEBREW_CACHE/"something.incomplete"
+      FileUtils.touch incomplete
+
+      expect(described_class.dry_run_output).to include("Would remove: #{incomplete} (")
+      expect(incomplete).to exist
+    end
+  end
+
+  describe "#rm_ds_store" do
+    it "ignores .DS_Store files that cannot be deleted", :aggregate_failures do
+      read_only = mktmpdir
+      FileUtils.touch read_only/".DS_Store"
+      read_only.chmod 0555
+
+      expect { cleanup.rm_ds_store([read_only]) }.not_to raise_error
+      expect(read_only/".DS_Store").to exist
+    ensure
+      read_only&.chmod 0755
+    end
+  end
+
   describe "::prune?" do
     subject(:path) { HOMEBREW_CACHE/"foo" }
 
@@ -267,6 +340,28 @@ RSpec.describe Homebrew::Cleanup do
       expect(described_class).not_to receive(:autoremove)
 
       cleanup.clean!
+    end
+
+    it "warns that `HOMEBREW_AUTOREMOVE` is no longer needed" do
+      ENV["HOMEBREW_AUTOREMOVE"] = "1"
+      allow(described_class).to receive(:autoremove)
+
+      expect { cleanup.clean! }
+        .to output(/You can unset `HOMEBREW_AUTOREMOVE`\.\nTo keep unused dependencies, set/).to_stderr
+    end
+
+    it "refuses to clean a formula listed in `HOMEBREW_NO_CLEANUP_FORMULAE`", :aggregate_failures do
+      ENV["HOMEBREW_NO_CLEANUP_FORMULAE"] = no_cleanup_formulae
+      skipped = formula("skipped-formula", url: "https://brew.sh/skipped-formula-1.0.tar.gz")
+      allow(Formulary).to receive(:resolve).with("skipped-formula").and_return(skipped)
+      allow(Cask::CaskLoader).to receive(:load).with("skipped-formula")
+                                               .and_raise(Cask::CaskUnavailableError.new("skipped-formula"))
+      cleanup = described_class.new("skipped-formula")
+
+      expect(cleanup).not_to receive(:cleanup_formula)
+      expect { cleanup.clean! }.to output(<<~EOS).to_stderr
+        Error: Refusing to clean skipped-formula because it is listed in HOMEBREW_NO_CLEANUP_FORMULAE!
+      EOS
     end
 
     it "removes .DS_Store and lock files" do
@@ -849,6 +944,26 @@ RSpec.describe Homebrew::Cleanup do
       expect(old_cask_dir).not_to be_a_symlink
       expect(old_cask_dir).not_to exist
     end
+
+    it "only reports broken symlinks for uninstalled migrated Casks during a dry run", :aggregate_failures do
+      old_cask_dir = Cask::Caskroom.path/"old"
+      old_cask_dir.dirname.mkpath
+      FileUtils.ln_s Cask::Caskroom.path/"new", old_cask_dir
+
+      expect { described_class.new(dry_run: true).prune_prefix_symlinks_and_directories }
+        .to output("Would remove (broken link): #{old_cask_dir}\n").to_stdout
+      expect(old_cask_dir).to be_a_symlink
+    end
+
+    it "unregisters broken info file symlinks before removing them", :aggregate_failures do
+      info_file = HOMEBREW_PREFIX/"share/info/foo.info"
+      info_file.dirname.mkpath
+      FileUtils.ln_s HOMEBREW_CELLAR/"foo/1.0/share/info/foo.info", info_file
+
+      expect(Utils::Path).to receive(:uninstall_info).with(info_file, verbose: false)
+      cleanup.prune_prefix_symlinks_and_directories
+      expect(info_file).not_to be_a_symlink
+    end
   end
 
   describe "#cleanup_formula" do
@@ -881,6 +996,118 @@ RSpec.describe Homebrew::Cleanup do
       described_class.new(dry_run: true).cleanup_formula(formula, quiet: true)
 
       expect(JSON.parse(cache_file.read)).to eq(cached_linkage)
+    end
+  end
+
+  describe "#cleanup_cache_db" do
+    it "removes the linkage cache entries of kegs that are no longer installed" do
+      installed_keg = HOMEBREW_CELLAR/"foo/1.0"
+      installed_keg.mkpath
+      cache_file = HOMEBREW_CACHE/"linkage.json"
+      cached_linkage = { "keg_files_dylibs" => {} }
+      cache_file.write [installed_keg, HOMEBREW_CELLAR/"foo/0.9"].to_h { |keg| [keg.to_s, cached_linkage] }.to_json
+
+      cleanup.cleanup_cache_db
+
+      expect(JSON.parse(cache_file.read)).to eq({ installed_keg.to_s => cached_linkage })
+    end
+  end
+
+  describe "#cleanup_empty_api_source_directories" do
+    it "removes empty directories at any depth and keeps those with files", :aggregate_failures do
+      empty_tap = HOMEBREW_CACHE/"api-source/homebrew/homebrew-core"
+      (empty_tap/"abc123/Formula").mkpath
+      source = HOMEBREW_CACHE/"api-source/homebrew/homebrew-cask/def456/Cask/foo.rb"
+      write_test_file(source, "")
+
+      cleanup.cleanup_empty_api_source_directories
+
+      expect(empty_tap).not_to exist
+      expect(source).to exist
+    end
+  end
+
+  describe "#cleanup_unreferenced_downloads" do
+    def downloads = HOMEBREW_CACHE/"downloads"
+
+    before { downloads.mkpath }
+
+    it "removes the files and directories that no cache entry links to" do
+      referenced = downloads/"aaa--foo-1.0.tar.gz"
+      FileUtils.touch [referenced, downloads/"bbb--bar-1.0.tar.gz"]
+      (downloads/"ccc--baz-1.0").mkpath
+      (HOMEBREW_CACHE/"foo--1.0.tar.gz").make_symlink(referenced)
+
+      cleanup.cleanup_unreferenced_downloads
+
+      expect(downloads.children).to eq([referenced])
+    end
+
+    it "removes incomplete downloads that are not in progress" do
+      incomplete = downloads/"aaa--foo-1.0.tar.gz.incomplete"
+      FileUtils.touch incomplete
+
+      cleanup.cleanup_unreferenced_downloads
+
+      expect(incomplete).not_to exist
+    end
+
+    it "keeps incomplete downloads that are still in progress" do
+      incomplete = downloads/"aaa--foo-1.0.tar.gz.incomplete"
+      FileUtils.touch incomplete
+      download_lock = DownloadLock.new(incomplete)
+      download_lock.lock
+
+      cleanup.cleanup_unreferenced_downloads
+
+      expect(incomplete).to exist
+    ensure
+      download_lock&.unlock
+    end
+  end
+
+  describe "#cleanup_portable_ruby with the vendored Ruby forced" do
+    def vendor_dir = HOMEBREW_LIBRARY/"Homebrew/vendor"
+    def current_ruby = vendor_dir/"portable-ruby/9.8.7"
+    def outdated_ruby = vendor_dir/"portable-ruby/9.7.6"
+    def outdated_gems = vendor_dir/"bundle/ruby/9.7.0"
+
+    before do
+      ENV["HOMEBREW_FORCE_VENDOR_RUBY"] = "1"
+      (vendor_dir/"portable-ruby-version").write "9.8.7\n"
+      [current_ruby, outdated_ruby, outdated_gems, vendor_dir/"bundle/ruby/9.8.0"].each(&:mkpath)
+      FileUtils.touch vendor_dir/"bundle/ruby/.homebrew_gem_groups"
+    end
+
+    it "removes outdated portable Rubies and cleans their gems with Git", :aggregate_failures do
+      expect(Utils).to receive(:popen_read).once
+                                           .with("git", "-C", HOMEBREW_REPOSITORY, "clean", "-ffqx", outdated_gems)
+                                           .and_return("")
+
+      cleanup.cleanup_portable_ruby
+
+      expect(outdated_ruby).not_to exist
+      expect(current_ruby).to exist
+    end
+
+    it "only reports what would be removed during a dry run", :aggregate_failures do
+      allow(Utils).to receive(:popen_read)
+        .with("git", "-C", HOMEBREW_REPOSITORY, "clean", "-nx", outdated_gems)
+        .and_return("Would remove #{outdated_gems}\n")
+
+      expect { described_class.new(dry_run: true).cleanup_portable_ruby }.to output(<<~EOS).to_stdout
+        Would remove #{outdated_gems}
+        Would remove: #{outdated_ruby} (#{outdated_ruby.abv})
+      EOS
+      expect(outdated_ruby).to exist
+    end
+
+    it "keeps the gems of the current portable Ruby when no portable Ruby is outdated" do
+      FileUtils.rm_r outdated_ruby
+
+      expect(Utils).not_to receive(:popen_read)
+
+      cleanup.cleanup_portable_ruby
     end
   end
 
@@ -1127,7 +1354,8 @@ RSpec.describe Homebrew::Cleanup do
     end
 
     context "when given a `:latest` cask" do
-      let(:cask) { Cask::CaskLoader.load("latest") }
+      # Not `latest`: that is also the token of a real cask, which is loaded instead when its API data is cached.
+      let(:cask) { Cask::CaskLoader.load("version-latest") }
 
       it "does not remove the download for the latest version" do
         download = Cask::Cache.path/"#{cask.token}--#{cask.version}"
@@ -1141,9 +1369,8 @@ RSpec.describe Homebrew::Cleanup do
 
       it "removes the download for the latest version after 30 days" do
         download = Cask::Cache.path/"#{cask.token}--#{cask.version}"
-
-        allow(download).to receive_messages(ctime: (DateTime.now - 30).to_time - (60 * 60),
-                                            mtime: (DateTime.now - 30).to_time - (60 * 60))
+        FileUtils.touch download
+        allow(DateTime).to receive(:now).and_return(DateTime.now + 31)
 
         cleanup.cleanup_cask(cask)
 
@@ -1260,6 +1487,16 @@ RSpec.describe Homebrew::Cleanup do
       cleanup.cleanup_cache
 
       expect([old_file, new_file]).to match([not_to_exist, exist])
+    end
+
+    it "only reports the 'npm_cache' files that a dry run would prune", :aggregate_failures do
+      npm_cache = HOMEBREW_CACHE/"npm_cache"
+      old_file = npm_cache/"_cacache/old"
+      write_test_file(old_file, "")
+
+      expect { described_class.new(dry_run: true, scrub: true).cleanup_cache([{ path: npm_cache, type: nil }]) }
+        .to output("Would prune 1 file from: #{npm_cache}\n").to_stdout
+      expect(old_file).to exist
     end
 
     it "cleans up 'glide_home'" do
@@ -1563,6 +1800,82 @@ RSpec.describe Homebrew::Cleanup do
         cleanup.cleanup_cache([{ path: cached_patch, type: nil }], cleanup_unreferenced: false)
 
         expect(cached_patch).to exist
+      end
+    end
+
+    context "with GitHub Actions artifacts" do
+      let(:artifact) { HOMEBREW_CACHE/"gh-actions-artifact/bottles.zip" }
+
+      before { write_test_file(artifact, "") }
+
+      it "keeps recent artifacts" do
+        cleanup.cleanup_cache
+
+        expect(artifact).to exist
+      end
+
+      it "removes artifacts older than three days" do
+        allow(DateTime).to receive(:now).and_return(DateTime.now + 4)
+
+        cleanup.cleanup_cache
+
+        expect(artifact).not_to exist
+      end
+    end
+
+    it "removes cached API formula source paths whose formula is no longer available" do
+      source = HOMEBREW_CACHE/"api-source/thirdparty/homebrew-foo/abc123/Formula/missing.rb"
+      write_test_file(source, "")
+      allow(Formulary).to receive(:factory).with("thirdparty/homebrew-foo/missing")
+                                           .and_raise(FormulaUnavailableError.new("missing"))
+
+      cleanup.cleanup_cache([{ path: source, type: :api_source }])
+
+      expect(source).not_to exist
+    end
+
+    context "with downloads for a formula that is not installed" do
+      let(:staleball) do
+        formula("staleball") do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/staleball-1.0.tar.gz"
+
+          resource "rsrc" do
+            url "https://brew.sh/rsrc-2.0.txt"
+            sha256 "b" * 64
+          end
+
+          patch do
+            url "https://brew.sh/staleball.diff"
+            sha256 "a" * 64
+          end
+        end
+      end
+
+      before do
+        allow(Formulary).to receive(:from_rack).with(HOMEBREW_CELLAR/"staleball", from_cache: true)
+                                               .and_return(staleball)
+      end
+
+      def cleaned_cache_file(name, scrub: false)
+        cache_file = HOMEBREW_CACHE/name
+        FileUtils.touch cache_file
+        described_class.new(scrub:).cleanup_cache([{ path: cache_file, type: nil }], cleanup_unreferenced: false)
+        cache_file
+      end
+
+      it "keeps the downloads that the formula still uses", :aggregate_failures do
+        expect(cleaned_cache_file("staleball--1.0.tar.gz")).to exist
+        expect(cleaned_cache_file("staleball--rsrc--2.0.txt")).to exist
+      end
+
+      it "removes the downloads of resources and patches that the formula no longer uses", :aggregate_failures do
+        expect(cleaned_cache_file("staleball--rsrc--1.0.txt")).not_to exist
+        expect(cleaned_cache_file("staleball--patch--#{"c" * 64}.diff")).not_to exist
+      end
+
+      it "removes the formula's current download when scrubbing" do
+        expect(cleaned_cache_file("staleball--1.0.tar.gz", scrub: true)).not_to exist
       end
     end
 

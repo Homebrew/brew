@@ -118,6 +118,15 @@ RSpec.describe Cask::List, :cask do
     end
   end
 
+  describe ".list_artifacts" do
+    it "prints artifacts that are neither moved nor symlinked as they are" do
+      cask = Cask::CaskLoader.from_path(cask_path("with-installer-manual"))
+
+      expect { described_class.list_artifacts(cask) }
+        .to output("==> Installer\nCaffeine.app (Installer)\n").to_stdout
+    end
+  end
+
   describe "TAP_AND_NAME_COMPARISON" do
     test_each([%w[a b], %w[a/z/z b/z/z], %w[z/a/z z/b/z], %w[z/z/a z/z/b], %w[z a/z/z]]) do |sorted|
       it "keeps #{sorted.inspect} in order" do

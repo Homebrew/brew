@@ -99,4 +99,23 @@ RSpec.describe Homebrew::Cmd::Desc do
     expect { described_class.new(["--search", "testball"]).run }
       .to not_to_output.to_stderr
   end
+
+  test_each_hash({
+    "--name"        => Descriptions::SearchField::Name,
+    "--description" => Descriptions::SearchField::Description,
+  }) do |flag, search_type|
+    it "searches only the field chosen with #{flag}" do
+      expect(Homebrew::Search).to receive(:search_descriptions).with("testball", anything, search_type:)
+
+      described_class.new([flag, "testball"]).run
+    end
+  end
+
+  it "fails for a package that is neither a formula nor a cask" do
+    cmd = described_class.new(["testball"])
+    keg = Keg.new((HOMEBREW_CELLAR/"testball/1.0").tap(&:mkpath))
+    allow(cmd.args.named).to receive(:to_formulae_and_casks).and_return([keg])
+
+    expect { cmd.run }.to raise_error(TypeError, "Unsupported formula_or_cask type: Keg")
+  end
 end

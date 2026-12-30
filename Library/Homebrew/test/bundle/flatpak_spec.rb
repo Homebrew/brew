@@ -78,6 +78,14 @@ RSpec.describe Homebrew::Bundle::Flatpak do
       expect(described_class.get_remote_url("flatpak", "flathub")).to eq("https://example.com/repo/")
     end
 
+    it "returns no URL for a remote that is not configured" do
+      allow(SystemCommand).to receive(:run!)
+        .with("flatpak", args: ["remote-list", "--system", "--columns=name,url"], print_stderr: false)
+        .and_return(instance_double(SystemCommand::Result, stdout: "flathub\thttps://example.com/repo/\n"))
+
+      expect(described_class.get_remote_url("flatpak", "example-beta")).to be_nil
+    end
+
     it "reads an installed origin from an LF row before the final row" do
       allow(Homebrew::Bundle).to receive(:system).and_return(true)
       allow(described_class).to receive(:command_output)
@@ -515,6 +523,14 @@ RSpec.describe Homebrew::Bundle::Flatpak do
         expect(Homebrew::Bundle).not_to receive(:system)
         expect(described_class.preinstall!("org.example.App")).to be(false)
       end
+
+      it "matches the remote of an installed package when one is given", :aggregate_failures do
+        allow(described_class).to receive(:installed_packages)
+          .and_return([{ name: "org.example.App", remote: "flathub" }])
+
+        expect(described_class.package_installed?("org.example.App", remote: "flathub")).to be(true)
+        expect(described_class.package_installed?("org.example.App", remote: "example-beta")).to be(false)
+      end
     end
 
     shared_context "when Flatpak is installed and package is not installed" do
@@ -583,6 +599,40 @@ RSpec.describe Homebrew::Bundle::Flatpak do
         expect(Homebrew::Bundle).not_to receive(:system).with("flatpak", "remote-add", any_args)
         expect_flatpak_install("example-beta", "org.example.SourceApp")
         expect(install_source_app("example-beta", url: source_url)).to be(true)
+      end
+
+      it "Tier 3: URL + name (shared remote) adds a .flatpakrepo remote with GPG verification",
+         :aggregate_failures do
+        allow(described_class).to receive(:get_remote_url).and_return(nil)
+        expect(Homebrew::Bundle).to receive(:system)
+          .with("flatpak", "remote-add", "--if-not-exists", "--system", "example-beta",
+                "https://example.com/beta.flatpakrepo", verbose: false)
+          .and_return(true)
+        expect_flatpak_install("example-beta", "org.example.SourceApp")
+        expect(install_source_app("example-beta", url: "https://example.com/beta.flatpakrepo")).to be(true)
+      end
+
+      it "Tier 2: URL only (single-app remote) describes the installation when verbose" do
+        allow(described_class).to receive(:get_remote_url).and_return(nil)
+        allow(Homebrew::Bundle).to receive(:system).and_return(true)
+
+        expect { install_source_app(source_url, verbose: true) }
+          .to output(a_string_starting_with("Installing org.example.SourceApp Flatpak from " \
+                                            "org.example.SourceApp-origin (#{source_url}). ")).to_stdout
+      end
+    end
+
+    describe ".entry" do
+      it "rejects a remote that is not a string" do
+        expect { described_class.entry("org.example.App", remote: 1) }
+          .to raise_error(RuntimeError, "options[:remote](1) should be a String object")
+      end
+
+      it "rejects a URL alongside a remote that is already a URL" do
+        options = { remote: "https://example.com/repo/", url: "https://example.com/other/" }
+
+        expect { described_class.entry("org.example.App", options) }
+          .to raise_error(RuntimeError, "url: parameter cannot be used when remote: is already a URL")
       end
     end
 

@@ -138,7 +138,10 @@ module Homebrew
           EOS
         end
         if new_url.blank?
+          # Unreachable: `update_url` only replaces the version within the old URL, which is never blank.
+          # simplecov:disable
           odie "There was an issue generating the updated url, you may need to create the PR manually"
+          # simplecov:enable
         end
 
         [new_url, new_mirrors]

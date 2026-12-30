@@ -3,6 +3,8 @@
 
 require "cmd/shared_examples/args_parse"
 require "dev-cmd/bottle"
+require "rubygems/package"
+require "zlib"
 
 RSpec.describe Homebrew::DevCmd::Bottle do
   def stub_hash(parameters)
@@ -279,6 +281,57 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     it "prints the platform checksum of a single bottle by default" do
       expect { described_class.new(["--merge", (directory/"testball--1.0.arm64_tahoe.bottle.json").to_s]).run }
         .to output(/arm64_tahoe:.*#{"a" * 64}/).to_stdout_from_any_process
+    end
+  end
+
+  context "when merging a rebuilt bottle into a formula with a bottle block" do
+    let(:directory) { mktmpdir }
+    # Not `testball`: once another spec has loaded the `Testball` fixture class, the merge mistakes it for
+    # the formula at `origin/HEAD`.
+    let(:formula_path) { CoreTap.instance.new_formula_path("rebottled") }
+    let(:bottle_json) { directory/"rebottled--1.0.arm64_tahoe.bottle.json" }
+    let(:bottle_file) { directory/"rebottled--1.0.arm64_tahoe.bottle.tar.gz" }
+
+    before do
+      write_test_file(formula_path, <<~RUBY)
+        class Rebottled < Formula
+          url "https://example.com/rebottled-1.0.tar.gz"
+
+          bottle do
+            rebuild 1
+            sha256 cellar: :any, arm64_tahoe: "#{"a" * 64}"
+          end
+        end
+      RUBY
+      bottle_file.write("bottle")
+    end
+
+    def merge_bottle(*flags, sha256:)
+      bottle_json.write stub_hash(name: "rebottled", version: "1.0", path: formula_path, cellar: "any",
+                                  os: "arm64_tahoe", sha256:)
+      directory.cd { described_class.new(["--merge", "--write", "--no-commit", *flags, bottle_json.to_s]).run }
+    end
+
+    it "does not change the formula for a bottle identical to the existing one" do
+      expect { merge_bottle(sha256: "a" * 64) }.not_to(change(formula_path, :read))
+    end
+
+    it "removes a bottle identical to the existing one" do
+      merge_bottle(sha256: "a" * 64)
+
+      expect([bottle_json, bottle_file].select(&:exist?)).to be_empty
+    end
+
+    it "replaces the bottle block for a bottle with another checksum" do
+      merge_bottle(sha256: "b" * 64)
+
+      expect(formula_path.read).to include(%Q(sha256 cellar: :any, arm64_tahoe: "#{"b" * 64}"))
+    end
+
+    it "refuses to replace a checksum with `--keep-old`" do
+      expect { merge_bottle("--keep-old", sha256: "b" * 64) }
+        .to raise_error(SystemExit)
+        .and output(/^sha256 arm64_tahoe: old: "a{64}", new: "b{64}"$/).to_stderr
     end
   end
 
@@ -842,6 +895,13 @@ RSpec.describe Homebrew::DevCmd::Bottle do
           [expected_checksum_hash],
         ]
       end
+
+      it "detects a conflicting cellar for a matching checksum" do
+        new_hash = { "tags" => { "sequoia" => { "sha256" => old_sequoia_sha256, "cellar" => "any" } } }
+
+        expect(homebrew.merge_bottle_spec([:sha256], old_spec, new_hash).first)
+          .to eq(["cellar sequoia: old: #{Homebrew::DEFAULT_MACOS_CELLAR.inspect}, new: \"any\""])
+      end
     end
 
     describe "::generate_sha256_line" do
@@ -965,9 +1025,388 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     end
   end
 
+  describe "bottling an installed formula" do
+    let(:directory) { mktmpdir }
+
+    before { allow(Utils::GemSetup).to receive(:install_bundler_gems!) }
+
+    def write_testball(content = "")
+      write_test_file(CoreTap.instance.new_formula_path("testball"), <<~RUBY)
+        class Testball < Formula
+          url "https://brew.sh/testball-0.1.tar.gz"
+          #{content}
+        end
+      RUBY
+      CoreTap.instance.clear_cache
+      Formula["testball"]
+    end
+
+    def install_keg(formula, built_as_bottle: true)
+      formula.libexec.mkpath
+      tab = Tab.create(formula)
+      tab.built_as_bottle = built_as_bottle
+      tab.write
+      formula
+    end
+
+    def bottle_testball(*flags)
+      directory.cd { described_class.new([*flags, "testball"]).run }
+    end
+
+    def bottle_keg(formula, runtime_names: [formula.name])
+      described_class.new(["testball"]).bottle_keg(
+        formula, Keg.new(formula.prefix), CoreTap.instance, directory/"testball.tar.gz", directory/"testball.tar",
+        padded: false, runtime_names:
+      )
+    end
+
+    def bottle_tag_json
+      JSON.parse(directory.glob("testball--0.1.*.bottle.json").fetch(0).read)
+          .dig("testball", "bottle", "tags", Utils::Bottles.tag.to_s)
+    end
+
+    it "fails for a formula that is not installed", :aggregate_failures do
+      write_testball
+
+      expect { bottle_testball }.to output("Error: Formula not installed or up-to-date: testball\n").to_stderr
+      expect(Homebrew).to have_failed
+    end
+
+    it "fails for a formula that was not installed with `--build-bottle`", :aggregate_failures do
+      install_keg(write_testball, built_as_bottle: false)
+
+      expect { bottle_testball }
+        .to output("Error: Formula was not installed with `--build-bottle`: testball\n").to_stderr
+      expect(Homebrew).to have_failed
+    end
+
+    context "with a formula outside any tap" do
+      let(:tapless_formula) do
+        install_keg(formula("testball", path: mktmpdir/"testball.rb", url: "https://brew.sh/testball-0.1.tar.gz"))
+      end
+
+      def bottle_tapless_formula(*flags)
+        command = described_class.new(["--no-rebuild", *flags, "testball"])
+        allow(command.args.named).to receive(:to_resolved_formulae).with(uniq: false).and_return([tapless_formula])
+        directory.cd { command.run }
+      end
+
+      it "fails by default", :aggregate_failures do
+        expect { bottle_tapless_formula }
+          .to output("Error: Formula not from core or any installed taps: testball\n").to_stderr
+        expect(Homebrew).to have_failed
+      end
+
+      it "fails without a stable version", :aggregate_failures do
+        allow(tapless_formula).to receive(:stable).and_return(nil)
+
+        expect { bottle_tapless_formula("--force-core-tap") }
+          .to output("Error: Formula has no stable version: testball\n").to_stderr
+        expect(Homebrew).to have_failed
+      end
+
+      it "bottles it as a core formula with `--force-core-tap`" do
+        expect { bottle_tapless_formula("--force-core-tap") }
+          .to output(%r{^\./testball--0\.1\..+\.bottle\.tar\.gz$}).to_stdout
+      end
+    end
+
+    context "with a local bottle and `--json`" do
+      let(:bottle_file) { directory/"testball--0.1.x86_64_linux.bottle.1.tar.gz" }
+
+      def bottle_local_bottle(*flags, receipt: { built_prefix: "/opt/custom", source: { tap: "homebrew/core" } })
+        members = { ".brew/testball.rb" => CoreTap.instance.new_formula_path("testball").read }
+        members["INSTALL_RECEIPT.json"] = receipt.to_json if receipt
+        Zlib::GzipWriter.open(bottle_file.to_s) do |gzip|
+          Gem::Package::TarWriter.new(gzip) do |tar|
+            members.each do |member, content|
+              tar.add_file_simple("testball/0.1/#{member}", 0644, content.bytesize) { |file| file.write(content) }
+            end
+          end
+        end
+        command = described_class.new(["--json", *flags, bottle_file.to_s])
+        allow(command.args.named).to receive(:to_resolved_formulae).with(uniq: false)
+                                                                   .and_return([Formulary.from_bottle(bottle_file)])
+        directory.cd { command.run }
+      end
+
+      it "describes the bottle using its filename, its receipt and the formula's bottle block" do
+        write_testball(<<~RUBY)
+          bottle do
+            sha256 cellar: "/opt/custom/Cellar", x86_64_linux: "#{"0" * 64}"
+          end
+        RUBY
+
+        bottle_local_bottle
+
+        bottle_json = JSON.parse((directory/"testball--0.1.x86_64_linux.bottle.json").read).dig("testball", "bottle")
+        expect(bottle_json).to include(
+          "cellar"  => "/opt/custom/Cellar",
+          "rebuild" => 1,
+          "tags"    => {
+            "x86_64_linux" => include(
+              "filename"       => "testball-0.1.x86_64_linux.bottle.1.tar.gz",
+              "local_filename" => "testball--0.1.x86_64_linux.bottle.1.tar.gz",
+              "sha256"         => bottle_file.sha256,
+              "tab"            => include("built_prefix" => "/opt/custom"),
+              "all_files"      => nil,
+            ),
+          },
+        )
+      end
+
+      it "fails for a bottle without an installation receipt" do
+        write_testball
+
+        expect { bottle_local_bottle("--force-core-tap", receipt: nil) }
+          .to raise_error("This bottle does not contain the file INSTALL_RECEIPT.json: #{bottle_file}")
+      end
+
+      it "fails when the formula has no bottle for the tag of the local bottle" do
+        write_testball
+
+        expect { bottle_local_bottle }.to raise_error("No bottle specification for x86_64_linux")
+      end
+    end
+
+    it "records the executables of the keg in the bottle JSON" do
+      testball = install_keg(write_testball)
+      testball.bin.mkpath
+      (testball.bin/"tool").write("#!/bin/sh\n")
+      FileUtils.chmod "+x", testball.bin/"tool"
+
+      bottle_testball("--no-rebuild", "--json")
+
+      expect(bottle_tag_json).to include("path_exec_files" => ["bin/tool"], "all_files" => include("bin/tool"))
+    end
+
+    context "with a keg whose binary refers to the keg" do
+      let(:testball) { install_keg(write_testball) }
+      let(:raw_prefix) { testball.libexec/"raw-prefix" }
+
+      it "lists the file and the strings that prevent relocation with `--verbose`" do
+        raw_prefix.binwrite("\0#{testball.libexec}\0")
+
+        expect { bottle_testball("--no-rebuild", "--verbose") }
+          .to output(a_string_including("#{raw_prefix}\n --> match '#{testball.libexec}' at offset 0x1\n")).to_stdout
+          .and output(/^Warning: String '#{Regexp.escape(HOMEBREW_CELLAR.to_s)}' still exists in these files:$/)
+          .to_stderr
+      end
+
+      it "only lists the first matches in a file with `--verbose`" do
+        matches = Array.new(Homebrew::DevCmd::Bottle::MAXIMUM_STRING_MATCHES + 1, testball.libexec.to_s)
+        raw_prefix.binwrite("\0#{matches.join("\0")}\0")
+
+        expect { bottle_testball("--no-rebuild", "--verbose") }
+          .to output(/^Only the first 100 matches were output\.$/).to_stdout
+      end
+    end
+
+    context "with a keg that has an absolute symlink to the prefix" do
+      let(:testball) { install_keg(write_testball) }
+
+      before { FileUtils.ln_s HOMEBREW_PREFIX, testball.libexec/"prefix" }
+
+      it "does not mark the bottle as relocatable" do
+        expect(bottle_keg(testball).relocatable).to be(false)
+      end
+
+      it "names the symlink with `--verbose`" do
+        expect { bottle_testball("--no-rebuild", "--verbose") }
+          .to output(a_string_including("  #{testball.libexec}/prefix -> #{HOMEBREW_PREFIX}\n")).to_stdout
+          .and output(/^Warning: Absolute symlink starting with #{Regexp.escape(HOMEBREW_PREFIX.to_s)}:$/).to_stderr
+      end
+    end
+
+    context "when the prefix is `/usr/local`" do
+      let(:testball) { install_keg(write_testball) }
+
+      before { stub_const("HOMEBREW_PREFIX", Pathname("/usr/local")) }
+
+      it "does not mark a keg with an absolute symlink to the prefix as relocatable" do
+        FileUtils.ln_s "/usr/local", testball.libexec/"prefix"
+
+        expect(bottle_keg(testball).relocatable).to be(false)
+      end
+
+      it "does not mark a keg that refers to `etc` as relocatable when its tap disables the new relocation" do
+        (testball.libexec/"tool").binwrite("\0/usr/local/etc\0")
+        allow(File).to receive(:exist?).and_call_original
+        allow(File).to receive(:exist?).with("/usr/local/etc").and_return(true)
+        allow(CoreTap.instance).to receive(:disabled_new_usr_local_relocation_formulae).and_return(["testball"])
+
+        expect(bottle_keg(testball).relocatable).to be(false)
+      end
+    end
+
+    it "treats references to the `libexec` of a Go dependency as relocatable" do
+      testball = install_keg(write_testball('depends_on "go" => :build'))
+      go_libexec = HOMEBREW_CELLAR/"go/1.26.0/libexec"
+      go_libexec.mkpath
+      (testball.libexec/"tool").binwrite("\0#{go_libexec}\0")
+
+      expect(bottle_keg(testball, runtime_names: []).relocatable).to be(true)
+    end
+
+    it "refuses to bottle a keg that refers to the Homebrew repository" do
+      testball = install_keg(write_testball)
+      (testball.libexec/"tool").binwrite("\0#{testball.path}\0")
+
+      expect { bottle_testball("--no-rebuild") }
+        .to raise_error(SystemExit)
+        .and output(/^Error: Bottle contains non-relocatable reference to #{Regexp.escape(HOMEBREW_LIBRARY.to_s)}!$/)
+        .to_stderr
+    end
+
+    it "refuses to change the root URL of an existing bottle block with `--keep-old`", :aggregate_failures do
+      install_keg(write_testball(<<~RUBY))
+        bottle do
+          root_url "https://example.com/old"
+          sha256 cellar: :any_skip_relocation, arm64_tahoe: "#{"a" * 64}"
+        end
+      RUBY
+
+      expect { bottle_testball("--keep-old", "--root-url=https://example.com/new") }
+        .to raise_error(SystemExit)
+        .and output(%r{^root_url: old: "https://example\.com/old", new: "https://example\.com/new"$}).to_stderr
+      expect(directory.glob("*.bottle.tar.gz")).to be_empty
+    end
+
+    it "removes a partial bottle when interrupted", :aggregate_failures do
+      install_keg(write_testball)
+      allow(Utils::Gzip).to receive(:compress_with_options) do |_, output:, **|
+        output.write("partial bottle")
+        raise Interrupt
+      end
+
+      expect { bottle_testball("--no-rebuild") }.to raise_error(Interrupt)
+      expect(directory.glob("*.bottle.tar.gz")).to be_empty
+    end
+
+    context "when `HOMEBREW_BOTTLE_SUDO_PURGE` is set" do
+      subject(:command) { described_class.new(["--no-rebuild", "testball"]) }
+
+      let(:purge) { ["/usr/bin/sudo", "--non-interactive", "/usr/sbin/purge"] }
+
+      before do
+        install_keg(write_testball)
+        ENV["HOMEBREW_BOTTLE_SUDO_PURGE"] = "1"
+      end
+
+      it "purges the disk cache before and after each archiving step" do
+        allow(SystemCommand).to receive(:sudo_available?).and_return(true)
+
+        expect(command).to receive(:system).with(*purge).exactly(3).times
+
+        directory.cd { command.run }
+      end
+
+      it "does not purge the disk cache without `sudo`" do
+        allow(SystemCommand).to receive(:sudo_available?).and_return(false)
+
+        expect(command).not_to receive(:system)
+
+        directory.cd { command.run }
+      end
+    end
+
+    context "with `--only-json-tab`" do
+      let(:gnu_tar) { formula("gnu-tar", url: "https://brew.sh/gnu-tar-1.0.tar.gz") }
+
+      before do
+        install_keg(write_testball)
+        allow(Formula).to receive(:[]).and_call_original
+        allow(Formula).to receive(:[]).with("gnu-tar").and_raise(FormulaUnavailableError.new("gnu-tar"))
+      end
+
+      def stub_gnu_tar
+        allow(Formula).to receive(:[]).with("gnu-tar").and_return(gnu_tar)
+        allow(gnu_tar).to receive(:ensure_installed!)
+        allow(SystemCommand).to receive(:safe_system) do |*, args:|
+          Kernel.system("tar", "--create", *args.last(3).map(&:to_s))
+        end
+      end
+
+      it "writes the tab to the JSON file instead of the bottle", :aggregate_failures do
+        bottle_testball("--no-rebuild", "--json", "--only-json-tab")
+
+        expect(Utils::Bottles.receipt_path(directory.glob("*.bottle.tar.gz").fetch(0))).to be_nil
+        expect(bottle_tag_json.fetch("tab")).to include("runtime_dependencies" => [])
+      end
+
+      it "restores the tab of the keg" do
+        bottle_testball("--no-rebuild", "--json", "--only-json-tab")
+
+        expect(HOMEBREW_CELLAR/"testball/0.1"/AbstractTab::FILENAME).to exist
+      end
+
+      it "installs GNU tar when its formula is available" do
+        stub_gnu_tar
+
+        expect(gnu_tar).to receive(:ensure_installed!).with(reason: "bottling").at_least(:once)
+
+        bottle_testball("--no-rebuild", "--json", "--only-json-tab")
+      end
+
+      it "archives the keg reproducibly with GNU tar when its formula is available" do
+        stub_gnu_tar
+
+        expect(SystemCommand).to receive(:safe_system).with(
+          a_string_matching(%r{\A#{Regexp.escape(gnu_tar.opt_bin.to_s)}/g?tar\z}), "--create", "--numeric-owner",
+          args: array_including("--sort=name", "--owner=0", "--group=0", "--format=pax")
+        ) { |*, args:| Kernel.system("tar", "--create", *args.last(3).map(&:to_s)) }
+
+        bottle_testball("--no-rebuild", "--json", "--only-json-tab")
+      end
+    end
+  end
+
+  describe "#bottle_rebuild" do
+    subject(:command) { described_class.new(["testball"]) }
+
+    let(:testball) { formula("testball", url: "https://brew.sh/testball-1.0.tar.gz") }
+    let(:formula_versions) { instance_double(FormulaVersions, formula_at_revision: nil) }
+
+    before { allow(FormulaVersions).to receive(:new).with(testball).and_return(formula_versions) }
+
+    def stub_upstream_formula(version)
+      upstream_formula = formula("testball", url: "https://brew.sh/testball-#{version}.tar.gz")
+      upstream_formula.bottle_specification.rebuild(1)
+      allow(formula_versions).to receive(:formula_at_revision).with("origin/HEAD").and_yield(upstream_formula)
+    end
+
+    it "increments the rebuild of the upstream bottle for the same version" do
+      stub_upstream_formula("1.0")
+
+      expect(command.bottle_rebuild(testball)).to eq(2)
+    end
+
+    it "uses a zero rebuild for a version that differs from upstream" do
+      stub_upstream_formula("0.9")
+
+      expect(command.bottle_rebuild(testball)).to eq(0)
+    end
+
+    it "uses a zero rebuild for a formula that is not upstream" do
+      expect(command.bottle_rebuild(testball)).to eq(0)
+    end
+
+    it "keeps the rebuild of the formula's bottle block with `--keep-old`" do
+      testball.bottle_specification.rebuild(3)
+
+      expect(described_class.new(["--keep-old", "testball"]).bottle_rebuild(testball)).to eq(3)
+    end
+  end
+
   it "uses a zero rebuild when requested" do
     cmd = described_class.new(["--no-rebuild", "testball"])
     expect(cmd.bottle_rebuild(formula("testball", url: "https://brew.sh/test-1.0.tar.gz"))).to eq(0)
+  end
+
+  it "uses the `:any` cellar for a relocatable bottle that needs relocation" do
+    cmd = described_class.new(["testball"])
+    expect(cmd.bottle_cellar(Utils::Bottles.tag, "local", relocatable: true, skip_relocation: false, padded: false))
+      .to eq(:any)
   end
 
   it "keeps the default cellar for bottles with a padded prefix" do

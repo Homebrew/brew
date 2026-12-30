@@ -10,6 +10,12 @@ RSpec.describe Checksum do
     it { is_expected.to be_empty }
   end
 
+  describe "#inspect" do
+    it "shows the hex digest" do
+      expect(described_class.new(TEST_SHA256).inspect).to eq("#<Checksum #{TEST_SHA256}>")
+    end
+  end
+
   describe "#==" do
     subject(:checksum) { described_class.new(TEST_SHA256) }
 

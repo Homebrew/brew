@@ -45,7 +45,10 @@ module Homebrew
       when :pending, :processing
         "#{Tty.blue}#{spinner}#{Tty.reset}" if tty_with_cursor_move_support?
       else
+        # Unreachable: a `Concurrent::Promises::Future` is only ever pending, fulfilled or rejected.
+        # simplecov:disable
         raise state.to_s
+        # simplecov:enable
       end
     end
 

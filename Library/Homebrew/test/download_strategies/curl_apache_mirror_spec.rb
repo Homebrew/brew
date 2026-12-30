@@ -67,6 +67,48 @@ RSpec.describe CurlApacheMirrorDownloadStrategy do
     end
   end
 
+  describe "#fetch after the preferred mirror fails" do
+    before do
+      strategy.temporary_path.dirname.mkpath
+      FileUtils.touch strategy.temporary_path
+      allow(strategy).to receive(:curl).and_invoke(
+        ->(*, **) { raise ErrorDuringExecution.new(["curl"], status: 22) },
+        ->(*, **) { instance_double(SystemCommand::Result) },
+      )
+    end
+
+    it "asks a backup mirror for the file itself", :aggregate_failures do
+      expect(strategy).to receive(:curl_headers)
+        .with("https://backup.example.com/foo.tar.gz", wanted_headers: ["content-disposition"], deadline: nil)
+        .and_return({ responses: })
+
+      expect { strategy.fetch }.to output(/Trying a mirror/).to_stdout
+    end
+  end
+
+  describe "#mirrors" do
+    it "raises an error when Apache does not list any mirrors" do
+      allow(strategy).to receive(:curl_output).and_return(instance_double(SystemCommand::Result, stdout: "<html>"))
+
+      expect { strategy.mirrors }
+        .to raise_error(CurlDownloadStrategyError, /Couldn't determine mirror, try again later\./)
+    end
+  end
+
+  context "when the file has moved to the Apache attic" do
+    let(:mirror_info) { { in_attic: true, path_info: "foo.tar.gz", backup: ["https://backup.example.com/"] } }
+
+    it "resolves the file from the Apache archive without backup mirrors", :aggregate_failures do
+      expect(strategy).to receive(:curl_headers)
+        .with("https://archive.apache.org/dist/foo.tar.gz", wanted_headers: ["content-disposition"], deadline: nil)
+        .and_return({ responses: })
+
+      strategy.resolved_time_file_size
+
+      expect(strategy.mirrors).to be_empty
+    end
+  end
+
   describe "#resolved_time_file_size" do
     let(:lookup_duration) { 2 }
 

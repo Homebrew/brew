@@ -195,6 +195,52 @@ RSpec.describe Sandbox, :needs_macos do
     end
   end
 
+  describe "#record_log", :no_sandbox_run do
+    it "writes the denials logged while the sandbox ran to the given file" do
+      denial = "kernel[0]: Sandbox: deny(1) file-write-create /foo\n"
+      allow(Utils).to receive(:safe_fork)
+      allow(Utils).to receive(:popen_read).and_call_original
+      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(denial)
+      sandbox.record_log(file)
+
+      sandbox.run("true", passthrough_stdin: false)
+
+      expect(file.read).to start_with(denial)
+    end
+  end
+
+  describe "#run without `sandbox-exec`", :no_sandbox_run do
+    before do
+      allow(described_class).to receive(:ruby_command) do |_file, _sandbox_exec, _flag, _profile, *command|
+        command
+      end
+    end
+
+    it "complains on failure", :fork_coverage do
+      ENV["HOMEBREW_VERBOSE"] = "1"
+
+      allow(Utils).to receive(:popen_read).and_call_original
+      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return("foo")
+
+      expect { sandbox.run "false" }
+        .to raise_error(ErrorDuringExecution).and output(/foo/).to_stdout
+    end
+  end
+
+  describe ".inherited_sandbox?", :no_sandbox_run do
+    it "trusts the inherited descriptor when writing to a writable `brew` is denied" do
+      brew_file = dir/"brew"
+      FileUtils.touch brew_file
+      stub_const("HOMEBREW_BREW_FILE", brew_file)
+      allow(IO).to receive(:new).with(Sandbox::INHERITANCE_FD, autoclose: false).and_return($stdin)
+      allow(File).to receive(:identical?).with($stdin, (HOMEBREW_LIBRARY_PATH/"sandbox.rb").to_s).and_return(true)
+      allow(File).to receive(:open).and_call_original
+      allow(File).to receive(:open).with(brew_file, File::WRONLY).and_raise(Errno::EROFS)
+
+      expect(described_class.inherited_sandbox?).to be(true)
+    end
+  end
+
   describe ".avoid_nested_sandboxing?", :no_sandbox_run do
     before do
       allow(Homebrew::EnvConfig).to receive(:avoid_nested_sandboxing?).and_return(true)
@@ -660,22 +706,12 @@ RSpec.describe Sandbox, :needs_macos do
       end
     end
 
-    it "fails when writing to file not specified with ##allow_write", :aggregate_failures do
+    it "fails when writing to file not specified with ##allow_write", :aggregate_failures, :fork_coverage do
       expect do
         sandbox.run "touch", file
       end.to raise_error(ErrorDuringExecution)
 
       expect(file).not_to exist
-    end
-
-    it "complains on failure" do
-      ENV["HOMEBREW_VERBOSE"] = "1"
-
-      allow(Utils).to receive(:popen_read).and_call_original
-      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return("foo")
-
-      expect { sandbox.run "false" }
-        .to raise_error(ErrorDuringExecution).and output(/foo/).to_stdout
     end
 
     it "does not raise getcwd EPERM when the parent CWD is sandbox-denied" do
@@ -738,19 +774,23 @@ RSpec.describe Sandbox, :needs_macos do
       allow(Dir).to receive(:home).with(ENV.fetch("USER")).and_return(home)
     end
 
-    it "allows writing to directories used by Xcode", :aggregate_failures do
-      developer = (home/"Library/Developer").mkpath
-      swiftpm = (home/"Library/Caches/org.swift.swiftpm").mkpath
-
+    it "only adds rules for the directories used by Xcode", :no_sandbox_run do
       sandbox.allow_write_xcode
 
       allow_rules = sandbox.profile.rules.select { |rule| rule.operation == "file-write*" }
       allow_paths = allow_rules.map { |rule| rule.filter&.path }
       expect(allow_paths).to eq [
-        developer.to_s,
-        swiftpm.to_s,
+        "#{home}/Library/Developer",
+        "#{home}/Library/Caches/org.swift.swiftpm",
         "^/private/var/folders/[^/]+/[^/]+/T/xcrun_db(-[^/]+)?$",
       ]
+    end
+
+    it "allows writing to directories used by Xcode", :aggregate_failures do
+      developer = (home/"Library/Developer").mkpath
+      swiftpm = (home/"Library/Caches/org.swift.swiftpm").mkpath
+
+      sandbox.allow_write_xcode
 
       # Skipping xcrun_db regex as we cannot mock the path
       expect { sandbox.run "touch", developer/"foo" }.not_to raise_error

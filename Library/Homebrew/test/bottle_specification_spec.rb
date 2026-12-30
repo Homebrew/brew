@@ -198,4 +198,14 @@ RSpec.describe BottleSpecification do
     bottle_spec.root_url("https://example.com")
     expect(bottle_spec.root_url).to eq("https://example.com")
   end
+
+  it "defaults the root URL to a bottle domain that is not GitHub Packages" do
+    ENV["HOMEBREW_BOTTLE_DOMAIN"] = "https://bottles.example.com"
+
+    expect(bottle_spec.root_url).to eq("https://bottles.example.com")
+  end
+
+  it "is not equal to anything that is not a bottle specification" do
+    expect(bottle_spec).not_to eq(bottle_spec.root_url)
+  end
 end

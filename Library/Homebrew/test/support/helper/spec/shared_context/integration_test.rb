@@ -120,6 +120,26 @@ module Test
         end
       end
 
+      # Runs a Ruby script that is executed rather than required, as `$PROGRAM_NAME`
+      # and with coverage reporting enabled.
+      sig {
+        params(script: T.any(String, Pathname), args: String, env: T::Hash[String, T.nilable(String)], stdin: String)
+          .returns([String, String, Process::Status])
+      }
+      def ruby_script(script, *args, env: {}, stdin: "")
+        ruby_args = HOMEBREW_RUBY_EXEC_ARGS.dup
+        if ENV["HOMEBREW_TESTS_COVERAGE"]
+          ruby_args << "-r#{HOMEBREW_LIBRARY_PATH}/test/support/helper/integration_coverage"
+        end
+        ruby_args << "-e" << "$0 = ARGV.shift; load($0)" << script.to_s
+        env = {
+          "HOMEBREW_INTEGRATION_COVERAGE_DIR" => ENV.fetch("HOMEBREW_INTEGRATION_COVERAGE_DIR", nil),
+          "HOMEBREW_INTEGRATION_TEST"         => command_id,
+        }.merge(env)
+
+        Bundler.with_unbundled_env { Open3.capture3(env, *ruby_args, *args, stdin_data: stdin) }
+      end
+
       # A copy, not a symlink: `bin/brew` resolves a symlinked entry point back
       # to the real repository.
       sig { returns(String) }

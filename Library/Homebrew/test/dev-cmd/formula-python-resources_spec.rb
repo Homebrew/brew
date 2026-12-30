@@ -7,6 +7,43 @@ require "dev-cmd/formula-python-resources"
 RSpec.describe Homebrew::DevCmd::FormulaPythonResources do
   it_behaves_like "parseable arguments"
 
+  it "requires a formula unless `--all` is passed" do
+    expect { described_class.new([]).run }.to raise_error(FormulaUnspecifiedError)
+  end
+
+  it "rejects `--tap` without `--all`" do
+    expect { described_class.new(["--tap=homebrew/core", "testball"]).run }
+      .to raise_error(UsageError, /`--tap` requires `--all`\./)
+  end
+
+  it "outputs the Python resources of a named formula" do
+    stub_formula_loader(formula("testball") do
+      T.bind(self, T.class_of(Formula))
+      url "https://brew.sh/testball-1.0.tgz"
+      resource "example-dependency" do
+        T.bind(self, Resource)
+        url "https://files.pythonhosted.org/packages/example_dependency-1.2.3.tar.gz"
+      end
+    end)
+
+    expect { described_class.new(["testball"]).run }.to output(<<~JSON).to_stdout
+      [
+        {
+          "name": "testball",
+          "tap": "homebrew/core",
+          "deprecated": false,
+          "disabled": false,
+          "resources": [
+            {
+              "name": "example-dependency",
+              "url": "https://files.pythonhosted.org/packages/example_dependency-1.2.3.tar.gz"
+            }
+          ]
+        }
+      ]
+    JSON
+  end
+
   context "with Python, invalid and missing resource URLs" do
     before do
       python_resource = instance_double(

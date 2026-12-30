@@ -35,6 +35,12 @@ RSpec.describe Language::Java do
       java_home = described_class.java_home
       expect(java_home).to eql(expected_home)
     end
+
+    it "returns nil if there is no OpenJDK formula" do
+      allow(Formula).to receive(:[]).with("openjdk").and_raise(FormulaUnavailableError.new("openjdk"))
+
+      expect(described_class.java_home).to be_nil
+    end
   end
 
   describe "::java_home_env" do

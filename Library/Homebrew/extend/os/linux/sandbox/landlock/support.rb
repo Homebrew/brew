@@ -53,12 +53,7 @@ class Sandbox
         when :disabled
           "Landlock is disabled by this Linux kernel."
         when :unsupported_abi
-          abi = @abi_version
-          if abi
-            "Landlock ABI #{MINIMUM_ABI} or later is required; found ABI #{abi}."
-          else
-            "Landlock ABI #{MINIMUM_ABI} or later is required."
-          end
+          "Landlock ABI #{MINIMUM_ABI} or later is required; found ABI #{@abi_version}."
         else
           "Landlock is not available."
         end

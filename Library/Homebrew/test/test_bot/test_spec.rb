@@ -23,5 +23,14 @@ RSpec.describe Homebrew::TestBot::Test do
 
       expect(step).to be_passed
     end
+
+    it "reports the step's result to analytics when enabled" do
+      ENV["HOMEBREW_TEST_BOT_ANALYTICS"] = "1"
+      test_instance = described_class.new(dry_run: true)
+
+      expect(Utils::Analytics).to receive(:report_test_bot_test).with("style testball", true)
+
+      test_instance.test("brew", "style", "testball", report_analytics: true)
+    end
   end
 end

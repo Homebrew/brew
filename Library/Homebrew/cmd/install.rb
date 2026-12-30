@@ -532,7 +532,7 @@ module Homebrew
         name = case e
         when FormulaOrCaskUnavailableError then e.name
         when Cask::CaskUnavailableError then e.token
-        else T.absurd(e)
+        else T.absurd(e) # simplecov:disable
         end
 
         report_missing_package(name, e)

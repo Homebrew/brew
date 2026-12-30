@@ -663,6 +663,94 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     cmd.report_missing_package("user/repo/missing", FormulaOrCaskUnavailableError.new("user/repo/missing"))
   end
 
+  it "explains why a missing formula is unavailable instead of searching for it", :aggregate_failures do
+    cmd = described_class.new(["pip"])
+
+    expect(Homebrew::Search).not_to receive(:search_names)
+    expect { cmd.report_missing_package("pip", FormulaOrCaskUnavailableError.new("pip")) }
+      .to output(/pip is part of the python formula:/).to_stderr
+  end
+
+  it "answers a request to install updog", :aggregate_failures do
+    cmd = described_class.new(["updog"])
+
+    expect { cmd.report_missing_package("updog", FormulaOrCaskUnavailableError.new("updog")) }
+      .to output("Error: What's updog?\n").to_stderr
+    expect(Homebrew).to have_failed
+  end
+
+  it "searches for the token of an unavailable cask", :aggregate_failures do
+    cmd = described_class.new(["--cask", "--dry-run", "missing-cask"])
+    allow(cmd.args.named).to receive(:to_formulae_and_casks).and_raise(Cask::CaskUnavailableError.new("missing-cask"))
+    allow(Homebrew::MissingFormula).to receive(:reason).and_return(nil)
+    allow(Homebrew::Search).to receive(:search_names).and_return([[], []])
+
+    expect { cmd.run }.to raise_error(SystemExit).and output(/No casks found for missing-cask\./).to_stderr
+    expect(Homebrew).to have_failed
+  end
+
+  it "reports a formula that cannot be read without searching for it", :aggregate_failures do
+    cmd = described_class.new(["--dry-run", "testball"])
+    allow(cmd.args.named).to receive(:to_formulae_and_casks)
+      .and_raise(FormulaUnreadableError.new("testball", RuntimeError.new("syntax error")))
+
+    expect(Homebrew::Search).not_to receive(:search_names)
+    expect { cmd.run }.to output(/Error: testball: syntax error/).to_stderr
+    expect(Homebrew).to have_failed
+  end
+
+  it "warns that --ignore-dependencies is unsupported" do
+    cmd = described_class.new(["--ignore-dependencies", "--dry-run", "testball"])
+    allow(cmd.args.named).to receive(:to_formulae_and_casks).and_return([formula_installer.formula])
+    allow(Homebrew::Install).to receive(:install_formula?).and_return(false)
+
+    expect { cmd.run }
+      .to output(/`--ignore-dependencies` is an unsupported Homebrew developer option\./).to_stderr
+  end
+
+  it "no longer supports --env" do
+    expect { described_class.new(["--env=std", "testball"]).run }
+      .to raise_error(MethodDeprecatedError, /`brew install --env`/)
+  end
+
+  it "does not plan upgrades of installed casks with HOMEBREW_NO_INSTALL_UPGRADE", :aggregate_failures do
+    ENV["HOMEBREW_NO_INSTALL_UPGRADE"] = "1"
+    installed_cask = Cask::Cask.new("installed-cask")
+    allow(installed_cask).to receive(:installed?).and_return(true)
+    new_cask = Cask::Cask.new("new-cask")
+
+    expect(Cask::Upgrade).not_to receive(:outdated_casks)
+    expect(described_class.new(["--yes", "local-caffeine"]).plan_cask_installation([installed_cask, new_cask]))
+      .to eq([[installed_cask], [new_cask], [], [new_cask]])
+  end
+
+  it "reports a failed upgrade of an installed cask", :aggregate_failures do
+    ENV.delete("HOMEBREW_NO_INSTALL_UPGRADE")
+    allow(Cask::Upgrade).to receive(:upgrade_casks!).and_raise("upgrade failed")
+    cmd = described_class.new(["--yes", "local-caffeine"])
+
+    expect { cmd.install_casks([], [instance_double(Cask::Cask)], [], [], [], installed_on_request: true) }
+      .to output("Error: upgrade failed\n").to_stderr
+    expect(Homebrew).to have_failed
+  end
+
+  context "when a preinstall check fails" do
+    let(:cmd) { described_class.new(["--yes", "testball"]) }
+    let(:download_queue) { instance_double(Homebrew::DownloadQueue) }
+
+    before do
+      stub_formula_install(cmd, formula_installer.formula, formula_installer)
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+      allow(Homebrew::Install).to receive(:prelude_fetch_formulae).and_return([formula_installer])
+      allow(Homebrew::Install).to receive(:perform_preinstall_checks_once).and_raise("preinstall check failed")
+    end
+
+    it "shuts down the download queue that had started fetching", :aggregate_failures do
+      expect(download_queue).to receive(:shutdown)
+      expect { cmd.run }.to raise_error("preinstall check failed")
+    end
+  end
+
   context "with a misspelt name that core packages and ones in an untrusted tap resemble" do
     let!(:cmd) { described_class.new(["testbell"]) }
 

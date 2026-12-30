@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "os/mac/ffi/core_foundation"
+require "os/mac/ffi/objective_c"
 
 RSpec.describe MacOS::FFI::CoreFoundation, :needs_macos do
   it "provides non-null dictionary callbacks and the quarantine key", :aggregate_failures do
@@ -23,6 +24,15 @@ RSpec.describe MacOS::FFI::CoreFoundation, :needs_macos do
       string = pool.track(described_class.string_create("/tmp"))
       url = pool.track(described_class.url_create_with_file_system_path(string))
       expect(url.null?).to be(false)
+    end
+  end
+
+  describe ".string_create" do
+    it "converts strings in other encodings to UTF-8" do
+      described_class.with_release_pool do |pool|
+        string = pool.track(described_class.string_create("/tmp".encode(Encoding::UTF_16LE)))
+        expect(MacOS::FFI::ObjectiveC.utf8_string(string)).to eq("/tmp")
+      end
     end
   end
 

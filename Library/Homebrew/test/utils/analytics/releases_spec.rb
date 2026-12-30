@@ -34,6 +34,13 @@ RSpec.describe Utils::Analytics::Releases do
     )
   end
 
+  it "requires complete Git history" do
+    (repository/".git/shallow").write(Utils.safe_popen_read(*git, "rev-parse", "HEAD"))
+
+    expect { described_class.new(repository).report }
+      .to raise_error(RuntimeError, "Release analytics require complete brew Git history")
+  end
+
   it "reuses release statistics when tags and the mailmap are unchanged" do
     report = described_class.new(repository)
     report.report

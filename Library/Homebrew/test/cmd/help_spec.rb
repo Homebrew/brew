@@ -5,10 +5,16 @@ require "cmd/help"
 require "cmd/shared_examples/args_parse"
 require "trust"
 
-RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
+RSpec.describe Homebrew::Cmd::HelpCmd do
   it_behaves_like "parseable arguments"
 
-  describe "help" do
+  it "prints the general usage instructions and exits without a command", :aggregate_failures do
+    expect { described_class.new([]).run }
+      .to output(/\AExample usage:\n/).to_stdout
+      .and raise_error(SystemExit) { |error| expect(error.status).to eq(0) }
+  end
+
+  describe "help", :integration_test do
     it "prints help for a documented Ruby command" do
       expect { brew "help", "cat" }
         .to output(/^Usage: brew cat/).to_stdout
@@ -138,7 +144,7 @@ RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
     end
   end
 
-  describe "cat" do
+  describe "cat", :integration_test do
     it "prints help when no argument is given" do
       expect { brew "cat" }
         .to output(/^Usage: brew cat/).to_stderr

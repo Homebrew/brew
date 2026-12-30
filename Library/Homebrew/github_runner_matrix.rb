@@ -98,7 +98,8 @@ class GitHubRunnerMatrix
         linux_runner = case arch
         when :arm64 then @linux_self_hosted ? "linux-arm64#{ephemeral_suffix}" : OS::LINUX_CI_ARM_RUNNER
         when :x86_64 then @linux_self_hosted ? "linux-x86_64#{ephemeral_suffix}" : "ubuntu-latest"
-        else raise "Unknown Linux architecture: #{arch}"
+        # Unreachable: the branches above cover all of `VALID_ARCHES`.
+        else raise "Unknown Linux architecture: #{arch}" # simplecov:disable
         end
 
         unless @linux_self_hosted

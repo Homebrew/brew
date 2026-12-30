@@ -1604,7 +1604,10 @@ class Tap # rubocop:disable Metrics/ClassLength
     when path
       /^#{RUBY_FILE_NAME_REGEX.source}$/o
     else
+      # Unreachable: `formula_dir` is always one of the `potential_formula_dirs` handled above.
+      # simplecov:disable
       raise ArgumentError, "Unexpected formula_dir: #{formula_dir}"
+      # simplecov:enable
     end
   end
 

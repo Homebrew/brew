@@ -99,6 +99,44 @@ RSpec.describe Cleaner do
       expect(symlink).not_to be_a_symlink
     end
 
+    it "reports the permissions it fixes when debugging" do
+      file = f.bin/"foo"
+      file.dirname.mkpath
+      touch file
+      file.chmod 0644
+      allow(Context).to receive(:current).and_return(Context::ContextStruct.new(debug: true))
+
+      expect { cleaner.clean }
+        .to output(/Fixing #{Regexp.escape(file.to_s)} permissions from 644 to 444/).to_stderr
+    end
+
+    context "with a Node dependency" do
+      let(:f) do
+        formula("cleaner_test") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          depends_on "node"
+          skip_clean "libexec/vendor"
+        end
+      end
+
+      it "rewrites the shebangs of scripts to use the dependency" do
+        script = write_test_file(f.libexec/"cli.js", "#!/usr/bin/env node\n")
+
+        cleaner.clean
+
+        expect(script.read).to eq "#!#{HOMEBREW_PREFIX}/opt/node/bin/node\n"
+      end
+
+      it "keeps the shebangs of scripts that are skipped from cleaning" do
+        script = write_test_file(f.libexec/"vendor/cli.js", "#!/usr/bin/env node\n")
+
+        cleaner.clean
+
+        expect(script.read).to eq "#!/usr/bin/env node\n"
+      end
+    end
+
     it "removes '.la' files" do
       file = f.lib/"foo.la"
 

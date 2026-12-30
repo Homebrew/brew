@@ -21,6 +21,10 @@ RSpec.describe Homebrew::Cmd::Caskroom do
       .and be_a_success
   end
 
+  it "prints Homebrew's Caskroom without arguments" do
+    expect { described_class.new([]).run }.to output("#{HOMEBREW_PREFIX}/Caskroom\n").to_stdout
+  end
+
   it "prints the Caskroom for Casks" do
     cmd = described_class.new(%w[local-transmission local-caffeine])
     allow(cmd.args.named).to receive(:to_casks).and_return([

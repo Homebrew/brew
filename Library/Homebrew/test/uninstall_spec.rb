@@ -200,5 +200,33 @@ RSpec.describe Homebrew::Uninstall do
 
       expect(Homebrew).not_to have_failed
     end
+
+    specify "when an installed formula uses a deprecated method", :aggregate_failures do
+      allow(Formula).to receive(:installed).and_raise(MethodDeprecatedError)
+
+      expect { described_class.handle_unsatisfied_dependents(kegs_by_rack) }.not_to raise_error
+      expect(Homebrew).not_to have_failed
+    end
+  end
+
+  describe "::uninstall_kegs with configuration files left behind", :no_api do
+    before do
+      allow(Formulary).to receive(:from_rack).with(dependency.rack).and_return(dependency)
+      dependency.pkgetc.mkpath
+      FileUtils.touch [dependency.pkgetc/"dependency.conf", dependency.etc/"dependency-extra.conf"]
+    end
+
+    it "lists the files that may need to be removed manually" do
+      expect { described_class.uninstall_kegs(kegs_by_rack, ignore_dependencies: true) }
+        .to output(<<~EOS).to_stderr
+          Warning: The following dependency configuration files have not been removed.
+          If desired, remove them manually with `rm -rf`:
+            #{dependency.pkgetc}
+            #{dependency.pkgetc}/dependency.conf
+          Warning: The following may be dependency configuration files and have not been removed.
+          If desired, remove them manually with `rm -rf`:
+            #{dependency.etc}/dependency-extra.conf
+        EOS
+    end
   end
 end

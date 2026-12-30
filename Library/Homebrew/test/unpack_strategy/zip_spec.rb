@@ -50,6 +50,33 @@ RSpec.describe UnpackStrategy::Zip do
     include_examples "UnpackStrategy::detect"
   end
 
+  context "when unzip is not in the PATH" do
+    let(:path_without_unzip) { mktmpdir.to_s }
+
+    before { ENV["PATH"] = path_without_unzip }
+
+    def expect_unzip_with_path(path)
+      status = instance_double(Process::Status, success?: true, exitstatus: 0)
+      expect(SystemCommand).to receive(:run).with("unzip", hash_including(env: { "PATH" => path }))
+                                            .and_return(SystemCommand::Result.new(["unzip"], [], status, secrets: []))
+    end
+
+    it "runs unzip from its formula" do
+      unzip = formula("unzip", url: "https://brew.sh/unzip-1.0.tar.gz")
+      allow(Formula).to receive(:[]).with("unzip").and_return(unzip)
+      expect_unzip_with_path("#{unzip.opt_bin}:#{path_without_unzip}")
+
+      described_class.new(path).extract(to: mktmpdir)
+    end
+
+    it "keeps the PATH when the unzip formula is unavailable" do
+      allow(Formula).to receive(:[]).with("unzip").and_raise(FormulaUnavailableError.new("unzip"))
+      expect_unzip_with_path(path_without_unzip)
+
+      described_class.new(path).extract(to: mktmpdir)
+    end
+  end
+
   it "preserves disk-space error handling" do
     strategy = described_class.new(path)
     allow(strategy).to receive(:system_command!)

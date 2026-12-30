@@ -101,6 +101,10 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     end
   end
 
+  it "summarises how many install steps it has" do
+    expect(cask.artifacts.grep(Cask::Artifact::PreflightSteps).first.summarize).to eq("3 install steps")
+  end
+
   it "omits cask command output defaults" do
     artifact = cask.artifacts.find { |candidate| candidate.is_a?(Cask::Artifact::PostflightSteps) }
     run_step = artifact.steps.find { |step| step["type"] == "run" }

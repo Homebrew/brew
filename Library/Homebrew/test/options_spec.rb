@@ -28,6 +28,16 @@ RSpec.describe Options do
     expect(options).to include("--foo", "foo", Option.new("foo"))
   end
 
+  describe "#==" do
+    it "is equal to options with the same members" do
+      expect(options << foo).to eq(described_class.new << foo)
+    end
+
+    it "is not equal to an array of the same members" do
+      expect(options << foo).not_to eq([foo])
+    end
+  end
+
   describe "#+" do
     it "returns options" do
       expect(options + described_class.new).to be_an_instance_of(described_class)

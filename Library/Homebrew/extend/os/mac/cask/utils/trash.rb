@@ -19,15 +19,10 @@ module OS
               trashed_with_permissions = T.let([], T::Array[String])
               still_untrashable = T.let([], T::Array[String])
               untrashable.each do |path|
-                destination = T.let(nil, T.nilable(String))
                 ::Cask::Utils.gain_permissions(::Pathname.new(path), ["-R"], ::SystemCommand) do
                   destination = MacOS::FFI::Foundation.trash_item(path)
                   Kernel.raise if destination.nil?
-                end
 
-                if destination.nil?
-                  still_untrashable << path
-                else
                   trashed_with_permissions << destination
                 end
               rescue

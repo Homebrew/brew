@@ -45,10 +45,8 @@ module Homebrew
             (timed? && System::Systemctl.quiet_run("status", "#{name}.timer")) ||
               System::Systemctl.quiet_run("status", "#{name}.service")
           end
-        elsif System.launchctl?
+        else # System.launchctl?
           launchctl_service_names.select { |name| System.launchctl_service_running?(name) }
-        else
-          []
         end
       end
 

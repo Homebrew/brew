@@ -16,11 +16,12 @@ RSpec.describe Homebrew::DevCmd::Test do
 
   it_behaves_like "parseable arguments"
 
-  sig { params(with_resource: T::Boolean).returns(Formula) }
-  def test_formula(with_resource: false)
+  sig { params(with_resource: T::Boolean, offline: T::Boolean).returns(Formula) }
+  def test_formula(with_resource: false, offline: false)
     formula("foo") do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/foo-1.0.tar.gz"
+      deny_network_access! :test if offline
       if with_resource
         resource "fixture", :test do
           url "https://brew.sh/fixture-1.0.tar.gz"
@@ -72,6 +73,93 @@ RSpec.describe Homebrew::DevCmd::Test do
     allow(foo).to receive(:latest_version_installed?).and_return(false)
 
     expect { cmd.test_formula(foo) }.to output(/Testing requires the latest version of foo/).to_stderr
+  end
+
+  it "refuses to test a formula that defines no test" do
+    foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
+    allow(foo).to receive(:latest_version_installed?).and_return(true)
+
+    expect { cmd.test_formula(foo) }.to output(/foo defines no test/).to_stderr
+  end
+
+  it "refuses to test an unlinked formula" do
+    foo = test_formula
+    allow(foo).to receive_messages(latest_version_installed?: true, linked?: false)
+
+    expect { cmd.test_formula(foo) }.to output(/foo is not linked/).to_stderr
+  end
+
+  context "with an installed and linked formula" do
+    sig { returns(Sandbox) }
+    let(:sandbox) { instance_double(Sandbox).as_null_object }
+
+    sig { params(offline: T::Boolean).returns(Formula) }
+    def installed_formula(offline: false)
+      foo = test_formula(offline:)
+      allow(foo).to receive_messages(latest_version_installed?: true, linked?: true, recursive_dependencies: [])
+      foo
+    end
+
+    before do
+      ENV.delete("HOMEBREW_FORMULA_TEST_NETWORK")
+      ENV.delete("RUST_BACKTRACE")
+      download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+      allow(Sandbox).to receive(:run_or_fork).and_yield(sandbox)
+    end
+
+    it "records the sandbox log with the formula's logs" do
+      foo = installed_formula
+      expect(sandbox).to receive(:record_log).with(foo.logs/"test.sandbox.log")
+
+      cmd.test_formula(foo)
+    end
+
+    it "denies the test read access to the home directory" do
+      expect(sandbox).to receive(:deny_read_home)
+
+      cmd.test_formula(installed_formula)
+    end
+
+    it "allows the test to use sockets under its test path", :aggregate_failures do
+      expect(sandbox).to receive(:allow_network) do |path:, type:|
+        expect([path.to_s, type]).to eq([ENV.fetch("HOMEBREW_TEST_PATH"), :subpath])
+      end
+
+      cmd.test_formula(installed_formula)
+    end
+
+    it "does not deny network access by default" do
+      expect(sandbox).not_to receive(:deny_all_network)
+
+      cmd.test_formula(installed_formula)
+    end
+
+    it "denies network access to a formula that denies it for tests" do
+      expect(sandbox).to receive(:deny_all_network)
+
+      cmd.test_formula(installed_formula(offline: true))
+    end
+
+    it "retains the test directory of a failed test when debugging" do
+      allow(Sandbox).to receive(:run_or_fork).and_raise("test failed")
+
+      expect { described_class.new(["--debug", "foo"]).test_formula(installed_formula) }
+        .to output(%r{Temporary files retained at:\n.*/foo-test-}).to_stdout
+    end
+
+    it "retries a failed test once with full Rust backtraces when passed --retry", :aggregate_failures do
+      rust_backtraces = T.let([], T::Array[String])
+      allow(Sandbox).to receive(:run_or_fork) do
+        rust_backtraces << ENV.fetch("RUST_BACKTRACE", "unset")
+        raise "test failed" if rust_backtraces == ["unset"]
+      end
+
+      expect { described_class.new(["--retry", "foo"]).test_formula(installed_formula) }
+        .to output(/Testing foo \(again\)/).to_stdout
+      expect(rust_backtraces).to eq(["unset", "full"])
+      expect(Homebrew).not_to have_failed
+    end
   end
 
   context "with a test resource" do

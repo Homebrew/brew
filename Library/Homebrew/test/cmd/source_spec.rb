@@ -24,6 +24,15 @@ RSpec.describe Homebrew::Cmd::Source do
       .and be_a_success
   end
 
+  it "warns when no repository can be determined for a formula", :aggregate_failures do
+    cmd = described_class.new(["testball"])
+    allow(cmd.args.named).to receive(:to_formulae)
+      .and_return([formula("testball", url: "https://example.com/testball-0.1.tar.gz")])
+    expect(Utils::Browser).not_to receive(:open)
+
+    expect { cmd.run }.to output("Warning: Could not determine repository URL for testball\n").to_stderr
+  end
+
   describe "#github_repo_url" do
     it "extracts repository URL from GitHub URL" do
       expect(described_class.new([]).github_repo_url("https://github.com/Homebrew/brew.git"))
@@ -156,6 +165,15 @@ RSpec.describe Homebrew::Cmd::Source do
         .to be_nil
     end
 
+    it "returns nil when PyPI does not respond with JSON" do
+      allow(Utils::Curl).to receive(:curl_output)
+        .and_return(["<html>", "", instance_double(Process::Status, success?: true)])
+
+      expect(described_class.new([])
+        .pypi_repo_url("https://files.pythonhosted.org/packages/00/00/0000/foobar-0.0.1.tar.gz"))
+        .to be_nil
+    end
+
     it "returns nil for non-PyPI URLs" do
       expect(described_class.new([]).pypi_repo_url("https://example.com/repo.git"))
         .to be_nil
@@ -197,6 +215,13 @@ RSpec.describe Homebrew::Cmd::Source do
       expect(described_class.new([])
         .npm_repo_url("https://registry.npmjs.org/vite/-/vite-1.2.3.tgz"))
         .to be_nil
+    end
+
+    it "returns nil when npm does not respond with JSON" do
+      allow(Utils::Curl).to receive(:curl_output)
+        .and_return(["<html>", "", instance_double(Process::Status, success?: true)])
+
+      expect(described_class.new([]).npm_repo_url("https://registry.npmjs.org/vite/-/vite-1.2.3.tgz")).to be_nil
     end
 
     it "returns nil for non-npm URLs" do

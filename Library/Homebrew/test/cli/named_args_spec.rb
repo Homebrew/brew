@@ -210,6 +210,27 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       end
     end
 
+    context "when a non-core formula is present" do
+      let(:non_core_formula) { formula "foo", tap: Tap.fetch("some/tap"), url: "https://brew.sh/foo-1.0.tar.gz" }
+
+      before { stub_formula_loader non_core_formula, "foo" }
+
+      it "returns the formula and says how to load a cask from another tap", :aggregate_failures do
+        stub_cask_loader Cask::Cask.new("foo", tap: Tap.fetch("other/tap"))
+
+        expect { expect(described_class.new("foo").to_formulae_and_casks).to eq [non_core_formula] }
+          .to output(%r{Treating foo as a formula\. For the cask, use other/tap/foo or specify the `--cask` flag\.})
+          .to_stderr
+      end
+
+      it "returns the formula and reports an unreadable cask", :aggregate_failures do
+        setup_unredable_cask "foo"
+
+        expect { expect(described_class.new("foo").to_formulae_and_casks).to eq [non_core_formula] }
+          .to output(/Failed to load cask: foo\n.*testing.*Treating foo as a formula\.$/m).to_stderr
+      end
+    end
+
     context "when both formula and cask are unreadable" do
       before do
         setup_unredable_formula "foo"
@@ -235,6 +256,17 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       expect do
         described_class.new("foo").to_formulae_and_casks
       end.to raise_error(FormulaOrCaskUnavailableError)
+    end
+
+    it "names the tap when neither formula nor cask is present in it" do
+      expect { described_class.new("some/tap/foo").to_formulae_and_casks }
+        .to raise_error(an_instance_of(TapFormulaOrCaskUnavailableError)
+          .and(having_attributes(tap: Tap.fetch("some/tap"), name: "some/tap/foo")))
+    end
+
+    it "raises an error for an unknown loading method" do
+      expect { described_class.new("foo").to_formulae_and_casks(method: :unknown) }
+        .to raise_error(RuntimeError)
     end
 
     it "returns formula when formula is present and cask is unreadable", :aggregate_failures do
@@ -264,6 +296,21 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
       expect { described_class.new("foo").to_formulae_and_casks }.to raise_error(FormulaUnreadableError)
     end
+
+    it "warns about a tapped cask of the same name in a new process", :cask, :integration_test, :no_api do
+      setup_test_formula "local-caffeine", <<~RUBY
+        homepage "https://brew.sh/local-caffeine"
+        url "https://brew.sh/local-caffeine-1.0"
+      RUBY
+      warning = <<~EOS
+        Warning: Treating local-caffeine as a formula. For the cask, use homebrew/cask/local-caffeine or specify the `--cask` flag. To silence this message, use the `--formula` flag.
+      EOS
+
+      expect { brew "home", "local-caffeine", "HOMEBREW_BROWSER" => "echo" }
+        .to output("Opening homepage for Formula local-caffeine\nhttps://brew.sh/local-caffeine\n").to_stdout
+        .and output(warning).to_stderr
+        .and be_a_success
+    end
   end
 
   describe "#to_resolved_formulae" do
@@ -271,6 +318,25 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       allow(Formulary).to receive(:resolve).and_return(foo, bar)
 
       expect(described_class.new("foo", "bar").to_resolved_formulae).to eq [foo, bar]
+    end
+  end
+
+  describe "#to_formulae_and_casks_with_taps" do
+    it "fails for formulae and casks that are not in installed taps" do
+      untapped_formula = formula "foo", tap: Tap.fetch("some/tap"), url: "https://brew.sh/foo-1.0.tar.gz"
+      stub_formula_loader untapped_formula, "foo", call_original: true
+      stub_cask_loader baz, call_original: true
+      message = <<~EOS
+        These formulae and casks are not in any locally installed taps!
+
+          baz
+          foo
+
+        You may need to run `brew tap` to install additional taps.
+      EOS
+
+      expect { described_class.new("foo", "baz").to_formulae_and_casks_with_taps }
+        .to raise_error(SystemExit).and output(/#{Regexp.escape(message)}/).to_stderr
     end
   end
 
@@ -321,6 +387,17 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
     it "raises an error when a Keg is unavailable" do
       expect { described_class.new("baz").to_kegs }.to raise_error NoSuchKegError
+    end
+
+    it "suggests uninstalling an installed cask of the same name when a Keg is unavailable" do
+      allow(Cask::Caskroom).to receive(:casks).and_return([baz])
+
+      expect { described_class.new("baz").to_kegs }
+        .to raise_error(NoSuchKegError).and output(<<~EOS).to_stderr
+          Found a cask named "baz" instead. Try
+            brew uninstall --cask baz
+
+        EOS
     end
 
     context "when a keg specifies a tap" do
@@ -448,6 +525,13 @@ RSpec.describe Homebrew::CLI::NamedArgs do
         .to raise_error(NoSuchKegError, "No such keg: #{HOMEBREW_CELLAR}/foo")
     end
 
+    it "reports the missing keg of a formula that is not installed" do
+      (HOMEBREW_CELLAR/"foo/1.0").rmdir
+      stub_formula_loader foo
+
+      expect { described_class.new("foo").to_kegs_to_casks }.to raise_error(NoSuchKegError, /No such keg: .*foo/)
+    end
+
     it "returns kegs, as well as casks" do
       stub_cask_loader baz, call_original: true
 
@@ -486,6 +570,14 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
       it "raises an error when it was installed from another tap" do
         write_receipt_tap("third-party/tap")
+
+        expect { described_class.new("homebrew/cask/local-caffeine").to_kegs_to_casks(only: :cask) }
+          .to raise_error(Cask::TapCaskUnavailableError)
+      end
+
+      it "raises an error when it was installed from another tap and the requested cask is unreadable" do
+        write_receipt_tap("third-party/tap")
+        setup_unredable_cask "homebrew/cask/local-caffeine"
 
         expect { described_class.new("homebrew/cask/local-caffeine").to_kegs_to_casks(only: :cask) }
           .to raise_error(Cask::TapCaskUnavailableError)
@@ -538,6 +630,19 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
         expect { described_class.new("user/apps/helper-new").to_kegs_to_casks(only: :cask) }
           .to raise_error(Cask::TapCaskUnavailableError)
+      end
+    end
+
+    context "when an uninstalled cask is in an untrusted tap", :cask, :no_api, :trust_store do
+      let(:tap) { Tap.fetch("user/apps") }
+
+      before { write_test_file(tap.cask_dir/"helper.rb", 'cask("helper") { version "1.0" }') }
+
+      after { FileUtils.rm_rf tap.path.parent }
+
+      it "raises the trust error" do
+        expect { described_class.new("user/apps/helper").to_kegs_to_casks(only: :cask) }
+          .to raise_error(Homebrew::UntrustedTapError, %r{Refusing to load cask user/apps/helper from untrusted tap})
       end
     end
   end

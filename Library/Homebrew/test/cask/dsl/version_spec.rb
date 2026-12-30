@@ -215,6 +215,16 @@ RSpec.describe Cask::DSL::Version, :cask do
       include_examples "version expectations hash", :no_dividers,
                        "1.2.3_4-5" => "12345"
     end
+
+    describe "#chomp" do
+      it "removes the given separator from the end of the version" do
+        expect(described_class.new("1.2.3-beta").chomp("-beta")).to eq("1.2.3")
+      end
+
+      it "keeps a version that does not end with a record separator" do
+        expect(described_class.new("1.2.3-beta").chomp).to eq("1.2.3-beta")
+      end
+    end
   end
 
   describe "#unstable?" do

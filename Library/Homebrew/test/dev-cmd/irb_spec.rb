@@ -12,6 +12,27 @@ RSpec.describe Homebrew::DevCmd::Irb do
       .to raise_error(MethodDeprecatedError, /disabled.*default IRB backend.*Pry is largely unmaintained upstream/i)
   end
 
+  it "shows example commands without starting a shell", :aggregate_failures do
+    command = described_class.new(["--examples"])
+    expect(command).not_to receive(:exec)
+
+    expect { command.run }
+      .to output(/\A'v8'\.f # => instance of the v8 formula\n.*^:tsh\.c\.livecheck_defined\?\n\z/m).to_stdout
+  end
+
+  it "starts IRB with Homebrew's load path, configuration and arguments", :aggregate_failures do
+    command = described_class.new(["script.rb"])
+    expect(command).to receive(:exec).with(
+      File.join(RbConfig::CONFIG["bindir"], "irb"), "-I", $LOAD_PATH.join(File::PATH_SEPARATOR), "script.rb"
+    )
+
+    expect { command.run }.to output(<<~EOS).to_stdout
+      ==> Interactive Homebrew Shell
+      Example commands available with: `brew irb --examples`
+    EOS
+    expect(ENV.fetch("IRBRC")).to eq((HOMEBREW_LIBRARY_PATH/"brew_irbrc").to_s)
+  end
+
   describe "integration test" do
     let(:history_file) { Pathname("#{Dir.home}/.brew_irb_history") }
 

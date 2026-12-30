@@ -68,10 +68,8 @@ module Homebrew
 
         version = Version.new(version)
 
-        unless (formula_name = basename_str[/\A(.*?)(?:--.*?)*--?(?:#{Regexp.escape(version.to_s)})/, 1])
-          return
-        end
-        return unless valid_cache_formula_name?(formula_name)
+        formula_name = basename_str[/\A(.*?)(?:--.*?)*--?(?:#{Regexp.escape(version.to_s)})/, 1]
+        return if formula_name.nil? || !valid_cache_formula_name?(formula_name)
 
         [formula_name, version]
       end

@@ -62,4 +62,38 @@ RSpec.describe Homebrew::Cmd::Log do
         .and output(/Add foo/).to_stdout_from_any_process
     end
   end
+
+  describe "#run" do
+    sig { params(repository: Pathname, message: String).void }
+    def commit_shallow_repository(repository, message)
+      git = ["git", "-C", repository.to_s]
+      system(*git, "init", "--quiet")
+      system(*git, "add", "--all")
+      system(*git, "commit", "--quiet", "--allow-empty", "--message", message)
+      (repository/".git/shallow").write Utils.popen_read(*git, "rev-parse", "HEAD")
+    end
+
+    it "shows the Homebrew/brew log without arguments" do
+      commit_shallow_repository(HOMEBREW_REPOSITORY, "Add brew")
+
+      expect { described_class.new(["--oneline"]).run }
+        .to output(/\A\h+ Add brew\n\z/).to_stdout_from_any_process
+        .and output(<<~EOS).to_stderr
+          Warning: Homebrew/brew is a shallow clone so only partial output will be shown.
+          To get a full clone, run:
+            git -C "$(brew --repo)" fetch --unshallow
+        EOS
+    end
+
+    it "shows the log of a formula file outside a tap" do
+      repository = mktmpdir
+      formula_file = repository/"foo.rb"
+      FileUtils.touch formula_file
+      commit_shallow_repository(repository, "Add foo")
+
+      expect { described_class.new(["--oneline", formula_file.to_s]).run }
+        .to output(/\A\h+ Add foo\n\z/).to_stdout_from_any_process
+        .and output(/\AWarning: #{Regexp.escape(repository.to_s)} is a shallow clone/).to_stderr
+    end
+  end
 end

@@ -64,6 +64,18 @@ RSpec.describe Homebrew::DevCmd::CaskCi do
     end
   end
 
+  it "loads a cask given by token", :cask do
+    mktmpdir do |path|
+      github_output = path/"github-output"
+      ENV["GITHUB_OUTPUT"] = github_output.to_s
+      ENV["GITHUB_ENV"] = (path/"github-env").to_s
+
+      described_class.new(["info", "with-installer-manual"]).run
+
+      expect(github_output.read.lines(chomp: true).first).to eq("manual_installer=true")
+    end
+  end
+
   it "omits empty environment values", :cask do
     mktmpdir do |path|
       github_env = path/"github-env"
@@ -107,11 +119,10 @@ RSpec.describe Homebrew::DevCmd::CaskCi do
   it "writes the prefixed system snapshot" do
     mktmpdir do |path|
       github_env = path/"github-env"
-      command = described_class.new(["snapshot"])
-      allow(command).to receive(:system_snapshot).and_return(empty_snapshot)
+      allow(Cask::CI::Check).to receive(:all).and_return(empty_snapshot)
       ENV["GITHUB_ENV"] = github_env.to_s
 
-      command.run
+      described_class.new(["snapshot"]).run
 
       expect(github_env.read).to eq("HOMEBREW_SNAPSHOT_BEFORE=#{JSON.generate(empty_snapshot)}\n")
     end

@@ -54,7 +54,48 @@ RSpec.describe Homebrew::Vulns::OsvExport do
     end
   end
 
+  describe ".fixed_follows?" do
+    it "rejects a boundary that cannot be compared with a reviewed open range", :aggregate_failures do
+      open_range = ->(introduced) { [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => introduced }] }] }
+
+      expect(described_class.fixed_follows?(open_range.call("1.0"), "2.0")).to be true
+      expect(described_class.fixed_follows?(open_range.call("1.0"), "")).to be false
+      expect(described_class.fixed_follows?(open_range.call(""), "2.0")).to be false
+    end
+  end
+
+  describe ".reintroduction_follows?" do
+    it "rejects a boundary that cannot be compared with a reviewed terminal range", :aggregate_failures do
+      closed_range = lambda do |fixed|
+        [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "0" }, { "fixed" => fixed }] }]
+      end
+
+      expect(described_class.reintroduction_follows?(closed_range.call("1.0"), "2.0")).to be true
+      expect(described_class.reintroduction_follows?(closed_range.call("1.0"), "")).to be false
+      expect(described_class.reintroduction_follows?(closed_range.call(""), "2.0")).to be false
+    end
+  end
+
   describe ".merge_existing" do
+    it "replaces an existing record that is not valid JSON" do
+      path = (mktmpdir/"BREW-x-CVE-1.json").to_s
+      File.write(path, "not JSON")
+      record = { id: "BREW-x-CVE-1" }
+
+      expect(described_class.merge_existing(path, record)).to eq(record)
+    end
+
+    it "replaces a reviewed range that is not a mapping with the incoming range" do
+      path = (mktmpdir/"BREW-x-CVE-1.json").to_s
+      File.write(path, JSON.generate({ "id" => "BREW-x-CVE-1", "affected" => [{ "ranges" => ["unreviewed"] }] }))
+      range = { type: "ECOSYSTEM", events: [{ introduced: "0" }, { fixed: "2.0" }] }
+      incoming = { id: "BREW-x-CVE-1", affected: [{ ranges: [range] }] }
+
+      merged = described_class.merge_existing(path, incoming, close_open_ranges: true, initial_introduction: true)
+
+      expect(merged&.dig(:affected, 0, :ranges)).to eq [range]
+    end
+
     context "without truncating it or closing reviewed open ranges" do
       let(:dir) { mktmpdir.to_s }
 

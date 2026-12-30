@@ -199,6 +199,13 @@ RSpec.describe InstalledDependents do
         result = described_class.find_some_installed_dependents([untrusted_keg], formulae: [dependent_formula])
         expect(result).to eq([[untrusted_keg], ["bar"]])
       end
+
+      specify "matches a keg being removed whose install receipt records no tap" do
+        alter_tab(untrusted_keg) { |tab| tab.tap = nil }
+
+        result = described_class.find_some_installed_dependents([untrusted_keg], formulae: [dependent_formula])
+        expect(result).to eq([[untrusted_keg], ["bar"]])
+      end
     end
 
     context "with a renamed untrusted dependency" do

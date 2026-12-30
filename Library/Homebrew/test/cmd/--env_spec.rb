@@ -21,4 +21,28 @@ RSpec.describe Homebrew::Cmd::Env do
         .and be_a_success
     end
   end
+
+  describe "#run" do
+    before { stub_const("ENV", ENV.to_hash.extend(EnvActivation)) }
+
+    it "prints Bash exports when stdout is not a TTY" do
+      expect { described_class.new([]).run }.to output(/^export MAKEFLAGS=-j\d+$/).to_stdout
+    end
+
+    it "prints a plain list when stdout is a TTY" do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+
+      expect { described_class.new([]).run }.to output(/^MAKEFLAGS: -j\d+$/).to_stdout
+    end
+
+    it "prints a plain list with --plain" do
+      expect { described_class.new(["--plain"]).run }.to output(/^MAKEFLAGS: -j\d+$/).to_stdout
+    end
+
+    it "prints exports for the parent shell with --shell=auto" do
+      allow(Utils::Shell).to receive(:parent).and_return(:fish)
+
+      expect { described_class.new(["--shell=auto"]).run }.to output(/^set -gx MAKEFLAGS -j\d+$/).to_stdout
+    end
+  end
 end

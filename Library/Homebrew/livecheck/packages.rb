@@ -24,7 +24,9 @@ module Homebrew
         when Resource
           package_or_resource.version
         else
+          # simplecov:disable
           T.absurd(package_or_resource)
+          # simplecov:enable
         end
       end
 
@@ -38,7 +40,9 @@ module Homebrew
         when Resource
           package_or_resource.name
         else
+          # simplecov:disable
           T.absurd(package_or_resource)
+          # simplecov:enable
         end
       end
 
@@ -200,7 +204,9 @@ module Homebrew
         when Resource
           urls << package_or_resource.url
         else
+          # simplecov:disable
           T.absurd(package_or_resource)
+          # simplecov:enable
         end
 
         urls.compact.uniq

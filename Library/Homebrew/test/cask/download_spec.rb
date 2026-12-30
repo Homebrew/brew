@@ -68,6 +68,10 @@ RSpec.describe Cask::Download, :cask do
     it "distinguishes a missing checksum from `sha256 :no_check`" do
       expect(downloads.uniq.count).to eq(2)
     end
+
+    it "never equals something that is not a cask download" do
+      expect(downloads.first.eql?("https://brew.sh/example.zip")).to be(false)
+    end
   end
 
   describe "#download_key" do
@@ -115,6 +119,33 @@ RSpec.describe Cask::Download, :cask do
         expect { download.fetch }.to raise_error(Cask::CaskError, /`depends_on`/)
       end
     end
+
+    it "reports a failed download as a cask error" do
+      download = described_class.new(Cask::CaskLoader.from_path(cask_path("local-caffeine")))
+      allow(download.downloader).to receive(:fetch)
+        .and_raise(CurlDownloadStrategyError.new("https://brew.sh/caffeine.zip", "curl: (6) Could not resolve host"))
+
+      expect { download.fetch }.to raise_error(Cask::CaskError, <<~EOS.chomp)
+        Download failed on Cask 'local-caffeine' with message: Download failed: https://brew.sh/caffeine.zip
+        curl: (6) Could not resolve host
+      EOS
+    end
+  end
+
+  describe "#time_file_size" do
+    it "asks a curl downloader for the remote modification time and size" do
+      download = described_class.new(Cask::Cask.new("curl") { url "https://example.com/app.zip" })
+      time_file_size = [Time.at(0), 1024]
+      allow(download.downloader).to receive(:resolved_time_file_size).with(timeout: 5).and_return(time_file_size)
+
+      expect(download.time_file_size(timeout: 5)).to eq(time_file_size)
+    end
+
+    it "is not supported for other download strategies" do
+      download = described_class.new(Cask::Cask.new("git") { url "https://example.com/app.git" })
+
+      expect { download.time_file_size }.to raise_error(ArgumentError, "not supported for this download strategy")
+    end
   end
 
   describe "#staged_path_from_download_queue" do
@@ -150,6 +181,18 @@ RSpec.describe Cask::Download, :cask do
 
       expect(download.stage_from_download_queue?(TEST_FIXTURE_DIR/"cask/caffeine.zip", pour: true)).to be(true)
       expect(cask.download).to be_nil
+    end
+
+    it "waits for a cask that the container needs for extraction to be installed", :aggregate_failures do
+      download = described_class.new(Cask::CaskLoader.from_path(cask_path("local-caffeine")))
+      extractor = Cask::CaskLoader.from_path(cask_path("local-transmission-zip"))
+      archive = TEST_FIXTURE_DIR/"cask/caffeine.zip"
+      container = instance_double(UnpackStrategy::Zip, dependencies: [extractor])
+      allow(UnpackStrategy).to receive(:detect).with(archive, type: nil, merge_xattrs: true).and_return(container)
+
+      expect(download.stage_from_download_queue?(archive, pour: true)).to be(false)
+      InstallHelper.stub_cask_installation(extractor, create_app_dirs: false)
+      expect(download.stage_from_download_queue?(archive, pour: true)).to be(true)
     end
   end
 
@@ -191,6 +234,19 @@ RSpec.describe Cask::Download, :cask do
       download.stage_from_download_queue(installer_zip, pour: true)
 
       expect(download.staged_path_from_download_queue.stat.mode & 0777).to eq(0777 & ~File.umask)
+    end
+
+    it "removes what it staged when staging fails", :aggregate_failures do
+      staged_before_failure = []
+      allow(Cask::Quarantine).to receive(:propagate) do |to:, **|
+        staged_before_failure.concat(to.children(false))
+        raise Cask::CaskQuarantinePropagationError.new(to, "")
+      end
+
+      expect { download.stage_from_download_queue(TEST_FIXTURE_DIR/"cask/caffeine.zip", pour: true) }
+        .to raise_error(Cask::CaskQuarantinePropagationError)
+      expect(staged_before_failure).to eq([Pathname("Caffeine.app")])
+      expect(download.staged_path_from_download_queue).not_to exist
     end
   end
 

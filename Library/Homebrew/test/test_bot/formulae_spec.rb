@@ -33,10 +33,12 @@ RSpec.describe Homebrew::TestBot::Formulae do
       allow(Utils).to receive(:popen_read).with("brew", any_args) { Utils.popen_read("true") }
       allow(Utils).to receive(:safe_popen_read).and_call_original
       allow(Utils).to receive(:safe_popen_read).with("brew", any_args).and_return("")
+      # A real `brew` subprocess would install into this checkout.
+      stub_brew unless dry_run
     end
 
-    def run_formulae(*args, name: "foo")
-      formulae.testing_formulae = [name]
+    def run_formulae(*args, name: "foo", testing: [name])
+      formulae.testing_formulae = testing
       workdir.cd { formulae.run!(args: Homebrew::Cmd::TestBotCmd.new(args).args) }
     end
 
@@ -46,19 +48,29 @@ RSpec.describe Homebrew::TestBot::Formulae do
       end
     end
 
+    def bottles = %w[json tar.gz].map { |ext| "foo--1.0.#{Utils::Bottles.tag}.bottle.#{ext}" }
+
+    def stub_brew(failing: nil, outputs: {})
+      allow(SystemCommand).to receive(:run).and_call_original
+      allow(SystemCommand).to receive(:run).with("brew", any_args) do |_, args:, **|
+        bottling = args.first(3) == %w[bottle --verbose --json]
+        bottles.each { |name| write_test_file(workdir/name, "{}") } if bottling
+        output = bottling ? "./#{bottles.last}" : outputs.fetch(args.first, "")
+        # `Step#run` changes the encoding of the output in place.
+        instance_double(SystemCommand::Result, success?: args != failing, merged_output: output.dup)
+      end
+    end
+
+    # `run!` writes the skipped and failed formulae to `GITHUB_OUTPUT`.
+    def enable_github_actions
+      ENV["GITHUB_ACTIONS"] = "true"
+      ENV["GITHUB_OUTPUT"] = (workdir/"github_output").to_s
+    end
+
+    def passed_command = instance_double(SystemCommand::Result, success?: true, merged_output: +"")
+
     context "when running commands" do
       let(:dry_run) { false }
-      let(:bottles) { %w[json tar.gz].map { |ext| "foo--1.0.#{Utils::Bottles.tag}.bottle.#{ext}" } }
-
-      def stub_brew(failing:)
-        allow(SystemCommand).to receive(:run).and_call_original
-        allow(SystemCommand).to receive(:run).with("brew", any_args) do |_, args:, **|
-          bottling = args.first(3) == %w[bottle --verbose --json]
-          bottles.each { |name| write_test_file(workdir/name, "{}") } if bottling
-          instance_double(SystemCommand::Result, success?:      args != failing,
-                                                 merged_output: bottling ? "./#{bottles.last}" : "")
-        end
-      end
 
       # `run!` deletes bottles without a checksum and fails if a bottle with one is missing.
       it "keeps the checksums of bottles moved from the artifact cache", :aggregate_failures do
@@ -85,6 +97,73 @@ RSpec.describe Homebrew::TestBot::Formulae do
         expect { run_formulae }
           .to output(/SKIPPED.*foo/).to_stdout.and output(/install failed/).to_stderr
       end
+
+      it "fails and deletes a bottle that changed after it was built", :aggregate_failures do
+        run_formulae
+        (workdir/bottles.last).write "changed"
+
+        expect { expect(workdir.cd { formulae.verify_local_bottles }).to be(false) }
+          .to output(/Bottle checksum mismatch for .*#{Regexp.escape(bottles.last)}!/).to_stderr
+        expect(workdir/bottles.last).not_to exist
+        expect(formulae.failed_steps.map(&:command)).to eq([["false"]])
+      end
+
+      it "fails when a bottle that it built is missing", :aggregate_failures do
+        run_formulae
+        (workdir/bottles.first).unlink
+
+        expect { expect(workdir.cd { formulae.verify_local_bottles }).to be(false) }
+          .to output(/Missing bottle JSON: .*#{Regexp.escape(bottles.first)}/).to_stderr
+        expect(formulae.failed_steps.map(&:command)).to eq([["false"]])
+      end
+
+      it "deletes bottles that it did not build", :aggregate_failures do
+        unexpected_bottle = write_test_file(workdir/"bar--1.0.#{Utils::Bottles.tag}.bottle.tar.gz", "")
+
+        expect { expect(workdir.cd { formulae.verify_local_bottles }).to be(false) }
+          .to output(/Unexpected bottle tarball: .*bar--1\.0/).to_stderr
+        expect(unexpected_bottle).not_to exist
+      end
+    end
+
+    it "reports progress when testing at least three formulae" do
+      %w[bar baz].each { |name| stub_formula_loader formula(name, url: "https://brew.sh/#{name}-1.0.tar.gz") }
+
+      expect { run_formulae("--dry-run", testing: %w[foo bar baz]) }
+        .to output(/Test progress: 1 formula\(e\) tested, 2 remaining/).to_stdout
+    end
+
+    it "checks which formulae used a deleted formula" do
+      formulae.deleted_formulae = ["deleted"]
+      run_formulae("--dry-run", testing: [])
+
+      expect(formulae.steps.map(&:command))
+        .to eq([%w[brew uses --formula --include-build --include-optional --include-test deleted]])
+    end
+
+    it "records skipped formulae for later GitHub Actions steps", :aggregate_failures do
+      enable_github_actions
+      allow(foo).to receive(:disabled?).and_return(true)
+      run_formulae("--dry-run")
+
+      expect((workdir/"github_output").read).to eq("skipped_or_failed_formulae=foo\n")
+      expect((HOMEBREW_TEMP/"skipped.txt").read).to eq("foo")
+    end
+
+    it "uninstalls bash after testing it in GitHub Actions" do
+      enable_github_actions
+      stub_formula_loader formula("bash", url: "https://brew.sh/bash-1.0.tar.gz")
+      formulae.added_formulae = ["bash"]
+      run_formulae("--dry-run", name: "bash")
+
+      expect(formulae.steps.last&.command).to eq(%w[brew uninstall --formula --force bash])
+    end
+
+    it "installs CA certificates when they must come from Homebrew" do
+      ENV["HOMEBREW_FORCE_BREWED_CA_CERTIFICATES"] = "1"
+      run_formulae("--dry-run")
+
+      expect(formulae.steps.map(&:command)).to include(%w[brew install --formulae ca-certificates])
     end
 
     it "records linkage output even for formulae without tests" do
@@ -124,15 +203,258 @@ RSpec.describe Homebrew::TestBot::Formulae do
         end
       end
 
-      it "does not build a bottle" do
+      before do
         dependency = formula("dependency", url: "dependency-1.0")
         stub_formula_loader dependency
         allow(dependency.bottle_specification).to receive(:tag?).and_return(false)
         allow(dependency.bottle_specification).to receive(:tag?)
           .with(Utils::Bottles.tag, no_older_versions: false)
           .and_return(true)
+      end
 
+      it "does not build a bottle" do
         expect { run_formulae("--dry-run") }.to output(/Not building a bottle for foo/).to_stderr
+      end
+
+      it "annotates the formula instead in GitHub Actions" do
+        enable_github_actions
+        formulae.added_formulae = ["foo"]
+
+        expect { run_formulae("--dry-run") }.to output(
+          /^::warning file=\S+foo\.rb,title=No bottle built for foo::foo has unbottled dependencies, so a bottle/,
+        ).to_stdout
+      end
+    end
+
+    shared_context "with a build dependency" do
+      let(:foo) do
+        formula("foo") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          depends_on "dependency" => :build
+        end
+      end
+      let(:dependency) do
+        formula("dependency") do
+          T.bind(self, T.class_of(Formula))
+          url "dependency-1.0"
+          bottle { sha256 cellar: :any_skip_relocation, Utils::Bottles.tag.to_sym => TEST_SHA256 }
+        end
+      end
+
+      before do
+        stub_formula_loader dependency
+        allow(Utils).to receive(:safe_popen_read)
+          .with("brew", "deps", "--formula", "--include-build", "--include-test", "--full-name", "foo")
+          .and_return("dependency\n")
+      end
+    end
+
+    context "with a build dependency" do
+      include_context "with a build dependency"
+
+      it "skips the formula when the dependency has no compatible bottle" do
+        allow(dependency.bottle_specification).to receive(:tag?).and_return(false)
+
+        expect { run_formulae("--dry-run") }
+          .to output(/foo has dependencies without compatible bottles:\n\s+dependency/).to_stderr
+      end
+
+      it "links the dependency when it is installed but not linked" do
+        allow(Utils).to receive(:safe_popen_read).with("brew", "list", "--formula", "--full-name")
+                                                 .and_return("dependency\n")
+        run_formulae("--dry-run")
+
+        expect(formulae.steps.map(&:command)).to include(%w[brew link dependency])
+      end
+
+      it "installs the dependency from source when it is also being tested" do
+        run_formulae("--dry-run", testing: %w[dependency foo])
+
+        expect(formulae.steps.map(&:command)).to include(
+          %w[brew fetch --formulae --retry --build-from-source dependency],
+          %w[brew install --formulae --build-from-source dependency],
+          %w[brew postinstall dependency],
+        )
+      end
+    end
+
+    context "when bottling a formula with a build dependency" do
+      include_context "with a build dependency"
+
+      let(:dry_run) { false }
+
+      it "uninstalls the build dependency before installing the bottle" do
+        run_formulae
+
+        expect(formulae.steps.map(&:command).each_cons(2)).to include([
+          %w[brew uninstall --formulae --force --ignore-dependencies dependency],
+          %W[brew install --only-dependencies ./#{bottles.last}],
+        ])
+      end
+    end
+
+    context "with a versioned dependency", :no_api do
+      let(:foo) do
+        formula("foo") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          depends_on "openssl@3"
+        end
+      end
+
+      before do
+        stub_formula_loader(formula("openssl@3") do
+          T.bind(self, T.class_of(Formula))
+          url "openssl-3.0"
+          bottle { sha256 cellar: :any_skip_relocation, Utils::Bottles.tag.to_sym => TEST_SHA256 }
+        end)
+      end
+
+      it "unlinks the unversioned formula so the dependency is used" do
+        openssl = formula("openssl", url: "openssl-1.0")
+        stub_formula_loader openssl
+        (openssl.prefix/"bin").mkpath
+        (HOMEBREW_LINKED_KEGS/"openssl").mkpath
+        run_formulae("--dry-run")
+
+        expect(formulae.steps.map(&:command)).to include(%w[brew unlink openssl])
+      end
+
+      it "still installs the formula when there is no unversioned formula" do
+        allow(Formulary).to receive(:loader_for).with("openssl", any_args)
+                                                .and_raise(FormulaUnavailableError.new("openssl"))
+        run_formulae("--dry-run")
+
+        expect(formulae.steps.map(&:command)).to include(%w[brew install --verbose --formula --build-bottle foo])
+      end
+    end
+
+    context "with a tap other than Homebrew/core" do
+      let(:tap) { Tap.fetch("homebrew", "foo") }
+
+      it "bottles the formula for a GitHub release in the tap" do
+        root_url = "https://github.com/Homebrew/homebrew-foo/releases/download/foo-1.0"
+        run_formulae("--dry-run")
+
+        expect(formulae.steps.map(&:command)).to include(%W[brew bottle --verbose --json foo --root-url=#{root_url}])
+      end
+    end
+
+    context "with a test block" do
+      let(:dry_run) { false }
+      let(:foo) do
+        formula("foo") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          test { true }
+        end
+      end
+
+      it "runs the test" do
+        run_formulae
+
+        expect(formulae.steps.map(&:command)).to include(%w[brew test --verbose foo])
+      end
+
+      it "reports a failing test and sets the bottles aside", :aggregate_failures do
+        stub_brew(failing: %w[test --verbose foo])
+
+        expect { run_formulae }.to output(/test failed/).to_stderr
+        expect((workdir/"failed").children.map { it.basename.to_s }).to match_array(bottles)
+      end
+    end
+
+    context "with a livecheck block" do
+      let(:dry_run) { false }
+      let(:foo) do
+        formula("foo") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          livecheck { url "https://brew.sh/foo" }
+        end
+      end
+
+      def livecheck_command = %w[brew livecheck --autobump --formula --json --full-name foo]
+
+      def run_with_livecheck_result(result)
+        stub_brew(outputs: { "livecheck" => JSON.generate([result]) })
+        run_formulae
+      end
+
+      it "checks the formula version with livecheck" do
+        run_formulae
+
+        expect(formulae.steps.map(&:command)).to include(livecheck_command)
+      end
+
+      it "reports the messages of a livecheck error" do
+        expect { run_with_livecheck_result("status" => "error", "messages" => ["No versions", "Timed out"]) }
+          .to output(/Error: No versions\nTimed out\n/).to_stderr
+      end
+
+      it "reports a livecheck error without messages" do
+        expect { run_with_livecheck_result("status" => "error") }
+          .to output(/Error: Error encountered \(no message provided\)/).to_stderr
+      end
+
+      it "annotates a livecheck error in GitHub Actions" do
+        enable_github_actions
+        formulae.added_formulae = ["foo"]
+
+        expect { run_with_livecheck_result("status" => "error", "messages" => ["No versions"]) }
+          .to output(/^::error file=\S+foo\.rb,title=foo%3A livecheck error::No versions$/).to_stdout
+      end
+
+      it "warns when the formula version is newer than the livecheck version" do
+        version = { "current" => "1.0", "latest" => "0.9", "newer_than_upstream" => true }
+
+        expect { run_with_livecheck_result("version" => version) }.to output(
+          /Warning: The formula version \(1\.0\) is newer than the version from `brew livecheck` \(0\.9\)\./,
+        ).to_stderr
+      end
+
+      it "warns without versions when livecheck does not report them" do
+        expect { run_with_livecheck_result("version" => { "newer_than_upstream" => true }) }
+          .to output(/Warning: The formula version is newer than the version from `brew livecheck`\./).to_stderr
+      end
+
+      it "annotates a formula version newer than the livecheck version in GitHub Actions" do
+        enable_github_actions
+        formulae.added_formulae = ["foo"]
+
+        expect { run_with_livecheck_result("version" => { "newer_than_upstream" => true }) }.to output(
+          /^::warning file=\S+foo\.rb,title=foo%3A Formula version newer than livecheck::The formula version is/,
+        ).to_stdout
+      end
+
+      it "does not warn when the formula version matches the livecheck version" do
+        version = { "current" => "1.0", "latest" => "1.0", "newer_than_upstream" => false }
+
+        expect { run_with_livecheck_result("version" => version) }.not_to output(/livecheck/).to_stderr
+      end
+
+      it "continues with the remaining checks when livecheck fails" do
+        stub_brew(failing: livecheck_command.drop(1), outputs: { "livecheck" => "livecheck failed" })
+        run_formulae
+
+        expect(formulae.steps.map(&:command)).to include(%w[brew style --formula foo])
+      end
+    end
+
+    context "with a skipped livecheck block" do
+      let(:foo) do
+        formula("foo") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          livecheck { skip "No version information available" }
+        end
+      end
+
+      it "does not check the formula version with livecheck" do
+        run_formulae("--dry-run")
+
+        expect(formulae.steps.map { it.command[1] }).not_to include("livecheck")
       end
     end
 
@@ -193,6 +515,105 @@ RSpec.describe Homebrew::TestBot::Formulae do
       it "names the commit that built the bottle without its diff" do
         expect { run_formulae }
           .to output(/^Bottle for foo built at \h+ \(initial, \d{4}-\d{2}-\d{2}\)\n(?!\ndiff --git)/).to_stdout
+      end
+    end
+
+    context "when a formula with a build dependency has not changed since its cached bottle was built" do
+      let(:dry_run) { false }
+      let(:tap) { instance_double(Tap, path: repository, core_tap?: true) }
+      let(:repository) { mktmpdir }
+      let(:foo) do
+        formula("foo", path: write_test_file(repository/"foo.rb", "formula\n")) do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          depends_on "dependency" => :build
+        end
+      end
+
+      def cache_bottles(names)
+        revision = Utils.safe_popen_read("git", "-C", repository, "rev-parse", "HEAD").chomp
+        bottle_json = JSON.generate(
+          "foo" => { "formula" => { "tap_git_revision" => revision, "tap_git_path" => "foo.rb" } },
+        )
+        stub_cached_artifacts(names.to_h { |name| [name, name.end_with?(".json") ? bottle_json : "bottle"] })
+      end
+
+      before do
+        # Its formula is outside the repository, so comparing it with the revision of the bottle would fail.
+        stub_formula_loader(formula("dependency") do
+          T.bind(self, T.class_of(Formula))
+          url "dependency-1.0"
+          bottle { sha256 cellar: :any_skip_relocation, Utils::Bottles.tag.to_sym => TEST_SHA256 }
+        end)
+        system "git", "-C", repository.to_s, "init", "--quiet"
+        system "git", "-C", repository.to_s, "add", "."
+        system "git", "-C", repository.to_s, "commit", "--quiet", "-m", "initial"
+        cache_bottles(bottles)
+        # The repository has no remote to fetch the revision of the bottle from.
+        allow(SystemCommand).to receive(:run).with("git", hash_including(args: array_including("fetch")))
+                                             .and_return(passed_command)
+      end
+
+      it "installs the bottle from the cache whatever its build dependencies" do
+        run_formulae
+
+        expect(formulae.steps.map(&:command)).to include(%W[brew install artifact-cache/#{bottles.last}])
+      end
+
+      it "names the commit that built the cached bottle" do
+        expect { run_formulae }
+          .to output(/^==> Bottle cache hit\nBottle for foo built at \h+ \(initial, \d{4}-\d{2}-\d{2}\)$/).to_stdout
+      end
+
+      it "announces the cached bottle as a notice in GitHub Actions" do
+        enable_github_actions
+        formulae.added_formulae = ["foo"]
+
+        expect { run_formulae }
+          .to output(/^::notice file=foo\.rb,title=Bottle cache hit::Bottle for foo built at \h+ \(initial/).to_stdout
+      end
+
+      it "builds the formula when the cache has no bottle tarball for it" do
+        cache_bottles(bottles.first(1))
+        run_formulae
+
+        expect(formulae.steps.map(&:command)).to include(%w[brew install --verbose --formula --build-bottle foo])
+      end
+    end
+
+    context "with a build dependency on Git" do
+      let(:dry_run) { false }
+      let(:foo) do
+        formula("foo") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          depends_on "git" => :build
+          test { true }
+        end
+      end
+
+      before do
+        # Keeps the real Git formula from being loaded.
+        stub_formula_loader(formula("git") do
+          T.bind(self, T.class_of(Formula))
+          url "git-1.0"
+          bottle { sha256 cellar: :any_skip_relocation, Utils::Bottles.tag.to_sym => TEST_SHA256 }
+        end)
+      end
+
+      def expect_brew(args, env:)
+        expect(SystemCommand).to receive(:run).with("brew", hash_including(args:, env:)).and_return(passed_command)
+      end
+
+      it "lets the build use the Git dependency" do
+        expect_brew(%w[install --verbose --formula --build-bottle foo],
+                    env: { "HOMEBREW_GIT_PATH" => nil, "HOMEBREW_DEVELOPER" => nil })
+        run_formulae
+      end
+
+      it "keeps the build-only Git dependency from the test" do
+        expect_brew(%w[test --verbose foo], env: {})
+        run_formulae
       end
     end
 
@@ -287,6 +708,112 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
         expect(ENV.fetch("HOMEBREW_NO_VERIFY_ATTESTATIONS", nil)).to be_nil
       end
+
+      it "installs glibc from a bottle and builds bottles for its other dependencies" do
+        stub_formula_loader(formula("portable-ruby", url: "https://brew.sh/portable-ruby-4.0.1.tar.gz") do
+          T.bind(self, T.class_of(Formula))
+          depends_on "glibc@2.17" => :build
+          depends_on "portable-zlib" => :build
+          depends_on "test-only" => :test
+        end)
+        stub_formula_loader formula("portable-zlib", url: "https://brew.sh/portable-zlib-1.3.tar.gz")
+
+        run_formulae("--dry-run", name: "portable-ruby")
+
+        expect(formulae.steps.map(&:command))
+          .to include(%w[brew install glibc@2.17], %w[brew install --build-bottle portable-zlib])
+      end
+    end
+
+    context "when validating a Portable Ruby bottle" do
+      let(:tap) { CoreTap.instance }
+      let(:dry_run) { false }
+      let(:library) { mktmpdir }
+
+      before do
+        stub_const("HOMEBREW_LIBRARY_PATH", library)
+        # macOS only validates a bottle that differs from the running Portable Ruby.
+        write_test_file(library/"vendor/portable-ruby-version", "3.4.8\n")
+        stub_formula_loader formula("portable-ruby", url: "https://brew.sh/portable-ruby-4.0.1.tar.gz")
+        allow(Utils::Bottles).to receive(:tag).and_return(Utils::Bottles::Tag.from_symbol(:arm64_sonoma))
+        allow(Utils::PortableRuby).to receive(:sync_bundler_version!).with("4.0.1_1").and_return("4.0.3")
+        allow(OS).to receive(:not_tier_one_configuration?).and_return(false)
+      end
+
+      def portable_ruby_bottle(tag = "arm64_sonoma.bottle")
+        write_test_file(workdir/"portable-ruby--4.0.1_1.#{tag}.tar.gz", "bottle")
+      end
+
+      def validate_portable_ruby = run_formulae(name: "portable-ruby")
+
+      it "points the vendored Portable Ruby at the built bottle", :aggregate_failures do
+        bottle = portable_ruby_bottle
+        validate_portable_ruby
+
+        expect((library/"vendor/portable-ruby-version").read).to eq("4.0.1_1\n")
+        expect((library/".ruby-version").read).to eq("4.0.1\n")
+        expect((library/"vendor/portable-ruby-arm64-darwin").read)
+          .to eq("ruby_TAG=arm64_sonoma\nruby_SHA=#{bottle.sha256}\n")
+        expect((HOMEBREW_CACHE/"portable-ruby-4.0.1_1.arm64_sonoma.bottle.tar.gz").read).to eq("bottle")
+      end
+
+      it "names the platform file after the architecture and OS of a Linux bottle" do
+        allow(Utils::Bottles).to receive(:tag).and_return(Utils::Bottles::Tag.from_symbol(:x86_64_linux))
+        bottle = portable_ruby_bottle("x86_64_linux.bottle")
+        validate_portable_ruby
+
+        expect((library/"vendor/portable-ruby-x86_64-linux").read)
+          .to eq("ruby_TAG=x86_64_linux\nruby_SHA=#{bottle.sha256}\n")
+      end
+
+      it "runs the checks that gate a Homebrew/brew pull request with the new Portable Ruby" do
+        portable_ruby_bottle
+        validate_portable_ruby
+
+        expect(formulae.steps.map(&:command).last(11)).to eq [
+          %w[brew vendor-install ruby],
+          %w[brew vendor-gems --no-commit --update=--ruby,--bundler=4.0.3],
+          %w[brew typecheck --update],
+          %w[brew style],
+          %w[brew typecheck],
+          %w[brew install-bundler-gems --groups=all],
+          %w[brew tests --online --coverage],
+          %w[brew update-test],
+          %w[brew update-test --to-tag],
+          %w[brew update-test --commit=HEAD],
+          %w[brew test-bot --only-formulae --only-json-tab --test-default-formula],
+        ]
+      end
+
+      it "skips the style check and most tests on configurations that are not tier one", :aggregate_failures do
+        allow(OS).to receive(:not_tier_one_configuration?).and_return(true)
+        portable_ruby_bottle
+        validate_portable_ruby
+
+        expect(formulae.steps.map(&:command)).to include(%w[brew tests --online --coverage --only=cask,formula])
+        expect(formulae.steps.map(&:command)).not_to include(%w[brew style])
+      end
+
+      it "fails when no bottle was built" do
+        expect { validate_portable_ruby }
+          .to output(/no bottle file found for portable-ruby validation/).to_stderr
+      end
+
+      it "fails when the bottle filename has no bottle tag" do
+        portable_ruby_bottle("arm64_sonoma.bottle.partial")
+
+        expect { validate_portable_ruby }.to output(
+          /could not parse bottle filename portable-ruby--4\.0\.1_1\.arm64_sonoma\.bottle\.partial\.tar\.gz/,
+        ).to_stderr
+      end
+
+      it "fails when the bottle filename has no version" do
+        write_test_file(workdir/"portable-ruby--.arm64_sonoma.bottle.tar.gz", "bottle")
+
+        expect { validate_portable_ruby }.to output(
+          /could not parse portable-ruby version from portable-ruby--\.arm64_sonoma\.bottle\.tar\.gz/,
+        ).to_stderr
+      end
     end
   end
 
@@ -376,7 +903,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       {
         "foo"         => ["existing", "bar", "baz"],
         "existing"    => [],
-        "bar"         => [{ "not-runtime" => :build }, "existing", "baz"],
+        "bar"         => [{ "not-runtime" => :build }, { "other" => :test }, "existing", "baz"],
         "baz"         => [{ "not-runtime" => :test }, { "recommended" => :recommended }],
         "recommended" => [{ "not-runtime" => :optional }],
         "not-runtime" => ["other"],
@@ -438,6 +965,49 @@ RSpec.describe Homebrew::TestBot::Formulae do
         expect { formulae.annotate_added_dependencies(test_formula) }
           .to output(/\A::warning file=[^,]+,line=7,/).to_stdout
       end
+
+      it "counts the unchanged lines that Git shows between added lines" do
+        allow(Utils).to receive(:safe_popen_read)
+          .with("git", "-C", repository, "diff", "--no-ext-diff", "--unified=0",
+                "origin/HEAD", "HEAD", "--", test_formula.path.relative_path_from(repository).to_s).and_return <<~DIFF
+                  @@ -2,2 +7,4 @@
+                  +  license "MIT"
+                     url "foo-1.0"
+                     depends_on "existing"
+                  +  depends_on "bar"
+                DIFF
+
+        expect { formulae.annotate_added_dependencies(test_formula) }.to output(/,line=10,/).to_stdout
+      end
+    end
+
+    it "warns when the dependency impact cannot be determined" do
+      allow(formulae).to receive(:opoo).and_call_original
+      allow(Utils).to receive(:safe_popen_read)
+        .with("git", "-C", repository, "diff", "--no-ext-diff", "--unified=0", any_args)
+        .and_raise(ErrorDuringExecution.new(["git", "diff"], status: 128))
+
+      expect { formulae.annotate_added_dependencies(packages.fetch("foo")) }.to output(
+        /Failed to determine dependency impact for foo: Failure while executing; `git diff` exited with 128/,
+      ).to_stderr
+    end
+  end
+
+  describe "#run! without an `extend/os` implementation", :needs_generic_os do
+    it "cannot name the artifacts of a previous run" do
+      formulae = described_class.new(
+        tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
+        output_paths: {
+          bottle:                     HOMEBREW_TEMP/"bottle.txt",
+          linkage:                    HOMEBREW_TEMP/"linkage.txt",
+          skipped_or_failed_formulae: HOMEBREW_TEMP/"skipped.txt",
+        }
+      )
+      args = Homebrew::Cmd::TestBotCmd.new(["--dry-run"]).args
+
+      expect { mktmpdir.cd { formulae.run!(args:) } }
+        .to raise_error(NotImplementedError, %r{Formulae must implement previous_run_artifact_specifier in extend/os})
+        .and output(/Running Formulae#run!/).to_stdout
     end
   end
 
@@ -874,6 +1444,35 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
       expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
         .not_to output.to_stdout
+    end
+
+    it "warns instead of annotating outside GitHub Actions" do
+      ENV.delete("GITHUB_ACTIONS")
+      write_bottle_json(tap_path, alternative_tag(tag), "d" * 64)
+      old_formula = all_bottle_formula(formula_path)
+
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
+        .to output(/Warning: This formula had an `:all` bottle but the #{tag} test-bot bottle is platform-specific/)
+        .to_stderr
+    end
+
+    it "omits the bottle details when there is no local bottle for this platform" do
+      (tap_path/"foo--1.0.#{tag}.bottle.json").unlink
+      other_tags = %w[arm64_tahoe tahoe arm64_sequoia] - [tag.to_s]
+      write_bottle_json(tap_path, other_tags.fetch(0), "d" * 64)
+      write_bottle_json(tap_path, other_tags.fetch(1), "e" * 64)
+      old_formula = all_bottle_formula(formula_path)
+
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
+        .to output(/the #{tag} test-bot bottle is platform-specific\. If the final bottle merge/).to_stdout
+    end
+
+    it "warns when the local bottle JSON cannot be read" do
+      (tap_path/"foo--1.0.#{tag}.bottle.json").write "not JSON"
+      old_formula = all_bottle_formula(formula_path)
+
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
+        .to output(/Warning: Failed to determine missing `:all` bottle impact for foo: /).to_stderr
     end
   end
 

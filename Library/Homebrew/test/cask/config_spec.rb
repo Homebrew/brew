@@ -201,6 +201,14 @@ RSpec.describe Cask::Config, :cask do
     end
   end
 
+  describe "#appdir=" do
+    it "stores the expanded directory as an explicit setting" do
+      config.appdir = "/explicit/path/../apps"
+
+      expect(config.explicit).to eq(appdir: Pathname("/explicit/apps"))
+    end
+  end
+
   describe "#explicit" do
     let(:config) do
       described_class.new(explicit: { appdir:    "/explicit/path/to/apps",

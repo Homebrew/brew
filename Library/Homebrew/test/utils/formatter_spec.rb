@@ -4,6 +4,12 @@
 require "utils/formatter"
 
 RSpec.describe Formatter do
+  describe "::arrow" do
+    it "prefixes the string with an uncoloured arrow by default" do
+      expect(described_class.arrow("Pouring")).to eq("==> Pouring")
+    end
+  end
+
   describe "::columns" do
     before do
       allow($stdout).to receive(:tty?).and_return(true)

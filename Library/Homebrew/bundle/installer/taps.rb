@@ -40,7 +40,10 @@ module Homebrew
           !Homebrew::API.cask_token?(entry.name) &&
             Homebrew::API.cask_renames.exclude?(entry.name)
         else
+          # Unreachable: `tap_dependencies` only passes `Brew` and `Cask` entries.
+          # simplecov:disable
           false
+          # simplecov:enable
         end
       rescue => e
         opoo "Treating `#{entry.name}` as dependent on Brewfile taps because Homebrew could not " \

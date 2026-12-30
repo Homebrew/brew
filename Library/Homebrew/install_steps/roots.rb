@@ -46,7 +46,10 @@ module Homebrew
         when :opt_prefix
           Utils::Path.formula_opt_prefix(formula)
         else
+          # Unreachable: `root_path` only passes the methods handled above.
+          # simplecov:disable
           raise ArgumentError, "unknown formula install step base: #{method}"
+          # simplecov:enable
         end
       end
 

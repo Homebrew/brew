@@ -44,6 +44,26 @@ RSpec.describe "Exception" do
     end
   end
 
+  describe FormulaOrCaskUnspecifiedError do
+    it(:to_s) do
+      expect(described_class.new.to_s).to eq("Invalid usage: this command requires a formula or cask argument")
+    end
+  end
+
+  describe KegUnspecifiedError do
+    it(:to_s) { expect(described_class.new.to_s).to eq("Invalid usage: this command requires a keg argument") }
+  end
+
+  describe FormulaOrCaskUnavailableError do
+    it "asks for a core tap clone when the API was disabled automatically and the tap is missing" do
+      allow(Homebrew::EnvConfig).to receive(:automatically_set_no_install_from_api?).and_return(true)
+      allow(CoreTap.instance).to receive(:installed?).and_return(false)
+
+      expect(described_class.new("foo").to_s)
+        .to end_with("\nA full git tap clone is required to use this command on core packages.")
+    end
+  end
+
   describe TapFormulaOrCaskUnavailableError do
     subject(:error) { described_class.new(tap, "foo") }
 
@@ -157,6 +177,11 @@ RSpec.describe "Exception" do
     subject(:error) { described_class.new("foo") }
 
     it(:to_s) { expect(error.to_s).to eq("No available tap foo.\nRun brew tap-new foo to create a new foo tap!\n") }
+
+    it "suggests forcing an official tap that is not tapped" do
+      expect(described_class.new("homebrew/core").to_s)
+        .to eq("No available tap homebrew/core.\nRun brew tap --force homebrew/core to tap homebrew/core!\n")
+    end
   end
 
   describe TapAlreadyTappedError do
@@ -171,6 +196,64 @@ RSpec.describe "Exception" do
     let(:formula) { instance_double(Formula, name: "foo") }
 
     it(:to_s) { expect(error.to_s).to eq("Failed executing: badprg arg1 2 arg3 arg4") }
+
+    describe "#issues" do
+      let(:formula) { instance_double(Formula, name: "foo", tap: nil) }
+      let(:issue) { { "title" => "foo fails to build", "html_url" => "https://example.com/1" } }
+
+      before { ENV.delete("HOMEBREW_NO_BUILD_ERROR_ISSUES") }
+
+      it "returns the open issues for the formula" do
+        allow(GitHub).to receive(:issues_for_formula).with("foo", tap: nil, state: "open", type: "issue")
+                                                     .and_return([issue])
+
+        expect(error.issues).to eq([issue])
+      end
+
+      it "warns and returns no issues when GitHub cannot be queried", :aggregate_failures do
+        allow(GitHub).to receive(:issues_for_formula).and_raise(GitHub::API::Error, "rate limited")
+
+        expect { error.issues }
+          .to output(/Unable to query GitHub for recent issues on the tap\nrate limited/).to_stderr
+        expect(error.issues).to eq([])
+      end
+
+      it "does not query GitHub when issue lookup is disabled", :aggregate_failures do
+        ENV["HOMEBREW_NO_BUILD_ERROR_ISSUES"] = "1"
+
+        expect(GitHub).not_to receive(:issues_for_formula)
+        expect(error.issues).to eq([])
+      end
+
+      it "has no issues without a formula" do
+        expect(described_class.new(nil, "badprg", [], {}).issues).to eq([])
+      end
+    end
+
+    context "when dumped verbosely" do
+      let(:logs) { mktmpdir }
+      let(:formula) do
+        instance_double(Formula, name: "foo", full_name: "foo", version: "1.0", tap?: false, tap: nil,
+                                 path: Pathname("/foo.rb"), logs:, head?: false, deprecated?: false, disabled?: false)
+      end
+
+      before do
+        require "diagnostic"
+        require "system_config"
+        ENV["HOMEBREW_NO_BUILD_ERROR_ISSUES"] = "1"
+        allow(SystemConfig).to receive(:dump_verbose_config)
+        allow(Homebrew::Diagnostic::Checks).to receive(:new)
+          .and_return(instance_double(Homebrew::Diagnostic::Checks, build_error_checks: []))
+        (logs/"01.make").write("")
+      end
+
+      it "prints the formula, environment and logs" do
+        expect { error.dump(verbose: true) }
+          .to output(%r{==> Formula\nPath: /foo\.rb\n==> Configuration\n==> ENV\n.*Logs:\n     #{logs}/01\.make\n}m)
+          .to_stdout
+          .and output(/Error: foo 1\.0 did not build/).to_stderr
+      end
+    end
 
     context "with a third-party tap that has an issues URL" do
       let(:tap) { Tap.fetch("example", "tools") }
@@ -213,6 +296,43 @@ RSpec.describe "Exception" do
     subject(:error) { described_class.new(Pathname("foo")) }
 
     it(:to_s) { expect(error.to_s).to include("has already locked foo") }
+
+    it "includes the lock context from the environment" do
+      ENV["HOMEBREW_LOCK_CONTEXT"] = "Locked by a test."
+
+      expect(error.to_s).to include("has already locked foo.\nLocked by a test.\n")
+    end
+  end
+
+  describe UnsatisfiedRequirements do
+    it "describes a single unsatisfied requirement" do
+      expect(described_class.new([instance_double(Requirement)]).to_s)
+        .to eq("An unsatisfied requirement failed this build.")
+    end
+  end
+
+  describe FormulaUnknownPythonError do
+    subject(:error) { described_class.new(instance_double(Formula, full_name: "foo/bar")) }
+
+    it(:to_s) { expect(error.to_s).to include("in the `foo/bar` formula\ncannot be guessed automatically because") }
+  end
+
+  describe FormulaAmbiguousPythonError do
+    subject(:error) { described_class.new(instance_double(Formula, full_name: "foo/bar")) }
+
+    it(:to_s) { expect(error.to_s).to include("in the `foo/bar` formula\ncannot be guessed automatically.\n") }
+  end
+
+  describe UnbottledError do
+    subject(:error) { described_class.new([instance_double(Formula, to_s: "foo")]) }
+
+    it(:to_s) do
+      expect(error.to_s).to start_with(<<~EOS)
+        The following formula cannot be installed from bottle and must be
+        built from source.
+          foo
+      EOS
+    end
   end
 
   describe FormulaInstallationAlreadyAttemptedError do
@@ -254,12 +374,32 @@ RSpec.describe "Exception" do
     end
   end
 
+  describe HomebrewCurlDownloadStrategyError do
+    subject(:error) { described_class.new("https://brew.sh") }
+
+    it(:to_s) do
+      expect(error.to_s).to eq("Download failed: Homebrew-installed `curl` is not installed for: https://brew.sh")
+    end
+  end
+
   describe ErrorDuringExecution do
     subject(:error) { described_class.new(["badprg", "arg1", "arg2"], status:) }
 
     let(:status) { instance_double(Process::Status, exitstatus: 17, termsig: nil) }
 
     it(:to_s) { expect(error.to_s).to eq("Failure while executing; `badprg arg1 arg2` exited with 17.") }
+
+    it "redacts secrets in array and hash arguments" do
+      cmd = ["curl", ["--user", "secret"], { "TOKEN" => "secret", "UNSET" => nil }]
+
+      expect(described_class.new(cmd, status:, secrets: ["secret"]).cmd)
+        .to eq(["curl", ["--user", "******"], { "TOKEN" => "******", "UNSET" => nil }])
+    end
+
+    it "requires a status with an exit status or a terminating signal" do
+      expect { described_class.new(["badprg"], status: {}) }
+        .to raise_error(ArgumentError, "Status neither has `exitstatus` nor `termsig`.")
+    end
   end
 
   describe ChecksumMismatchError do
@@ -289,6 +429,15 @@ RSpec.describe "Exception" do
         message = described_class.new(Pathname(file.path), expected_checksum, actual_checksum).to_s
         expect(message).to include("HTML/XML, not a binary")
       end
+    end
+
+    it "suggests removing a cached HTML download by its path within the cache" do
+      download = HOMEBREW_CACHE/"downloads/page.tar.gz"
+      download.dirname.mkpath
+      download.write("<html>")
+
+      expect(described_class.new(download, expected_checksum, actual_checksum).to_s)
+        .to include('rm "$(brew --cache)/downloads/page.tar.gz"')
     end
   end
 
@@ -321,5 +470,11 @@ RSpec.describe "Exception" do
     subject(:error) { described_class.new(["-s"]) }
 
     it(:to_s) { expect(error.to_s).to match(/flag:\s+-s\nrequires build tools/) }
+  end
+
+  describe CyclicDependencyError do
+    subject(:error) { described_class.new([%w[foo bar], ["baz"]]) }
+
+    it(:to_s) { expect(error.to_s).to eq("The following packages contain cyclic dependencies:\n  foo and bar\n") }
   end
 end

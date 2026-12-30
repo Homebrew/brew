@@ -54,6 +54,13 @@ RSpec.describe Homebrew::DevCmd::GenerateVulnsAdvisories do
         .to output(/^BREW-nvi-CVE-2015-2305$/).to_stdout
       expect(out).not_to exist
     end
+
+    it "names the formula that could not be loaded before re-raising its error" do
+      allow(Formulary).to receive(:factory).with("plain").and_raise(RuntimeError, "boom")
+
+      expect { described_class.new(["--dry-run", "advisories"]).run }
+        .to raise_error(RuntimeError, "boom").and output("Error: Error loading formula 'plain'.\n").to_stderr
+    end
   end
 
   describe "#all_variation_patches" do

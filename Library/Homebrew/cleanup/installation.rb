@@ -43,7 +43,9 @@ module Homebrew
         when Cask::Cask
           cleanup.cleanup_cask(package, cleanup_unreferenced: false)
         else
+          # simplecov:disable
           T.absurd(package)
+          # simplecov:enable
         end
       end
 

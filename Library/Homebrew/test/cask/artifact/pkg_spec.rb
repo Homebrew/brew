@@ -56,6 +56,23 @@ RSpec.describe Cask::Artifact::Pkg, :cask do
 
       pkg.install_phase(command: fake_system_command)
     end
+
+    it "names the packages it found when the pkg is missing" do
+      pkg = described_class.new(cask, "MyFancyPkg/Missing.pkg")
+
+      expect { pkg.install_phase(command: fake_system_command) }.to raise_error(
+        Cask::CaskError,
+        "Could not find PKG source file 'MyFancyPkg/Missing.pkg', found 'MyFancyPkg/Fancy.pkg' instead.",
+      )
+    end
+
+    it "reports only the missing pkg when the cask has no packages" do
+      FileUtils.rm_r cask.staged_path/"MyFancyPkg/Fancy.pkg"
+      pkg = described_class.new(cask, "MyFancyPkg/Missing.pkg")
+
+      expect { pkg.install_phase(command: fake_system_command) }
+        .to raise_error(Cask::CaskError, "Could not find PKG source file 'MyFancyPkg/Missing.pkg'.")
+    end
   end
 
   describe "choices" do

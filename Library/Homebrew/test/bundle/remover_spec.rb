@@ -259,5 +259,25 @@ RSpec.describe Homebrew::Bundle::Remover do
         brew "foo"
       RUBY
     end
+
+    it "refuses to leave invalid Ruby behind", :aggregate_failures do
+      brewfile.write(%Q(brew "foo"\n))
+      brewfile.rewind
+      allow(Prism).to receive(:parse_success?).and_return(false)
+
+      expect { remover.remove("foo", type: :none, global: false, file: brewfile.path) }
+        .to raise_error(RuntimeError, /\ARemoving these entries would leave invalid Ruby syntax in .+\.\z/)
+      expect(File.read(brewfile.path)).to eq(%Q(brew "foo"\n))
+    end
+
+    it "suggests `--formula` when only a formula alias could match", :aggregate_failures do
+      allow(Formulary).to receive(:factory).with("foo-alias").and_return(formula("foo", url: "foo-1.0"))
+      brewfile.write(%Q(brew "foo"\n))
+      brewfile.rewind
+
+      expect { remover.remove("foo-alias", type: :none, global: false, file: brewfile.path) }
+        .to output(/No matching entries found in Brewfile\. Try again with `--formula`/).to_stderr
+      expect(File.read(brewfile.path)).to eq(%Q(brew "foo"\n))
+    end
   end
 end

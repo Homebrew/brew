@@ -13,4 +13,13 @@ RSpec.describe Homebrew::Cmd::CommandsCmd do
       .and not_to_output.to_stderr
       .and be_a_success
   end
+
+  it "lists only command names with --quiet" do
+    expect { described_class.new(["--quiet"]).run }
+      .to output(a_string_including("\ninstall\n").and(exclude("Built-in commands", "\nls\n"))).to_stdout
+  end
+
+  it "includes aliases of internal commands with --include-aliases" do
+    expect { described_class.new(["--quiet", "--include-aliases"]).run }.to output(/^ls$/).to_stdout
+  end
 end

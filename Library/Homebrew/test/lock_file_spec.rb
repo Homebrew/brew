@@ -15,6 +15,14 @@ RSpec.describe LockFile do
       expect { lock_file.lock }.to raise_error(Errno::ELOOP)
     end
 
+    it "explains how to raise the open file limit when it is reached" do
+      allow(File).to receive(:open).and_call_original
+      allow(File).to receive(:open).with(lock_file.path, any_args).and_raise(Errno::EMFILE)
+
+      expect { lock_file.lock }
+        .to raise_error(SystemExit).and output(/maximum number of open files.*`ulimit -n`/).to_stderr
+    end
+
     it "ensures the lock file is created", :aggregate_failures do
       expect(lock_file.path).not_to exist
       lock_file.lock

@@ -32,12 +32,43 @@ RSpec.describe SPDX do
     end
   end
 
-  describe ".download_latest_license_data!", :needs_network do
+  describe ".latest_tag" do
+    # It is memoised for the life of a process.
+    def forget_latest_tag
+      memo = :@latest_tag
+      described_class.remove_instance_variable(memo) if described_class.instance_variable_defined?(memo)
+    end
+
+    before { forget_latest_tag }
+    after { forget_latest_tag }
+
+    it "is the tag of the latest release" do
+      allow(GitHub::API).to receive(:open_rest)
+        .with("https://api.github.com/repos/spdx/license-list-data/releases/latest")
+        .and_return({ "tag_name" => "v3.27.0" })
+
+      expect(described_class.latest_tag).to eq("v3.27.0")
+    end
+  end
+
+  describe ".download_latest_license_data!" do
     let(:download_dir) { mktmpdir }
 
-    it "downloads latest license data" do
+    it "downloads latest license data", :needs_network do
       described_class.download_latest_license_data! to: download_dir
       expect([download_dir/"spdx_licenses.json", download_dir/"spdx_exceptions.json"]).to all(exist)
+    end
+
+    it "downloads the licence and exception lists of the latest release", :aggregate_failures do
+      allow(described_class).to receive(:latest_tag).and_return("v3.27.0")
+      data_url = "https://raw.githubusercontent.com/spdx/license-list-data/refs/tags/v3.27.0/json/"
+
+      expect(Utils::Curl).to receive(:curl_download)
+        .with("#{data_url}licenses.json", to: download_dir/"spdx_licenses.json")
+      expect(Utils::Curl).to receive(:curl_download)
+        .with("#{data_url}exceptions.json", to: download_dir/"spdx_exceptions.json")
+
+      described_class.download_latest_license_data! to: download_dir
     end
   end
 
@@ -220,6 +251,12 @@ RSpec.describe SPDX do
       license = "Apache-2.0 AND MIT AND BSD-3-Clause AND ISC"
       expect(described_class.truncate_license(license, limit: 20)).to eq "LicenseRef-Homebrew-cannot-represent"
     end
+
+    it "keeps a bracketed conjunction whole when truncating" do
+      license = "(MIT AND 0BSD) AND Apache-2.0 AND BSD-3-Clause AND ISC"
+      expect(described_class.truncate_license(license, limit: 50))
+        .to eq "(MIT AND 0BSD) AND LicenseRef-Homebrew-truncated"
+    end
   end
 
   describe ".string_to_license_expression" do
@@ -322,6 +359,10 @@ RSpec.describe SPDX do
       }
     end
     let(:license_exception) { { "MIT" => { with: "LLVM-exception" } } }
+
+    it "allows installation without a license" do
+      expect(described_class.licenses_forbid_installation?(nil, mit_forbidden)).to be false
+    end
 
     it "allows installation with no forbidden licenses" do
       expect(described_class.licenses_forbid_installation?("MIT", {})).to be false

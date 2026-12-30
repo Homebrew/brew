@@ -11,6 +11,15 @@ RSpec.describe Utils::Editor do
 
       expect(described_class.command).to eq("vemate -w")
     end
+
+    it "warns when falling back to the first available editor" do
+      ENV.delete("HOMEBREW_EDITOR")
+      allow(Utils::Shell).to receive(:which).and_return(nil)
+      allow(Utils::Shell).to receive(:which).with("subl", ORIGINAL_PATHS).and_return(Pathname("/usr/local/bin/subl"))
+
+      expect { described_class.command }
+        .to output(/Using subl because no editor was set in the environment\./).to_stderr
+    end
   end
 
   describe ".open" do

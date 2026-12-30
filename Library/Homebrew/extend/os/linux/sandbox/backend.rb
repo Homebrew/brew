@@ -36,7 +36,10 @@ class Sandbox
         when :regex
           raise ArgumentError, "Linux sandbox does not support regex path filters: #{filter.path}"
         else
+          # Unreachable: `Sandbox#path_filter` only builds filters of the types handled above.
+          # simplecov:disable
           raise ArgumentError, "Invalid path filter type: #{filter.type}"
+          # simplecov:enable
         end
       end
     end

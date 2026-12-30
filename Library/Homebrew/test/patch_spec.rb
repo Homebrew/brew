@@ -490,6 +490,33 @@ RSpec.describe Patch do
     end
   end
 
+  describe DATAPatch do
+    subject(:patch) { described_class.new(:p1) }
+
+    it(:inspect) { expect(patch.inspect).to eq("#<DATAPatch: :p1>") }
+
+    describe "#contents" do
+      def formula_file = mktmpdir/"foo.rb"
+
+      it "reads everything after the `__END__` marker" do
+        patch.path = write_test_file(formula_file, "class Foo < Formula\nend\n__END__\n--- a/foo\n+++ b/foo\n")
+
+        expect(patch.contents).to eq("--- a/foo\n+++ b/foo\n")
+      end
+
+      it "is empty for a formula without an `__END__` marker" do
+        patch.path = write_test_file(formula_file, "class Foo < Formula\nend\n")
+
+        expect(patch.contents).to eq("")
+      end
+
+      it "fails before the path of the formula is set" do
+        expect { patch.contents }
+          .to raise_error(ArgumentError, "DATAPatch#contents called before path was set!")
+      end
+    end
+  end
+
   describe StringPatch do
     it "applies a patch whose target stays within the source tree" do
       patch = described_class.new(:p1, <<~EOS)

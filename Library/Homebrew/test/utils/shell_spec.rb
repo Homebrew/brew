@@ -18,6 +18,55 @@ RSpec.describe Utils::Shell do
       expect { described_class.interactive }.not_to raise_error
       expect(dir/"called").to exist
     end
+
+    def use_shell(script, name: "myshell")
+      shell = mktmpdir/name
+      shell.write("#!/bin/sh\n#{script}\n")
+      shell.chmod 0755
+      ENV["SHELL"] = shell.to_s
+    end
+
+    it "exports the formula being debugged to the shell", :aggregate_failures do
+      use_shell "exit 0"
+      f = formula("testball", url: "https://brew.sh/testball-1.0.tar.gz")
+
+      described_class.interactive(f)
+
+      expect(ENV.fetch("HOMEBREW_DEBUG_PREFIX")).to eq(f.prefix.to_s)
+      expect(ENV.fetch("HOMEBREW_DEBUG_INSTALL")).to eq("testball")
+    end
+
+    it "creates a `.zshrc` for zsh when the home directory is temporary" do
+      use_shell "exit 0", name: "zsh"
+      home = mktmpdir/"home"
+      ENV["HOME"] = home.to_s
+
+      described_class.interactive
+
+      expect(home/".zshrc").to exist
+    end
+
+    it "fails when the shell exits with a non-zero status" do
+      use_shell "exit 3"
+
+      expect { described_class.interactive }.to raise_error("Aborted due to non-zero exit status (3)")
+    end
+
+    it "fails when a signal terminates the shell" do
+      use_shell "kill -KILL $$"
+
+      expect { described_class.interactive }.to raise_error(/SIGKILL/)
+    end
+  end
+
+  describe "::parent" do
+    it "identifies the shell that started this process" do
+      allow(Utils).to receive(:popen_read_text)
+        .with("ps", "-p", Process.ppid.to_s, "-o", "ucomm=", err: :err)
+        .and_return("zsh\n")
+
+      expect(described_class.parent).to eq(:zsh)
+    end
   end
 
   describe "::profile" do
@@ -153,6 +202,12 @@ RSpec.describe Utils::Shell do
       ENV["SHELL"] = "/usr/bin/rc"
       expect(described_class.export_value("HOMEBREW_FOO", "it's a value"))
         .to eq("HOMEBREW_FOO=('it''s a value')")
+    end
+
+    it "supports tcsh" do
+      ENV["SHELL"] = "/bin/tcsh"
+      expect(described_class.export_value("HOMEBREW_FOO", "bar"))
+        .to eq("setenv HOMEBREW_FOO bar;")
     end
   end
 
