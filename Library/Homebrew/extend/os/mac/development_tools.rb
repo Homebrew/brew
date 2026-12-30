@@ -13,8 +13,8 @@ module OS
 
         sig { params(tool: T.any(String, Symbol)).returns(T.nilable(::Pathname)) }
         def locate(tool)
-          @locate ||= T.let({}, T.nilable(T::Hash[T.any(String, Symbol), Pathname]))
-          @locate.fetch(tool) do |key|
+          @locate ||= T.let({}, T.nilable(T::Hash[String, Pathname]))
+          @locate.fetch(tool.to_s) do |key|
             @locate[key] = if (located_tool = super(tool))
               located_tool
             elsif installed?

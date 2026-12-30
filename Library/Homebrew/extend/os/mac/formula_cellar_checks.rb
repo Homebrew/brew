@@ -80,7 +80,7 @@ module OS
         keg = ::Keg.new(formula.prefix)
 
         CacheStoreDatabase.use(:linkage) do |db|
-          typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]])
+          typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[String, T.anything]])
           checker = ::LinkageChecker.new(keg, formula, cache_db: typed_db)
           next unless checker.broken_library_linkage?
 

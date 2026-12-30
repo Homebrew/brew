@@ -106,8 +106,8 @@ module Utils
       ENV.delete("HOMEBREW_CURL_VERSION_PATH")
       @curl_path = T.let(nil, T.nilable(String))
       @curl_version = nil
-      @curl_supports_fail_with_body = T.let(nil, T.nilable(T::Hash[T.any(Pathname, String), T::Boolean]))
-      @curl_supports_tls13 = T.let(nil, T.nilable(T::Hash[T.any(Pathname, String), T::Boolean]))
+      @curl_supports_fail_with_body = T.let(nil, T.nilable(T::Hash[String, T::Boolean]))
+      @curl_supports_tls13 = T.let(nil, T.nilable(T::Hash[String, T::Boolean]))
     end
 
     sig { params(use_homebrew_curl: T::Boolean).returns(Version) }

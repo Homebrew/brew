@@ -97,7 +97,7 @@ class Dependency
   end
 
   class << self
-    sig { params(key: T.nilable(String), cache_timestamp: T.nilable(Time)).returns(T::Hash[T.any(String, Symbol), T.untyped]) }
+    sig { params(key: T.nilable(String), cache_timestamp: T.nilable(Time)).returns(T::Hash[String, T.untyped]) }
     def cache(key, cache_timestamp: nil)
       @cache = T.let(@cache, T.nilable(T::Hash[Symbol, T.untyped]))
       @cache ||= { timestamped: {}, not_timestamped: {} }

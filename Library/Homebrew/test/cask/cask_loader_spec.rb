@@ -704,13 +704,13 @@ RSpec.describe Cask::CaskLoader, :cask do
     it "uses uninstall artifacts from the signed API for an untapped cask" do
       stub_api_loader("api-cask")
 
-      expect(described_class.resolve_installed_artifacts("api-cask", nil)).to eq(api_artifacts)
+      expect(described_class.resolve_installed_artifacts("api-cask")).to eq(api_artifacts)
     end
 
     it "uses uninstall artifacts from the signed API for a core tap cask" do
       stub_api_loader("api-cask")
 
-      expect(described_class.resolve_installed_artifacts("api-cask", nil, tap: CoreCaskTap.instance))
+      expect(described_class.resolve_installed_artifacts("api-cask", tap: CoreCaskTap.instance))
         .to eq(api_artifacts)
     end
 
@@ -720,7 +720,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       allow(described_class).to receive(:load).with("#{tap}/#{token}", warn: false).and_return(api_cask)
       allow(Homebrew::API).to receive(:cask_token?).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
 
-      expect(described_class.resolve_installed_artifacts(token, nil, tap:)).to eq(api_artifacts)
+      expect(described_class.resolve_installed_artifacts(token, tap:)).to eq(api_artifacts)
     end
 
     it "recovers from the local core tap when the API is opted out of", :no_api do
@@ -730,19 +730,19 @@ RSpec.describe Cask::CaskLoader, :cask do
       )
       allow(Homebrew::API).to receive(:cask_token?).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
 
-      expect(described_class.resolve_installed_artifacts(token, nil, tap: CoreCaskTap.instance)).to eq(api_artifacts)
+      expect(described_class.resolve_installed_artifacts(token, tap: CoreCaskTap.instance)).to eq(api_artifacts)
     end
 
     it "returns empty artifacts for a removed cask" do
       allow(Homebrew::API).to receive_messages(cask_token?: false, cask_renames: {})
 
-      expect(described_class.resolve_installed_artifacts("removed-cask", nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts("removed-cask")).to eq([])
     end
 
     it "returns empty artifacts when the membership check fails" do
       allow(Homebrew::API).to receive(:cask_token?).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
 
-      expect(described_class.resolve_installed_artifacts("unavailable-membership", nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts("unavailable-membership")).to eq([])
     end
 
     it "returns empty artifacts when the signed loader fails" do
@@ -751,7 +751,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       allow(loader).to receive(:load).and_raise(Cask::CaskError.new("unreadable"))
       stub_api_loader(token, loader)
 
-      expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts(token)).to eq([])
     end
 
     it "returns empty artifacts when the signed index has no cask payload" do
@@ -760,7 +760,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       allow(loader).to receive(:load).and_raise(KeyError.new("key not found: #{token.inspect}"))
       stub_api_loader(token, loader)
 
-      expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts(token)).to eq([])
     end
 
     it "returns empty artifacts when the API cannot be loaded" do
@@ -769,7 +769,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       allow(loader).to receive(:load).and_raise(SystemExit.new(1))
       stub_api_loader(token, loader)
 
-      expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts(token)).to eq([])
     end
 
     it "returns empty artifacts when tap lookup is ambiguous" do
@@ -779,7 +779,7 @@ RSpec.describe Cask::CaskLoader, :cask do
                                                                   .and_raise(Cask::TapCaskAmbiguityError.new(token,
                                                                                                              []))
 
-      expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts(token)).to eq([])
     end
 
     it "returns empty artifacts when the recorded tap is unavailable" do
@@ -788,14 +788,14 @@ RSpec.describe Cask::CaskLoader, :cask do
       allow(described_class).to receive(:load).with("#{tap}/#{token}", warn: false)
                                               .and_raise(Cask::TapCaskUnavailableError.new(tap, token))
 
-      expect(described_class.resolve_installed_artifacts(token, nil, tap:)).to eq([])
+      expect(described_class.resolve_installed_artifacts(token, tap:)).to eq([])
     end
 
     it "returns empty artifacts when the recorded tap is untrusted" do
       tap = Tap.fetch("thirdparty", "untrusted")
       allow(described_class).to receive(:load).with("#{tap}/cask", warn: false).and_raise(Homebrew::UntrustedTapError)
 
-      expect(described_class.resolve_installed_artifacts("cask", nil, tap:)).to eq([])
+      expect(described_class.resolve_installed_artifacts("cask", tap:)).to eq([])
     end
   end
 

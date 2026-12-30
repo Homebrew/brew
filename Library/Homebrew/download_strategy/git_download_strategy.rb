@@ -20,7 +20,7 @@ class GitDownloadStrategy < VCSDownloadStrategy
       version:   T.nilable(T.any(String, Version)),
       tag:       T.nilable(String),
       branch:    T.nilable(String),
-      revisions: T.nilable(T::Hash[T.any(Symbol, String), String]),
+      revisions: T.nilable(Revisions),
       revision:  T.nilable(String),
       only_path: T.nilable(String),
       meta:      T.anything,

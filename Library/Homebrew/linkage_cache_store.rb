@@ -9,9 +9,9 @@ require "cache_store"
 #
 class LinkageCacheStore < CacheStore
   Key = type_member { { fixed: String } }
-  Value = type_member { { fixed: T::Hash[T.any(String, Symbol), T.anything] } }
+  Value = type_member { { fixed: T::Hash[String, T.anything] } }
 
-  sig { params(keg_path: String, database: CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]]).void }
+  sig { params(keg_path: String, database: CacheStoreDatabase[String, T::Hash[String, T.anything]]).void }
   def initialize(keg_path, database)
     @keg_path = keg_path
     super(database)
@@ -37,7 +37,7 @@ class LinkageCacheStore < CacheStore
       EOS
     end
 
-    database.set @keg_path, hash_values
+    database.set @keg_path, hash_values.transform_keys(&:to_s)
   end
 
   # @param type the type to fetch from the {LinkageCacheStore}

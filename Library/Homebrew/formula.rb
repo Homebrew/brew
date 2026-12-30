@@ -3602,7 +3602,7 @@ class Formula # rubocop:disable Metrics/ClassLength
     return [[], Set.new] unless keg&.directory?
 
     CacheStoreDatabase.use(:linkage) do |db|
-      typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]])
+      typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[String, T.anything]])
       linkage_checker = LinkageChecker.new(keg, self, cache_db: typed_db)
       own_libraries = (linkage_checker.broken_deps.fetch(name, []) + linkage_checker.broken_dylibs.to_a).uniq.sort
       dependency_names = linkage_checker.broken_deps.keys.reject { |dep| dep == name }.to_set
@@ -4577,7 +4577,17 @@ class Formula # rubocop:disable Metrics/ClassLength
     # ```
     #
     # @api public
-    sig { params(dep: T.any(String, Symbol, T::Hash[T.any(String, Symbol, T::Class[Requirement]), T.untyped], T::Class[Requirement])).void }
+    sig {
+      params(
+        dep: T.any(
+          String,
+          Symbol,
+          # A single `dependency => tags` pair, so nothing is looked up by key.
+          T::Hash[T.any(String, Symbol, T::Class[Requirement]), T.untyped], # rubocop:disable Homebrew/NoUnionHashKeys
+          T::Class[Requirement],
+        ),
+      ).void
+    }
     def depends_on(dep)
       specs.each { |spec| spec.depends_on(dep, set_in_block: in_on_system_block?, os_scoped: in_on_os_block?) }
     end
@@ -4590,7 +4600,8 @@ class Formula # rubocop:disable Metrics/ClassLength
     # @api public
     sig {
       params(
-        dep:    T.any(String, T::Hash[T.any(String, Symbol), T.any(Symbol, T::Array[Symbol])]),
+        # The dependency's key is a string and the bounds' keys are symbols, e.g. `"foo" => :build, since: :sequoia`.
+        dep:    T.any(String, T::Hash[T.any(String, Symbol), T.any(Symbol, T::Array[Symbol])]), # rubocop:disable Homebrew/NoUnionHashKeys
         bounds: T::Hash[Symbol, Symbol],
       ).void
     }
@@ -5173,7 +5184,7 @@ class Formula # rubocop:disable Metrics/ClassLength
     return [] unless keg
 
     CacheStoreDatabase.use(:linkage) do |db|
-      typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]])
+      typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[String, T.anything]])
       linkage_checker = LinkageChecker.new(keg, self, cache_db: typed_db, stop_at_untrusted:)
       linkage_checker.undeclared_deps.map { |n| Dependency.new(n) }
     end

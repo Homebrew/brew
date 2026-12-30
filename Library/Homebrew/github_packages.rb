@@ -122,7 +122,7 @@ class GitHubPackages
   private
 
   sig {
-    params(blobs: Pathname, platform_hash: T::Hash[T.any(String, Symbol), String], local_file: String)
+    params(blobs: Pathname, platform_hash: T::Hash[Symbol, String], local_file: String)
       .returns([String, Integer])
   }
   def write_image_config(blobs, platform_hash, local_file)

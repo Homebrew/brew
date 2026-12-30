@@ -10,7 +10,7 @@ module Cask
     sig { returns(URI::Generic) }
     attr_reader :uri
 
-    sig { returns(T.nilable(T::Hash[T.any(Symbol, String), String])) }
+    sig { returns(T.nilable(VCSDownloadStrategy::Revisions)) }
     attr_reader :revisions
 
     sig { returns(T.nilable(T::Boolean)) }
@@ -54,10 +54,10 @@ module Cask
         using:           T.nilable(T.any(T::Class[AbstractDownloadStrategy], Symbol)),
         tag:             T.nilable(String),
         branch:          T.nilable(String),
-        revisions:       T.nilable(T::Hash[T.any(Symbol, String), String]),
+        revisions:       T.nilable(VCSDownloadStrategy::Revisions),
         revision:        T.nilable(String),
         trust_cert:      T.nilable(T::Boolean),
-        cookies:         T.nilable(T::Hash[T.any(String, Symbol), String]),
+        cookies:         T.nilable(CurlDownloadStrategy::Cookies),
         referer:         T.nilable(T.any(URI::Generic, String)),
         header:          T.nilable(T.any(String, T::Array[String])),
         user_agent:      T.nilable(T.any(Symbol, String)),
@@ -82,7 +82,7 @@ module Cask
       specs[:using]      = @using      = T.let(using, T.nilable(T.any(T::Class[AbstractDownloadStrategy], Symbol)))
       specs[:tag]        = @tag        = T.let(tag, T.nilable(String))
       specs[:branch]     = @branch     = T.let(branch, T.nilable(String))
-      specs[:revisions]  = @revisions  = T.let(revisions, T.nilable(T::Hash[T.any(Symbol, String), String]))
+      specs[:revisions]  = @revisions  = T.let(revisions, T.nilable(VCSDownloadStrategy::Revisions))
       specs[:revision]   = @revision   = T.let(revision, T.nilable(String))
       specs[:trust_cert] = @trust_cert = T.let(trust_cert, T.nilable(T::Boolean))
       specs[:cookies]    =

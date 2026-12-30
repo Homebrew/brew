@@ -8,7 +8,7 @@ module Utils
   module Inreplace
     # Error during text replacement.
     class Error < RuntimeError
-      sig { params(errors: T::Hash[T.any(String, Pathname), T::Array[String]]).void }
+      sig { params(errors: T::Hash[String, T::Array[String]]).void }
       def initialize(errors)
         formatted_errors = errors.reduce(+"inreplace failed\n") do |s, (path, errs)|
           s << "#{path}:\n" << errs.map { |e| "  #{e}\n" }.join
@@ -77,7 +77,7 @@ module Utils
           s.sub!(before, after, audit_result:)
         end
 
-        errors[path] = s.errors unless s.errors.empty?
+        (errors[path.to_s] ||= []).concat(s.errors) unless s.errors.empty?
 
         Pathname(path).atomic_write(s.inreplace_string)
       end

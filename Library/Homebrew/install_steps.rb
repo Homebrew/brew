@@ -15,12 +15,14 @@ module Homebrew
     Step = T.type_alias { T::Hash[String, StepValue] }
     Steps = T.type_alias { T::Array[Step] }
     Paths = T.type_alias { T.any(String, Pathname, T::Array[T.any(String, Pathname)]) }
-    RawPathSpec = T.type_alias { T::Hash[T.any(String, Symbol), T.nilable(T.any(String, Symbol, Pathname))] }
+    # Steps loaded from the API can have either key type, so `DSL.normalise_steps` converts the keys to strings.
+    RawPathSpec = T.type_alias { T::Hash[T.any(String, Symbol), T.nilable(T.any(String, Symbol, Pathname))] } # rubocop:disable Homebrew/NoUnionHashKeys
     RawPathSpecs = T.type_alias { T::Array[T.any(String, Symbol, Pathname, RawPathSpec)] }
     RawStepValue = T.type_alias do
       T.nilable(T.any(String, Symbol, Integer, T::Boolean, Pathname, RawPathSpec, RawPathSpecs))
     end
-    RawStep = T.type_alias { T::Hash[T.any(String, Symbol), RawStepValue] }
+    # The keys are converted to strings, as for `RawPathSpec`.
+    RawStep = T.type_alias { T::Hash[T.any(String, Symbol), RawStepValue] } # rubocop:disable Homebrew/NoUnionHashKeys
     SystemCommandArg = T.type_alias { T.any(String, Pathname) }
 
     sig { params(file: Pathname, id: T.any(String, Pathname), resolve_source: T::Boolean).void }

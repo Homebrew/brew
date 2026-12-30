@@ -135,6 +135,11 @@ Homebrew/NoSendInTests:
   Exclude:
     - "Homebrew/test/support/fixtures/**/*"
 
+Homebrew/NoUnionHashKeys:
+  Description: "Use one type for `T::Hash` keys instead of mixing `String` with `Symbol` or `Pathname`."
+  Include:
+    - "Homebrew/**/*.rb"
+
 Homebrew/NoUntypedKeywordRest:
   Description: "Name the keywords a method accepts instead of typing `**options` as `T.untyped`."
   Include:

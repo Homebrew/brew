@@ -8,7 +8,7 @@ class AbstractCoreTap < Tap
   abstract!
 
   class << self
-    Cache = type_member { { fixed: T::Hash[T.any(String, Symbol), T.untyped] } }
+    Cache = type_member { { fixed: T::Hash[Symbol, T.untyped] } }
     Elem = type_member(:out) { { fixed: Tap } }
   end
 

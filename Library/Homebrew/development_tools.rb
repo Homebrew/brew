@@ -20,7 +20,7 @@ class DevelopmentTools
     # Don't call tools (cc, make, strip, etc.) directly!
     # Give the name of the binary you look for as a string to this method
     # in order to get the full path back as a Pathname.
-    (@locate ||= T.let({}, T.nilable(T::Hash[T.any(String, Symbol), T.untyped]))).fetch(tool) do |key|
+    (@locate ||= T.let({}, T.nilable(T::Hash[String, T.untyped]))).fetch(tool.to_s) do |key|
       @locate[key] = if File.executable?(path = "/usr/bin/#{tool}")
         Pathname.new path
       # Homebrew GCCs most frequently; much faster to check this before xcrun

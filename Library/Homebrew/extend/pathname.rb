@@ -140,7 +140,9 @@ class Pathname
   sig {
     params(sources: T.any(
       Resource, Resource::Partial, String, Pathname,
-      T::Array[T.any(String, Pathname)], T::Hash[T.any(String, Pathname), T.any(String, Pathname)]
+      T::Array[T.any(String, Pathname)],
+      # `source => new_basename` pairs, so nothing is looked up by key.
+      T::Hash[T.any(String, Pathname), T.any(String, Pathname)] # rubocop:disable Homebrew/NoUnionHashKeys
     )).void
   }
   def install(*sources)
@@ -174,7 +176,8 @@ class Pathname
   sig {
     params(
       sources: T.any(String, Pathname, T::Array[T.any(String, Pathname)],
-                     T::Hash[T.any(String, Pathname), T.any(String, Pathname)]),
+                     # `source => new_basename` pairs, so nothing is looked up by key.
+                     T::Hash[T.any(String, Pathname), T.any(String, Pathname)]), # rubocop:disable Homebrew/NoUnionHashKeys
     ).void
   }
   def install_symlink(*sources)
@@ -251,9 +254,11 @@ class Pathname
       args_or_env: T.any(
         String, Pathname,
         T::Array[T.any(String, Pathname)],
-        T::Hash[T.any(String, Symbol), T.any(String, Pathname)]
+        # Either key type works, as environment variable names are only interpolated.
+        T::Hash[T.any(String, Symbol), T.any(String, Pathname)] # rubocop:disable Homebrew/NoUnionHashKeys
       ),
-      env:         T.nilable(T::Hash[T.any(String, Symbol), T.any(String, Pathname)]),
+      # Either key type works, as environment variable names are only interpolated.
+      env:         T.nilable(T::Hash[T.any(String, Symbol), T.any(String, Pathname)]), # rubocop:disable Homebrew/NoUnionHashKeys
     ).void
   }
   def write_env_script(target, args_or_env, env = nil)
@@ -283,7 +288,13 @@ class Pathname
   # Writes a wrapper env script and moves all files to the dst.
   #
   # @api public
-  sig { params(dst: Pathname, env: T::Hash[T.any(String, Symbol), T.any(String, Pathname)]).void }
+  sig {
+    params(
+      dst: Pathname,
+      # Either key type works, as environment variable names are only interpolated.
+      env: T::Hash[T.any(String, Symbol), T.any(String, Pathname)], # rubocop:disable Homebrew/NoUnionHashKeys
+    ).void
+  }
   def env_script_all_files(dst, env)
     dst.mkpath
     Pathname.glob("#{self}/*") do |file|

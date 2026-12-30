@@ -89,23 +89,23 @@ module Formulary
           formula_struct.stable_checksum&.then { sha256 it }
 
           formula_struct.stable_patches.each do |patch_hash|
-            patch patch_hash.fetch("strip", patch_hash[:strip]).to_sym do
+            patch patch_hash.fetch("strip").to_sym do
               T.bind(self, Resource::Patch)
 
-              if (patch_url = patch_hash.fetch("url", patch_hash[:url]))
+              if (patch_url = patch_hash["url"])
                 url patch_url
-                patch_sha256 = patch_hash.fetch("sha256", patch_hash[:sha256])
+                patch_sha256 = patch_hash["sha256"]
                 sha256 patch_sha256 if patch_sha256
-                patch_apply = patch_hash.fetch("apply", patch_hash[:apply])
+                patch_apply = patch_hash["apply"]
                 apply patch_apply if patch_apply
-                patch_directory = patch_hash.fetch("directory", patch_hash[:directory])
+                patch_directory = patch_hash["directory"]
                 directory patch_directory if patch_directory
-              elsif (patch_file = patch_hash.fetch("file", patch_hash[:file]))
+              elsif (patch_file = patch_hash["file"])
                 file patch_file
               end
 
-              if (patch_resolves = patch_hash.fetch("resolves", patch_hash[:resolves]))
-                resolves(*patch_resolves.map { |resolved| resolved.fetch("id", resolved[:id]) })
+              if (patch_resolves = patch_hash["resolves"])
+                resolves(*patch_resolves.map { |resolved| resolved.fetch("id") })
               end
             end
           end

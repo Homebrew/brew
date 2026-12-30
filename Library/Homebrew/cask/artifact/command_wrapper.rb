@@ -12,7 +12,8 @@ module Cask
     # Artifact corresponding to the `command_wrapper` stanza.
     class CommandWrapper < Binary
       Arguments = T.type_alias { T.any(String, Pathname, T::Array[T.any(String, Pathname)]) }
-      Environment = T.type_alias { T::Hash[T.any(String, Symbol), T.any(String, Pathname)] }
+      # Casks can use either key type, as `initialize` converts the names to strings.
+      Environment = T.type_alias { T::Hash[T.any(String, Symbol), T.any(String, Pathname)] } # rubocop:disable Homebrew/NoUnionHashKeys
 
       sig { override.returns(Symbol) }
       def self.dirmethod = :binarydir
