@@ -125,6 +125,9 @@ module Homebrew
         def self.cleanup(global: false, file: nil, force: false, zap: false, dsl: nil,
                          formulae: true, casks: true, taps: true, ask: false, extension_types: {})
           read_dsl_from_brewfile!(global:, file:, dsl:)
+          # Every installed cask stays when casks are not cleaned up, as do the formulae and taps they need.
+          require "bundle/cask"
+          @kept_casks = kept_casks(global:, file:) | Homebrew::Bundle::Cask.cask_names unless casks
 
           cleanup_formulae = formulae
           cleanup_casks = casks
