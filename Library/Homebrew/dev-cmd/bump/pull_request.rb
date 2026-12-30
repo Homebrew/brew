@@ -18,7 +18,6 @@ module Homebrew
         multiple_versions = version_info.multiple_versions
         current_version = version_info.current_version
         new_version = version_info.new_version
-        repology_latest = version_info.repology_latest
         newer_than_upstream = version_info.newer_than_upstream
         duplicate_pull_requests = version_info.duplicate_pull_requests
         open_bump_pull_requests = version_info.open_bump_pull_requests
@@ -53,14 +52,7 @@ module Homebrew
           odie "You have too many PRs open: close or merge some first!"
         end
 
-        if repology_latest.is_a?(Version) &&
-           current_version.general &&
-           new_version.general &&
-           repology_latest > current_version.general &&
-           repology_latest > new_version.general &&
-           formula_or_cask.livecheck_defined?
-          puts "#{title_name} was not bumped to the Repology version because it has a `livecheck` block."
-        end
+        explain_repology_version(formula_or_cask, title_name, version_info)
         if new_version.blank? || versions_equal ||
            (!new_version.general.is_a?(Version) && !multiple_versions[:new])
           return
@@ -75,6 +67,24 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask), title_name: String, version_info: VersionBumpInfo)
+          .void
+      }
+      def explain_repology_version(formula_or_cask, title_name, version_info)
+        repology_latest = version_info.repology_latest
+        current_version = version_info.current_version
+        new_version = version_info.new_version
+        if repology_latest.is_a?(Version) &&
+           current_version.general &&
+           new_version.general &&
+           repology_latest > current_version.general &&
+           repology_latest > new_version.general &&
+           formula_or_cask.livecheck_defined?
+          puts "#{title_name} was not bumped to the Repology version because it has a `livecheck` block."
+        end
+      end
 
       sig {
         params(formula_or_cask: T.any(Formula, Cask::Cask), version_info: VersionBumpInfo,

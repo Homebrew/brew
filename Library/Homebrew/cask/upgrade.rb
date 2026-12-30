@@ -76,6 +76,14 @@ module Cask
         false
       end
 
+      exclude_pinned_casks(outdated_casks, summary_pinned:, quiet:, named:)
+    end
+
+    sig {
+      params(outdated_casks: T::Array[Cask], summary_pinned: T.nilable(T::Array[VersionChange]),
+             quiet: T.nilable(T::Boolean), named: T::Boolean).returns(T::Array[Cask])
+    }
+    def self.exclude_pinned_casks(outdated_casks, summary_pinned:, quiet:, named:)
       pinned_casks, outdated_casks = outdated_casks.partition(&:pinned?)
       pinned_versions = pinned_casks.map do |cask|
         VersionChange.new(name: cask.full_name, old_version: cask.installed_version.to_s,
@@ -83,15 +91,16 @@ module Cask
       end
       summary_pinned&.concat(pinned_versions)
 
-      if pinned_casks.any? && ((!quiet && summary_pinned.nil?) || named)
+      show_pinned = !quiet && summary_pinned.nil?
+      if pinned_casks.any? && (show_pinned || named)
         message = "Not upgrading #{pinned_casks.count} pinned #{::Utils.pluralize("package", pinned_casks.count)}:"
         named ? ofail(message) : opoo(message)
-        $stderr.puts Formatter.version_changes(pinned_versions).join("\n") if
-          !quiet && summary_pinned.nil?
+        $stderr.puts Formatter.version_changes(pinned_versions).join("\n") if show_pinned
       end
 
       outdated_casks
     end
+    private_class_method :exclude_pinned_casks
 
     sig { params(cask_upgrades: T::Array[VersionChange], dry_run: T.nilable(T::Boolean), verb: String).void }
     def self.show_upgrade_summary(cask_upgrades, dry_run: false, verb: "Upgrading")

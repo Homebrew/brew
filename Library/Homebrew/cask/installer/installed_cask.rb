@@ -41,33 +41,7 @@ module Cask
          !Homebrew::Trust.trusted?(:cask, "#{tap.name}/#{@cask.token}")
         opoo "Skipping loading untrusted Cask #{tap.name}/#{@cask.token}; uninstalling recorded artifacts only."
 
-        dsl = DSL.new(@cask)
-        default_uninstall_artifact_keys = DSL::ACTIVATABLE_ARTIFACT_CLASSES.filter_map do |klass|
-          next if [Artifact::Uninstall, Artifact::Zap].include?(klass)
-          next if !klass.method_defined?(:uninstall_phase) && !klass.method_defined?(:post_uninstall_phase)
-
-          klass.dsl_key
-        end.to_set
-        Array(tab.uninstall_artifacts).each do |artifact_entry|
-          next unless artifact_entry.is_a?(Hash)
-
-          artifact_entry.each do |raw_key, raw_args|
-            dsl_key = raw_key.to_sym
-            next unless default_uninstall_artifact_keys.include?(dsl_key)
-
-            args = Array(raw_args)
-            if args.last.is_a?(Hash)
-              dsl.public_send(
-                dsl_key,
-                *args[...-1],
-                **args.last.transform_keys(&:to_sym),
-              )
-            else
-              dsl.public_send(dsl_key, *args)
-            end
-          end
-        end
-        @default_uninstall_artifacts ||= dsl.artifacts
+        @default_uninstall_artifacts ||= recorded_uninstall_artifacts(tab)
         return
       end
 
@@ -89,6 +63,37 @@ module Cask
     end
 
     private
+
+    sig { params(tab: Tab).returns(ArtifactSet) }
+    def recorded_uninstall_artifacts(tab)
+      dsl = DSL.new(@cask)
+      default_uninstall_artifact_keys = DSL::ACTIVATABLE_ARTIFACT_CLASSES.filter_map do |klass|
+        next if [Artifact::Uninstall, Artifact::Zap].include?(klass)
+        next if !klass.method_defined?(:uninstall_phase) && !klass.method_defined?(:post_uninstall_phase)
+
+        klass.dsl_key
+      end.to_set
+      Array(tab.uninstall_artifacts).each do |artifact_entry|
+        next unless artifact_entry.is_a?(Hash)
+
+        artifact_entry.each do |raw_key, raw_args|
+          dsl_key = raw_key.to_sym
+          next unless default_uninstall_artifact_keys.include?(dsl_key)
+
+          args = Array(raw_args)
+          if args.last.is_a?(Hash)
+            dsl.public_send(
+              dsl_key,
+              *args[...-1],
+              **args.last.transform_keys(&:to_sym),
+            )
+          else
+            dsl.public_send(dsl_key, *args)
+          end
+        end
+      end
+      dsl.artifacts
+    end
 
     sig { params(installed_caskfile: Pathname).returns(T::Boolean) }
     def installed_uninstall_artifacts_missing?(installed_caskfile)

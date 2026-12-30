@@ -32,11 +32,7 @@ module Homebrew
         formula_input = args.named.fetch(0)
         version_input = args.named[1]
 
-        if version_input.nil? || formula_input.include?("@")
-          unless formula_input.include?("@")
-            raise UsageError, "Specify a version with <formula> <version> or <formula>@<version>."
-          end
-
+        if formula_input.include?("@")
           formula_base, _, version_from_input = formula_input.rpartition("@")
           odie "Invalid formula reference: #{formula_input}" if formula_base.empty? || version_from_input.empty?
 
@@ -45,6 +41,8 @@ module Homebrew
 
           versioned_ref = formula_input
           formula_input = formula_base
+        elsif version_input.nil?
+          raise UsageError, "Specify a version with <formula> <version> or <formula>@<version>."
         end
 
         tap_with_name = Tap.with_formula_name(formula_input)
@@ -98,37 +96,45 @@ module Homebrew
         ENV["HOMEBREW_DEV_CMD_RUN"] = "1"
 
         if install_target.nil?
-          username = if !Homebrew::EnvConfig.no_github_api? && GitHub::API.credentials_type != :none
-            begin
-              GitHub.user["login"].presence
-            rescue *GitHub::API::ERRORS
-              nil
-            end
-          end
-          username ||= User.current&.to_s
-          username ||= ENV.fetch("USER")
-          odie "Unable to determine a username for tap creation." if username.blank?
-
-          tap = Tap.fetch("#{username}/homebrew-#{DEFAULT_TAP_REPOSITORY}")
-          unless tap.installed?
-            ohai "Creating #{tap.name} tap for storing versioned formulae..."
-            Utils::BrewCommand.run! "tap-new", "--no-git", tap.name
-          end
-
-          ohai "Extracting #{formula_input}@#{version_input} into #{tap.name}..."
-          Utils::BrewCommand.run! "extract", formula_input, tap.name, "--version=#{version_input}"
-
-          install_target = "#{tap}/#{versioned_name}"
-
-          opoo <<~EOS
-            Homebrew does not update or support #{install_target}
-            because it cannot maintain every version of every formula.
-            You need to apply bug fixes and security updates to it yourself.
-          EOS
+          install_target = extract_versioned_formula(formula_input, version_input, versioned_name)
         end
 
         ohai "Installing #{install_target}..."
         Utils::BrewCommand.run! "install", install_target
+      end
+
+      private
+
+      sig { params(formula_input: String, version_input: String, versioned_name: String).returns(String) }
+      def extract_versioned_formula(formula_input, version_input, versioned_name)
+        username = if !Homebrew::EnvConfig.no_github_api? && GitHub::API.credentials_type != :none
+          begin
+            GitHub.user["login"].presence
+          rescue *GitHub::API::ERRORS
+            nil
+          end
+        end
+        username ||= User.current&.to_s
+        username ||= ENV.fetch("USER")
+        odie "Unable to determine a username for tap creation." if username.blank?
+
+        tap = Tap.fetch("#{username}/homebrew-#{DEFAULT_TAP_REPOSITORY}")
+        unless tap.installed?
+          ohai "Creating #{tap.name} tap for storing versioned formulae..."
+          Utils::BrewCommand.run! "tap-new", "--no-git", tap.name
+        end
+
+        ohai "Extracting #{formula_input}@#{version_input} into #{tap.name}..."
+        Utils::BrewCommand.run! "extract", formula_input, tap.name, "--version=#{version_input}"
+
+        install_target = "#{tap}/#{versioned_name}"
+
+        opoo <<~EOS
+          Homebrew does not update or support #{install_target}
+          because it cannot maintain every version of every formula.
+          You need to apply bug fixes and security updates to it yourself.
+        EOS
+        install_target
       end
     end
   end

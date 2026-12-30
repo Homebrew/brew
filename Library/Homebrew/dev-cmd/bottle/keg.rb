@@ -46,11 +46,8 @@ module Homebrew
         # Add additional workarounds to ignore
         ignores += formula_ignores(formula)
 
-        repository_reference = if HOMEBREW_PREFIX == HOMEBREW_REPOSITORY
-          HOMEBREW_LIBRARY
-        else
-          HOMEBREW_REPOSITORY
-        end.to_s
+        is_prefix_repository = HOMEBREW_PREFIX == HOMEBREW_REPOSITORY
+        repository_reference = (is_prefix_repository ? HOMEBREW_LIBRARY : HOMEBREW_REPOSITORY).to_s
         if keg_contain?(repository_reference, keg, ignores + ALLOWABLE_HOMEBREW_REPOSITORY_LINKS)
           odie "Bottle contains non-relocatable reference to #{repository_reference}!"
         end
@@ -75,15 +72,7 @@ module Homebrew
         tab.padded_prefix = (true if padded && !relocatable)
         tab.binary_relocation_files = args.skip_relocation? ? nil : binary_relocation_files.sort
 
-        if args.only_json_tab?
-          tab.changed_files&.delete(Pathname.new(AbstractTab::FILENAME))
-          tab.tabfile&.unlink
-        else
-          tab.bottle_relocatable = relocatable
-          tab.write
-        end
-
-        SBOM.create(formula, tab).write(bottling: true)
+        write_bottle_metadata(formula, tab, relocatable:)
 
         keg.consistent_reproducible_symlink_permissions!
 
@@ -124,6 +113,19 @@ module Homebrew
           )
         end
         relocatable
+      end
+
+      sig { params(formula: Formula, tab: Tab, relocatable: T::Boolean).void }
+      def write_bottle_metadata(formula, tab, relocatable:)
+        if args.only_json_tab?
+          tab.changed_files&.delete(Pathname.new(AbstractTab::FILENAME))
+          tab.tabfile&.unlink
+        else
+          tab.bottle_relocatable = relocatable
+          tab.write
+        end
+
+        SBOM.create(formula, tab).write(bottling: true)
       end
 
       sig { params(formula: Formula, tab: Tab, tar_path: Pathname, bottle_path: Pathname).void }

@@ -68,15 +68,7 @@ module Homebrew
             download_artifacts!(user, repo, pr, head_sha:)
           end
         ensure
-          # A pull request whose formulae need no bottles, such as one for casks only, has none to keep.
-          if args.retain_bottle_dir? && GitHub::Actions.env_set? && Pathname(dir).glob("*.bottle.json").any?
-            ohai "Bottle files retained at:", dir
-            File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |f|
-              f.puts "bottle_path=#{dir}"
-            end
-          else
-            FileUtils.remove_entry dir
-          end
+          cleanup_bottle_dir(dir)
         end
       end
 
@@ -115,6 +107,21 @@ module Homebrew
         upload_args << "--root-url=#{args.root_url}" if args.root_url
         upload_args << "--root-url-using=#{args.root_url_using}" if args.root_url_using
         Utils::BrewCommand.run!(*upload_args)
+      end
+
+      private
+
+      sig { params(dir: String).void }
+      def cleanup_bottle_dir(dir)
+        # A pull request whose formulae need no bottles, such as one for casks only, has none to keep.
+        if args.retain_bottle_dir? && GitHub::Actions.env_set? && Pathname(dir).glob("*.bottle.json").any?
+          ohai "Bottle files retained at:", dir
+          File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |f|
+            f.puts "bottle_path=#{dir}"
+          end
+        else
+          FileUtils.remove_entry dir
+        end
       end
     end
   end

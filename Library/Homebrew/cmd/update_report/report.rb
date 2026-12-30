@@ -94,8 +94,13 @@ module Homebrew
 
         return if new_tag.blank? || new_tag == old_tag || args.quiet?
 
+        report_release_notes(new_tag, old_tag, failed_fetch_dirs.present?)
+      end
+
+      sig { params(new_tag: String, old_tag: T.nilable(String), missing_branches: T::Boolean).void }
+      def report_release_notes(new_tag, old_tag, missing_branches)
         # An auto-update's report already ends with a blank line.
-        puts if !args.auto_update? || failed_fetch_dirs.present?
+        puts if !args.auto_update? || missing_branches
 
         new_version = ::Version.new(new_tag)
         if new_version.major_minor > ::Version.new(old_tag || "0").major_minor

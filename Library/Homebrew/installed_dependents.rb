@@ -284,24 +284,13 @@ module InstalledDependents
     declared_somewhere.subtract(removed_names)
     # A receipt can list a formula under the name it had before it was renamed.
     possible_names = T.let({}, T::Hash[String, T::Array[String]])
-    current_names = ->(deps) { deps.flat_map { |dep| possible_names[dep.name] ||= dep.to_formula.possible_names } }
     pruned = T.let(false, T::Boolean)
     opt_links_by_rack = T.let(nil, T.nilable(T::Hash[Pathname, T::Array[Pathname]]))
 
     # Share the linkage cache across kegs that need checking.
     CacheStoreDatabase.use(:linkage) do
       candidates.each do |dependent, keg, tab_dependencies, undeclared|
-        stale_names = undeclared.reject { |name| declared_somewhere.include?(name) }
-                                .select { |name| (HOMEBREW_PREFIX/"opt"/name).directory? }
-        next if stale_names.empty? || keg.version != dependent.pkg_version
-        # An alias may have moved on to another formula while the keg still uses the one in the receipt.
-        next if dependent.deps.any? { |dep| dep.to_formula.name != Utils.name_from_full_name(dep.name) }
-
-        stale_names -= current_names.call(dependent.recursive_dependencies)
-        next if stale_names.empty?
-
-        # A receipt also lists what the keg links to, whether or not a formula declares it.
-        stale_names -= current_names.call(dependent.runtime_dependencies(read_from_tab: false))
+        stale_names = potentially_stale_names(dependent, keg, undeclared, declared_somewhere, possible_names)
         next if stale_names.empty?
 
         stale_names.reject! do |name|
@@ -323,6 +312,26 @@ module InstalledDependents
     end
     Formula.clear_cache if pruned
   end
+
+  sig {
+    params(dependent: Formula, keg: Keg, undeclared: T::Array[String], declared_somewhere: T::Set[String],
+           possible_names: T::Hash[String, T::Array[String]]).returns(T::Array[String])
+  }
+  def self.potentially_stale_names(dependent, keg, undeclared, declared_somewhere, possible_names)
+    stale_names = undeclared.reject { |name| declared_somewhere.include?(name) }
+                            .select { |name| (HOMEBREW_PREFIX/"opt"/name).directory? }
+    return [] if stale_names.empty? || keg.version != dependent.pkg_version
+    # An alias may have moved on to another formula while the keg still uses the one in the receipt.
+    return [] if dependent.deps.any? { |dep| dep.to_formula.name != Utils.name_from_full_name(dep.name) }
+
+    current_names = ->(deps) { deps.flat_map { |dep| possible_names[dep.name] ||= dep.to_formula.possible_names } }
+    stale_names -= current_names.call(dependent.recursive_dependencies)
+    return [] if stale_names.empty?
+
+    # A receipt also lists what the keg links to, whether or not a formula declares it.
+    stale_names - current_names.call(dependent.runtime_dependencies(read_from_tab: false))
+  end
+  private_class_method :potentially_stale_names
 
   sig { params(keg: Keg, rack: Pathname, opt_links: T::Array[Pathname]).returns(T::Boolean) }
   def self.references_rack?(keg, rack, opt_links)

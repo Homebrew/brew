@@ -16,24 +16,12 @@ module FormulaCellarChecks
     return unless cache.directory?
 
     archives = npm_archives(cache)
-    # Sizes come from a `stat`, so nothing is hashed until a package carries a
-    # file that could match. A gzip stream opens with a magic number, closes
-    # with the uncompressed size of its contents, and is never shorter than
-    # that header and footer, so anything that cannot hold a candidate is
-    # skipped without decompressing it.
-    gzip_magic = [0x1F, 0x8B]
-    gzip_size_bytes = 4
-    smallest_gzip_stream = 18
     by_size = candidates.group_by(&:size)
     minimum_size = by_size.keys.min.to_i
     digests = {}
     prebuilt = {}
     archives.each do |archive, (package, hash, hex)|
-      next if archive.size < smallest_gzip_stream
-      next if archive.binread(gzip_magic.length).to_s.bytes != gzip_magic
-
-      uncompressed_size = archive.binread(gzip_size_bytes, archive.size - gzip_size_bytes)
-      next if uncompressed_size.to_s.unpack1("V").to_i < minimum_size
+      next unless large_enough_gzip?(archive, minimum_size)
 
       # Retaining this cache is only safe because what reads it verifies the
       # digest that named the file, so do that before trusting its contents.
@@ -70,6 +58,23 @@ module FormulaCellarChecks
   end
 
   private
+
+  sig { params(archive: Pathname, minimum_size: Integer).returns(T::Boolean) }
+  def large_enough_gzip?(archive, minimum_size)
+    # Sizes come from a `stat`, so nothing is hashed until a package carries a
+    # file that could match. A gzip stream opens with a magic number, closes
+    # with the uncompressed size of its contents, and is never shorter than
+    # that header and footer, so anything that cannot hold a candidate is
+    # skipped without decompressing it.
+    gzip_magic = [0x1F, 0x8B]
+    gzip_size_bytes = 4
+    smallest_gzip_stream = 18
+    return false if archive.size < smallest_gzip_stream
+    return false if archive.binread(gzip_magic.length).to_s.bytes != gzip_magic
+
+    uncompressed_size = archive.binread(gzip_size_bytes, archive.size - gzip_size_bytes)
+    uncompressed_size.to_s.unpack1("V").to_i >= minimum_size
+  end
 
   sig { params(formula: Formula, formula_tap: Tap).returns(T::Array[Pathname]) }
   def npm_binary_candidates(formula, formula_tap)

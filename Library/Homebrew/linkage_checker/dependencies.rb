@@ -57,24 +57,7 @@ class LinkageChecker
     sort_by_formula_full_name!(undeclared_deps)
     sort_by_formula_full_name!(unexpected_linkage_deps)
 
-    unnecessary_deps = declared_deps_full_names.reject do |full_name|
-      next true if @stop_at_untrusted && Dependency.new(full_name).untrusted?
-
-      dependency_formula = begin
-        Formula[full_name]
-      rescue Homebrew::UntrustedTapError
-        raise unless @stop_at_untrusted
-
-        next true
-      end
-      next true if dependency_formula.bin.directory?
-
-      name = Utils.name_from_full_name(full_name)
-      @brewed_dylibs.keys.map { |l| Utils.name_from_full_name(l) }.include?(name)
-    end
-
-    # Remove no_linkage dependencies from unnecessary_deps since they're expected not to have linkage
-    unnecessary_deps -= no_linkage_deps_full_names
+    unnecessary_deps = unlinked_dependencies(declared_deps_full_names, no_linkage_deps_full_names)
 
     missing_deps = @broken_deps.values.flatten.map { |d| dylib_to_dep(d) }
     unnecessary_deps -= missing_deps
@@ -93,6 +76,32 @@ class LinkageChecker
 
     [indirect_deps, undeclared_deps,
      unnecessary_deps, version_conflict_deps.to_a, no_linkage_deps_full_names, unexpected_linkage_deps]
+  end
+
+  sig {
+    params(declared_deps_full_names: T::Array[String], no_linkage_deps_full_names: T::Array[String])
+      .returns(T::Array[String])
+  }
+  def unlinked_dependencies(declared_deps_full_names, no_linkage_deps_full_names)
+    linked_names = @brewed_dylibs.keys.to_set { |name| Utils.name_from_full_name(name) }
+    unnecessary_deps = declared_deps_full_names.reject do |full_name|
+      next true if @stop_at_untrusted && Dependency.new(full_name).untrusted?
+
+      dependency_formula = begin
+        Formula[full_name]
+      rescue Homebrew::UntrustedTapError
+        raise unless @stop_at_untrusted
+
+        next true
+      end
+      next true if dependency_formula.bin.directory?
+
+      name = Utils.name_from_full_name(full_name)
+      linked_names.include?(name)
+    end
+
+    # Remove no_linkage dependencies from unnecessary_deps since they're expected not to have linkage
+    unnecessary_deps - no_linkage_deps_full_names
   end
 
   sig { params(keg: Keg).returns(T.nilable(Formula)) }

@@ -122,17 +122,7 @@ module Homebrew
 
         ENV["HOMEBREW_DEBUG"] = "1" if args.debug? # Used in spec_helper.rb to require the "debug" gem.
 
-        test_prof = "#{HOMEBREW_LIBRARY_PATH}/tmp/test_prof"
-        if args.stackprof?
-          ENV["TEST_STACK_PROF"] = "1"
-          prof_input_filename = "#{test_prof}/stack-prof-report-wall-raw-total.dump"
-          prof_filename = "#{test_prof}/stack-prof-report-wall-raw-total.html"
-        elsif args.vernier?
-          ENV["TEST_VERNIER"] = "1"
-        elsif args.ruby_prof?
-          ENV["TEST_RUBY_PROF"] = "call_stack"
-          prof_filename = "#{test_prof}/ruby-prof-report-call_stack-wall-total.html"
-        end
+        prof_input_filename, prof_filename = setup_profiler
 
         if args.load_only?
           # RSpec line selectors do not affect dry runs, and parallel_tests
@@ -274,6 +264,22 @@ module Homebrew
       end
 
       private
+
+      sig { returns([T.nilable(String), T.nilable(String)]) }
+      def setup_profiler
+        test_prof = "#{HOMEBREW_LIBRARY_PATH}/tmp/test_prof"
+        if args.stackprof?
+          ENV["TEST_STACK_PROF"] = "1"
+          prof_input_filename = "#{test_prof}/stack-prof-report-wall-raw-total.dump"
+          prof_filename = "#{test_prof}/stack-prof-report-wall-raw-total.html"
+        elsif args.vernier?
+          ENV["TEST_VERNIER"] = "1"
+        elsif args.ruby_prof?
+          ENV["TEST_RUBY_PROF"] = "call_stack"
+          prof_filename = "#{test_prof}/ruby-prof-report-call_stack-wall-total.html"
+        end
+        [prof_input_filename, prof_filename]
+      end
 
       sig { params(files: T.nilable(T::Array[String])).returns([T::Array[String], T::Boolean]) }
       def spec_files(files)

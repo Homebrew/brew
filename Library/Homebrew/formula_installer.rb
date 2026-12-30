@@ -420,38 +420,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   def check_install_sanity
     check_installation_already_attempted
 
-    if force_bottle? && !pour_bottle?
-      raise CannotInstallFormulaError, "`--force-bottle` passed but #{formula.full_name} has no bottle!"
-    end
-
-    if Homebrew.default_prefix? &&
-       !build_from_source? && !build_bottle? && !formula.head? && formula.tap&.core_tap? &&
-       # Integration tests override homebrew-core locations
-       ENV["HOMEBREW_INTEGRATION_TEST"].nil? &&
-       !pour_bottle?
-      message = if !formula.pour_bottle? && (formula_message = formula.pour_bottle_check_unsatisfied_reason)
-        formula_message = formula_message.sub(/\A./, &:downcase)
-
-        <<~EOS
-          #{formula}: #{formula_message}
-        EOS
-      # don't want to complain about no bottle available if doing an
-      # upgrade/reinstall/dependency install (but do in the case the bottle
-      # check fails)
-      elsif fresh_install?(formula)
-        <<~EOS
-          #{formula}: no bottle available!
-        EOS
-      end
-
-      if message
-        message += <<~EOS
-          If no compatible bottle is available, you can try to install from source with:
-            brew install --build-from-source #{formula}
-        EOS
-        raise CannotInstallFormulaError, message
-      end
-    end
+    check_bottle_availability
 
     return if ignore_deps?
 
@@ -767,9 +736,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       dependent = T.cast(dependent, Formula)
       build = effective_build_options_for(dependent)
 
-      keep_build_test = dep.test? && include_test? && @include_test_formulae.include?(dependent.full_name)
-      keep_build_test ||= dep.build? && !install_bottle_for?(dependent, build) &&
-                          (formula.head? || !dependent.latest_version_installed?)
+      keep_build_test = keep_build_or_test_dependency?(formula, dependent, dep, build)
 
       minimum_version = @bottle_tab_runtime_dependencies.dig(dep.name, "version").presence
       minimum_version = Version.new(minimum_version) if minimum_version
@@ -1089,7 +1056,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       unless quiet?
         if build_bottle?
           ohai "Not running 'post_install' as we're building a bottle"
-        elsif skip_post_install?
+        else
           ohai "Skipping 'post_install' on request"
         end
         puts "You can run it manually using:"
@@ -1968,6 +1935,47 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  sig { params(formula: Formula, dependent: Formula, dep: Dependency, build: BuildOptions).returns(T::Boolean) }
+  def keep_build_or_test_dependency?(formula, dependent, dep, build)
+    return true if dep.test? && include_test? && @include_test_formulae.include?(dependent.full_name)
+
+    dep.build? && !install_bottle_for?(dependent, build) && (formula.head? || !dependent.latest_version_installed?)
+  end
+
+  sig { void }
+  def check_bottle_availability
+    if force_bottle? && !pour_bottle?
+      raise CannotInstallFormulaError, "`--force-bottle` passed but #{formula.full_name} has no bottle!"
+    end
+
+    return unless Homebrew.default_prefix?
+    return if build_from_source? || build_bottle? || formula.head? || !formula.tap&.core_tap?
+    # Integration tests override homebrew-core locations
+    return if ENV["HOMEBREW_INTEGRATION_TEST"] || pour_bottle?
+
+    message = if !formula.pour_bottle? && (formula_message = formula.pour_bottle_check_unsatisfied_reason)
+      formula_message = formula_message.sub(/\A./, &:downcase)
+
+      <<~EOS
+        #{formula}: #{formula_message}
+      EOS
+    # don't want to complain about no bottle available if doing an
+    # upgrade/reinstall/dependency install (but do in the case the bottle
+    # check fails)
+    elsif fresh_install?(formula)
+      <<~EOS
+        #{formula}: no bottle available!
+      EOS
+    end
+    return unless message
+
+    message += <<~EOS
+      If no compatible bottle is available, you can try to install from source with:
+        brew install --build-from-source #{formula}
+    EOS
+    raise CannotInstallFormulaError, message
+  end
 
   sig { returns(Tab) }
   def write_bottle_receipt

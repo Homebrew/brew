@@ -202,19 +202,12 @@ class GitDownloadStrategy < VCSDownloadStrategy
       next if token.nil? && !cli_token_lookup
 
       env["PATH"] ||= PATH.new(ENV.fetch("PATH"), ORIGINAL_PATHS).to_s
-      # Resolve rewrites and helpers with the same configuration Git will use.
-      git_options = { env:, chdir: cached_location.directory? ? cached_location : HOMEBREW_CACHE,
-                      print_stderr: false }
-      remote = system_command("git", args: ["ls-remote", "--get-url", "--", url], **git_options)
-      next if !remote.success? || !remote.stdout.start_with?("https://", "http://")
-
-      helpers = system_command("git", args: ["config", "--get-urlmatch", "credential.helper", remote.stdout.chomp],
-                                      **git_options)
-      next if !helpers.success? || helpers.stdout.lines.last&.strip.blank?
+      remote_url = credential_helper_url(env)
+      next unless remote_url
 
       env["GH_TOKEN"] = token if token
 
-      remote_uri = URI.parse(remote.stdout.chomp)
+      remote_uri = URI.parse(remote_url)
       next if !cli_token_lookup || !remote_uri.is_a?(URI::HTTPS) || remote_uri.port != URI::HTTPS::DEFAULT_PORT
 
       host = remote_uri.host.to_s.downcase
@@ -235,6 +228,21 @@ class GitDownloadStrategy < VCSDownloadStrategy
     rescue URI::InvalidURIError, Timeout::Error
       nil
     end
+  end
+
+  sig { params(env: T::Hash[String, String]).returns(T.nilable(String)) }
+  def credential_helper_url(env)
+    # Resolve rewrites and helpers with the same configuration Git will use.
+    git_options = { env:, chdir: cached_location.directory? ? cached_location : HOMEBREW_CACHE,
+                    print_stderr: false }
+    remote = system_command("git", args: ["ls-remote", "--get-url", "--", url], **git_options)
+    return if !remote.success? || !remote.stdout.start_with?("https://", "http://")
+
+    helpers = system_command("git", args: ["config", "--get-urlmatch", "credential.helper", remote.stdout.chomp],
+                                    **git_options)
+    return if !helpers.success? || helpers.stdout.lines.last&.strip.blank?
+
+    remote.stdout.chomp
   end
 
   # Local, read-only repository inspections (`git --git-dir … rev-parse`/`show`)

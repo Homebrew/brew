@@ -141,7 +141,8 @@ module Homebrew
           cleanup_extensions = Homebrew::Bundle.extensions.select(&:cleanup_supported?).filter_map do |extension|
             next unless extension_types.fetch(extension.type, true)
 
-            [extension, extension.cleanup_items(dsl.entries)]
+            items = extension.cleanup_items(dsl.entries)
+            [extension, items] if items.present?
           end
           if force
             Homebrew::Trust.replace!(Homebrew::Bundle::Trust.entries(dsl.entries))
@@ -157,8 +158,6 @@ module Homebrew
             end
 
             cleanup_extensions.each do |extension, items|
-              next if items.empty?
-
               extension.cleanup!(items)
             end
 
@@ -175,8 +174,6 @@ module Homebrew
             end
 
             cleanup_extensions.each do |extension, items|
-              next if items.empty?
-
               puts "Would uninstall #{extension.cleanup_heading}:"
               puts Formatter.columns items.map { |item| extension.cleanup_item_name(item) }
               would_uninstall = true
@@ -185,13 +182,7 @@ module Homebrew
             would_cleanup = Cleanup.printed_dry_run_output?(Cleanup.dry_run_output(quiet: true))
             return if !would_uninstall && !would_cleanup
 
-            untrusted, trusted = Homebrew::Trust.replacement_changes(Homebrew::Bundle::Trust.entries(dsl.entries))
-            { "untrust" => untrusted, "trust" => trusted }.each do |action, entries|
-              entries.group_by(&:first).each do |type, typed_entries|
-                puts "Would #{action} #{Utils.pluralize(type.to_s, 2)}:"
-                puts Formatter.columns typed_entries.map(&:last)
-              end
-            end
+            preview_trust_changes(dsl)
 
             # `Ask.confirm?` only prints a prompt on a TTY; when it does, don't
             # also tell the user to rerun with `--force`.
@@ -205,6 +196,18 @@ module Homebrew
             exit 1 if would_uninstall
           end
         end
+
+        sig { params(dsl: Homebrew::Bundle::Dsl).void }
+        def self.preview_trust_changes(dsl)
+          untrusted, trusted = Homebrew::Trust.replacement_changes(Homebrew::Bundle::Trust.entries(dsl.entries))
+          { "untrust" => untrusted, "trust" => trusted }.each do |action, entries|
+            entries.group_by(&:first).each do |type, typed_entries|
+              puts "Would #{action} #{Utils.pluralize(type.to_s, 2)}:"
+              puts Formatter.columns typed_entries.map(&:last)
+            end
+          end
+        end
+        private_class_method :preview_trust_changes
 
         sig { params(type: String, names: T::Array[String], zap: T::Boolean).void }
         private_class_method def self.uninstall(type, names, zap: false)

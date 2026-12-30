@@ -705,24 +705,10 @@ module Cask
 
         notarization_check(path)
       when Artifact::Suite, Artifact::Artifact
-        bundle_extnames = %w[
-          .app .bundle .colorpicker .component .mdimporter .plugin .prefpane .saver .service .vst .vst3
-        ]
-        # `gktool scan` fails any plain folder, so check the bundles and executables inside instead.
-        failed_path, failed_result = path.find do |found|
-          next if found.symlink?
+        failure = first_signing_failure(path)
+        return false unless failure
 
-          bundle = signable_bundle?(found, bundle_extnames)
-          found_result = if bundle
-            gatekeeper_scan(found)
-          elsif found.file? && found.executable? && BinaryPathname.wrap(found).binary_executable?
-            notarization_check(found)
-          end
-          break found, found_result if found_result&.success? == false
-
-          Find.prune if bundle
-        end
-        path = failed_path if failed_path
+        path, failed_result = failure
         failed_result
       when *GATEKEEPER_BUNDLE_ARTIFACTS
         gatekeeper_scan(path)
@@ -887,19 +873,8 @@ module Cask
       odebug "Detected minimum macOS: #{app_min_os.to_sym} (#{debug_messages.join(" | ")})"
       return if app_min_os <= HOMEBREW_MACOS_OLDEST_ALLOWED
 
-      on_system_block_min_os = cask.on_system_block_min_os
-      depends_on_min_os = cask.depends_on.macos&.minimum_version
-
-      cask_min_os = [on_system_block_min_os, depends_on_min_os].compact.max
-      declared_version = cask_min_os&.to_sym
-      debug_messages = []
-      debug_messages << "from on_system block: #{on_system_block_min_os.to_sym}" if on_system_block_min_os
-      if depends_on_min_os && depends_on_min_os > HOMEBREW_MACOS_OLDEST_ALLOWED
-        debug_messages << "from depends_on stanza: #{depends_on_min_os.to_sym}"
-      end
-      minimum_os_source = debug_messages.join(" | ").presence || "default"
-      odebug "Declared minimum macOS: #{declared_version} (#{minimum_os_source})"
-      return if declared_version == app_min_os.to_sym
+      cask_min_os, min_os_definition = declared_min_os
+      return if cask_min_os&.to_sym == app_min_os.to_sym
       # ignore declared minimum OS < 11.x when auditing as ARM a cask with arch-specific artifacts
       return if OnSystem.arch_condition_met?(:arm) &&
                 cask.on_system_blocks_exist? &&
@@ -907,16 +882,6 @@ module Cask
                 app_min_os < MacOSVersion.new("11") &&
                 app_min_os < cask_min_os
 
-      min_os_definition = if cask_min_os && cask_min_os > HOMEBREW_MACOS_OLDEST_ALLOWED
-        definition = if on_system_block_min_os.to_s > depends_on_min_os.to_s
-          "an on_system block"
-        else
-          "a depends_on stanza"
-        end
-        "#{definition} with a minimum macOS version of #{declared_version.inspect}"
-      else
-        "no minimum macOS version"
-      end
       source = if bundle_min_os.to_s > sparkle_min_os.to_s
         "Artifact"
       else
@@ -925,18 +890,7 @@ module Cask
       message = "#{source} defined #{app_min_os.to_sym.inspect} as the minimum macOS version " \
                 "but the cask declared #{min_os_definition}"
 
-      # A cask with `on_system` blocks may have a different minimum per OS or
-      # arch, so a top-level `depends_on macos:` stanza would be wrong.
-      maximum_macos = cask.depends_on.maximum_macos&.maximum_version
-      unsatisfiable_minimum = maximum_macos.present? && app_min_os > maximum_macos
-      if !cask.on_system_blocks_exist? && !unsatisfiable_minimum
-        fixed = correct_error("#{message}; set `depends_on macos:` to #{app_min_os.to_sym.inspect}") do |cask_ast|
-          cask_ast.update_depends_on_macos_minimum!(app_min_os.to_sym)
-        end
-        return if fixed
-      end
-
-      add_error message
+      report_min_os_mismatch(message, app_min_os)
     end
 
     sig { void }
@@ -1227,6 +1181,72 @@ module Cask
     end
 
     private
+
+    sig { params(path: Pathname).returns(T.nilable([Pathname, SystemCommand::Result])) }
+    def first_signing_failure(path)
+      bundle_extnames = %w[
+        .app .bundle .colorpicker .component .mdimporter .plugin .prefpane .saver .service .vst .vst3
+      ]
+      # `gktool scan` fails any plain folder, so check the bundles and executables inside instead.
+      path.find do |found|
+        next if found.symlink?
+
+        bundle = signable_bundle?(found, bundle_extnames)
+        found_result = if bundle
+          gatekeeper_scan(found)
+        elsif found.file? && found.executable? && BinaryPathname.wrap(found).binary_executable?
+          notarization_check(found)
+        end
+        return [found, found_result] if found_result && !found_result.success?
+
+        Find.prune if bundle
+      end
+      nil
+    end
+
+    sig { returns([T.nilable(MacOSVersion), String]) }
+    def declared_min_os
+      on_system_block_min_os = cask.on_system_block_min_os
+      depends_on_min_os = cask.depends_on.macos&.minimum_version
+
+      cask_min_os = [on_system_block_min_os, depends_on_min_os].compact.max
+      declared_version = cask_min_os&.to_sym
+      debug_messages = []
+      debug_messages << "from on_system block: #{on_system_block_min_os.to_sym}" if on_system_block_min_os
+      if depends_on_min_os && depends_on_min_os > HOMEBREW_MACOS_OLDEST_ALLOWED
+        debug_messages << "from depends_on stanza: #{depends_on_min_os.to_sym}"
+      end
+      minimum_os_source = debug_messages.join(" | ").presence || "default"
+      odebug "Declared minimum macOS: #{declared_version} (#{minimum_os_source})"
+
+      min_os_definition = if cask_min_os && cask_min_os > HOMEBREW_MACOS_OLDEST_ALLOWED
+        definition = if on_system_block_min_os.to_s > depends_on_min_os.to_s
+          "an on_system block"
+        else
+          "a depends_on stanza"
+        end
+        "#{definition} with a minimum macOS version of #{declared_version.inspect}"
+      else
+        "no minimum macOS version"
+      end
+      [cask_min_os, min_os_definition]
+    end
+
+    sig { params(message: String, app_min_os: MacOSVersion).void }
+    def report_min_os_mismatch(message, app_min_os)
+      # A cask with `on_system` blocks may have a different minimum per OS or
+      # arch, so a top-level `depends_on macos:` stanza would be wrong.
+      maximum_macos = cask.depends_on.maximum_macos&.maximum_version
+      unsatisfiable_minimum = maximum_macos.present? && app_min_os > maximum_macos
+      if !cask.on_system_blocks_exist? && !unsatisfiable_minimum
+        fixed = correct_error("#{message}; set `depends_on macos:` to #{app_min_os.to_sym.inspect}") do |cask_ast|
+          cask_ast.update_depends_on_macos_minimum!(app_min_os.to_sym)
+        end
+        return if fixed
+      end
+
+      add_error message
+    end
 
     sig {
       params(include_manual_installers: T::Boolean, include_all_signable_artifacts: T::Boolean)

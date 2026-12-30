@@ -292,11 +292,7 @@ module Utils
 
         if dimension_key.is_a?(Symbol) && (core_tap_name = CORE_TAP_NAMES[dimension_key])
           dimension = [record["tap_name"].presence, dimension].compact.join("/")
-          seen = Set.new
-          while (new_name = package_renames[dimension]) && seen.add?(dimension)
-            dimension = new_name
-          end
-
+          dimension = resolve_package_renames(dimension, package_renames)
           return if all_core_formulae_json && !dimension.start_with?("#{core_tap_name}/")
 
           dimension = dimension.delete_prefix("#{core_tap_name}/")
@@ -406,6 +402,15 @@ module Utils
       end
 
       private
+
+      sig { params(dimension: String, package_renames: T::Hash[String, String]).returns(String) }
+      def resolve_package_renames(dimension, package_renames)
+        seen = Set.new
+        while (new_name = package_renames[dimension]) && seen.add?(dimension)
+          dimension = new_name
+        end
+        dimension
+      end
 
       sig { params(category: Symbol, dimensions: CategoryDimensions, days_ago: Integer, all_core_formulae_json: T::Boolean).returns(String) }
       def category_query(category, dimensions, days_ago:, all_core_formulae_json:)

@@ -42,6 +42,17 @@ module Homebrew
         end
 
         walk_history &&= basis_changed || emitter.history_required?(record_id) if args.new_history?
+        emit_reviewed_record(matcher, formula, hit, emitter, record_id, walk_history:, reintroduction:, override:)
+      end
+
+      private
+
+      sig {
+        params(matcher: Homebrew::Vulns::Match, formula: Formula, hit: Homebrew::Vulns::Match::Hit, emitter: Emitter,
+               record_id: String, walk_history: T.nilable(T::Boolean), reintroduction: T.nilable(T::Boolean),
+               override: T.nilable(Homebrew::Vulns::AdvisoryOverrides::Entry)).void
+      }
+      def emit_reviewed_record(matcher, formula, hit, emitter, record_id, walk_history:, reintroduction:, override:)
         if walk_history
           emitter.record_history_walk
           fixed_boundary = matcher.first_fixed_version(formula, hit)
@@ -67,8 +78,6 @@ module Homebrew
         # provenance together instead of automatically certifying them.
         emitter.emit(candidate, revalidated: !fixed_boundary.nil? && !override&.fixed_in_overridden)
       end
-
-      private
 
       sig { params(formula: Formula, emitter: Emitter, record_id: String, fixed_boundary: Symbol).void }
       def report_fixed_history_error(formula, emitter, record_id, fixed_boundary)

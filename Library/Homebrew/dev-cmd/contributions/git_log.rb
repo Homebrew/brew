@@ -20,12 +20,7 @@ module Homebrew
         counts = users.transform_values { CONTRIBUTION_TYPES.transform_values { 0 } }
         identity_users = git_identity_users(users, github_identities)
         merger_identities = args.maintainer_report_csv ? identity_users.dup : identity_users
-        records = output.split(GIT_LOG_RECORD_SEPARATOR).filter_map do |record|
-          values = record.strip.split(GIT_LOG_FIELD_SEPARATOR, GIT_LOG_FIELDS.length)
-          next if values.length != GIT_LOG_FIELDS.length
-
-          GIT_LOG_FIELDS.to_h { |field, index| [field, values.fetch(index)] }
-        end
+        records = git_log_records(output)
         record_identities = records.to_h do |fields|
           [fields.fetch(:commit_hash), fields.fetch_values(:author_name, :author_email)]
         end
@@ -45,26 +40,7 @@ module Homebrew
 
         # Map commit SHAs to their respective authors based on identity resolution
         commit_authors = records.to_h do |fields|
-          # Coauthor contributions with "Co-authored-by" in body
-          coauthors = fields.fetch(:commit_message)
-                            .scan(/^Co-authored-by:\s*(.*?)\s*<([^>]+)>/i)
-                            .filter_map do |match|
-            next unless match.is_a?(Array)
-
-            user_for_git_identity(match.fetch(0), match.fetch(1), identity_users)
-          end
-
-          # Coauthor information from amended commit fields
-          if fields.fetch_values(:author_name, :author_email) !=
-             fields.fetch_values(:committer_name, :committer_email)
-            coauthor = user_for_git_identity(
-              fields.fetch(:committer_name), fields.fetch(:committer_email), identity_users
-            )
-            coauthors << coauthor if coauthor
-          end
-
-          # Increment coauthor contribution counts
-          coauthors.uniq.each do |user|
+          commit_coauthors(fields, identity_users).each do |user|
             increment_contribution_count(counts.fetch(user), :coauthor)
           end
 
@@ -94,6 +70,41 @@ module Homebrew
       end
 
       private
+
+      sig { params(output: String).returns(T::Array[T::Hash[Symbol, String]]) }
+      def git_log_records(output)
+        output.split(GIT_LOG_RECORD_SEPARATOR).filter_map do |record|
+          values = record.strip.split(GIT_LOG_FIELD_SEPARATOR, GIT_LOG_FIELDS.length)
+          next if values.length != GIT_LOG_FIELDS.length
+
+          GIT_LOG_FIELDS.to_h { |field, index| [field, values.fetch(index)] }
+        end
+      end
+
+      sig {
+        params(fields: T::Hash[Symbol, String], identity_users: T::Hash[String, String])
+          .returns(T::Array[String])
+      }
+      def commit_coauthors(fields, identity_users)
+        # Coauthor contributions with "Co-authored-by" in body
+        coauthors = fields.fetch(:commit_message)
+                          .scan(/^Co-authored-by:\s*(.*?)\s*<([^>]+)>/i)
+                          .filter_map do |match|
+          next unless match.is_a?(Array)
+
+          user_for_git_identity(match.fetch(0), match.fetch(1), identity_users)
+        end
+
+        # Coauthor information from amended commit fields
+        if fields.fetch_values(:author_name, :author_email) !=
+           fields.fetch_values(:committer_name, :committer_email)
+          coauthor = user_for_git_identity(
+            fields.fetch(:committer_name), fields.fetch(:committer_email), identity_users
+          )
+          coauthors << coauthor if coauthor
+        end
+        coauthors.uniq
+      end
 
       sig {
         params(records: T::Array[T::Hash[Symbol, String]])

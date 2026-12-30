@@ -40,16 +40,7 @@ module Homebrew
           when :open
             next range if !fixed_version || (range["type"] || range[:type]) != "ECOSYSTEM"
 
-            events = Array(range["events"])
-            last_event_index = last_range_event_index(events)
-            last_event = events[last_event_index] if last_event_index
-            if last_event && (last_event["limit"] || last_event[:limit]) == "*"
-              events = events.dup
-              events[last_event_index] = { "fixed" => fixed_version }
-            else
-              events << { "fixed" => fixed_version }
-            end
-            range.merge("events" => events)
+            range.merge("events" => fixed_range_events(Array(range["events"]), fixed_version))
           when :terminal
             next range if initial_introduction || !introduced_version
             next range if (range["type"] || range[:type]) != "ECOSYSTEM"
@@ -62,6 +53,20 @@ module Homebrew
         end
       end
       private_class_method :merge_range_transitions
+
+      sig { params(events: T::Array[Object], fixed_version: String).returns(T::Array[Object]) }
+      def self.fixed_range_events(events, fixed_version)
+        last_event_index = last_range_event_index(events)
+        last_event = events[last_event_index] if last_event_index
+        if last_event_index && last_event.is_a?(Hash) && (last_event["limit"] || last_event[:limit]) == "*"
+          events = events.dup
+          events[last_event_index] = { "fixed" => fixed_version }
+        else
+          events << { "fixed" => fixed_version }
+        end
+        events
+      end
+      private_class_method :fixed_range_events
 
       sig { params(range: T.anything, replacement: T.anything).returns(T.anything) }
       def self.replace_invalid_range(range, replacement)

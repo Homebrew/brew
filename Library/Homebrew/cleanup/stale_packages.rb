@@ -24,19 +24,10 @@ module Homebrew
       def stale_formula?(pathname, scrub)
         return false unless HOMEBREW_CELLAR.directory?
 
-        basename_str = pathname.basename.to_s
+        parsed = cached_formula_version(pathname)
+        return false unless parsed
 
-        version = basename_str[/\A.*(?:--.*?)*--(.*?)#{Regexp.escape(pathname.extname)}\Z/, 1]
-        version ||= basename_str[/\A.*--?(.*?)#{Regexp.escape(pathname.extname)}\Z/, 1]
-
-        return false if version.blank?
-
-        version = Version.new(version)
-
-        unless (formula_name = basename_str[/\A(.*?)(?:--.*?)*--?(?:#{Regexp.escape(version.to_s)})/, 1])
-          return false
-        end
-        return false unless valid_cache_formula_name?(formula_name)
+        formula_name, version = parsed
 
         formula = cached_formula(formula_name)
         if formula.blank? && formula_name.delete_suffix!("_bottle_manifest")
@@ -45,7 +36,7 @@ module Homebrew
 
         return false if formula.blank?
 
-        resource_name = basename_str[/\A.*?--(.*?)--?(?:#{Regexp.escape(version.to_s)})/, 1]
+        resource_name = pathname.basename.to_s[/\A.*?--(.*?)--?(?:#{Regexp.escape(version.to_s)})/, 1]
 
         stable = formula.stable
         if resource_name == "patch"
@@ -64,6 +55,25 @@ module Homebrew
         return true if Utils::Bottles.file_outdated?(formula, pathname)
 
         false
+      end
+
+      sig { params(pathname: Pathname).returns(T.nilable([String, Version])) }
+      def cached_formula_version(pathname)
+        basename_str = pathname.basename.to_s
+
+        version = basename_str[/\A.*(?:--.*?)*--(.*?)#{Regexp.escape(pathname.extname)}\Z/, 1]
+        version ||= basename_str[/\A.*--?(.*?)#{Regexp.escape(pathname.extname)}\Z/, 1]
+
+        return if version.blank?
+
+        version = Version.new(version)
+
+        unless (formula_name = basename_str[/\A(.*?)(?:--.*?)*--?(?:#{Regexp.escape(version.to_s)})/, 1])
+          return
+        end
+        return unless valid_cache_formula_name?(formula_name)
+
+        [formula_name, version]
       end
 
       sig { params(formula_name: String, version: Version, scrub: T::Boolean).returns(T::Boolean) }

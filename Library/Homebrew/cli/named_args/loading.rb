@@ -17,16 +17,7 @@ module Homebrew
 
         formula_or_kegs = if only != :cask
           begin
-            case method
-            when nil, :factory, :bottle, :resolve_cask
-              Formulary.factory(name, @override_spec || :stable, warn:, force_bottle: @force_bottle, flags: @flags)
-            when :resolve then resolve_formula(name)
-            when :latest_kegs then resolve_latest_keg(name)
-            when :default_kegs then resolve_default_keg(name)
-            when :kegs then resolve_kegs(name)[1]
-            else
-              raise
-            end
+            load_formula_or_kegs(name, method:, warn:)
           rescue FormulaUnreadableError, FormulaClassUnavailableError,
                  TapFormulaUnreadableError, TapFormulaClassUnavailableError,
                  FormulaSpecificationError => e
@@ -73,6 +64,23 @@ module Homebrew
         end
 
         raise NoSuchKegError, name if resolve_formula(name)
+      end
+
+      sig {
+        params(name: String, method: T.nilable(Symbol), warn: T::Boolean)
+          .returns(T.any(Formula, Keg, T::Array[Keg]))
+      }
+      def load_formula_or_kegs(name, method:, warn:)
+        case method
+        when nil, :factory, :bottle, :resolve_cask
+          Formulary.factory(name, @override_spec || :stable, warn:, force_bottle: @force_bottle, flags: @flags)
+        when :resolve then resolve_formula(name)
+        when :latest_kegs then resolve_latest_keg(name)
+        when :default_kegs then resolve_default_keg(name)
+        when :kegs then resolve_kegs(name)[1]
+        else
+          raise
+        end
       end
 
       sig {

@@ -11,8 +11,7 @@ module Homebrew
         if args.maintainer_exempt && !maintainer_report_csv
           odie "`--maintainer-exempt` requires `--maintainer-report-csv`."
         end
-        requested_users = args.user || []
-        odie "`--user` must not contain empty values." if requested_users.compact.length != requested_users.length
+        requested_users = self.requested_users
 
         odie "Cannot get contributions as `$HOMEBREW_NO_GITHUB_API` is set!" if Homebrew::EnvConfig.no_github_api?
         Utils::GemSetup.install_bundler_gems!(groups: ["contributions"]) if args.csv? || maintainer_report_csv
@@ -80,6 +79,13 @@ module Homebrew
       end
 
       private
+
+      sig { returns(T::Array[String]) }
+      def requested_users
+        requested_users = args.user || []
+        odie "`--user` must not contain empty values." if requested_users.compact.length != requested_users.length
+        requested_users
+      end
 
       sig { params(requested_users: T::Array[String]).returns([T.nilable(String), T::Array[String]]) }
       def report_users(requested_users)

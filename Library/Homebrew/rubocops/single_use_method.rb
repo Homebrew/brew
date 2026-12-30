@@ -112,12 +112,7 @@ module RuboCop
           return if call.each_ancestor(:def).include?(node)
 
           # A method-level `rescue` or `ensure` needs a `begin` block once inlined, which reads badly in a condition.
-          in_condition = [call, *call.each_ancestor].each_cons(2)
-                                                    .take_while { |_, parent| !parent.type?(:any_def, :any_block) }
-                                                    .any? do |child, parent|
-            parent.operator_keyword? || (parent.conditional? && parent.children.first.equal?(child))
-          end
-          return if in_condition && node.body&.type?(:rescue, :ensure)
+          return if node.body&.type?(:rescue, :ensure) && in_condition?(call)
 
           # `Naming/RescuedExceptionsVariableName` stops renaming a rescued variable the caller already uses.
           caller_names = call.each_ancestor(:any_def, :any_block)
@@ -134,6 +129,15 @@ module RuboCop
         end
 
         private
+
+        sig { params(call: RuboCop::AST::SendNode).returns(T::Boolean) }
+        def in_condition?(call)
+          [call, *call.each_ancestor].each_cons(2)
+                                     .take_while { |_, parent| !parent.type?(:any_def, :any_block) }
+                                     .any? do |child, parent|
+            parent.operator_keyword? || (parent.conditional? && parent.children.first.equal?(child))
+          end
+        end
 
         sig { params(call: RuboCop::AST::SendNode, node: RuboCop::AST::DefNode).returns(T::Boolean) }
         def inlining_exceeds_metrics?(call, node)

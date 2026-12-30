@@ -33,25 +33,7 @@ module RuboCop
           relative_path = file_path.sub(%r{.*/Library/Homebrew/}, "")
 
           if relative_path == "rubocops/shared/api_annotation_helper.rb"
-            missing_formula = (HOMEBREW_LIBRARY_PATH.parent.parent/"docs/Formula-Cookbook.md").read
-                              .scan(
-                                %r{/rubydoc/\w+(?:/\w+)*\.html#(\w+[!?]?)-(?:class|instance)_method},
-                              )
-                              .flatten -
-                              ApiAnnotationHelper::FORMULA_COOKBOOK_METHODS.keys
-            missing_formula.sort!
-
-            if missing_formula.any?
-              add_offense(
-                processed_source.ast&.each_descendant(:casgn)&.find do |node|
-                  node.const_name == "FORMULA_COOKBOOK_METHODS"
-                end || processed_source.ast || processed_source.buffer.source_range,
-                message: format(
-                  MISSING_FORMULA_LIST_MSG,
-                  methods: missing_formula.map { |method| "`#{method}`" }.join(", "),
-                ),
-              )
-            end
+            check_formula_cookbook_list
 
             check_service_cookbook_list
 
@@ -76,12 +58,7 @@ module RuboCop
               break if target_line.nil?
               next if target_line.empty? || target_line.start_with?("#")
 
-              if target_line.match?(/(?:\A|\.|\})sig[\s({]/)
-                in_sig = !target_line.include?("}")
-                next
-              end
-
-              if in_sig
+              if in_sig || target_line.match?(/(?:\A|\.|\})sig[\s({]/)
                 in_sig = !target_line.include?("}")
                 next
               end
@@ -122,6 +99,29 @@ module RuboCop
         end
 
         private
+
+        sig { void }
+        def check_formula_cookbook_list
+          missing_formula = (HOMEBREW_LIBRARY_PATH.parent.parent/"docs/Formula-Cookbook.md").read
+                            .scan(
+                              %r{/rubydoc/\w+(?:/\w+)*\.html#(\w+[!?]?)-(?:class|instance)_method},
+                            )
+                            .flatten -
+                            ApiAnnotationHelper::FORMULA_COOKBOOK_METHODS.keys
+          missing_formula.sort!
+
+          return if missing_formula.none?
+
+          add_offense(
+            processed_source.ast&.each_descendant(:casgn)&.find do |node|
+              node.const_name == "FORMULA_COOKBOOK_METHODS"
+            end || processed_source.ast || processed_source.buffer.source_range,
+            message: format(
+              MISSING_FORMULA_LIST_MSG,
+              methods: missing_formula.map { |method| "`#{method}`" }.join(", "),
+            ),
+          )
+        end
 
         sig {
           params(

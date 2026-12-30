@@ -22,19 +22,15 @@ module Homebrew
         override = @overrides&.advisory_override(formula_name, hit.identifiers) if formula_name
         return if !override&.state && current_prerelease_boundary?(hit)
 
-        subjects = hit.evidence
-                      .reject { |ev| ev.strategy == :distro && ev.subject_version.nil? }
-                      .group_by(&:resource)
-                      .map do |_, evidence|
+        subjects = hit.versioned_evidence.group_by(&:resource).map do |_, evidence|
           results = evidence.filter_map do |ev|
             status = evidence_range_status(ev, ev.subject_version)
             [status, ev] if status
           end
-          results.find { |s, _| s.affected? } || results.find { |s, _| s.fixed? } || results.first
+          preferred_status(results)
         end
         results = subjects.compact
-        selected = results.find { |s, _| s.affected? }
-        selected ||= results.find { |s, _| s.fixed? } || results.first unless subjects.include?(nil)
+        selected = preferred_status(results, unresolved: subjects.include?(nil))
         return selected unless override
 
         status, evidence = selected ||
@@ -131,6 +127,19 @@ module Homebrew
           end
         end
         result || :never_affected
+      end
+
+      private
+
+      sig {
+        params(results: T::Array[[Vulnerability::RangeStatus, Evidence]], unresolved: T::Boolean)
+          .returns(T.nilable([Vulnerability::RangeStatus, Evidence]))
+      }
+      def preferred_status(results, unresolved: false)
+        affected = results.find { |status, _| status.affected? }
+        return affected if affected || unresolved
+
+        results.find { |status, _| status.fixed? } || results.first
       end
     end
   end

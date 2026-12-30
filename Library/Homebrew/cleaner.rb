@@ -95,6 +95,15 @@ class Cleaner
 
     rewrite_shebangs
 
+    clean_language_packages
+
+    prune
+  end
+
+  private
+
+  sig { void }
+  def clean_language_packages
     # Remove unneeded cached copies of installed gems. Those built locally are also
     # non-reproducible as their compression depends on the platform's zlib.
     # Remove non-reproducible pip direct_url.json which records the /tmp build directory.
@@ -123,11 +132,7 @@ class Cleaner
         path.atomic_write("brew\n")
       end
     end
-
-    prune
   end
-
-  private
 
   sig { params(path: Pathname).void }
   def observe_file_removal(path)

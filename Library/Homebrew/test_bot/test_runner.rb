@@ -160,10 +160,7 @@ module Homebrew
           tap_syntax = TapSyntax.new(tap: tap || CoreTap.instance, git:, **options)
         end
 
-        detect_packages = (test_formulae || test_casks) &&
-                          [args.testing_casks, args.testing_formulae, args.added_formulae,
-                           args.deleted_formulae].all?(&:nil?)
-        if args.only_packages_detect? || detect_packages
+        if detect_packages?(args, test_formulae:, test_casks:)
           detect = PackagesDetect.new(argument, tap:, git:, **options)
         end
         casks = Casks.new(tap:, **options) if test_casks
@@ -187,6 +184,19 @@ module Homebrew
           cleanup_before:, cleanup_after:, bottles_fetch: }
       end
       private_class_method :build_tests
+
+      sig {
+        params(args: Homebrew::Cmd::TestBotCmd::Args, test_formulae: T::Boolean, test_casks: T::Boolean)
+          .returns(T::Boolean)
+      }
+      def self.detect_packages?(args, test_formulae:, test_casks:)
+        return true if args.only_packages_detect?
+        return false if !test_formulae && !test_casks
+
+        [args.testing_casks, args.testing_formulae, args.added_formulae,
+         args.deleted_formulae].all?(&:nil?)
+      end
+      private_class_method :detect_packages?
 
       sig { params(tests: TestRunnerTypes, args: Homebrew::Cmd::TestBotCmd::Args).void }
       def self.run_tests(tests, args:)

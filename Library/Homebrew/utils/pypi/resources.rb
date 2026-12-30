@@ -175,17 +175,12 @@ module PyPI
       end
     end
 
-    python_deps = formula.deps
-                         .select { |d| d.name.match?(/^python(@.+)?$/) }
-                         .map(&:to_formula)
-                         .sort_by(&:version)
-                         .reverse
-    python_name = (python_deps.find(&:any_version_installed?) || python_deps.first)&.name || "python"
+    python_name, newest_python = python_interpreter(formula)
     main_package.python_name = python_name if main_package
 
     extra_packages = Array(extra_packages).map { |p| Package.new p }
     exclude_packages = (Array(exclude_packages) + %w[argparse pip wsgiref]).map { |p| Package.new p }
-    if (newest_python = python_deps.first) && newest_python.version < Version.new("3.12")
+    if newest_python && newest_python.version < Version.new("3.12")
       exclude_packages.append(Package.new("setuptools"))
     end
     # remove packages from the exclude list if we've explicitly requested them as an extra package
@@ -214,6 +209,18 @@ module PyPI
 
     true
   end
+
+  sig { params(formula: Formula).returns([String, T.nilable(Formula)]) }
+  def self.python_interpreter(formula)
+    python_deps = formula.deps
+                         .select { |d| d.name.match?(/^python(@.+)?$/) }
+                         .map(&:to_formula)
+                         .sort_by(&:version)
+                         .reverse
+    python_name = (python_deps.find(&:any_version_installed?) || python_deps.first)&.name || "python"
+    [python_name, python_deps.first]
+  end
+  private_class_method :python_interpreter
 
   sig {
     params(section: ResourceSection, found_packages: T::Array[Package], exclude_packages: T::Array[Package],

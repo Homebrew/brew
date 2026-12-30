@@ -193,6 +193,12 @@ module Homebrew
           @evidence = T.let(resolved_evidence, T::Array[Evidence])
         end
 
+        # Distro matches without a subject version cannot contribute to version comparisons.
+        sig { returns(T::Array[Evidence]) }
+        def versioned_evidence
+          evidence.reject { |ev| ev.strategy == :distro && ev.subject_version.nil? }
+        end
+
         sig { returns(Evidence) }
         def primary_evidence
           evidence.fetch(0)

@@ -39,15 +39,7 @@ class CurlDownloadStrategy
         end
         @last_modified = last_modified
 
-        # Caller-supplied headers (e.g. tokens) are no longer valid after a
-        # redirect to another origin, and `Authorization` after any redirect.
-        if is_redirection
-          if resolved_url && !same_origin?(url, resolved_url)
-            meta.delete(:headers)
-          else
-            meta[:headers]&.delete_if { |header| header.match?(/\A\s*Authorization:/i) }
-          end
-        end
+        strip_redirect_headers(url, resolved_url) if is_redirection
 
         cached_location_valid &&= cached_download_fresh?(last_modified, content_type)
 
@@ -86,6 +78,17 @@ class CurlDownloadStrategy
   end
 
   private
+
+  sig { params(url: String, resolved_url: T.nilable(String)).void }
+  def strip_redirect_headers(url, resolved_url)
+    # Caller-supplied headers (e.g. tokens) are no longer valid after a
+    # redirect to another origin, and `Authorization` after any redirect.
+    if resolved_url && !same_origin?(url, resolved_url)
+      meta.delete(:headers)
+    else
+      meta[:headers]&.delete_if { |header| header.match?(/\A\s*Authorization:/i) }
+    end
+  end
 
   sig { params(last_modified: T.nilable(Time), content_type: T.nilable(String)).returns(T::Boolean) }
   def cached_download_fresh?(last_modified, content_type)

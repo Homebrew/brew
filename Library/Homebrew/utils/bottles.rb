@@ -352,13 +352,7 @@ module Utils
           next
         end
 
-        operands = case node
-        when Prism::AndNode, Prism::OrNode then [node.right]
-        when Prism::RescueModifierNode then [node.expression, node.rescue_expression]
-        when Prism::IfNode
-          [node.statements, node.subsequent&.statements].compact.flat_map(&:body) if node.then_keyword == "?"
-        end
-        if operands
+        if (operands = bottle_expression_operands(node))
           operands.each do |operand|
             if bottle_declaration?(operand)
               edits[operand.location] = "nil"
@@ -393,6 +387,17 @@ module Utils
       end
       Utils::Ruby.replace_statements(source, parsed.value, edits, remove_blank_line: true)
     end
+
+    sig { params(node: Prism::Node).returns(T.nilable(T::Array[Prism::Node])) }
+    def self.bottle_expression_operands(node)
+      case node
+      when Prism::AndNode, Prism::OrNode then [node.right]
+      when Prism::RescueModifierNode then [node.expression, node.rescue_expression]
+      when Prism::IfNode
+        [node.statements, node.subsequent&.statements].compact.flat_map(&:body) if node.then_keyword == "?"
+      end
+    end
+    private_class_method :bottle_expression_operands
 
     # Load only the installed tap formula named by bottle metadata.
     sig { params(name: String, path: String).returns(Formula) }

@@ -25,11 +25,7 @@ module Homebrew
       shell_needed = files.blank? || shell_files.any?
 
       actionlint_files = github_workflow_files if files.blank? && actionlint_files.blank?
-      has_actionlint_workflow = actionlint_files.any? do |path|
-        path.to_s.end_with?("/.github/workflows/actionlint.yml")
-      end
-      odebug "actionlint workflow detected. Skipping actionlint checks." if has_actionlint_workflow
-      actionlint_needed = files.blank? || (!has_actionlint_workflow && actionlint_files.any?)
+      actionlint_needed = actionlint_required?(actionlint_files, all: files.blank?)
 
       # Resolve the linter executables (installing them if necessary) before
       # spawning threads so those threads cannot race to install formulae.
@@ -96,6 +92,16 @@ module Homebrew
         !!(rubocop_result && shellcheck_result && shfmt_result && actionlint_result)
       end
     end
+
+    sig { params(actionlint_files: T::Array[Pathname], all: T::Boolean).returns(T::Boolean) }
+    def self.actionlint_required?(actionlint_files, all:)
+      has_actionlint_workflow = actionlint_files.any? do |path|
+        path.to_s.end_with?("/.github/workflows/actionlint.yml")
+      end
+      odebug "actionlint workflow detected. Skipping actionlint checks." if has_actionlint_workflow
+      all || (!has_actionlint_workflow && actionlint_files.any?)
+    end
+    private_class_method :actionlint_required?
 
     sig { params(files: T::Array[Pathname]).returns([T::Array[Pathname], T::Array[Pathname], T::Array[Pathname]]) }
     def self.style_files(files)

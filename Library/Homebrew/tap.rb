@@ -574,15 +574,10 @@ class Tap # rubocop:disable Metrics/ClassLength
     end
 
     require "trust"
-    # Resolve the current fetch URL: `remote` can be cached and Git can rewrite it with `insteadOf`.
-    source_remote = Utils.popen_read("git", "-C", path, "remote", "get-url", "origin").chomp
-    github_source = source_remote.match?(%r{\Ahttps://(?:[^/@]+@)?github\.com(?::443)?/}i) ||
-                    source_remote.match?(%r{\Assh://(?:[^/@]+@)?github\.com(?::22)?/}i) ||
-                    source_remote.match?(%r{\A(?:[^/@]+@)?github\.com:}i)
-    unsafe_redirect = (old_name != redirect_target.name && !github_source) ||
-                      (official? && old_name != redirect_target.name) ||
+    renamed = old_name != redirect_target.name
+    unsafe_redirect = (renamed && (!github_origin? || official?)) ||
                       (redirect_target.implicitly_trusted?(remote: redirected_remote) &&
-                       (!official_git_checkout? || old_name != redirect_target.name))
+                       (!official_git_checkout? || renamed))
     move_tap = redirected_tap && redirected_tap.name != name && !redirected_tap.installed?
     destination_tap = move_tap ? redirected_tap : self
     unsafe_redirect ||= redirect_inherits_trust?(destination_tap, redirected_remote)
@@ -685,7 +680,7 @@ class Tap # rubocop:disable Metrics/ClassLength
       return
     end
 
-    if core_tap? || (core_cask_tap? && clone_target.nil? && !custom_remote)
+    if core_tap? || (core_cask_tap? && clone_target.nil?)
       worktree_source_tap_path = worktree_source_tap_path_for(path: HOMEBREW_REPOSITORY)
     end
     check_api_tap!(worktree_source_tap_path, force:)
@@ -730,19 +725,9 @@ class Tap # rubocop:disable Metrics/ClassLength
     update_description_cache(install: true)
     update_untapped_official_taps(install: true) if official?
 
-    return if clone_target
-    return unless private?
-    return if quiet
+    return if clone_target || quiet
 
-    return if Utils.popen_read("git", "-C", path, "config", "--get", "credential.helper").present?
-
-    $stderr.puts <<~EOS
-      It looks like you tapped a private repository. To avoid entering your
-      credentials each time you update, you can use git HTTP credential
-      caching or issue the following command:
-        cd #{path}
-        git remote set-url origin git@github.com:#{full_name}.git
-    EOS
+    print_private_tap_advice
   end
 
   sig { void }
@@ -1417,6 +1402,30 @@ class Tap # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  sig { returns(T::Boolean) }
+  def github_origin?
+    # Resolve the current fetch URL: `remote` can be cached and Git can rewrite it with `insteadOf`.
+    source_remote = Utils.popen_read("git", "-C", path, "remote", "get-url", "origin").chomp
+    source_remote.match?(%r{\Ahttps://(?:[^/@]+@)?github\.com(?::443)?/}i) ||
+      source_remote.match?(%r{\Assh://(?:[^/@]+@)?github\.com(?::22)?/}i) ||
+      source_remote.match?(%r{\A(?:[^/@]+@)?github\.com:}i)
+  end
+
+  sig { void }
+  def print_private_tap_advice
+    return unless private?
+
+    return if Utils.popen_read("git", "-C", path, "config", "--get", "credential.helper").present?
+
+    $stderr.puts <<~EOS
+      It looks like you tapped a private repository. To avoid entering your
+      credentials each time you update, you can use git HTTP credential
+      caching or issue the following command:
+        cd #{path}
+        git remote set-url origin git@github.com:#{full_name}.git
+    EOS
+  end
 
   sig { params(destination_tap: Tap, redirected_remote: String).returns(T::Boolean) }
   def redirect_inherits_trust?(destination_tap, redirected_remote)

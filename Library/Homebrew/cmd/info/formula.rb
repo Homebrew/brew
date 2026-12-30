@@ -68,6 +68,17 @@ module Homebrew
           Options.dump_for_formula formula
         end
 
+        print_formula_caveats(formula, kegs, verbose:)
+
+        return unless formula.core_formula?
+
+        Utils::Analytics.formula_output(formula, args:)
+      end
+
+      private
+
+      sig { params(formula: Formula, kegs: T::Array[Keg], verbose: T::Boolean).void }
+      def print_formula_caveats(formula, kegs, verbose:)
         caveats = Caveats.new(formula, shadowed_path: !verbose)
         if verbose
           binaries = formula_binaries(formula, kegs)
@@ -80,13 +91,7 @@ module Homebrew
         if (caveats_string = caveats.to_s.presence)
           ohai "Caveats", caveats_string
         end
-
-        return unless formula.core_formula?
-
-        Utils::Analytics.formula_output(formula, args:)
       end
-
-      private
 
       sig {
         params(formula: Formula, kegs: T::Array[Keg], outdated: T::Boolean,

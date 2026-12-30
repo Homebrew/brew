@@ -36,20 +36,7 @@ module Utils
       user_agent: nil,
       use_homebrew_curl: false
     )
-      args = []
-
-      # Personal curl defaults can change downloads or the output Homebrew parses.
-      # --disable must be first to ignore them, even when the shim adds certificate options.
-      curlrc = Homebrew::EnvConfig.curlrc
-      if curlrc&.start_with?("/")
-        # Load only the explicit config; --config alone also loads the default curlrc.
-        args << "--disable" << "--config" << curlrc
-      elsif curlrc
-        # This matches legacy behaviour: `HOMEBREW_CURLRC` was a bool,
-        # omitting `--disable` when present.
-      else
-        args << "--disable"
-      end
+      args = T.let(curl_config_args, T::Array[T.any(String, Integer, Float)])
 
       args << "--cookie" << if cookies
         cookies.map { |k, v| "#{k}=#{v}" }.join(";")
@@ -99,6 +86,24 @@ module Utils
 
       (args + extra_args).map(&:to_s)
     end
+
+    sig { returns(T::Array[String]) }
+    def curl_config_args
+      # Personal curl defaults can change downloads or the output Homebrew parses.
+      # --disable must be first to ignore them, even when the shim adds certificate options.
+      curlrc = Homebrew::EnvConfig.curlrc
+      if curlrc&.start_with?("/")
+        # Load only the explicit config; --config alone also loads the default curlrc.
+        ["--disable", "--config", curlrc]
+      elsif curlrc
+        # This matches legacy behaviour: `HOMEBREW_CURLRC` was a bool,
+        # omitting `--disable` when present.
+        []
+      else
+        ["--disable"]
+      end
+    end
+    private_class_method :curl_config_args
 
     sig { params(user_agent: T.nilable(T.any(String, Symbol))).returns(String) }
     def curl_user_agent(user_agent)

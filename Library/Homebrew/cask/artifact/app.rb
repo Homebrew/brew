@@ -76,19 +76,7 @@ module Cask
           end
           break unless step_app
 
-          staged_paths = paths.filter_map do |spec|
-            next if !spec.is_a?(Hash) || spec["base"] != "appdir" || spec.fetch("path").match?(/[*?\[\]{}]/)
-
-            components = spec.fetch("path").split("/", -1)
-            next if components.length < 2 || components.first != app_name ||
-                    components.intersect?(::Utils::INVALID_PATH_COMPONENTS)
-
-            path = step_app.source.join(*components.drop(1))
-            next if !path.file? || path.symlink? || path.stat.nlink != 1 ||
-                    path.realpath.ascend.exclude?(step_app.source.realpath)
-
-            { "base" => "staged_path", "path" => path.relative_path_from(cask.staged_path).to_s }
-          end
+          staged_paths = staged_permission_paths(paths, step_app, app_name)
           break if staged_paths.length != paths.length
           # Use identity because app artefacts compare equal for installation order.
           next unless step_app.equal?(self)
@@ -97,6 +85,26 @@ module Cask
 
           PreflightSteps.new(cask, [step.slice("type", "permissions", "non_recursive")
                                        .merge("paths" => staged_paths)]).install_phase(command:)
+        end
+      end
+
+      sig {
+        params(paths: T::Array[Object], step_app: App, app_name: String)
+          .returns(T::Array[T::Hash[String, String]])
+      }
+      def staged_permission_paths(paths, step_app, app_name)
+        paths.filter_map do |spec|
+          next if !spec.is_a?(Hash) || spec["base"] != "appdir" || spec.fetch("path").match?(/[*?\[\]{}]/)
+
+          components = spec.fetch("path").split("/", -1)
+          next if components.length < 2 || components.first != app_name ||
+                  components.intersect?(::Utils::INVALID_PATH_COMPONENTS)
+
+          path = step_app.source.join(*components.drop(1))
+          next if !path.file? || path.symlink? || path.stat.nlink != 1 ||
+                  path.realpath.ascend.exclude?(step_app.source.realpath)
+
+          { "base" => "staged_path", "path" => path.relative_path_from(cask.staged_path).to_s }
         end
       end
     end

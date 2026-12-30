@@ -35,14 +35,7 @@ module Homebrew
         removed_dependency_names = (previous_dependency_names - current_dependency_names).sort
         return if added_dependency_names.empty? && removed_dependency_names.empty?
 
-        size_changes = (added_dependency_names + removed_dependency_names).map do |formula_name|
-          size = dependency_installed_size(formula_name)
-          next if size.nil?
-
-          added_dependency_names.include?(formula_name) ? size : -size
-        rescue DownloadError, FormulaUnavailableError, Resource::BottleManifest::Error
-          nil
-        end
+        size_changes = dependency_size_changes(added_dependency_names, removed_dependency_names)
         dependency_change = added_dependency_names.count - removed_dependency_names.count
         message = "Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
                   "#{added_dependency_names.count} added, #{removed_dependency_names.count} removed " \
@@ -75,6 +68,21 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(added_dependency_names: T::Array[String], removed_dependency_names: T::Array[String])
+          .returns(T::Array[T.nilable(Integer)])
+      }
+      def dependency_size_changes(added_dependency_names, removed_dependency_names)
+        (added_dependency_names + removed_dependency_names).map do |formula_name|
+          size = dependency_installed_size(formula_name)
+          next if size.nil?
+
+          added_dependency_names.include?(formula_name) ? size : -size
+        rescue DownloadError, FormulaUnavailableError, Resource::BottleManifest::Error
+          nil
+        end
+      end
 
       sig { params(formula_name: String).returns(T.nilable(Integer)) }
       def dependency_installed_size(formula_name)

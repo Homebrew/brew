@@ -311,7 +311,7 @@ module Homebrew
           Upgrade.dependent_formula_installers(dependants, installed_formulae, **upgrade_options)
         end
 
-        if !dry_run && (formulae_installer.any? || dependent_formulae_installer.any? || fetch_casks.any?)
+        if !dry_run && [formulae_installer, dependent_formulae_installer, fetch_casks].any?(&:any?)
           download_queue = shared_download_queue || Homebrew::DownloadQueue.new(pour: true)
           shared_download_queue = nil
           fetched = fetch_installers(formulae_installer, dependent_formulae_installer, fetch_casks,

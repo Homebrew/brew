@@ -39,13 +39,7 @@ module Homebrew
 
       problem "Don't use 'git' as a dependency (it's always available)" if @new_formula && dep.name == "git"
 
-      dep.tags.each do |tag|
-        if [:run, :linked].include?(tag)
-          problem "Dependency '#{dep.name}' is marked as :#{tag}. Remove :#{tag}; it is a no-op."
-        elsif tag.is_a?(Symbol) && Dependable::RESERVED_TAGS.exclude?(tag)
-          problem "Dependency '#{dep.name}' is marked as :#{tag} which is not a valid tag."
-        end
-      end
+      check_dependency_tags(dep)
 
       return unless @core_tap
 
@@ -67,6 +61,17 @@ module Homebrew
     end
 
     private
+
+    sig { params(dep: Dependency).void }
+    def check_dependency_tags(dep)
+      dep.tags.each do |tag|
+        if [:run, :linked].include?(tag)
+          problem "Dependency '#{dep.name}' is marked as :#{tag}. Remove :#{tag}; it is a no-op."
+        elsif tag.is_a?(Symbol) && Dependable::RESERVED_TAGS.exclude?(tag)
+          problem "Dependency '#{dep.name}' is marked as :#{tag} which is not a valid tag."
+        end
+      end
+    end
 
     sig { params(dep: Dependency, dep_f: Formula).void }
     def check_dependency_options(dep, dep_f)

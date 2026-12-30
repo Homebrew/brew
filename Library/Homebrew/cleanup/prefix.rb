@@ -98,19 +98,7 @@ module Homebrew
         end
       end
 
-      require "cask/caskroom"
-      if Cask::Caskroom.path.directory?
-        Cask::Caskroom.path.each_child do |path|
-          path.extend(ObserverPathnameExtension)
-          next if !path.symlink? || resolved_path_exists?(path)
-
-          if dry_run?
-            puts "Would remove (broken link): #{path}"
-          else
-            path.unlink
-          end
-        end
-      end
+      prune_caskroom_symlinks
 
       return if dry_run?
 
@@ -120,6 +108,25 @@ module Homebrew
       print "Pruned #{n} symbolic links "
       print "and #{d} directories " if d.positive?
       puts "from #{HOMEBREW_PREFIX}"
+    end
+
+    private
+
+    sig { void }
+    def prune_caskroom_symlinks
+      require "cask/caskroom"
+      return unless Cask::Caskroom.path.directory?
+
+      Cask::Caskroom.path.each_child do |path|
+        path.extend(ObserverPathnameExtension)
+        next if !path.symlink? || resolved_path_exists?(path)
+
+        if dry_run?
+          puts "Would remove (broken link): #{path}"
+        else
+          path.unlink
+        end
+      end
     end
   end
 end

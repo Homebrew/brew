@@ -73,15 +73,7 @@ module RuboCop
             comment.source_range.line.between?(node.first_line, node.last_line)
           end
           macos_pairs.each do |pair|
-            value = pair.value
-            if value.array_type? && (value.child_nodes.one? || node.each_ancestor(:class).any?)
-              value = value.child_nodes.first
-            end
-            next unless value.is_a?(RuboCop::AST::SymbolNode)
-
-            version = MacOSVersion::RELEASES[value.value]
-            next unless version
-            next if MacOSVersion.new(version) > oldest_macos
+            next unless redundant_macos_version?(node, pair.value, oldest_macos)
 
             hash = pair.parent
             next unless hash.is_a?(RuboCop::AST::HashNode)
@@ -106,6 +98,22 @@ module RuboCop
         # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
+
+        sig {
+          params(node: RuboCop::AST::SendNode, value: RuboCop::AST::Node, oldest_macos: MacOSVersion)
+            .returns(T::Boolean)
+        }
+        def redundant_macos_version?(node, value, oldest_macos)
+          if value.array_type? && (value.child_nodes.one? || node.each_ancestor(:class).any?)
+            value = value.child_nodes.first
+          end
+          return false unless value.is_a?(RuboCop::AST::SymbolNode)
+
+          version = MacOSVersion::RELEASES[value.value]
+          return false unless version
+
+          MacOSVersion.new(version) <= oldest_macos
+        end
 
         sig { params(node: RuboCop::AST::SendNode).void }
         def check_macos_comparators(node)

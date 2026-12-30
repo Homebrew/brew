@@ -55,11 +55,27 @@ module RuboCop
           return explicit_sha256_pairs(argument, os) if argument.is_a?(RuboCop::AST::HashNode)
           return unless argument.str_type?
 
+          arch_values = dependency_architectures(block)
+          return if arch_values.any? { |value| !value.is_a?(Symbol) }
+
+          keys = if arch_values.empty?
+            SHA256_KEYS.fetch(os).values.uniq
+          else
+            symbol_arch_values = arch_values.grep(Symbol)
+            return if symbol_arch_values.any? { |arch| !SHA256_KEYS.fetch(os).key?(arch) }
+
+            symbol_arch_values.filter_map { |arch| SHA256_KEYS.fetch(os)[arch] }.uniq
+          end
+          keys.map { |key| [key, argument.source.to_s] }
+        end
+
+        sig { params(block: RuboCop::AST::BlockNode).returns(T::Array[T.any(Symbol, String)]) }
+        def dependency_architectures(block)
           toplevel_depends_on_nodes = toplevel_stanzas.filter_map do |stanza|
             node = stanza.stanza_node
             node if stanza.stanza_name == :depends_on && node.is_a?(RuboCop::AST::SendNode)
           end
-          arch_values = (toplevel_depends_on_nodes + direct_send_nodes(block)).filter_map do |node|
+          (toplevel_depends_on_nodes + direct_send_nodes(block)).filter_map do |node|
             next unless node.method?(:depends_on)
 
             node.arguments.filter_map do |node_argument|
@@ -78,17 +94,6 @@ module RuboCop
               end
             end
           end.flatten
-          return if arch_values.any? { |value| !value.is_a?(Symbol) }
-
-          keys = if arch_values.empty?
-            SHA256_KEYS.fetch(os).values.uniq
-          else
-            symbol_arch_values = arch_values.grep(Symbol)
-            return if symbol_arch_values.any? { |arch| !SHA256_KEYS.fetch(os).key?(arch) }
-
-            symbol_arch_values.filter_map { |arch| SHA256_KEYS.fetch(os)[arch] }.uniq
-          end
-          keys.map { |key| [key, argument.source.to_s] }
         end
 
         sig { params(argument: RuboCop::AST::HashNode, os: Symbol).returns(T.nilable(T::Array[[Symbol, String]])) }

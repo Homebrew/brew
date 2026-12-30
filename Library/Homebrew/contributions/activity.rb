@@ -126,6 +126,15 @@ module Homebrew
           end
           timeline.fetch("pageInfo")
         end
+        approvers = pull_request_approvers(repository, review_events)
+        { "merged_at" => merged_at, "approvers" => approvers }
+      end
+
+      sig {
+        params(repository: String, review_events: T::Array[[String, String, String, String]])
+          .returns(T::Array[String])
+      }
+      def pull_request_approvers(repository, review_events)
         approvals = T.let({}, T::Hash[String, [String, String]])
         review_events.sort_by(&:first).each do |date, id, reviewer, state|
           if state == "APPROVED"
@@ -138,13 +147,12 @@ module Homebrew
             end
           end
         end
-        approvers = if repository == "Homebrew/brew"
+        if repository == "Homebrew/brew"
           first_approval = approvals.values.min_by { |_, date| date }
           first_approval ? [first_approval.first] : []
         else
           approvals.values.map(&:first).uniq
         end
-        { "merged_at" => merged_at, "approvers" => approvers }
       end
     end
   end

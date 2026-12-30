@@ -1091,21 +1091,7 @@ module RuboCop
             problem "Use `MacOS.full_version` instead of `MACOS_FULL_VERSION`"
           end
 
-          conditional_dependencies(body_node) do |node, method, param, dep_node|
-            dep = string_content(dep_node)
-            flag, option = if node.if?
-              ["with", :optional]
-            elsif node.unless?
-              ["without", :recommended]
-            else
-              next
-            end
-            if (method == :include? && regex_match_group(param, /^#{flag}-#{dep}$/)) ||
-               (method == :"#{flag}?" && regex_match_group(param, /^#{dep}$/))
-              offending_node(dep_node.parent)
-              problem "Replace `#{node.source}` with `#{dep_node.parent&.source} => :#{option}`"
-            end
-          end
+          audit_conditional_dependencies(body_node)
 
           find_method_with_args(body_node, :fails_with, :llvm) do
             problem "`fails_with :llvm` is now a no-op and should be removed"
@@ -1159,6 +1145,25 @@ module RuboCop
             next unless (match = regex_match_group(path, /^[^*{},]+$/))
 
             problem "`Dir([\"#{string_content(path)}\"])` is unnecessary; just use `#{match[0]}`"
+          end
+        end
+
+        sig { params(body_node: RuboCop::AST::Node).void }
+        def audit_conditional_dependencies(body_node)
+          conditional_dependencies(body_node) do |node, method, param, dep_node|
+            dep = string_content(dep_node)
+            flag, option = if node.if?
+              ["with", :optional]
+            elsif node.unless?
+              ["without", :recommended]
+            else
+              next
+            end
+            if (method == :include? && regex_match_group(param, /^#{flag}-#{dep}$/)) ||
+               (method == :"#{flag}?" && regex_match_group(param, /^#{dep}$/))
+              offending_node(dep_node.parent)
+              problem "Replace `#{node.source}` with `#{dep_node.parent&.source} => :#{option}`"
+            end
           end
         end
       end

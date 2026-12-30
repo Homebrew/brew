@@ -25,14 +25,7 @@ module Homebrew
       begin
         # Keep conditional requests in sync with utils/api.sh and cmd/update.sh.
         use_etag = HOMEBREW_CURL_SUPPORTS_ETAGS && url == primary_url
-        if conditional && target.size?
-          if use_etag && etag_path.size? &&
-             etag_url_path.exist? && etag_url_path.read == url
-            args.prepend("--etag-compare", etag_path.to_s)
-          elsif !HOMEBREW_CURL_SUPPORTS_ETAGS && url == primary_url
-            args.prepend("--time-cond", target.to_s)
-          end
-        end
+        args.prepend(*conditional_download_args(target, url, etag_path, etag_url_path, primary_url)) if conditional
         args.prepend("--etag-save", new_etag_path.to_s) if use_etag
         if insecure_download
           opoo DevelopmentTools.insecure_download_warning(endpoint)
@@ -67,5 +60,18 @@ module Homebrew
       true
     end
     private_class_method :download_json_api_file
+
+    sig {
+      params(target: Pathname, url: String, etag_path: Pathname, etag_url_path: Pathname,
+             primary_url: String).returns(T::Array[String])
+    }
+    def self.conditional_download_args(target, url, etag_path, etag_url_path, primary_url)
+      return [] if !target.size? || url != primary_url
+      return ["--time-cond", target.to_s] unless HOMEBREW_CURL_SUPPORTS_ETAGS
+      return [] if !etag_path.size? || !etag_url_path.exist? || etag_url_path.read != url
+
+      ["--etag-compare", etag_path.to_s]
+    end
+    private_class_method :conditional_download_args
   end
 end

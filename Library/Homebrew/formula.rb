@@ -3419,47 +3419,16 @@ class Formula # rubocop:disable Metrics/ClassLength
 
   sig { returns(T::Hash[String, T.untyped]) }
   def dependencies_hash
-    # Create a hash of spec names (stable/head) to the list of dependencies under each
-    dependencies = { stable: stable&.declared_deps, head: head&.declared_deps }
-
     # Implicit dependencies are only needed when installing from source
     # since they are only used to download and unpack source files.
     # @see DependencyCollector
-    dependencies.transform_values! { |deps| deps&.reject(&:implicit?) }
+    stable_deps = stable&.declared_deps&.reject(&:implicit?)
+    head_deps = head&.declared_deps&.reject(&:implicit?)
 
-    hash = {}
-
-    dependencies.each do |spec_sym, spec_deps|
-      next if spec_deps.nil?
-      next if spec_sym != :stable && spec_deps == dependencies[:stable]
-
-      macos_deps, deps = spec_deps.partition(&:uses_from_macos?)
-      macos_deps.uniq!
-      dep_hash = {
-        "build_dependencies"       => deps.select(&:build?).map(&:name).uniq,
-        "dependencies"             => deps.select(&:required?).map(&:name).uniq,
-        "test_dependencies"        => deps.select(&:test?).map(&:name).uniq,
-        "recommended_dependencies" => deps.select(&:recommended?).map(&:name).uniq,
-        "optional_dependencies"    => deps.select(&:optional?).map(&:name).uniq,
-        "no_linkage_dependencies"  => deps.select(&:no_linkage?).map(&:name).uniq,
-        "uses_from_macos"          => macos_deps.map do |dep|
-          if dep.tags.length >= 2
-            { dep.name => dep.tags }
-          elsif dep.tags.present?
-            { dep.name => dep.tags.first }
-          else
-            dep.name
-          end
-        end,
-        "uses_from_macos_bounds"   => macos_deps.map(&:bounds),
-      }
-      if spec_sym == :stable
-        hash.merge!(dep_hash)
-      else
-        hash["#{spec_sym}_dependencies"] = dep_hash
-      end
+    hash = stable_deps ? spec_dependencies_hash(stable_deps) : {}
+    if head_deps && head_deps != stable_deps
+      hash["head_dependencies"] = spec_dependencies_hash(head_deps)
     end
-
     hash
   end
 
@@ -3731,52 +3700,41 @@ class Formula # rubocop:disable Metrics/ClassLength
 
   sig { params(quiet: T::Boolean).returns(T::Array[Keg]) }
   def eligible_kegs_for_cleanup(quiet: false)
-    eligible_for_cleanup = []
-    if installed_prefixes.length > 1
-      eligible_kegs = if head? && (head_prefix = latest_head_prefix)
-        head, stable = installed_kegs.partition { |keg| keg.version.head? }
-        stable = stable.sort_by(&:scheme_and_version)
+    return [] if installed_prefixes.length <= 1
 
-        # Remove newest head and stable kegs.
-        stable.pop
-        head - [Keg.new(head_prefix)] + stable
-      elsif latest_version_installed?
-        installed_kegs.select do |keg|
-          tab = keg.tab
-          if version_scheme > tab.version_scheme
-            true
-          elsif version_scheme == tab.version_scheme
-            pkg_version > keg.version
-          else
-            false
-          end
-        end
-      else
-        kegs = installed_kegs.select { |keg| (keg/AbstractTab::FILENAME).file? }
-                             .reject { |keg| keg.version.head? }
-                             .sort_by(&:scheme_and_version)
-        newest_keg = kegs.pop
-        if !kegs.empty? && !quiet && !pinned?
-          opoo "Skipping #{newest_keg}: most recent version #{pkg_version} not installed"
-        end
-        kegs
-      end
+    eligible_kegs = if head? && (head_prefix = latest_head_prefix)
+      head, stable = installed_kegs.partition { |keg| keg.version.head? }
+      stable = stable.sort_by(&:scheme_and_version)
 
-      unless eligible_kegs.empty?
-        eligible_kegs.each do |keg|
-          if keg.linked?
-            opoo "Skipping (old) #{keg} due to it being linked" unless quiet
-          elsif pinned? && keg == Keg.new(resolved_path(@pin.path))
-            opoo "Skipping (old) #{keg} due to it being pinned" unless quiet
-          elsif (keepme_refs = keg.keepme_refs.presence)
-            opoo "Skipping #{keg} as it is needed by #{keepme_refs.join(", ")}" unless quiet
-          else
-            eligible_for_cleanup << keg
-          end
-        end
+      # Remove newest head and stable kegs.
+      stable.pop
+      head - [Keg.new(head_prefix)] + stable
+    elsif latest_version_installed?
+      installed_kegs.select do |keg|
+        (keg.scheme_and_version <=> [version_scheme, pkg_version]).negative?
       end
+    else
+      kegs = installed_kegs.select { |keg| (keg/AbstractTab::FILENAME).file? }
+                           .reject { |keg| keg.version.head? }
+                           .sort_by(&:scheme_and_version)
+      newest_keg = kegs.pop
+      if !kegs.empty? && !quiet && !pinned?
+        opoo "Skipping #{newest_keg}: most recent version #{pkg_version} not installed"
+      end
+      kegs
     end
-    eligible_for_cleanup
+
+    eligible_kegs.reject do |keg|
+      reason = if keg.linked?
+        "Skipping (old) #{keg} due to it being linked"
+      elsif pinned? && keg == Keg.new(resolved_path(@pin.path))
+        "Skipping (old) #{keg} due to it being pinned"
+      elsif (keepme_refs = keg.keepme_refs.presence)
+        "Skipping #{keg} as it is needed by #{keepme_refs.join(", ")}"
+      end
+      opoo reason if reason && !quiet
+      reason
+    end
   end
 
   # Create a temporary directory then yield. When the block returns,
@@ -5198,6 +5156,30 @@ class Formula # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  sig { params(spec_deps: T::Array[Dependency]).returns(T::Hash[String, Object]) }
+  def spec_dependencies_hash(spec_deps)
+    macos_deps = spec_deps.grep(UsesFromMacOSDependency).uniq
+    deps = spec_deps.reject(&:uses_from_macos?)
+    {
+      "build_dependencies"       => deps.select(&:build?).map(&:name).uniq,
+      "dependencies"             => deps.select(&:required?).map(&:name).uniq,
+      "test_dependencies"        => deps.select(&:test?).map(&:name).uniq,
+      "recommended_dependencies" => deps.select(&:recommended?).map(&:name).uniq,
+      "optional_dependencies"    => deps.select(&:optional?).map(&:name).uniq,
+      "no_linkage_dependencies"  => deps.select(&:no_linkage?).map(&:name).uniq,
+      "uses_from_macos"          => macos_deps.map do |dep|
+        if dep.tags.length >= 2
+          { dep.name => dep.tags }
+        elsif dep.tags.present?
+          { dep.name => dep.tags.first }
+        else
+          dep.name
+        end
+      end,
+      "uses_from_macos_bounds"   => macos_deps.map(&:bounds),
+    }
+  end
 
   # Allow full name logic to be re-used between names, aliases and installed aliases.
   sig { params(name: String).returns(String) }
