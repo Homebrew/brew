@@ -79,8 +79,8 @@ module SPDX
   end
 
   sig {
-    params(license_expression: T.nilable(T.any(String, Symbol, T::Hash[T.any(Symbol, String), T.untyped])),
-           forbidden_licenses: T::Hash[T.any(Symbol, String), T.untyped]).returns(T::Boolean)
+    params(license_expression: T.nilable(LicenseExpression), forbidden_licenses: ForbiddenLicenses)
+      .returns(T::Boolean)
   }
   def self.licenses_forbid_installation?(license_expression, forbidden_licenses)
     case license_expression
@@ -106,7 +106,7 @@ module SPDX
   sig {
     params(
       license:            T.any(Symbol, String),
-      forbidden_licenses: T::Hash[T.any(Symbol, String), T.untyped],
+      forbidden_licenses: ForbiddenLicenses,
     ).returns(T::Boolean)
   }
   def self.forbidden_licenses_include?(license, forbidden_licenses)
@@ -127,9 +127,7 @@ module SPDX
 
   sig {
     params(
-      license_expression: T.nilable(
-        T.any(String, Symbol, T::Hash[T.any(Symbol, String), T.untyped], T::Array[LicenseExpression]),
-      ),
+      license_expression: T.nilable(T.any(LicenseExpression, T::Array[LicenseExpression])),
     ).returns(
       [
         T::Array[T.any(String, Symbol)], T::Array[String]
@@ -145,13 +143,13 @@ module SPDX
       licenses.push license_expression
     when Hash, Array
       if license_expression.is_a? Hash
-        license_expression = license_expression.filter_map do |key, value|
+        license_expression = license_expression.keys.filter_map do |key|
           if key.is_a? String
             licenses.push key
-            exceptions.push value[:with]
+            exceptions.push license_expression[key][:with]
             next
           end
-          value
+          license_expression[key]
         end
       end
 
@@ -167,7 +165,7 @@ module SPDX
 
   sig {
     params(
-      license_expression: T.nilable(T.any(String, Symbol, T::Hash[T.nilable(T.any(Symbol, String)), T.untyped])),
+      license_expression: T.nilable(LicenseExpression),
       bracket:            T::Boolean,
       hash_type:          T.nilable(T.any(String, Symbol)),
     ).returns(T.nilable(String))
@@ -182,7 +180,7 @@ module SPDX
       expressions = []
 
       if license_expression.keys.length == 1
-        hash_type = license_expression.keys.first
+        hash_type = license_expression.keys.fetch(0)
         if hash_type.is_a? String
           exception = license_expression[hash_type][:with]
           expressions.push "#{hash_type} WITH #{exception}"
@@ -212,11 +210,15 @@ module SPDX
     end
   end
 
+  # String keys are SPDX IDs and symbol keys are `ALLOWED_LICENSE_SYMBOLS`, as in a formula's `license`.
+  ForbiddenLicenses = T.type_alias { T::Hash[T.any(String, Symbol), T.untyped] } # rubocop:disable Homebrew/NoUnionHashKeys
+
   LicenseExpression = T.type_alias do
     T.any(
       String,
       Symbol,
-      T::Hash[T.any(String, Symbol), T.anything],
+      # String keys are SPDX IDs, e.g. `"MIT" => { with: "..." }`, and symbol keys are operators, e.g. `any_of:`.
+      T::Hash[T.any(String, Symbol), T.anything], # rubocop:disable Homebrew/NoUnionHashKeys
     )
   end
 

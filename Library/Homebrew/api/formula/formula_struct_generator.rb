@@ -161,7 +161,7 @@ module Homebrew
                   T.any(String, Symbol, T::Array[String], T::Array[Symbol]),
                 ],
                 # Hash like { since: :big_sur } for uses_from_macos_bounds
-                T::Hash[T.any(String, Symbol), T.any(String, Symbol)],
+                T::Hash[Symbol, Symbol],
               ),
             ],
           ]
@@ -196,7 +196,7 @@ module Homebrew
 
           if (uses_from_macos_bounds = hash["uses_from_macos_bounds"])
             uses_from_macos_bounds =
-              T.cast(uses_from_macos_bounds, T::Array[T::Hash[T.any(String, Symbol), T.any(String, Symbol)]])
+              T.cast(uses_from_macos_bounds, T::Array[T::Hash[String, String]])
             hash["uses_from_macos_bounds"] = uses_from_macos_bounds.map do |bound|
               bound.to_h { |key, value| [key.to_sym, value.to_sym] }
             end

@@ -14,7 +14,7 @@ class CVSDownloadStrategy < VCSDownloadStrategy
       version:   T.nilable(T.any(String, Version)),
       tag:       T.nilable(String),
       branch:    T.nilable(String),
-      revisions: T.nilable(T::Hash[T.any(Symbol, String), String]),
+      revisions: T.nilable(Revisions),
       revision:  T.nilable(String),
       # `module` is a reserved word, so it is read from `meta`, and `T.let` below rejects `T.anything`.
       meta:      T.untyped, # rubocop:disable Homebrew/NoUntypedKeywordRest

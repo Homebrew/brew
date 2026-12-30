@@ -6,7 +6,7 @@ require "utils/topological_hash"
 
 module Cask
   class Tab < ::AbstractTab
-    Cache = type_template { { fixed: T::Hash[T.any(Pathname, String), T.untyped] } }
+    Cache = type_template { { fixed: T::Hash[Pathname, T.untyped] } }
 
     sig { returns(T.nilable(T::Boolean)) }
     attr_accessor :uninstall_flight_blocks

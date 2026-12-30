@@ -60,7 +60,7 @@ module Cask
               dsl.public_send(
                 dsl_key,
                 *args[...-1],
-                **T.cast(args.last, T::Hash[T.any(Symbol, String), T.anything]).transform_keys(&:to_sym),
+                **args.last.transform_keys(&:to_sym),
               )
             else
               dsl.public_send(dsl_key, *args)

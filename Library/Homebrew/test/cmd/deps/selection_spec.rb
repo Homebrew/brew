@@ -4,7 +4,7 @@
 require "cmd/deps"
 
 RSpec.describe Homebrew::Cmd::Deps do
-  sig { params(name: String, dependencies: T.any(String, T::Hash[T.any(String, Symbol), Symbol])).returns(Formula) }
+  sig { params(name: String, dependencies: T.any(String, T::Hash[Symbol, Symbol])).returns(Formula) }
   def stubbed_formula(name, *dependencies)
     stubbed = formula(name) do
       T.bind(self, T.class_of(Formula))

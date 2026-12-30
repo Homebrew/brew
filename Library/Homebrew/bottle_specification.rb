@@ -152,7 +152,12 @@ class BottleSpecification
   # end
   # The JSON API also passes `manifest_sha256:`, the SHA-256 of that bottle's
   # own GitHub Packages manifest, which is then fetched in place of the index.
-  sig { params(hash: T::Hash[T.any(Symbol, String), T.any(String, Symbol)]).void }
+  sig {
+    params(
+      # String keys are the removed `"69489ae397e4645..." => :big_sur` syntax, which raises `LegacyDSLError`.
+      hash: T::Hash[T.any(Symbol, String), T.any(String, Symbol)], # rubocop:disable Homebrew/NoUnionHashKeys
+    ).void
+  }
   def sha256(hash)
     manifest_sha256 = hash[:manifest_sha256]
 

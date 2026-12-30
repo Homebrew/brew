@@ -341,8 +341,9 @@ module Cask
             api_source["version"] ||= @sourcefile_path.dirname.dirname.dirname.basename.to_s.presence
             installed_tab = CaskLoader.load_installed_tab(token)
             api_source["version"] ||= installed_tab.version.presence
+            api_source["artifacts"] ||= installed_tab.uninstall_artifacts.presence
             api_source["artifacts"] ||= CaskLoader.resolve_installed_artifacts(
-              token, installed_tab.uninstall_artifacts, tap: installed_tab.tap, api_fallback: @api_fallback
+              token, tap: installed_tab.tap, api_fallback: @api_fallback
             )
 
             if api_source.dig("depends_on", "formula").blank? &&
@@ -747,14 +748,11 @@ module Cask
     sig {
       params(
         token:        String,
-        artifacts:    T.nilable(T::Array[T::Hash[T.any(String, Symbol), T.anything]]),
         tap:          T.nilable(Tap),
         api_fallback: T::Boolean,
-      ).returns(T::Array[T::Hash[T.any(String, Symbol), T.anything]])
+      ).returns(T::Array[T::Hash[Symbol, T.anything]])
     }
-    def self.resolve_installed_artifacts(token, artifacts, tap: nil, api_fallback: true)
-      artifacts = artifacts.presence
-      return artifacts if artifacts
+    def self.resolve_installed_artifacts(token, tap: nil, api_fallback: true)
       return [] unless api_fallback
 
       begin
@@ -793,7 +791,7 @@ module Cask
       # Prefer exact receipt artifacts, then the current cask and finally the current source definition.
       artifacts = tab.uninstall_artifacts.presence
       artifacts ||= fallback_cask.artifacts_list(uninstall_only: true).presence if fallback_cask
-      artifacts ||= resolve_installed_artifacts(token, nil, tap: tab.tap)
+      artifacts ||= resolve_installed_artifacts(token, tap: tab.tap)
 
       # Rebuild the installed version from its metadata directory and retain current source path information.
       api_source = {

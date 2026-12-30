@@ -104,7 +104,7 @@ module Homebrew
 
           LinkageCacheStore.new(
             keg,
-            T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]]),
+            T.cast(db, CacheStoreDatabase[String, T::Hash[String, T.anything]]),
           ).delete!
         end
       end

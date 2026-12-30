@@ -64,7 +64,7 @@ class GitHubPackages
     @schema_json&.fetch(uri.to_s.gsub(/#.*/, ""))
   end
 
-  sig { params(schema_uri: String, json: T::Hash[T.any(String, Symbol), T.untyped]).void }
+  sig { params(schema_uri: String, json: T::Hash[Symbol, T.untyped]).void }
   def validate_schema!(schema_uri, json)
     schema = JSONSchemer.schema(@schema_json&.fetch(schema_uri), ref_resolver: method(:schema_resolver))
     json = json.deep_stringify_keys
@@ -79,7 +79,7 @@ class GitHubPackages
     exit 1
   end
 
-  sig { params(directory: Pathname, hash: T::Hash[T.any(String, Symbol), T.untyped], filename: T.nilable(String)).returns([String, Integer]) }
+  sig { params(directory: Pathname, hash: T::Hash[Symbol, T.untyped], filename: T.nilable(String)).returns([String, Integer]) }
   def write_hash(directory, hash, filename = nil)
     json = JSON.pretty_generate(hash)
     sha256 = Digest::SHA256.hexdigest(json)

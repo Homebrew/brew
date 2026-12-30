@@ -118,14 +118,14 @@ class FormulaVersions
       @legacy_cellar = T.let(nil, T.nilable(T.any(Symbol, String)))
     end
 
-    sig { override.params(hash: T::Hash[T.any(Symbol, String), T.any(String, Symbol)]).void }
+    # String keys are the removed `"69489ae397e4645..." => :big_sur` syntax.
+    sig { override.params(hash: T::Hash[T.any(Symbol, String), T.any(String, Symbol)]).void } # rubocop:disable Homebrew/NoUnionHashKeys
     def sha256(hash)
-      legacy = hash.find do |key, value|
+      digest, tag = hash.find do |key, value|
         key.is_a?(String) && key.match?(SHA256_REGEX) && value.is_a?(Symbol)
       end
-      if legacy
-        digest, tag = legacy
-        converted = T.let({ tag => digest }, T::Hash[T.any(Symbol, String), T.any(String, Symbol)])
+      if digest && tag.is_a?(Symbol)
+        converted = T.let({ tag => digest }, T::Hash[Symbol, T.any(String, Symbol)])
         cellar = hash[:cellar] || @legacy_cellar
         converted[:cellar] = cellar unless cellar.nil?
         super(converted)

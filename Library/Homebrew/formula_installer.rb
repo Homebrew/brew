@@ -1111,7 +1111,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     CacheStoreDatabase.use(:linkage) do |db|
       break unless db.created?
 
-      typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]])
+      typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[String, T.anything]])
       LinkageChecker.new(keg, formula, cache_db: typed_db, rebuild_cache: true)
     end
 

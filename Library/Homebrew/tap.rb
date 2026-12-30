@@ -25,7 +25,7 @@ class Tap # rubocop:disable Metrics/ClassLength
   include Utils::Output::Mixin
   include Utils::Path
 
-  Cache = type_template { { fixed: T::Hash[T.any(String, Symbol), T.untyped] } }
+  Cache = type_template { { fixed: T::Hash[Symbol, T.untyped] } }
 
   HOMEBREW_TAP_CASK_RENAMES_FILE = "cask_renames.json"
   private_constant :HOMEBREW_TAP_CASK_RENAMES_FILE
@@ -78,7 +78,8 @@ class Tap # rubocop:disable Metrics/ClassLength
     return CoreTap.instance if ["Homebrew", "Linuxbrew"].include?(user) && ["core", "homebrew"].include?(repository)
     return CoreCaskTap.instance if user == "Homebrew" && repository == "cask"
 
-    cache.fetch("#{user}/#{repository}".downcase) { |key| cache[key] = new(user, repository) }
+    taps = cache[:taps] ||= T.let({}, T::Hash[String, Tap])
+    taps["#{user}/#{repository}".downcase] ||= new(user, repository)
   end
 
   # Get a {Tap} from its path or a path inside of it.

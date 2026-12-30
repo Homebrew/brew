@@ -61,7 +61,7 @@ class GitHubPackages
 
   sig {
     params(bottle_tag: Utils::Bottles::Tag, tab: T::Hash[String, T.untyped])
-      .returns([T::Hash[T.any(String, Symbol), String], T.nilable(String), T.nilable(String)])
+      .returns([T::Hash[Symbol, String], T.nilable(String), T.nilable(String)])
   }
   def bottle_platform(bottle_tag, tab)
     architecture = TAB_ARCH_TO_PLATFORM_ARCHITECTURE[tab["arch"].presence || bottle_tag.standardized_arch.to_s]
@@ -91,7 +91,7 @@ class GitHubPackages
     platform_hash = {
       architecture:,
       os:,
-      "os.version" => os_version,
+      "os.version": os_version,
     }.compact_blank
     [platform_hash, glibc_version, cpu_variant]
   end

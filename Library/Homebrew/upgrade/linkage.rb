@@ -26,7 +26,7 @@ module Homebrew
 
           LinkageChecker.new(
             keg,
-            cache_db: T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]]),
+            cache_db: T.cast(db, CacheStoreDatabase[String, T::Hash[String, T.anything]]),
           ).broken_library_linkage?
         end.compact
       end

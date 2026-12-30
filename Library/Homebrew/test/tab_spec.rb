@@ -355,6 +355,14 @@ RSpec.describe Tab do
     end
   end
 
+  describe "::from_file" do
+    it "returns the same tab for a string and a pathname" do
+      path = TEST_FIXTURE_DIR/"receipt.json"
+
+      expect(described_class.from_file(path.to_s)).to be(described_class.from_file(path))
+    end
+  end
+
   describe "::from_file_content" do
     it "can parse an old formula Tab file" do
       path = TEST_FIXTURE_DIR/"receipt_old.json"

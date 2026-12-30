@@ -31,7 +31,7 @@ class LinkageChecker
   sig {
     params(
       keg: Keg, formula: T.nilable(Formula),
-      cache_db: CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]],
+      cache_db: CacheStoreDatabase[String, T::Hash[String, T.anything]],
       rebuild_cache: T::Boolean, stop_at_untrusted: T::Boolean
     ).void
   }

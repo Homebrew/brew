@@ -67,7 +67,7 @@ module Homebrew
             String,
             # Formula name and dependency type: { "foo" => :build }
             # Formula name, dependency type, and version bounds: { "foo" => :build, since: :big_sur }
-            T::Hash[T.any(String, Symbol), T.any(Symbol, T::Array[Symbol])],
+            T::Hash[T.any(String, Symbol), T.any(Symbol, T::Array[Symbol])], # rubocop:disable Homebrew/NoUnionHashKeys
           ),
           # If the first argument is only a name, this argument contains the version bounds: { since: :big_sur }
           T::Hash[Symbol, Symbol],
@@ -117,7 +117,7 @@ module Homebrew
       const :service_run_args, T::Array[Homebrew::Service::RunParam], default: []
       const :service_run_kwargs, T::Hash[Symbol, Homebrew::Service::RunParam], default: {}
       const :stable_dependencies, T::Array[DependsOnArgs], default: []
-      const :stable_patches, T::Array[T::Hash[T.any(String, Symbol), T.untyped]], default: []
+      const :stable_patches, T::Array[T::Hash[String, T.untyped]], default: []
       const :stable_checksum, T.nilable(String)
       const :stable_url_args, [String, T::Hash[Symbol, T.anything]], default: ["", {}]
       const :stable_uses_from_macos, T::Array[UsesFromMacOSArgs], default: []

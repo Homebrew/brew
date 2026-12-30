@@ -112,7 +112,7 @@ module Utils
         source_url:          T.nilable(String),
         installed_versions:  T::Array[InstalledVersion],
         verbose:             T::Boolean,
-        license:             T.nilable(T.any(String, Symbol, T::Hash[T.nilable(T.any(Symbol, String)), T.untyped])),
+        license:             T.nilable(SPDX::LicenseExpression),
         shadowed_by:         T.nilable(String),
         aliases:             T::Array[String],
         old_names:           T::Array[String],

@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 class Tab < AbstractTab
-  Cache = type_template { { fixed: T::Hash[T.any(Pathname, String), T.untyped] } }
+  Cache = type_template { { fixed: T::Hash[Pathname, T.untyped] } }
 
   # Check whether the formula was poured from a bottle.
   #

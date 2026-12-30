@@ -261,7 +261,8 @@ class SoftwareSpec
   sig {
     params(
       spec:         T.nilable(T.any(String, Symbol,
-                                    T::Hash[T.any(String, Symbol, T::Class[Requirement]), T.untyped],
+                                    # A single `dependency => tags` pair, so nothing is looked up by key.
+                                    T::Hash[T.any(String, Symbol, T::Class[Requirement]), T.untyped], # rubocop:disable Homebrew/NoUnionHashKeys
                                     T::Class[Requirement], Dependable)),
       set_in_block: T::Boolean,
       os_scoped:    T::Boolean,
@@ -277,7 +278,8 @@ class SoftwareSpec
 
   sig {
     params(
-      dep:    T.any(String, T::Hash[T.any(String, Symbol), T.any(Symbol, T::Array[Symbol])]),
+      # The dependency's key is a string and the bounds' keys are symbols, e.g. `"foo" => :build, since: :sequoia`.
+      dep:    T.any(String, T::Hash[T.any(String, Symbol), T.any(Symbol, T::Array[Symbol])]), # rubocop:disable Homebrew/NoUnionHashKeys
       bounds: T::Hash[Symbol, Symbol],
     ).void
   }
