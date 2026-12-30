@@ -293,6 +293,7 @@ RSpec.describe Homebrew::Bump do
 
       it "accepts a requested alias in the tap and renames it" do
         allow(SystemCommand).to receive(:safe_system)
+        allow(Utils).to receive(:safe_popen_read).and_return("")
         described_class.commit_prepared_pr(bumps.to_s, "foo", tap)
         expect(tap.alias_dir.children.map { it.basename.to_s }).to eq(["foo@2"])
       end
