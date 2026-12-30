@@ -54,8 +54,11 @@ class LinkageChecker
         # least one rpath in order to resolve it.
         if !file_has_any_rpath_dylibs && (dylib.start_with? "@rpath/")
           file_has_any_rpath_dylibs = true
-          pathname = Pathname(file)
-          @files_missing_rpaths << file if pathname.rpaths.empty? && !broken_dylibs_allowed?(file.to_s)
+          # Cached files are strings, so wrap them to read their rpaths. They may also have been removed since.
+          binary = BinaryPathname.wrap(file)
+          if binary.exist? && binary.rpaths.empty? && !broken_dylibs_allowed?(file.to_s)
+            @files_missing_rpaths << file.to_s
+          end
         end
 
         next unless checked_dylibs.add?(dylib)
