@@ -33,7 +33,7 @@ module Homebrew
 
         sig { returns(T::Array[VersionChange]) }
         def shown_pinned_formulae
-          return pinned_formulae if all_version_changes.empty?
+          return pinned_formulae if all_version_changes.empty? && pinned_casks.empty?
 
           pinned_formulae | pinned_formulae_if_upgrading
         end

@@ -652,6 +652,19 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
       expect(Homebrew).to have_failed
     end
+
+    it "lists the pinned formula next to a pinned cask", :cask do
+      InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
+      Cask::CaskLoader.load("local-caffeine").pin
+
+      expect { described_class.new(["--dry-run"]).run }
+        .to output(/You must `brew unpin pinned-dep`/).to_stderr
+        .and output(<<~EOS).to_stdout
+          ==> 2 Pinned packages not upgraded
+          pinned-dep      1.0
+          local-caffeine  1.2.2
+        EOS
+    end
   end
 
   context "with a pinned dependency and an unblocked formula" do
