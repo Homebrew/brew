@@ -12,17 +12,16 @@ module Homebrew
         reasons = T.let([], T::Array[Symbol])
         subjects = hit.evidence
                       .reject { |ev| ev.strategy == :distro && ev.subject_version.nil? }
-                      .group_by { |ev| [ev.ecosystem, ev.name, ev.resource] }
-                      .map do |_, evidence|
-          states = evidence.map do |ev|
-            next :unknown if ev.subject_version.nil?
+                      .group_by(&:resource)
+                      .flat_map do |resource, evidence|
+          unversioned, versioned = evidence.partition { |ev| ev.subject_version.nil? }
+          states = subject_states(formula, versioned)
+          states << :unknown if unversioned.any?
+          states.map! do |state|
+            next state if state != :absent
 
-            present, version = subject_version_at(formula, ev)
-            next(ev.resource ? :fixed : :subject_changed) unless present
-            next :prerelease_boundary if evidence_prerelease_boundary?(ev, version)
-
-            evidence_range_status(ev, version)&.state || :unknown
-          end.uniq
+            resource ? :fixed : :subject_changed
+          end
           reasons << :uncomparable_source if states.include?(:unknown)
           reasons << :subject_changed if states.include?(:subject_changed)
           reasons << :prerelease_boundary if states.include?(:prerelease_boundary)
@@ -30,7 +29,7 @@ module Homebrew
             reasons << :conflicting_upstream
           end
           states
-        end.flatten
+        end
         reasons << :uncomparable_source if subjects.empty?
         state = if subjects.include?(:affected)
           :affected
@@ -106,6 +105,26 @@ module Homebrew
         return [true, nil] if exact_identity_unknown
 
         [false, nil]
+      end
+
+      private
+
+      # The state of one subject in `formula` according to each source. As in
+      # `range_status`, a source that cannot be compared (such as a commit-only
+      # GIT range) does not hide a comparison of the same subject from another
+      # source. Absence is not a comparison, so callers must interpret it.
+      sig { params(formula: Formula, evidence: T::Array[Evidence]).returns(T::Array[Symbol]) }
+      def subject_states(formula, evidence)
+        states = evidence.map do |ev|
+          present, version = subject_version_at(formula, ev)
+          next :absent unless present
+          next :unknown if version.nil?
+          next :prerelease_boundary if evidence_prerelease_boundary?(ev, version)
+
+          evidence_range_status(ev, version)&.state || :unknown
+        end
+        states -= [:unknown] if states.intersect?([:affected, :fixed, :not_applicable])
+        states
       end
     end
   end

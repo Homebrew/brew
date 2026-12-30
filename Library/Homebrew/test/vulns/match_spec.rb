@@ -1449,6 +1449,7 @@ RSpec.describe Homebrew::Vulns::Match do
           formula("requests") do
             T.bind(self, T.class_of(Formula))
             url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-#{primary}.tar.gz"
+            homepage "https://github.com/psf/requests"
             if res
               resource resource_name || "certifi" do
                 url "https://files.pythonhosted.org/packages/11/22/33/certifi-#{res}.tar.gz"
@@ -1818,6 +1819,49 @@ RSpec.describe Homebrew::Vulns::Match do
       it "does not hide the disagreement" do
         expect(matcher.reconcile_history(requests, hit))
           .to have_attributes(state: :unresolved, reasons: [:conflicting_upstream])
+      end
+
+      it "does not hide it between ecosystems" do
+        repository = "https://github.com/psf/requests"
+        tagged = vuln("id" => "CVE-1", "affected" => [{
+          "package" => { "ecosystem" => "GIT", "name" => repository }, "versions" => ["2.27.0", "2.29.0"]
+        }])
+        hit = make_hit(first.vulnerability, *first.evidence,
+                       ev(:git, ecosystem: "GIT", name: repository, subject_version: "2.31.0").with_source(tagged))
+
+        expect(matcher.reconcile_history(requests, hit))
+          .to have_attributes(state: :unresolved, reasons: [:conflicting_upstream])
+      end
+    end
+
+    describe "#reconcile_history with an uncomparable source" do
+      include_context "for #reconcile_history"
+
+      let(:first) { hit_fixed_at("2.28.1") }
+
+      it "uses another source's comparison of the same subject" do
+        stub_history(["2.31.0", "2.28.1", "2.28.0"])
+        commit_only = vuln("id" => "CVE-1", "affected" => [{
+          "ranges" => [{ "type" => "GIT", "events" => [{ "introduced" => "0" }, { "fixed" => "f" * 40 }] }],
+        }])
+        hit = make_hit(
+          first.vulnerability, *first.evidence,
+          ev(:git, ecosystem: "GIT", name: "https://github.com/psf/requests", subject_version: "2.31.0")
+            .with_source(commit_only),
+          ev(:distro, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0").with_source(commit_only)
+        )
+
+        expect(matcher.reconcile_history(requests, hit))
+          .to have_attributes(state: :range, introduced: "2.28.0", fixed: "2.28.1", reasons: [])
+      end
+
+      it "does not hide another uncomparable subject" do
+        stub_history([["2.31.0", "1.2"], ["2.28.1", "1.2"], ["2.28.0", "1.2"]])
+        hit = make_hit(first.vulnerability, *first.evidence,
+                       ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2", resource: "certifi"))
+
+        expect(matcher.reconcile_history(requests, hit))
+          .to have_attributes(state: :unresolved, reasons: [:uncomparable_source])
       end
     end
 

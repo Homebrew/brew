@@ -74,23 +74,11 @@ module Homebrew
         # against the distro record's distro-versioned range.
         subjects = hit.evidence.reject { |ev| ev.subject_version.nil? }.group_by(&:resource)
         results = subjects.flat_map do |_, evidence|
-          states = evidence.map do |ev|
-            present, subject = subject_version_at(formula, ev)
+          subject_states(formula, evidence).map do |state|
             # Absence means this formula revision did not ship the vulnerable
             # package. Treat it as fixed for boundary walking so a temporary
             # removal can be the fix boundary while still allowing the walk to
             # find an older affected revision.
-            next :absent unless present
-            next :unknown if subject.nil?
-            next :prerelease_boundary if evidence_prerelease_boundary?(ev, subject)
-
-            evidence_range_status(ev, subject)&.state || :unknown
-          end
-          # As in `range_status`, a source that cannot be compared (such as a
-          # commit-only GIT range) does not hide a comparison of the same
-          # subject from another source. Other subjects still fail closed.
-          states -= [:unknown] if states.intersect?([:affected, :fixed, :not_applicable])
-          states.map do |state|
             next :fixed if state == :absent
 
             state
