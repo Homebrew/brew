@@ -79,7 +79,7 @@ module Homebrew
 
           file.unlink
         end
-      rescue Errno::ELOOP, Errno::ENOENT
+      rescue Errno::EACCES, Errno::ELOOP, Errno::ENOENT
         next
       end
     end

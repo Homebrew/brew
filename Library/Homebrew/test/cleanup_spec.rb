@@ -81,6 +81,16 @@ RSpec.describe Homebrew::Cleanup do
       end
     end
 
+    it "skips read-only locks and continues cleaning up stale locks" do
+      read_only = mktmpdir/"read-only.lock"
+      FileUtils.touch read_only
+      read_only.chmod 0444
+
+      cleanup.cleanup_lockfiles(read_only, lock_file)
+
+      expect([read_only.exist?, lock_file.exist?]).to eq([true, false])
+    end
+
     context "when a symlink replaces a lock before opening" do
       before do
         allow(lock_file).to receive(:readable?) do
