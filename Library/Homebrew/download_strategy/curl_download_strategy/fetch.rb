@@ -20,8 +20,7 @@ class CurlDownloadStrategy
         # A slow download with another temporary path should not fail this one.
       end
 
-      @defer_filename = use_download_headers? && @cached_location.nil? && @resolved_info_cache.exclude?(url) &&
-                        cache_empty? && !temporary_path.exist?
+      @defer_filename = defer_filename?
       urls = download_urls
 
       begin
@@ -78,6 +77,12 @@ class CurlDownloadStrategy
   end
 
   private
+
+  sig { returns(T::Boolean) }
+  def defer_filename?
+    use_download_headers? && @cached_location.nil? && @resolved_info_cache.exclude?(url) &&
+      cache_empty? && !temporary_path.exist?
+  end
 
   sig { params(url: String, resolved_url: T.nilable(String)).void }
   def strip_redirect_headers(url, resolved_url)

@@ -48,15 +48,7 @@ module Homebrew
 
           next if api_formula_cache_contents && api_formula?(arg, api_formula_cache_contents)
 
-          if @formula_options_bottles && HOMEBREW_BOTTLES_EXTNAME_REGEX.match?(arg)
-            Formulary.from_bottle(arg, spec, flags:)
-          elsif install_command && !option_passed?("dry_run")
-            Homebrew::Trust.with_formula_options(arg, ask: !option_passed?("no_ask")) do
-              Formulary.factory(arg, spec, flags:)
-            end
-          else
-            Formulary.factory(arg, spec, flags:)
-          end
+          formula_for_options(arg, spec, flags:, install_command:)
         rescue Homebrew::UntrustedTapError
           next if help
 
@@ -65,6 +57,19 @@ module Homebrew
         rescue FormulaUnavailableError, FormulaSpecificationError
           nil
         end.uniq(&:name)
+      end
+
+      sig { params(arg: String, spec: Symbol, flags: T::Array[String], install_command: T::Boolean).returns(Formula) }
+      def formula_for_options(arg, spec, flags:, install_command:)
+        if @formula_options_bottles && HOMEBREW_BOTTLES_EXTNAME_REGEX.match?(arg)
+          Formulary.from_bottle(arg, spec, flags:)
+        elsif install_command && !option_passed?("dry_run")
+          Homebrew::Trust.with_formula_options(arg, ask: !option_passed?("no_ask")) do
+            Formulary.factory(arg, spec, flags:)
+          end
+        else
+          Formulary.factory(arg, spec, flags:)
+        end
       end
 
       sig { returns(T.nilable(T::Array[String])) }

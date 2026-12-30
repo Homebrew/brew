@@ -30,10 +30,10 @@ module Homebrew
         old_version = old_formula_version.to_s
         forced_version = new_version.present?
         new_url_hash = if new_url.present? && new_hash.present?
-          check_new_version(commit_formula, tap_remote_repo, url: new_url) if new_version.blank?
+          check_new_version(commit_formula, tap_remote_repo, url: new_url)
           true
         elsif new_tag.present? && new_revision.present?
-          check_new_version(commit_formula, tap_remote_repo, url: old_url, tag: new_tag) if new_version.blank?
+          check_new_version(commit_formula, tap_remote_repo, url: old_url, tag: new_tag)
           false
         elsif commit_formula_spec.checksum&.hexdigest.blank?
           if [new_tag, new_version, new_revision].all?(&:blank?)
@@ -49,7 +49,7 @@ module Homebrew
           false
         else
           new_url, new_mirrors = updated_urls(commit_formula, old_url, old_version, old_mirrors, new_mirrors)
-          check_new_version(commit_formula, tap_remote_repo, url: new_url) if new_version.blank?
+          check_new_version(commit_formula, tap_remote_repo, url: new_url)
           resource_path, forced_version = fetch_resource_and_forced_version(commit_formula, new_version, new_url)
           Utils::Tar.validate_file(resource_path)
           new_hash = resource_path.sha256
@@ -160,7 +160,7 @@ module Homebrew
             and old tag are both #{new_tag}.
           EOS
         end
-        check_new_version(commit_formula, tap_remote_repo, url: old_url, tag: new_tag) if new_version.blank?
+        check_new_version(commit_formula, tap_remote_repo, url: old_url, tag: new_tag)
         resource_path, forced_version = fetch_resource_and_forced_version(commit_formula, new_version, old_url,
                                                                           tag: new_tag)
         new_revision = Utils.popen_read("git", "-C", resource_path.to_s, "rev-parse", "-q", "--verify",

@@ -54,12 +54,13 @@ module Homebrew
           System::Systemctl.run(*systemctl_args, "daemon-reload") if System.systemctl?
         end
 
-        labels = loaded_service_names.presence || service.service_names
+        labels = (loaded_service_names.presence || service.service_names).join(", ")
         if service_still_loaded
-          opoo "Unable to stop `#{service.name}` (label: #{labels.join(", ")})"
-        else
-          ohai "Successfully stopped `#{service.name}` (label: #{labels.join(", ")})"
+          opoo "Unable to stop `#{service.name}` (label: #{labels})"
+          return
         end
+
+        ohai "Successfully stopped `#{service.name}` (label: #{labels})"
       end
 
       sig { params(service: Services::FormulaWrapper, keep: T::Boolean).void }

@@ -98,9 +98,9 @@ module RuboCop
           return if split_args.count <= 1
 
           # Only separate when no shell metacharacters are present
-          command = split_args.first
+          command = split_args.fetch(0)
           return if SHELL_BUILTINS.any?(command)
-          return if command&.include?("=")
+          return if command.include?("=")
           return if SHELL_METACHARACTERS.any? { |meta| stripped_first_arg_str.include?(meta) }
 
           good_args = split_args.map { |arg| "\"#{arg}\"" }.join(", ")

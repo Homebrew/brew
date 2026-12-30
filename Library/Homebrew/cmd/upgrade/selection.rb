@@ -25,11 +25,7 @@ module Homebrew
         pinned, outdated = outdated.partition(&:pinned?)
         formulae_to_install = outdated.map do |f|
           f_latest = f.latest_formula
-          if f_latest.latest_version_installed?
-            f
-          else
-            f_latest
-          end
+          f_latest.latest_version_installed? ? f : f_latest
         end
 
         if formulae_to_install.present? && show_upgrade_summary

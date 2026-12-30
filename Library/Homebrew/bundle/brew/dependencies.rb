@@ -11,14 +11,9 @@ module Homebrew
         def sort!(formulae)
           # Step 1: Sort by formula full name while putting tap formulae behind core formulae.
           #         So we can have a nicer output.
-          formulae = formulae.sort do |a, b|
-            if a[:full_name].exclude?("/") && b[:full_name].include?("/")
-              -1
-            elsif a[:full_name].include?("/") && b[:full_name].exclude?("/")
-              1
-            else
-              a[:full_name] <=> b[:full_name]
-            end
+          formulae = formulae.sort_by do |formula|
+            full_name = formula[:full_name]
+            [full_name.include?("/") ? 1 : 0, full_name]
           end
 
           # Step 2: Sort by formula dependency topology.

@@ -265,12 +265,11 @@ module Homebrew
         end
 
         output.force_encoding(Encoding::UTF_8)
-        @output = if output.valid_encoding?
-          output
-        else
+        unless output.valid_encoding?
           output.encode!(Encoding::UTF_16, invalid: :replace)
           output.encode!(Encoding::UTF_8)
         end
+        @output = output
 
         return if passed?
 

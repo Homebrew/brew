@@ -48,12 +48,7 @@ module RuboCop
           # Keep generated conditions compatible with Style/UnlessLogicalOperators.
           return if keyword == "unless" && ternary.condition.each_node(:and, :or).any?
           return if ternary.each_descendant(:lvasgn, :match_var, :match_with_lvasgn).any?
-
-          # Loops and retry can reach this declaration with an existing value.
-          return if node.each_ancestor(:while, :until, :while_post, :until_post, :for, :rescue).any?
-          return if node.each_ancestor(:any_block).any? do |block|
-            block.each_descendant(:redo).any?
-          end
+          return if repeated_assignment?(node)
 
           parent = node.parent
           if parent
@@ -69,6 +64,18 @@ module RuboCop
             end
             corrector.replace(ternary, branch.source)
             corrector.insert_after(node, " #{keyword} #{ternary.condition.source}")
+          end
+        end
+
+        private
+
+        sig { params(node: RuboCop::AST::AsgnNode).returns(T::Boolean) }
+        def repeated_assignment?(node)
+          # Loops and retry can reach this declaration with an existing value.
+          return true if node.each_ancestor(:while, :until, :while_post, :until_post, :for, :rescue).any?
+
+          node.each_ancestor(:any_block).any? do |block|
+            block.each_descendant(:redo).any?
           end
         end
       end

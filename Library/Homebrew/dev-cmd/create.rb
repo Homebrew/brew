@@ -214,14 +214,7 @@ module Homebrew
       sig { returns(Pathname) }
       def create_cask
         url = args.named.fetch(0)
-        set_name = args.set_name&.strip
-        name = if set_name.blank?
-          stem = Pathname.new(url).stem.rpartition("=").last
-          print "Cask name [#{stem}]: "
-          __gets || stem
-        else
-          set_name
-        end
+        name = cask_name(url)
         token = Cask::Utils.token_from(name)
         Cask::TokenGenerator.warnings(token).each { |warning| opoo warning }
 
@@ -296,6 +289,16 @@ module Homebrew
 
         puts "Please run `brew audit --cask --new #{token}` before submitting, thanks."
         path
+      end
+
+      sig { params(url: String).returns(String) }
+      def cask_name(url)
+        set_name = args.set_name&.strip
+        return set_name if set_name.present?
+
+        stem = Pathname.new(url).stem.rpartition("=").last
+        print "Cask name [#{stem}]: "
+        __gets || stem
       end
     end
   end

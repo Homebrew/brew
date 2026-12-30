@@ -83,25 +83,7 @@ module Homebrew
       if fetch && user && repository
         github = GitHub.repository(user, repository)
 
-        if @version.blank? && !@version_in_url && !head
-          begin
-            tag = GitHub.get_latest_release(user, repository).fetch("tag_name")
-            @url = "https://github.com/#{user}/#{repository}/archive/refs/tags/#{tag}.tar.gz"
-            odebug "github: url changed to source archive #{@url}"
-
-            # detect(@url) removes v prefix from tags, and new(tag) doesn't
-            tag_version = Version.new(tag.delete_prefix("v"))
-            if Version.detect(@url) == tag_version
-              @version_in_url = true
-            else
-              @version = tag_version
-              odebug "github: version #{@version} from tag"
-            end
-            odebug "version in url (github): #{@version_in_url}"
-          rescue GitHub::API::HTTPNotFoundError
-            odebug "github: latest_release lookup failed: #{url}"
-          end
-        end
+        use_latest_github_release(user, repository) if @version.blank? && !@version_in_url && !head
       end
       @github = T.let(github, T.untyped)
 
@@ -353,6 +335,25 @@ module Homebrew
     end
 
     private
+
+    sig { params(user: String, repository: String).void }
+    def use_latest_github_release(user, repository)
+      tag = GitHub.get_latest_release(user, repository).fetch("tag_name")
+      @url = "https://github.com/#{user}/#{repository}/archive/refs/tags/#{tag}.tar.gz"
+      odebug "github: url changed to source archive #{@url}"
+
+      # detect(@url) removes v prefix from tags, and new(tag) doesn't
+      tag_version = Version.new(tag.delete_prefix("v"))
+      if Version.detect(@url) == tag_version
+        @version_in_url = true
+      else
+        @version = tag_version
+        odebug "github: version #{@version} from tag"
+      end
+      odebug "version in url (github): #{@version_in_url}"
+    rescue GitHub::API::HTTPNotFoundError
+      odebug "github: latest_release lookup failed: #{@url}"
+    end
 
     sig { params(name: String).returns(String) }
     def latest_versioned_formula(name)

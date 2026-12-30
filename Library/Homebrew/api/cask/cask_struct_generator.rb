@@ -16,7 +16,7 @@ module Homebrew
 
         # NOTE: this will be used to load installed cask JSON files,
         # so it must never fail with older JSON API versions
-        sig { params(hash: T::Hash[String, T.untyped], bottle_tag: Utils::Bottles::Tag, ignore_types: T::Boolean).returns(CaskStruct) }
+        sig { params(hash: T::Hash[String, T.anything], bottle_tag: Utils::Bottles::Tag, ignore_types: T::Boolean).returns(CaskStruct) }
         def self.generate_cask_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag,
                                            ignore_types: false)
           hash = Homebrew::API.merge_variations(hash, bottle_tag:).deep_symbolize_keys.transform_keys(&:to_s)
@@ -29,6 +29,30 @@ module Homebrew
             [variation, generate_cask_struct_hash(language_hash, bottle_tag:, ignore_types:)]
           end
 
+          cask_struct = build_cask_struct(hash, bottle_tag:, ignore_types:)
+          return cask_struct if language_structs.blank?
+
+          serialised_cask = cask_struct.serialize
+          processed_language_variations = language_structs.map do |variation, language_struct|
+            language_data = language_struct.serialize.reject do |key, value|
+              serialised_cask[key] == value
+            end
+            {
+              languages: T.cast(variation[:languages], T::Array[String]),
+              default:   variation[:default] == true,
+              value:     T.cast(variation[:value], T.nilable(String)),
+              overrides: language_data,
+            }
+          end
+
+          CaskStruct.deserialize(serialised_cask.merge("language_variations" => processed_language_variations))
+        end
+
+        sig {
+          params(hash: T::Hash[String, T.untyped], bottle_tag: Utils::Bottles::Tag, ignore_types: T::Boolean)
+            .returns(CaskStruct)
+        }
+        private_class_method def self.build_cask_struct(hash, bottle_tag:, ignore_types:)
           hash["conflicts_with_args"] = hash["conflicts_with"]&.to_h
 
           hash["container_args"] = hash["container"]&.to_h do |key, value|
@@ -86,23 +110,7 @@ module Homebrew
           end
 
           process_predicates(hash)
-          cask_struct = CaskStruct.from_hash(hash, ignore_types:)
-          return cask_struct if language_structs.blank?
-
-          serialised_cask = cask_struct.serialize
-          processed_language_variations = language_structs.map do |variation, language_struct|
-            language_data = language_struct.serialize.reject do |key, value|
-              serialised_cask[key] == value
-            end
-            {
-              languages: T.cast(variation[:languages], T::Array[String]),
-              default:   variation[:default] == true,
-              value:     T.cast(variation[:value], T.nilable(String)),
-              overrides: language_data,
-            }
-          end
-
-          CaskStruct.deserialize(serialised_cask.merge("language_variations" => processed_language_variations))
+          CaskStruct.from_hash(hash, ignore_types:)
         end
 
         sig { params(hash: T::Hash[String, T.untyped]).void }

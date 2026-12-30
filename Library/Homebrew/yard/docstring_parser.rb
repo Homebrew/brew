@@ -91,16 +91,21 @@ module Homebrew
 
           method = nil if method&.include?('#{')
           replacement = nil if replacement&.include?('#{')
-          text = if method
-            description = "Calling #{method} is #{type}"
-            description += ", use #{replacement} instead" if replacement
-            "#{description}."
-          elsif replacement
-            "Use #{replacement} instead."
-          else
-            ""
-          end
+          text = deprecation_text(method, replacement, type)
           tags << create_tag("deprecated", text)
+        end
+      end
+
+      sig { params(method: T.nilable(String), replacement: T.nilable(String), type: String).returns(String) }
+      def deprecation_text(method, replacement, type)
+        if method
+          description = "Calling #{method} is #{type}"
+          description += ", use #{replacement} instead" if replacement
+          "#{description}."
+        elsif replacement
+          "Use #{replacement} instead."
+        else
+          ""
         end
       end
     end

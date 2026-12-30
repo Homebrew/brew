@@ -11,7 +11,7 @@ module Homebrew
           .returns(T.any(Formula, Keg, Cask::Cask, T::Array[Keg]))
       }
       def load_formula_or_cask(name, only: nil, method: nil, warn: false)
-        if method == :bottle && only != :cask && HOMEBREW_BOTTLES_EXTNAME_REGEX.match?(name)
+        if bottle_argument?(name, method, only)
           return Formulary.from_bottle(name, @override_spec || :stable, force_bottle: @force_bottle, flags: @flags)
         end
 
@@ -64,6 +64,11 @@ module Homebrew
         end
 
         raise NoSuchKegError, name if resolve_formula(name)
+      end
+
+      sig { params(name: String, method: T.nilable(Symbol), only: T.nilable(Symbol)).returns(T::Boolean) }
+      def bottle_argument?(name, method, only)
+        method == :bottle && only != :cask && HOMEBREW_BOTTLES_EXTNAME_REGEX.match?(name)
       end
 
       sig {

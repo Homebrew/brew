@@ -111,7 +111,7 @@ class GitHubPackages
           tag_hash["sbom"], formula_full_name:, formula_name:, version:, tar_gz_sha256:,
           root_url: bottle["root_url"], license:, created_date:
         ),
-        "sh.brew.path_exec_files"           => tag_hash["path_exec_files"]&.presence&.join(","),
+        "sh.brew.path_exec_files"           => tag_hash["path_exec_files"]&.join(","),
       }.compact_blank
 
       # TODO: upload/add tag_hash["all_files"] somewhere.

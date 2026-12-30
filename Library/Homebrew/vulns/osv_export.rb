@@ -132,18 +132,15 @@ module Homebrew
           return
         end
 
-        invalid_transition = affected_records.each_with_index.any? do |affected, index|
-          existing_ranges = existing.dig("affected", index, "ranges")
-          next false unless existing_ranges
-          next false if initial_introduction && multiple_intervals?(affected[:ranges])
+        if close_open_ranges
+          affected_records.each_with_index do |affected, index|
+            existing_ranges = existing.dig("affected", index, "ranges")
+            next unless existing_ranges
+            next if initial_introduction && multiple_intervals?(affected[:ranges])
 
-          close_open_ranges && (
-            ((fixed = explicit_fixed(affected[:ranges])) && !fixed_follows?(existing_ranges, fixed)) ||
-            (!initial_introduction && (introduced = explicit_reintroduction(affected[:ranges])) &&
-              !reintroduction_follows?(existing_ranges, introduced))
-          )
+            return nil unless valid_transition?(existing_ranges, affected[:ranges], initial_introduction:)
+          end
         end
-        return if invalid_transition
 
         affected_records.each_with_index do |affected, index|
           existing_ranges = existing.dig("affected", index, "ranges")
@@ -164,6 +161,16 @@ module Homebrew
         record
       rescue JSON::ParserError
         record
+      end
+
+      sig { params(existing_ranges: Object, ranges: Object, initial_introduction: T::Boolean).returns(T::Boolean) }
+      private_class_method def self.valid_transition?(existing_ranges, ranges, initial_introduction:)
+        fixed = explicit_fixed(ranges)
+        return false if fixed && !fixed_follows?(existing_ranges, fixed)
+        return true if initial_introduction
+
+        introduced = explicit_reintroduction(ranges)
+        !introduced || reintroduction_follows?(existing_ranges, introduced)
       end
 
       # A file that is not a record, or is too damaged to parse, has no boundary to keep, so it is a new record.

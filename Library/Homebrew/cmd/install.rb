@@ -219,22 +219,7 @@ module Homebrew
 
         failed_casks = T.let([], T::Array[Cask::Cask])
         prefetched_cask_installers = []
-        check_build_flags(formulae)
-
-        installed_formulae = formulae.select do |f|
-          Install.install_formula?(
-            f,
-            head:                 args.HEAD?,
-            fetch_head:           args.fetch_HEAD?,
-            only_dependencies:    args.only_dependencies?,
-            force:                args.force?,
-            quiet:                args.quiet?,
-            skip_link:            args.skip_link?,
-            overwrite:            args.overwrite?,
-            installed_on_request:,
-            dry_run:,
-          )
-        end
+        installed_formulae = formulae_to_install(formulae, installed_on_request:, dry_run:)
 
         return if formulae.any? && installed_formulae.empty? && casks.empty?
 
@@ -305,10 +290,13 @@ module Homebrew
           raise
         end
 
-        dependent_formulae_installer = if dry_run
-          []
+        dependent_formulae_installer = []
+        planned_version_changes = []
+        if dry_run
+          planned_version_changes = dependants.upgradeable.map { |formula| Upgrade.formula_version_change(formula) }
         else
-          Upgrade.dependent_formula_installers(dependants, installed_formulae, **upgrade_options)
+          dependent_formulae_installer = Upgrade.dependent_formula_installers(dependants, installed_formulae,
+                                                                              **upgrade_options)
         end
 
         if !dry_run && [formulae_installer, dependent_formulae_installer, fetch_casks].any?(&:any?)
@@ -325,11 +313,6 @@ module Homebrew
         end
         shared_download_queue&.shutdown
 
-        planned_version_changes = if dry_run
-          dependants.upgradeable.map { |formula| Upgrade.formula_version_change(formula) }
-        else
-          []
-        end
         installed_or_upgraded_formulae = Install.install_formulae(
           formulae_installer,
           dry_run:,
@@ -357,6 +340,29 @@ module Homebrew
         return if cask_upgrade_summary.blank? || Homebrew.messages.package_count - initial_package_count < 2
 
         Cask::Upgrade.show_upgrade_summary(cask_upgrade_summary, verb: "Upgraded")
+      end
+
+      sig {
+        params(formulae: T::Array[Formula], installed_on_request: T::Boolean, dry_run: T::Boolean)
+          .returns(T::Array[Formula])
+      }
+      def formulae_to_install(formulae, installed_on_request:, dry_run:)
+        check_build_flags(formulae)
+
+        formulae.select do |f|
+          Install.install_formula?(
+            f,
+            head:                 args.HEAD?,
+            fetch_head:           args.fetch_HEAD?,
+            only_dependencies:    args.only_dependencies?,
+            force:                args.force?,
+            quiet:                args.quiet?,
+            skip_link:            args.skip_link?,
+            overwrite:            args.overwrite?,
+            installed_on_request:,
+            dry_run:,
+          )
+        end
       end
 
       # Check tool availability and warn about unsupported source builds.

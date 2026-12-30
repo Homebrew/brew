@@ -111,10 +111,11 @@ module Homebrew
             end
 
             previous_pending_line_count = 0
+            visible_downloads = [max_lines, remaining_downloads.size].min
             remaining_downloads.each_with_index do |(downloadable, future), i|
               break if previous_pending_line_count >= max_lines
 
-              newline = "\n" if i != max_lines - 1 && i != remaining_downloads.count - 1
+              newline = "\n" if i < visible_downloads - 1
               previous_pending_line_count += output_message(downloadable, future, message_length_max,
                                                             newline:, finished: false, allow_failures:)
             end

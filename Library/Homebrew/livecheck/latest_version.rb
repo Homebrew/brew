@@ -74,8 +74,7 @@ module Homebrew
           end
 
           version_info[:meta].merge!(meta)
-          version_info[:meta][:throttle] = livecheck_throttle if livecheck_throttle
-          version_info[:meta][:throttle_days] = livecheck_throttle_days if livecheck_throttle_days
+          version_info[:meta].merge!({ throttle: livecheck_throttle, throttle_days: livecheck_throttle_days }.compact)
 
           version_info.merge!(registry)
         end

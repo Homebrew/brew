@@ -35,30 +35,21 @@ module Homebrew
       }
       def process_option(names, description, type:, hidden: false, subcommands: nil)
         option, = @parser.make_switch([*names, description])
-        if option.long.first.present?
-          @processed_options.reject! { |existing| existing.second == option.long.first }
-          @processed_option_summaries.reject! { |existing,| existing.long.first == option.long.first }
-        end
-        @processed_options << [option.short.first, option.long.first, option.desc.first, hidden]
-        @processed_option_summaries << [option, hidden]
-
         display_subcommands = effective_subcommands(subcommands)
-        subcommand_names = T.let([], T::Array[T.nilable(String)])
-        if display_subcommands.blank?
-          subcommand_names << nil
-        else
-          subcommand_names.concat(display_subcommands)
+        option_lists = [[@processed_options, @processed_option_summaries]]
+        (display_subcommands.presence || [nil]).each do |subcommand_name|
+          processed_options = @processed_options_by_subcommand[subcommand_name] ||= []
+          summaries = @processed_option_summaries_by_subcommand[subcommand_name] ||= []
+          option_lists << [processed_options, summaries]
         end
 
-        subcommand_names.each do |subcommand_name|
-          processed_options = @processed_options_by_subcommand[subcommand_name] ||= []
-          processed_option_summaries = @processed_option_summaries_by_subcommand[subcommand_name] ||= []
+        option_lists.each do |processed_options, summaries|
           if option.long.first.present?
             processed_options.reject! { |existing| existing.second == option.long.first }
-            processed_option_summaries.reject! { |existing,| existing.long.first == option.long.first }
+            summaries.reject! { |existing,| existing.long.first == option.long.first }
           end
           processed_options << [option.short.first, option.long.first, option.desc.first, hidden]
-          processed_option_summaries << [option, hidden]
+          summaries << [option, hidden]
         end
 
         names.each do |name|
@@ -71,11 +62,9 @@ module Homebrew
           end
           next if global_option
 
-          effective_subcommands = effective_subcommands(subcommands)
-          next if effective_subcommands.blank?
+          next if display_subcommands.blank?
 
-          @option_subcommands[option_name] = (@option_subcommands[option_name] || []) |
-                                             effective_subcommands
+          @option_subcommands[option_name] = (@option_subcommands[option_name] || []) | display_subcommands
         end
         if type == :switch
           disable_switch(names)

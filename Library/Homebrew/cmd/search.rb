@@ -88,21 +88,9 @@ module Homebrew
           formulae, casks = Search.search_names(string_or_regex, args)
           count = formulae.size + casks.size
 
-          if formulae.any?
-            if $stdout.tty? && !args.quiet?
-              ohai "Formulae", Formatter.columns(formulae)
-            else
-              puts formulae
-            end
-          end
+          print_search_results("Formulae", formulae)
           puts if formulae.any? && casks.any?
-          if casks.any?
-            if $stdout.tty? && !args.quiet?
-              ohai "Casks", Formatter.columns(casks)
-            else
-              puts casks
-            end
-          end
+          print_search_results("Casks", casks)
 
           print_missing_formula_help(query, count.positive?) if casks.exclude?(query)
 
@@ -130,6 +118,17 @@ module Homebrew
       end
 
       private
+
+      sig { params(title: String, results: T::Array[String]).void }
+      def print_search_results(title, results)
+        return if results.empty?
+
+        if $stdout.tty? && !args.quiet?
+          ohai title, Formatter.columns(results)
+        else
+          puts results
+        end
+      end
 
       sig { void }
       def print_regex_help

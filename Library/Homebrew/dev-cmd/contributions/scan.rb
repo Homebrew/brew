@@ -19,7 +19,7 @@ module Homebrew
       def scan_contributions(organisation, repositories, repository_refs, users, from:, to:,
                              skip_reviews_if_lead_met:, progress:)
         results = users.transform_values do
-          repositories.to_h { |repository| [repository, CONTRIBUTION_TYPES.transform_values { 0 }] }
+          repositories.to_h { |repository| [repository, empty_contribution_counts] }
         end
 
         require "utils/github"

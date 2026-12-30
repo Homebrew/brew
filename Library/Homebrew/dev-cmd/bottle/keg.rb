@@ -34,23 +34,10 @@ module Homebrew
         tab.changed_files = changed_files&.dup
         tab.linkage_files = linkage_files&.sort
 
-        ohai "Detecting if #{bottle_path.basename} is relocatable..." if keg.disk_usage > 1 * 1024 * 1024
+        ignores = check_repository_references(keg, formula, bottle_path)
 
         is_usr_local_prefix = prefix == "/usr/local"
         prefix_check = is_usr_local_prefix ? "#{prefix}/opt" : prefix
-
-        # Ignore matches to source code, which is not required at run time.
-        # These matches may be caused by debugging symbols.
-        ignores = [%r{/include/|\.(?:c|cc|cpp|h|hpp)$}]
-
-        # Add additional workarounds to ignore
-        ignores += formula_ignores(formula)
-
-        is_prefix_repository = HOMEBREW_PREFIX == HOMEBREW_REPOSITORY
-        repository_reference = (is_prefix_repository ? HOMEBREW_LIBRARY : HOMEBREW_REPOSITORY).to_s
-        if keg_contain?(repository_reference, keg, ignores + ALLOWABLE_HOMEBREW_REPOSITORY_LINKS)
-          odie "Bottle contains non-relocatable reference to #{repository_reference}!"
-        end
 
         relocatable = T.let(true, T::Boolean)
         if args.skip_relocation?
@@ -91,6 +78,26 @@ module Homebrew
       end
 
       private
+
+      sig { params(keg: Keg, formula: Formula, bottle_path: Pathname).returns(T::Array[Regexp]) }
+      def check_repository_references(keg, formula, bottle_path)
+        ohai "Detecting if #{bottle_path.basename} is relocatable..." if keg.disk_usage > 1 * 1024 * 1024
+
+        # Ignore matches to source code, which is not required at run time.
+        # These matches may be caused by debugging symbols.
+        ignores = [%r{/include/|\.(?:c|cc|cpp|h|hpp)$}]
+
+        # Add additional workarounds to ignore
+        ignores += formula_ignores(formula)
+
+        is_prefix_repository = HOMEBREW_PREFIX == HOMEBREW_REPOSITORY
+        repository_reference = (is_prefix_repository ? HOMEBREW_LIBRARY : HOMEBREW_REPOSITORY).to_s
+        if keg_contain?(repository_reference, keg, ignores + ALLOWABLE_HOMEBREW_REPOSITORY_LINKS)
+          odie "Bottle contains non-relocatable reference to #{repository_reference}!"
+        end
+
+        ignores
+      end
 
       sig {
         params(formula: Formula, keg: Keg, tap: Tap, ignores: T::Array[Regexp],

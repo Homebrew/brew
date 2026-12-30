@@ -115,7 +115,7 @@ module Homebrew
 
         if args.dependents?
           formula_dependents = {}
-          formulae = formulae.sort_by { |f| formula_dependents[f.name] = uses_hash[f.name]&.length || 0 }.reverse
+          formulae = formulae.sort_by { |f| formula_dependents[f.name] = uses_hash.fetch(f.name, []).length }.reverse
         elsif use_all_formulae
           output_total(formulae)
           return

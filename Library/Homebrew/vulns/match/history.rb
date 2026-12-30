@@ -48,10 +48,7 @@ module Homebrew
         end
 
         intervals = affected_intervals(observations)
-        if intervals.last&.fixed.nil? && intervals.any? &&
-           observations.none? { |row| row.version == formula.pkg_version && row.state == :affected }
-          reasons << :unrepresentable_interval
-        end
+        reasons << :unrepresentable_interval if unrepresentable_interval?(formula, observations, intervals)
 
         reasons << :advisory_patch_requires_review if patched_in_interval?(observations, intervals)
 
@@ -89,6 +86,16 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(formula: Formula, observations: T::Array[HistoricalObservation], intervals: T::Array[Interval])
+          .returns(T::Boolean)
+      }
+      def unrepresentable_interval?(formula, observations, intervals)
+        return false if intervals.empty? || intervals.last&.fixed
+
+        observations.none? { |row| row.version == formula.pkg_version && row.state == :affected }
+      end
 
       sig { params(observations: T::Array[HistoricalObservation], intervals: T::Array[Interval]).returns(T::Boolean) }
       def patched_in_interval?(observations, intervals)

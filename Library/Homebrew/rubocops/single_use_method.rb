@@ -115,12 +115,11 @@ module RuboCop
           return if node.body&.type?(:rescue, :ensure) && in_condition?(call)
 
           # `Naming/RescuedExceptionsVariableName` stops renaming a rescued variable the caller already uses.
-          caller_names = call.each_ancestor(:any_def, :any_block)
-                             .to_a
-                             .last
-                             &.each_descendant(:lvasgn, :argument)
-                             &.map(&:name)
-          return if caller_names&.intersect?(rescued_variable_names(node).to_a)
+          caller_scope = call.each_ancestor(:any_def, :any_block).to_a.last
+          if caller_scope
+            caller_names = caller_scope.each_descendant(:lvasgn, :argument).map(&:name)
+            return if caller_names.intersect?(rescued_variable_names(node).to_a)
+          end
 
           return if !formula_class?(namespace) && !single_use_in_project_index?(namespace, name)
           return if inlining_exceeds_metrics?(call, node)

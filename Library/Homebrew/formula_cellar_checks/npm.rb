@@ -43,8 +43,7 @@ module FormulaCellarChecks
     rescue Zlib::Error, Gem::Package::Error
       next
     end
-    addon_dirs = prebuilt.keys.select { |file| file.extname == ".node" }.map(&:dirname)
-    prebuilt.reject! { |file, _source| file.extname == ".node" || addon_dirs.include?(file.dirname) }
+    exclude_npm_addons!(prebuilt)
     return if prebuilt.empty?
 
     prebuilts = prebuilt.map { |file, source| "#{file}\t(#{source})" } * "\n  "
@@ -58,6 +57,12 @@ module FormulaCellarChecks
   end
 
   private
+
+  sig { params(prebuilt: T::Hash[Pathname, String]).void }
+  def exclude_npm_addons!(prebuilt)
+    addon_dirs = prebuilt.keys.select { |file| file.extname == ".node" }.map(&:dirname)
+    prebuilt.reject! { |file, _source| file.extname == ".node" || addon_dirs.include?(file.dirname) }
+  end
 
   sig { params(archive: Pathname, minimum_size: Integer).returns(T::Boolean) }
   def large_enough_gzip?(archive, minimum_size)

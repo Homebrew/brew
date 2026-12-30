@@ -47,9 +47,7 @@ module Homebrew
       sig { params(dry_run: T::Boolean, show_upgrade_summary: T::Boolean).void }
       def show_final_upgrade_summary(dry_run: args.dry_run?, show_upgrade_summary: args.dry_run?)
         summary = final_upgrade_summary
-        return if summary.all_version_changes.empty? &&
-                  summary.pinned_formulae.empty? && summary.pinned_casks.empty? &&
-                  summary.deprecated.empty? && summary.disabled.empty? && summary.source_build_formulae.empty?
+        return if summary.empty?
 
         package_count = Homebrew.messages.package_count - @initial_package_count
         @displayed_upgrade_summary_sections.clear if package_count >= 2
@@ -75,19 +73,11 @@ module Homebrew
             summary.dependent_version_changes.uniq,
           ]
         end
-        if summary.pinned_formulae.present?
-          pinned_count = summary.pinned_formulae.uniq.count
-          sections << [
-            "#{pinned_count} Pinned #{Utils.pluralize("formula", pinned_count)}",
-            summary.pinned_formulae.uniq,
-          ]
-        end
-        if summary.pinned_casks.present?
-          pinned_count = summary.pinned_casks.uniq.count
-          sections << [
-            "#{pinned_count} Pinned #{Utils.pluralize("cask", pinned_count)}",
-            summary.pinned_casks.uniq,
-          ]
+        { "formula" => summary.pinned_formulae, "cask" => summary.pinned_casks }.each do |type, pinned|
+          next if pinned.empty?
+
+          changes = pinned.uniq
+          sections << ["#{changes.size} Pinned #{Utils.pluralize(type, changes.size)}", changes]
         end
         sections.reject! { |title, changes| @displayed_upgrade_summary_sections[title] == changes }
         aligned_with = summary.dependencies.values.flatten + sections.flat_map(&:last)

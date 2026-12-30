@@ -119,22 +119,7 @@ module Homebrew
           return
         end
 
-        if keg_only
-          if HOMEBREW_PREFIX.to_s == HOMEBREW_DEFAULT_PREFIX && formula.present? &&
-             formula.keg_only_reason&.by_macos?
-            hints = Caveats.new(formula).keg_only_text(skip_reason: true)&.strip
-            message = "Did not link #{keg.name} because it would override software provided by macOS."
-            message += "\n#{hints}" if hints.present?
-            opoo message
-            return
-          end
-
-          if requires_force && !args.force?
-            opoo "#{keg.name} is keg-only and must be linked with `--force`."
-            puts_keg_only_path_message(keg)
-            return
-          end
-        end
+        return if keg_only && refuse_keg_only_link?(keg, formula, requires_force:)
 
         Unlink.unlink_link_overwrite_formulae(formula, verbose: args.verbose?) if formula
 
@@ -155,6 +140,26 @@ module Homebrew
             puts_keg_only_path_message(keg)
           end
         end
+      end
+
+      sig { params(keg: Keg, formula: T.nilable(Formula), requires_force: T::Boolean).returns(T::Boolean) }
+      def refuse_keg_only_link?(keg, formula, requires_force:)
+        if HOMEBREW_PREFIX.to_s == HOMEBREW_DEFAULT_PREFIX && formula.present? &&
+           formula.keg_only_reason&.by_macos?
+          hints = Caveats.new(formula).keg_only_text(skip_reason: true)&.strip
+          message = "Did not link #{keg.name} because it would override software provided by macOS."
+          message += "\n#{hints}" if hints.present?
+          opoo message
+          return true
+        end
+
+        if requires_force && !args.force?
+          opoo "#{keg.name} is keg-only and must be linked with `--force`."
+          puts_keg_only_path_message(keg)
+          return true
+        end
+
+        false
       end
 
       sig { params(keg: Keg).void }

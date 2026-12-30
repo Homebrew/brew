@@ -25,35 +25,7 @@ class Sandbox
       raise_system_call_error("landlock_create_ruleset") if ruleset_fd.negative?
 
       begin
-        # PTY allocation opens `/dev/ptmx` read-write, then configures its
-        # dynamically allocated `/dev/pts/*` endpoint with device ioctls:
-        # https://github.com/torvalds/linux/blob/master/drivers/tty/pty.c
-        # https://www.kernel.org/doc/html/latest/userspace-api/landlock.html#ioctl-support
-        pty_access = ACCESS_FS_WRITE_FILE
-        pty_access |= ACCESS_FS_IOCTL_DEV if abi >= 5
-        pty_access |= ACCESS_FS_READ_FILE if @deny_read
-
-        # `/dev/full` is Linux's standard ENOSPC test device. Opening it with
-        # `fopen(..., "w")` also requires Landlock's truncate right:
-        # https://github.com/torvalds/linux/blob/master/drivers/char/mem.c
-        # POSIX shared memory and message queues use `/dev/shm` and
-        # `/dev/mqueue`. These grants retain normal kernel permissions but do
-        # not provide a private IPC namespace:
-        # https://github.com/bminor/glibc/blob/master/sysdeps/posix/shm-directory.c
-        # https://www.kernel.org/doc/html/latest/filesystems/mqueue.html
-        device_path_rules = {
-          "/dev/full"   => FILE_WRITE_ACCESS_FS,
-          "/dev/mqueue" => allowed_write_access_fs | (@deny_read ? ACCESS_FS_READ_FILE : 0),
-          "/dev/ptmx"   => pty_access,
-          "/dev/pts"    => pty_access,
-          "/dev/shm"    => allowed_write_access_fs,
-          "/dev/tty"    => pty_access,
-        }
-        device_path_rules.each do |path, allowed_access|
-          next unless File.exist?(path)
-
-          add_path_rule(ruleset_fd, path, allowed_access & handled_access_fs)
-        end
+        add_device_rules(ruleset_fd, abi, handled_access_fs, allowed_write_access_fs)
 
         socket_directory = @socket_directory
         if @deny_all_network && abi >= 9 && socket_directory
@@ -110,6 +82,41 @@ class Sandbox
     end
 
     private
+
+    sig {
+      params(ruleset_fd: Integer, abi: Integer, handled_access_fs: Integer, allowed_write_access_fs: Integer).void
+    }
+    def add_device_rules(ruleset_fd, abi, handled_access_fs, allowed_write_access_fs)
+      # PTY allocation opens `/dev/ptmx` read-write, then configures its
+      # dynamically allocated `/dev/pts/*` endpoint with device ioctls:
+      # https://github.com/torvalds/linux/blob/master/drivers/tty/pty.c
+      # https://www.kernel.org/doc/html/latest/userspace-api/landlock.html#ioctl-support
+      pty_access = ACCESS_FS_WRITE_FILE
+      pty_access |= ACCESS_FS_IOCTL_DEV if abi >= 5
+      pty_access |= ACCESS_FS_READ_FILE if @deny_read
+
+      # `/dev/full` is Linux's standard ENOSPC test device. Opening it with
+      # `fopen(..., "w")` also requires Landlock's truncate right:
+      # https://github.com/torvalds/linux/blob/master/drivers/char/mem.c
+      # POSIX shared memory and message queues use `/dev/shm` and
+      # `/dev/mqueue`. These grants retain normal kernel permissions but do
+      # not provide a private IPC namespace:
+      # https://github.com/bminor/glibc/blob/master/sysdeps/posix/shm-directory.c
+      # https://www.kernel.org/doc/html/latest/filesystems/mqueue.html
+      device_path_rules = {
+        "/dev/full"   => FILE_WRITE_ACCESS_FS,
+        "/dev/mqueue" => allowed_write_access_fs | (@deny_read ? ACCESS_FS_READ_FILE : 0),
+        "/dev/ptmx"   => pty_access,
+        "/dev/pts"    => pty_access,
+        "/dev/shm"    => allowed_write_access_fs,
+        "/dev/tty"    => pty_access,
+      }
+      device_path_rules.each do |path, allowed_access|
+        next unless File.exist?(path)
+
+        add_path_rule(ruleset_fd, path, allowed_access & handled_access_fs)
+      end
+    end
 
     sig { params(ruleset_fd: Integer, path: String, allowed_access: Integer).void }
     def add_path_rule(ruleset_fd, path, allowed_access)

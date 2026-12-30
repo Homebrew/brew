@@ -93,34 +93,7 @@ class GitHubRunnerMatrix
   def generate_runners!
     return if @runners.present?
 
-    if !@all_supported || @linux_self_hosted
-      VALID_ARCHES.each do |arch|
-        linux_runner = case arch
-        when :arm64 then @linux_self_hosted ? "linux-arm64#{ephemeral_suffix}" : OS::LINUX_CI_ARM_RUNNER
-        when :x86_64 then @linux_self_hosted ? "linux-x86_64#{ephemeral_suffix}" : "ubuntu-latest"
-        # Unreachable: the branches above cover all of `VALID_ARCHES`.
-        else raise "Unknown Linux architecture: #{arch}" # simplecov:disable
-        end
-
-        unless @linux_self_hosted
-          container = {
-            image:   "ghcr.io/homebrew/brew:main",
-            options: "--init --user linuxbrew",
-          }
-          workdir = "/github/home"
-        end
-
-        spec = LinuxRunnerSpec.new(
-          name:      "Linux #{arch}",
-          runner:    linux_runner,
-          container:,
-          workdir:,
-          timeout:   GITHUB_ACTIONS_LONG_TIMEOUT,
-          cleanup:   false,
-        )
-        @runners << create_runner(:linux, arch, spec)
-      end
-    end
+    generate_linux_runners! if !@all_supported || @linux_self_hosted
 
     # Portable Ruby logic
     if @testing_formulae.any? { |tf| tf.name.start_with?("portable-") }
@@ -186,6 +159,36 @@ class GitHubRunnerMatrix
   end
 
   private
+
+  sig { void }
+  def generate_linux_runners!
+    VALID_ARCHES.each do |arch|
+      linux_runner = case arch
+      when :arm64 then @linux_self_hosted ? "linux-arm64#{ephemeral_suffix}" : OS::LINUX_CI_ARM_RUNNER
+      when :x86_64 then @linux_self_hosted ? "linux-x86_64#{ephemeral_suffix}" : "ubuntu-latest"
+      # Unreachable: the branches above cover all of `VALID_ARCHES`.
+      else raise "Unknown Linux architecture: #{arch}" # simplecov:disable
+      end
+
+      unless @linux_self_hosted
+        container = {
+          image:   "ghcr.io/homebrew/brew:main",
+          options: "--init --user linuxbrew",
+        }
+        workdir = "/github/home"
+      end
+
+      spec = LinuxRunnerSpec.new(
+        name:      "Linux #{arch}",
+        runner:    linux_runner,
+        container:,
+        workdir:,
+        timeout:   GITHUB_ACTIONS_LONG_TIMEOUT,
+        cleanup:   false,
+      )
+      @runners << create_runner(:linux, arch, spec)
+    end
+  end
 
   # ARM macOS timeout, keep this under 1/2 of GitHub's job execution time limit for self-hosted runners.
   # https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners#usage-limits

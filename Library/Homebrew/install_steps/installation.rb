@@ -49,14 +49,7 @@ module Homebrew
         when "gdk_pixbuf_query_loaders"
           run_formula_tool("gdk-pixbuf", "gdk-pixbuf-query-loaders", "--update-cache")
         when "gtk_update_icon_cache"
-          require "utils/path"
-          if Utils::Path.formula_any_version_installed?("gtk4")
-            run_formula_tool("gtk4", "gtk4-update-icon-cache", "-q", "-t", "-f",
-                             resolve_step_path(step, "path"))
-          else
-            run_formula_tool("gtk+3", "gtk3-update-icon-cache", "-q", "-t", "-f",
-                             resolve_step_path(step, "path"))
-          end
+          run_gtk_update_icon_cache(step)
         when "update_mime_database"
           run_formula_tool("shared-mime-info", "update-mime-database", resolve_step_path(step, "path"))
         when "update_desktop_database"
@@ -66,6 +59,18 @@ module Homebrew
         else
           raise ArgumentError, "unknown install step: #{step.fetch("type")}"
         end
+      end
+
+      sig { params(step: Step).void }
+      def run_gtk_update_icon_cache(step)
+        require "utils/path"
+
+        formula, tool = if Utils::Path.formula_any_version_installed?("gtk4")
+          ["gtk4", "gtk4-update-icon-cache"]
+        else
+          ["gtk+3", "gtk3-update-icon-cache"]
+        end
+        run_formula_tool(formula, tool, "-q", "-t", "-f", resolve_step_path(step, "path"))
       end
 
       sig { params(step: Step).void }

@@ -40,8 +40,7 @@ module Homebrew
 
         stable = formula.stable
         if resource_name == "patch"
-          patch_hashes = stable&.patches&.filter_map { T.cast(it, ExternalPatch).resource.version if it.external? }
-          return true unless patch_hashes&.include?(version)
+          return true unless current_patch?(stable, version)
         elsif resource_name && stable && (resource_version = stable.resources[resource_name]&.version)
           return true if resource_version != version
         elsif excluded_versions_from_cleanup(formula).include?(version.to_s)
@@ -52,9 +51,17 @@ module Homebrew
         end
 
         return true if scrub && !formula.latest_version_installed?
-        return true if Utils::Bottles.file_outdated?(formula, pathname)
 
-        false
+        Utils::Bottles.file_outdated?(formula, pathname)
+      end
+
+      sig { params(stable: T.nilable(SoftwareSpec), version: Version).returns(T::Boolean) }
+      def current_patch?(stable, version)
+        return false unless stable
+
+        stable.patches.any? do |patch|
+          patch.is_a?(ExternalPatch) && patch.resource.version == version
+        end
       end
 
       sig { params(pathname: Pathname).returns(T.nilable([String, Version])) }

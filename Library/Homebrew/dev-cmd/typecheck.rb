@@ -73,29 +73,7 @@ module Homebrew
           srb_exec << "--autocorrect"
         end
 
-        if args.lsp?
-          srb_exec << "--lsp"
-          if (watchman = which("watchman", ORIGINAL_PATHS))
-            srb_exec << "--watchman-path" << watchman.to_s
-          else
-            srb_exec << "--disable-watchman"
-          end
-          # Sorbet's LSP builds URIs from paths relative to its input directory, so use the
-          # editor's workspace (the repository root) and ignore everything we don't typecheck.
-          repo_root = "../.."
-          srb_exec << "--no-config" << "--dir" << repo_root
-          # TODO: use `Pathname#each_line(chomp: true)` once Sorbet includes
-          # https://github.com/sorbet/sorbet/pull/11086.
-          File.foreach(HOMEBREW_LIBRARY_PATH/"sorbet/config", chomp: true) do |flag|
-            next if flag.start_with?("--dir")
-
-            srb_exec << flag.sub("--ignore=/", "--ignore=/Library/Homebrew/")
-          end
-          # `.watchmanconfig` lists the directories outside `Library/Homebrew` except `Library/Taps`:
-          # Watchman's `watch-project` resolves taps to this watch, so it must not hide them.
-          ignored_dirs = JSON.parse((HOMEBREW_LIBRARY_PATH/repo_root/".watchmanconfig").read).fetch("ignore_dirs")
-          [".git", "Library/Taps", *ignored_dirs].each { |dir| srb_exec << "--ignore" << "/#{dir}" }
-        end
+        add_lsp_options(srb_exec) if args.lsp?
 
         HOMEBREW_LIBRARY_PATH.cd do
           ignore = args.ignore
@@ -205,6 +183,31 @@ module Homebrew
       end
 
       private
+
+      sig { params(srb_exec: T::Array[String]).void }
+      def add_lsp_options(srb_exec)
+        srb_exec << "--lsp"
+        if (watchman = which("watchman", ORIGINAL_PATHS))
+          srb_exec << "--watchman-path" << watchman.to_s
+        else
+          srb_exec << "--disable-watchman"
+        end
+        # Sorbet's LSP builds URIs from paths relative to its input directory, so use the
+        # editor's workspace (the repository root) and ignore everything we don't typecheck.
+        repo_root = "../.."
+        srb_exec << "--no-config" << "--dir" << repo_root
+        # TODO: use `Pathname#each_line(chomp: true)` once Sorbet includes
+        # https://github.com/sorbet/sorbet/pull/11086.
+        File.foreach(HOMEBREW_LIBRARY_PATH/"sorbet/config", chomp: true) do |flag|
+          next if flag.start_with?("--dir")
+
+          srb_exec << flag.sub("--ignore=/", "--ignore=/Library/Homebrew/")
+        end
+        # `.watchmanconfig` lists the directories outside `Library/Homebrew` except `Library/Taps`:
+        # Watchman's `watch-project` resolves taps to this watch, so it must not hide them.
+        ignored_dirs = JSON.parse((HOMEBREW_LIBRARY_PATH/repo_root/".watchmanconfig").read).fetch("ignore_dirs")
+        [".git", "Library/Taps", *ignored_dirs].each { |dir| srb_exec << "--ignore" << "/#{dir}" }
+      end
 
       sig { params(constant_path: T.any(Prism::ConstantPathNode, Prism::Node)).returns(T::Array[String]) }
       def extract_constant_path_parts(constant_path)

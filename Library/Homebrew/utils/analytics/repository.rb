@@ -116,13 +116,11 @@ module Utils
           current = period == "current"
           # `revisions` only covers past years.
           revision = revisions.fetch(period, head)
-          catalogue = if @name == "Homebrew/brew" || revision.nil?
-            0
-          else
-            catalogues[revision] ||= catalogue_count(revision, formula_repository:)
-          end
-          if @name == "Homebrew/brew" && revision && !maintainers.key?(revision)
-            maintainers[revision] = maintainer_count(revision)
+          catalogue = 0
+          if @name == "Homebrew/brew"
+            maintainers[revision] = maintainer_count(revision) if revision && !maintainers.key?(revision)
+          elsif revision
+            catalogue = catalogues[revision] ||= catalogue_count(revision, formula_repository:)
           end
           contributors = (current ? authors.values.flatten : authors.fetch(period, [])).uniq.size
           {

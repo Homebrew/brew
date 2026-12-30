@@ -22,22 +22,7 @@ module Homebrew
         organisation, users = report_users(requested_users)
         user_names = users.to_h { |user| [user, user] }
 
-        repositories = if maintainer_report_csv
-          organisation = "Homebrew"
-          PRIMARY_REPOS
-        elsif (org = organisation.presence) || (org = args.organisation.presence)
-          organisation = org
-          puts "Getting repositories for #{organisation}..." if args.verbose?
-          GitHub.organisation_repositories(organisation, from, to, args.verbose?)
-        elsif (repos = args.repositories.presence) && repos != ["primary"]
-          organisations = repos.map { |repository| repository.split("/").first }.uniq
-          odie "All repositories must be under the same user or organisation!" if organisations.length > 1
-
-          repos
-        else
-          PRIMARY_REPOS
-        end
-        organisation ||= repositories.fetch(0).split("/").fetch(0)
+        organisation, repositories = report_repositories(organisation, from, to)
         repository_refs = prepare_contribution_repositories(repositories, required: maintainer_report_csv.present?)
 
         lead_maintainers = T.let({}, T::Hash[String, T::Boolean])
@@ -79,6 +64,27 @@ module Homebrew
       end
 
       private
+
+      sig { params(organisation: T.nilable(String), from: String, to: String).returns([String, T::Array[String]]) }
+      def report_repositories(organisation, from, to)
+        repositories = if args.maintainer_report_csv
+          organisation = "Homebrew"
+          PRIMARY_REPOS
+        elsif (org = organisation.presence) || (org = args.organisation.presence)
+          organisation = org
+          puts "Getting repositories for #{organisation}..." if args.verbose?
+          GitHub.organisation_repositories(organisation, from, to, args.verbose?)
+        elsif (repos = args.repositories.presence) && repos != ["primary"]
+          organisations = repos.map { |repository| repository.split("/").first }.uniq
+          odie "All repositories must be under the same user or organisation!" if organisations.length > 1
+
+          repos
+        else
+          PRIMARY_REPOS
+        end
+        organisation ||= repositories.fetch(0).split("/").fetch(0)
+        [organisation, repositories]
+      end
 
       sig { returns(T::Array[String]) }
       def requested_users

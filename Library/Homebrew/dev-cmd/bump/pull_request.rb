@@ -23,7 +23,7 @@ module Homebrew
         open_bump_pull_requests = version_info.open_bump_pull_requests
 
         versions_equal = (new_version == current_version)
-        all_newer_than_upstream = newer_than_upstream.all? { |_k, v| v == true }
+        all_newer_than_upstream = newer_than_upstream.values.all?
 
         title_name = ambiguous_cask ? "#{name} (cask)" : name
         display_versions(formula_or_cask, title_name, version_info)

@@ -138,12 +138,7 @@ module Homebrew
           dsl = @dsl
           raise ArgumentError, "dsl is unset!" unless dsl
 
-          cleanup_extensions = Homebrew::Bundle.extensions.select(&:cleanup_supported?).filter_map do |extension|
-            next unless extension_types.fetch(extension.type, true)
-
-            items = extension.cleanup_items(dsl.entries)
-            [extension, items] if items.present?
-          end
+          cleanup_extensions = extension_cleanup_items(dsl, extension_types)
           if force
             Homebrew::Trust.replace!(Homebrew::Bundle::Trust.entries(dsl.entries))
 
@@ -194,6 +189,19 @@ module Homebrew
 
             puts "Run `brew bundle cleanup --force` with the same options to make these changes."
             exit 1 if would_uninstall
+          end
+        end
+
+        sig {
+          params(dsl: Homebrew::Bundle::Dsl, extension_types: Homebrew::Bundle::ExtensionTypes)
+            .returns(T::Array[[T.class_of(Homebrew::Bundle::Extension), T::Array[String]]])
+        }
+        private_class_method def self.extension_cleanup_items(dsl, extension_types)
+          Homebrew::Bundle.extensions.select(&:cleanup_supported?).filter_map do |extension|
+            next unless extension_types.fetch(extension.type, true)
+
+            items = extension.cleanup_items(dsl.entries)
+            [extension, items] if items.present?
           end
         end
 

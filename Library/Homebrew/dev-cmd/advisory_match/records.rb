@@ -38,7 +38,7 @@ module Homebrew
 
             id = matcher.record_id(formula, hit)
             next false unless rejected_candidates.include?(id)
-            next false if emitter.alias_protected?(id) || emitter.reviewed_range_state(id)
+            next false unless new_record?(emitter, id)
             next false if emitter.alias_target_paths(id).any? { |target| File.exist?(target) }
 
             prefiltered << id
@@ -52,7 +52,7 @@ module Homebrew
             if new_histories.empty?
               new_hits = actionable.filter_map do |candidate_hit, candidate_status|
                 id = matcher.record_id(formula, candidate_hit)
-                next if !candidate_status || emitter.alias_protected?(id) || emitter.reviewed_range_state(id)
+                next if !candidate_status || !new_record?(emitter, id)
 
                 candidate_hit
               end
@@ -102,6 +102,13 @@ module Homebrew
           end
         end
         outcomes.transform_values { |results| Homebrew::Vulns::Match::ReconciledHistory.combine(results) }
+      end
+
+      private
+
+      sig { params(emitter: Emitter, id: String).returns(T::Boolean) }
+      def new_record?(emitter, id)
+        !emitter.alias_protected?(id) && !emitter.reviewed_range_state(id)
       end
     end
   end

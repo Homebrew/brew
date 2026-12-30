@@ -92,12 +92,7 @@ class Keg
         end
       end
 
-      strings.filter_map do |offset, match|
-        match.force_encoding(Encoding::UTF_8)
-        next unless match.valid_encoding?
-
-        [offset.to_s(16), match]
-      end
+      utf8_relocation_strings(strings)
     ensure
       stream.close
     end
@@ -106,6 +101,16 @@ class Keg
     # pointing outside the file mid-parse (Linux raises `Errno::EINVAL`
     # for the resulting seek where macOS returns EOF).
     nil
+  end
+
+  sig { params(strings: T::Array[[Integer, String]]).returns(T::Array[[String, String]]) }
+  private_class_method def self.utf8_relocation_strings(strings)
+    strings.filter_map do |offset, match|
+      match.force_encoding(Encoding::UTF_8)
+      next unless match.valid_encoding?
+
+      [offset.to_s(16), match]
+    end
   end
 
   class DynamicStringReferences < T::Struct

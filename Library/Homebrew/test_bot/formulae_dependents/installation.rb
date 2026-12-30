@@ -50,23 +50,7 @@ module Homebrew
         end
         return unless dependent.latest_version_installed?
 
-        if !dependent.keg_only? && !dependent.linked_keg.exist?
-          unlink_conflicts dependent
-          test "brew", "link", dependent.full_name
-        end
-        test "brew", "install", "--only-dependencies", dependent.full_name
-        test "brew", "linkage", "--test",
-             named_args:      dependent.full_name,
-             ignore_failures: ignore_dependent_failures
-        linkage_step = steps.fetch(-1)
-
-        if linkage_step.passed? && !build_from_source
-          # Check for opportunistic linkage. Ignore failures because
-          # they can be unavoidable but we still want to know about them.
-          test "brew", "linkage", "--cached", "--test", "--strict",
-               named_args:      dependent.full_name,
-               ignore_failures: !args.test_default_formula?
-        end
+        linkage_passed = check_dependent_linkage?(dependent, ignore_dependent_failures:, build_from_source:, args:)
 
         if testable
           test "brew", "install", "--only-dependencies", "--include-test", dependent.full_name
@@ -82,13 +66,39 @@ module Homebrew
 
         test "brew", "uninstall", "--force", "--ignore-dependencies", dependent.full_name
 
-        return if !linkage_step.passed? || (testable && !test_step.passed?)
+        return if !linkage_passed || (testable && !test_step.passed?)
 
         @tested_dependents_list&.write("#{dependent.full_name}\n", mode: "a")
         return if !GitHub::Actions.env_set? || !build_from_source
         return if bottled_on_current_version || dependent_was_previously_installed
 
         suggest_bottling_dependent(dependent)
+      end
+
+      sig {
+        params(dependent: Formula, ignore_dependent_failures: T::Boolean, build_from_source: T::Boolean,
+               args: Homebrew::Cmd::TestBotCmd::Args).returns(T::Boolean)
+      }
+      def check_dependent_linkage?(dependent, ignore_dependent_failures:, build_from_source:, args:)
+        if !dependent.keg_only? && !dependent.linked_keg.exist?
+          unlink_conflicts dependent
+          test "brew", "link", dependent.full_name
+        end
+        test "brew", "install", "--only-dependencies", dependent.full_name
+        test "brew", "linkage", "--test",
+             named_args:      dependent.full_name,
+             ignore_failures: ignore_dependent_failures
+        linkage_passed = steps.fetch(-1).passed?
+
+        if linkage_passed && !build_from_source
+          # Check for opportunistic linkage. Ignore failures because
+          # they can be unavoidable but we still want to know about them.
+          test "brew", "linkage", "--cached", "--test", "--strict",
+               named_args:      dependent.full_name,
+               ignore_failures: !args.test_default_formula?
+        end
+
+        linkage_passed
       end
 
       sig { params(dependencies: T::Array[Dependency]).void }

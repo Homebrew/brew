@@ -78,20 +78,7 @@ module Utils
         Homebrew::API.with_no_api_env do
           seed(state, deadline) unless state.seeded
           if state.seeded && state.head != target
-            git("rev-list", "--first-parent", "--reverse",
-                state.range_to(target)).lines(chomp: true).each_slice(BATCH_SIZE) do |revisions|
-              break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-
-              batch = commits(state.range_to(revisions.fetch(-1)))
-              sources = sources(batch.flat_map(&:changes).select(&:regular).map(&:blob).uniq)
-              batch.each do |commit|
-                commit.changes.each do |change|
-                  apply(state, change, sources[change.blob], timestamp: commit.timestamp)
-                end
-                state.head = commit.revision
-              end
-              save(state)
-            end
+            process_commits(state, target, deadline)
           end
         end
         save(state)
@@ -267,6 +254,24 @@ module Utils
       end
 
       private
+
+      sig { params(state: Checkpoint, target: String, deadline: T.any(Float, Integer)).void }
+      def process_commits(state, target, deadline)
+        git("rev-list", "--first-parent", "--reverse",
+            state.range_to(target)).lines(chomp: true).each_slice(BATCH_SIZE) do |revisions|
+          break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+          batch = commits(state.range_to(revisions.fetch(-1)))
+          sources = sources(batch.flat_map(&:changes).select(&:regular).map(&:blob).uniq)
+          batch.each do |commit|
+            commit.changes.each do |change|
+              apply(state, change, sources[change.blob], timestamp: commit.timestamp)
+            end
+            state.head = commit.revision
+          end
+          save(state)
+        end
+      end
 
       sig { params(old: Build, build: Build).returns(T.nilable(String)) }
       def build_change(old, build)

@@ -523,15 +523,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       Homebrew::Install.perform_build_from_source_checks
     end
 
-    # Warn if a more recent version of this formula is available in the tap.
-    begin
-      if !quiet? &&
-         formula.pkg_version < (v = Formulary.factory(formula.full_name, force_bottle: force_bottle?).pkg_version)
-        opoo "#{formula.full_name} #{v} is available and more recent than version #{formula.pkg_version}."
-      end
-    rescue FormulaUnavailableError
-      nil
-    end
+    warn_if_newer_version_available
 
     check_conflicts
 
@@ -1083,22 +1075,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     end
 
     update_install_metadata(keg)
-    # let's reset Utils::Git.available? if we just installed git
-    Utils::Git.clear_available_cache if formula.name == "git"
-
-    # use installed ca-certificates when it's needed and available
-    if formula.name == "ca-certificates" &&
-       Homebrew::EnvConfig.force_brewed_ca_certificates?
-      ENV["SSL_CERT_FILE"] = ENV["GIT_SSL_CAINFO"] = (formula.pkgetc/"cert.pem").to_s
-      ENV["GIT_SSL_CAPATH"] = formula.pkgetc.to_s
-    end
-
-    # use installed curl when it's needed and available
-    if formula.name == "curl" &&
-       !DevelopmentTools.curl_handles_most_https_certificates?
-      ENV["HOMEBREW_CURL"] = (formula.opt_bin/"curl").to_s
-      Utils::Curl.clear_path_cache
-    end
+    update_build_environment
 
     caveats
 
@@ -1935,6 +1912,40 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  # Warn if a more recent version of this formula is available in the tap.
+  sig { void }
+  def warn_if_newer_version_available
+    return if quiet?
+
+    latest = Formulary.factory(formula.full_name, force_bottle: force_bottle?).pkg_version
+    return if formula.pkg_version >= latest
+
+    opoo "#{formula.full_name} #{latest} is available and more recent than version #{formula.pkg_version}."
+  rescue FormulaUnavailableError
+    nil
+  end
+
+  sig { void }
+  def update_build_environment
+    case formula.name
+    when "git"
+      # let's reset Utils::Git.available? if we just installed git
+      Utils::Git.clear_available_cache
+    when "ca-certificates"
+      # use installed ca-certificates when it's needed and available
+      return unless Homebrew::EnvConfig.force_brewed_ca_certificates?
+
+      ENV["SSL_CERT_FILE"] = ENV["GIT_SSL_CAINFO"] = (formula.pkgetc/"cert.pem").to_s
+      ENV["GIT_SSL_CAPATH"] = formula.pkgetc.to_s
+    when "curl"
+      # use installed curl when it's needed and available
+      return if DevelopmentTools.curl_handles_most_https_certificates?
+
+      ENV["HOMEBREW_CURL"] = (formula.opt_bin/"curl").to_s
+      Utils::Curl.clear_path_cache
+    end
+  end
 
   sig { params(formula: Formula, dependent: Formula, dep: Dependency, build: BuildOptions).returns(T::Boolean) }
   def keep_build_or_test_dependency?(formula, dependent, dep, build)

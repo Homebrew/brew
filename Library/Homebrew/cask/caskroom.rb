@@ -148,27 +148,15 @@ module Cask
 
       # Parse regular installed JSON so current files can be skipped and useful URL data can survive repairs.
       token = CaskLoader.token_from_path(caskfile)
-      installed_json_caskfile = CaskLoader.installed_json_caskfile?(caskfile)
       source_json = CaskLoader.load_installed_json(caskfile)
 
       source_artifacts = source_json&.fetch("artifacts", nil)
       source_artifacts = nil unless source_artifacts.is_a?(Array)
-      source_url_specs = source_json&.fetch("url_specs", nil)
-      source_url_specs = nil unless source_url_specs.is_a?(Hash)
 
       # Recover missing receipt and legacy caskfile data before deciding what must be stored in the JSON.
       tab = CaskLoader.load_installed_tab(token)
 
-      cask = begin
-        if installed_json_caskfile
-          CaskLoader.load_from_installed_caskfile(caskfile)
-        else
-          CaskLoader.from_path(caskfile)
-        end
-      rescue CaskInvalidError, CaskUnavailableError, MethodDeprecatedError, JSON::ParserError, NoMethodError,
-             TypeError
-        nil
-      end
+      cask = load_cask_for_migration(caskfile)
       if cask && current_installed_json?(source_json) && (!source_artifacts.nil? || tab.uninstall_artifacts.present?)
         return
       end
@@ -184,7 +172,8 @@ module Cask
       return if source_artifacts.nil? && tab.uninstall_artifacts.blank? && uninstall_artifacts.empty?
 
       installed_json = cask.to_installed_json_hash
-      installed_json["url_specs"] ||= source_url_specs if source_url_specs
+      source_url_specs = source_json&.fetch("url_specs", nil)
+      installed_json["url_specs"] ||= source_url_specs if source_url_specs.is_a?(Hash)
       receipt_artifacts = tab.uninstall_artifacts.presence
       if receipt_artifacts.nil? || !artifacts_equivalent?(receipt_artifacts, uninstall_artifacts)
         installed_json["artifacts"] ||= uninstall_artifacts
@@ -192,6 +181,18 @@ module Cask
       installed_json["version"] = version if caskfile.dirname.dirname.dirname.basename.to_s != version
 
       replace_caskfile(caskfile, token, installed_json, version, uninstall_artifacts)
+    end
+
+    sig { params(caskfile: Pathname).returns(T.nilable(Cask)) }
+    private_class_method def self.load_cask_for_migration(caskfile)
+      if CaskLoader.installed_json_caskfile?(caskfile)
+        CaskLoader.load_from_installed_caskfile(caskfile)
+      else
+        CaskLoader.from_path(caskfile)
+      end
+    rescue CaskInvalidError, CaskUnavailableError, MethodDeprecatedError, JSON::ParserError, NoMethodError,
+           TypeError
+      nil
     end
 
     # Installed JSON only supplements metadata available from the path or receipt: artifacts and version preserve

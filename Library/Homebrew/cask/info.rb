@@ -100,7 +100,7 @@ module Cask
       end
       related_tokens = tokens.select { |token| matching_token.call(token) || renamed_tokens.include?(token) }
       related_casks = [*Caskroom.casks(tokens: related_tokens), cask].uniq(&:token).select do |other|
-        other.token == base_token || other.token.start_with?("#{base_token}@")
+        matching_token.call(other.token)
       end
       related_casks.sort_by(&:full_name).filter_map do |installed_cask|
         installed_version = installed_cask.installed_version(from_tap: true)

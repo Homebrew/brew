@@ -145,19 +145,15 @@ module Homebrew
 
       new_tap = old_tap.tap_migrations.fetch(name)
       same_tap = new_tap == name
-      migrated_tap_name = Utils.tap_from_full_name(new_tap)
-      same_tap_new_name = !same_tap && migrated_tap_name.nil? && new_tap.exclude?("/")
-      new_tap_name = if migrated_tap_name
-        migrated_tap_name
+      if (migrated_tap_name = Utils.tap_from_full_name(new_tap))
+        new_tap_name = migrated_tap_name
+        new_tap_new_name = Utils.name_from_full_name(new_tap)
       elsif new_tap.include?("/")
-        new_tap
-      elsif same_tap_new_name
-        old_tap.name
-      end
-      new_tap_new_name = if migrated_tap_name
-        Utils.name_from_full_name(new_tap)
-      elsif same_tap_new_name
-        new_tap
+        new_tap_name = new_tap
+      elsif !same_tap
+        same_tap_new_name = true
+        new_tap_name = old_tap.name
+        new_tap_new_name = new_tap
       end
 
       message = if same_tap

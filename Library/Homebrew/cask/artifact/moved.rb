@@ -120,6 +120,13 @@ module Cask
           delete(target, force:, successor:, command:)
         end
 
+        move_source(command:)
+
+        post_move(command)
+      end
+
+      sig { params(command: T.class_of(SystemCommand)).void }
+      def move_source(command:)
         ohai "Moving #{self.class.english_name} '#{source.basename}' to '#{target}'"
 
         Utils.gain_permissions_mkpath(target.dirname, command:) unless target.dirname.exist?
@@ -141,8 +148,6 @@ module Cask
           command.run!("/bin/cp", args: ["-pR", source, target], sudo: nil)
           FileUtils.rm_r(source)
         end
-
-        post_move(command)
       end
 
       sig { params(command: T.class_of(SystemCommand), verbose: T::Boolean).returns(T::Boolean) }

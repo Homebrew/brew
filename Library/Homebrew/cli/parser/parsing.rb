@@ -25,13 +25,9 @@ module Homebrew
 
         remaining, non_options = parse_remaining(argv, ignore_invalid_options:)
 
-        named_args = if ignore_invalid_options
-          []
-        else
-          remaining + non_options
-        end
-
+        named_args = []
         unless ignore_invalid_options
+          named_args = remaining + non_options
           if @subcommands.present? && named_args.present?
             subcommand_arg = named_args.fetch(0)
             if (subcommand = subcommand_for_name(subcommand_arg)) && subcommand.alias_options.key?(subcommand_arg)

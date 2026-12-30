@@ -19,7 +19,9 @@ module Homebrew
       end
 
       return unless @core_tap
-      return if formula.tap&.audit_exception :versioned_dependencies_conflicts_allowlist, formula.name
+
+      tap = formula.tap
+      return if tap&.audit_exception :versioned_dependencies_conflicts_allowlist, formula.name
 
       # There are too many conflicts on Linux to check them there yet.
       # TODO: remove this and check these there too.
@@ -34,8 +36,8 @@ module Homebrew
         unversioned_name = name.partition("@").first
         next if unversioned_name == staging_formula
         # Allow use of the full versioned name (e.g. `python@3.99`) or an unversioned alias (`python`).
-        next if formula.tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, name
-        next if formula.tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, unversioned_name
+        next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, name
+        next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, unversioned_name
 
         version_hash[unversioned_name] ||= Set.new
         version_hash[unversioned_name] << name

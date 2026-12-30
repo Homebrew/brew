@@ -51,7 +51,7 @@ module RuboCop
 
               if (macos_pair = macos_dependency_pair(send_node))
                 macos_versions << macos_pair.value.source.to_s
-              elsif (argument = send_node.first_argument)&.sym_type? && argument.value == :macos
+              elsif send_node.first_argument == s(:sym, :macos)
                 macos_versions << ":any"
               end
             end
@@ -59,6 +59,7 @@ module RuboCop
           # Allow if there are multiple different macOS versions specified
           allow_macos_depends_in_blocks = macos_versions.uniq.size > 1
 
+          on_system_methods = OnSystemConditionalsHelper::ON_SYSTEM_OPTIONS.map { |m| :"on_#{m}" }
           blocks.each do |node|
             node.each_descendant(:send) do |send_node|
               # Skip (nested) `livecheck` block as its `url` is different
@@ -73,9 +74,7 @@ module RuboCop
               macos_pair = macos_dependency_pair(send_node)
               # `depends_on macos: :any` declares no minimum version to hoist.
               if macos_pair && macos_pair.value != s(:sym, :any) &&
-                 OnSystemConditionalsHelper::ON_SYSTEM_OPTIONS.map do |m|
-                   :"on_#{m}"
-                 end.include?(node.method_name) &&
+                 on_system_methods.include?(node.method_name) &&
                  !node.method?(:on_macos) && !allow_macos_depends_in_blocks
                 # Allow `depends_on macos:` in multiple `on_{system}` blocks for architecture-specific requirements
                 add_offense(send_node, message:)

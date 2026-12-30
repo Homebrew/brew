@@ -110,7 +110,7 @@ module Homebrew
             end
             diff_end_sha1 = current_sha1
           end
-        elsif (tap = self.tap.presence) && tap.full_name.casecmp(github_repository)&.zero?
+        elsif (tap = self.tap.presence) && tap.full_name.casecmp?(github_repository)
           origin_ref, diff_start_sha1 = github_revision_base(tap, github_ref, github_sha)
           diff_end_sha1 = github_sha
         end

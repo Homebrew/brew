@@ -563,12 +563,12 @@ class Tap # rubocop:disable Metrics/ClassLength
     return if old_remote.present? && self.class.same_remote?(old_remote, redirected_remote)
 
     redirected_reference = Tap.remote_to_reference(redirected_remote)
-    redirected_tap = if redirected_reference.present? && !Tap.remote_reference?(redirected_reference)
-      Tap.fetch(redirected_reference)
+    redirect_target = self
+    if redirected_reference.present? && !Tap.remote_reference?(redirected_reference)
+      redirect_target = Tap.fetch(redirected_reference)
     end
 
     # Redirect targets must pass the same allow/forbid checks as requested remotes.
-    redirect_target = redirected_tap || self
     if (reason = redirect_target.remote_restriction(remote: redirected_remote))
       raise TapRedirectNotAllowedError, "#{old_name} was redirected to #{redirected_remote} but #{reason}"
     end
@@ -578,8 +578,8 @@ class Tap # rubocop:disable Metrics/ClassLength
     unsafe_redirect = (renamed && (!github_origin? || official?)) ||
                       (redirect_target.implicitly_trusted?(remote: redirected_remote) &&
                        (!official_git_checkout? || renamed))
-    move_tap = redirected_tap && redirected_tap.name != name && !redirected_tap.installed?
-    destination_tap = move_tap ? redirected_tap : self
+    move_tap = renamed && !redirect_target.installed?
+    destination_tap = move_tap ? redirect_target : self
     unsafe_redirect ||= redirect_inherits_trust?(destination_tap, redirected_remote)
     if unsafe_redirect
       raise TapRedirectNotAllowedError,
@@ -588,16 +588,16 @@ class Tap # rubocop:disable Metrics/ClassLength
     end
 
     if move_tap
-      redirected_tap.path.dirname.mkpath
-      FileUtils.mv(old_path, redirected_tap.path)
+      redirect_target.path.dirname.mkpath
+      FileUtils.mv(old_path, redirect_target.path)
       rmdir_if_possible(old_path.parent)
 
-      @user = redirected_tap.user
-      @repository = redirected_tap.repository
-      @name = redirected_tap.name
-      @full_repository = redirected_tap.full_repository
-      @full_name = redirected_tap.full_name
-      @path = redirected_tap.path
+      @user = redirect_target.user
+      @repository = redirect_target.repository
+      @name = redirect_target.name
+      @full_repository = redirect_target.full_repository
+      @full_name = redirect_target.full_name
+      @path = redirect_target.path
       @git_repository = GitRepository.new(@path)
       clear_cache
     end
@@ -680,10 +680,7 @@ class Tap # rubocop:disable Metrics/ClassLength
       return
     end
 
-    if core_tap? || (core_cask_tap? && clone_target.nil?)
-      worktree_source_tap_path = worktree_source_tap_path_for(path: HOMEBREW_REPOSITORY)
-    end
-    check_api_tap!(worktree_source_tap_path, force:)
+    worktree_source_tap_path = worktree_source_for_install(clone_target, force:)
 
     clear_cache
     Tap.clear_cache
@@ -1457,13 +1454,17 @@ class Tap # rubocop:disable Metrics/ClassLength
     raise "Cannot tap #{name}: invalid syntax in tap!"
   end
 
-  sig { params(worktree_source_tap_path: T.nilable(Pathname), force: T::Boolean).void }
-  def check_api_tap!(worktree_source_tap_path, force:)
-    if (core_tap? || core_cask_tap?) && !Homebrew::EnvConfig.no_install_from_api? && !force &&
-       worktree_source_tap_path.blank?
-      odie "#{name} does not need to be tapped because Homebrew uses its API.\n" \
-           "To edit its files locally, pass #{Formatter.option("--force")}."
+  sig { params(clone_target: T.nilable(T.any(Pathname, String)), force: T::Boolean).returns(T.nilable(Pathname)) }
+  def worktree_source_for_install(clone_target, force:)
+    return if !core_tap? && !core_cask_tap?
+
+    if core_tap? || clone_target.nil?
+      worktree_source = worktree_source_tap_path_for(path: HOMEBREW_REPOSITORY)
     end
+    return worktree_source if worktree_source || force || Homebrew::EnvConfig.no_install_from_api?
+
+    odie "#{name} does not need to be tapped because Homebrew uses its API.\n" \
+         "To edit its files locally, pass #{Formatter.option("--force")}."
   end
 
   sig { params(old_name: String, old_path: Pathname).void }

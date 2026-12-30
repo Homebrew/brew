@@ -91,20 +91,7 @@ module Homebrew
         end
         latest_version = Version.new latest_release["tag_name"]
 
-        if major_or_minor
-          one_month_ago = Date.today << 1
-          latest_major_minor_release = begin
-            GitHub.get_release "Homebrew", "brew", "#{latest_version.major_minor}.0"
-          rescue GitHub::API::HTTPNotFoundError
-            nil
-          end
-
-          if latest_major_minor_release.blank?
-            opoo "Unable to determine the release date of the latest major/minor release."
-          elsif Date.parse(latest_major_minor_release["published_at"]) > one_month_ago
-            odie "The latest major/minor release was less than one month ago."
-          end
-        end
+        check_release_interval(latest_version) if major_or_minor
 
         new_version = if args.major?
           Version.new "#{latest_version.major.to_i.succ}.0.0"
@@ -253,6 +240,22 @@ module Homebrew
       end
 
       private
+
+      sig { params(latest_version: Version).void }
+      def check_release_interval(latest_version)
+        one_month_ago = Date.today << 1
+        latest_major_minor_release = begin
+          GitHub.get_release "Homebrew", "brew", "#{latest_version.major_minor}.0"
+        rescue GitHub::API::HTTPNotFoundError
+          nil
+        end
+
+        if latest_major_minor_release.blank?
+          opoo "Unable to determine the release date of the latest major/minor release."
+        elsif Date.parse(latest_major_minor_release["published_at"]) > one_month_ago
+          odie "The latest major/minor release was less than one month ago."
+        end
+      end
 
       sig {
         params(releases: T::Array[T::Hash[String, T.anything]], version: String,

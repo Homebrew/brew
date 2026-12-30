@@ -193,8 +193,10 @@ class GitDownloadStrategy < VCSDownloadStrategy
   sig { override.params(credential_lookup: T::Boolean).returns(T::Hash[String, String]) }
   def env(credential_lookup: false)
     { "GIT_TERMINAL_PROMPT" => "0" }.tap do |env|
-      env.merge!(self.class.sandboxed_env) if fetching? && Sandbox.isolate_operation?
-      next if !fetching? || !credential_lookup || !(gh = which("gh", ORIGINAL_PATHS))
+      next unless fetching?
+
+      env.merge!(self.class.sandboxed_env) if Sandbox.isolate_operation?
+      next if !credential_lookup || !(gh = which("gh", ORIGINAL_PATHS))
 
       token = Homebrew::EnvConfig.github_api_token
       cli_token_lookup = Sandbox.isolate_operation? &&

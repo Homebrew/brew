@@ -15,14 +15,7 @@ module Utils
           return false
         end
 
-        # `brew audit --fix` may also have corrected the case of artifacts.
-        [:app, :binary, :installer, :pkg].each do |name|
-          checkout.artifact_paths(name).zip(proposal.artifact_paths(name)).uniq.each do |current, corrected|
-            next if corrected.nil? || current == corrected || !current.casecmp?(corrected)
-
-            checkout.replace_stanza_value(name, current, corrected)
-          end
-        end
+        correct_artifact_case(checkout, proposal)
 
         checkout = new(checkout.process)
         [checkout, proposal].each(&:blank_bump_values!)
@@ -50,6 +43,18 @@ module Utils
         bumps.any? { |_, bump| bump == version } && bumps.all? do |current, bump|
           bump.to_s.match?(/\A[[:alnum:]][[:alnum:].,:+_-]*\z/) &&
             livecheck_version.call(bump) > livecheck_version.call(current)
+        end
+      end
+
+      sig { params(checkout: CaskAST, proposal: CaskAST).void }
+      private_class_method def self.correct_artifact_case(checkout, proposal)
+        # `brew audit --fix` may also have corrected the case of artifacts.
+        [:app, :binary, :installer, :pkg].each do |name|
+          checkout.artifact_paths(name).zip(proposal.artifact_paths(name)).uniq.each do |current, corrected|
+            next if corrected.nil? || current == corrected || !current.casecmp?(corrected)
+
+            checkout.replace_stanza_value(name, current, corrected)
+          end
         end
       end
 

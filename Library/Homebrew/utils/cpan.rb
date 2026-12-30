@@ -92,7 +92,7 @@ module CPAN
   }
   def self.update_perl_resources!(formula, print_only: false, quiet: false, verbose: false, ignore_errors: false)
     cpan_resources, other_resources = formula.resources.partition do |resource|
-      resource.url&.start_with?(METACPAN_URL_PREFIX)
+      resource.url.to_s.start_with?(METACPAN_URL_PREFIX)
     end
 
     odie "\"#{formula.name}\" has no CPAN resources to update." if cpan_resources.empty?

@@ -63,11 +63,7 @@ module Utils
       ENV["HOMEBREW_NO_BOOTSNAP"] = "1"
       error_pipe = server.path
       ENV["HOMEBREW_ERROR_PIPE"] = error_pipe
-      if child_message_handler
-        ENV["HOMEBREW_CHILD_MESSAGE_CHANNEL"] = "1"
-      else
-        ENV.delete("HOMEBREW_CHILD_MESSAGE_CHANNEL")
-      end
+      ENV["HOMEBREW_CHILD_MESSAGE_CHANNEL"] = child_message_handler ? "1" : nil
       server.close
       error_read.close
       response_write&.close

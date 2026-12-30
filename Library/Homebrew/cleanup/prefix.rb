@@ -70,17 +70,16 @@ module Homebrew
           path = Pathname(path_string)
           path.extend(ObserverPathnameExtension)
           if stat.symlink?
-            unless resolved_path_exists?(path)
-              if path.to_s.match?(Keg::INFOFILE_RX) && !dry_run?
+            next if resolved_path_exists?(path)
+
+            if dry_run?
+              puts "Would remove (broken link): #{path}"
+              children_count[path.dirname] -= 1 if children_count.key?(path.dirname)
+            else
+              if path.to_s.match?(Keg::INFOFILE_RX)
                 Utils::Path.uninstall_info(path, verbose: ObserverPathnameExtension.verbose?)
               end
-
-              if dry_run?
-                puts "Would remove (broken link): #{path}"
-                children_count[path.dirname] -= 1 if children_count.key?(path.dirname)
-              else
-                path.unlink
-              end
+              path.unlink
             end
           elsif prefix_subdirectories.exclude?(path)
             dirs << path

@@ -74,18 +74,29 @@ module Cask
         return recorded_version_outdated?(installed_version)
       end
 
-      # An app that updated itself past the cask cannot be reinstalled at its own version, so
-      # its stale record moves to the cask's version, the newest one Homebrew can describe.
-      # Version order is only trusted between plain versions with the same number of parts:
-      # `0.8.2 EAP 1` sorts above `0.8.2` but is an older release.
-      versions = [installed_version, installed_short_version.to_s, version.to_s]
-      order_trusted = versions.all?(PLAIN_VERSION_REGEX) && versions.map { it.count(".") }.uniq.one?
-      yield self, installed_cask if refresh && order_trusted && short_comparison&.positive?
+      if refresh && newer_bundle_version?(installed_version, installed_short_version, version, short_comparison)
+        yield self, installed_cask
+      end
 
       bundle_version_outdated?(installed_version, installed_short_version, installed_bundle_version,
                                tap_versions, tap_short_version, short_comparison:)
     rescue ErrorDuringExecution
       false
+    end
+
+    sig {
+      params(installed_version: String, installed_short_version: T.nilable(String), version: DSL::Version,
+             short_comparison: T.nilable(Integer)).returns(T::Boolean)
+    }
+    def newer_bundle_version?(installed_version, installed_short_version, version, short_comparison)
+      return false unless short_comparison&.positive?
+
+      # An app that updated itself past the cask cannot be reinstalled at its own version, so
+      # its stale record moves to the cask's version, the newest one Homebrew can describe.
+      # Version order is only trusted between plain versions with the same number of parts:
+      # `0.8.2 EAP 1` sorts above `0.8.2` but is an older release.
+      versions = [installed_version, installed_short_version.to_s, version.to_s]
+      versions.all?(PLAIN_VERSION_REGEX) && versions.map { it.count(".") }.uniq.one?
     end
 
     sig {

@@ -87,16 +87,8 @@ module Cask
 
       download_queue ||= Homebrew::DownloadQueue.default
 
-      fallbacks = upgradable_casks.filter_map do |old_cask, new_cask|
-        next if prefetched_cask_installers.any? { |installer| installer.cask.equal?(new_cask) }
-
-        new_cask.config = new_cask.default_config.merge(old_cask.config)
-        fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:, verbose:,
-                           download_queue:).tap(&:download_with_checks)
-      rescue
-        # upgrade_cask retries a failed fallback and reports a successful retry.
-        nil
-      end
+      fallbacks = download_fallbacks(upgradable_casks, prefetched_cask_installers, binaries:, force:, require_sha:,
+                                     skip_cask_deps:, verbose:, download_queue:)
       installers = prefetched_cask_installers + fallbacks
       ::Utils::Analytics.report_installs(casks: skip_prefetch ? fallbacks : installers)
 
@@ -117,6 +109,26 @@ module Cask
       end
 
       !failed
+    end
+
+    sig {
+      params(upgradable_casks: T::Array[[Cask, Cask]], prefetched_cask_installers: T::Array[Installer],
+             binaries: T.nilable(T::Boolean), force: T.nilable(T::Boolean), require_sha: T.nilable(T::Boolean),
+             skip_cask_deps: T.nilable(T::Boolean), verbose: T.nilable(T::Boolean),
+             download_queue: Homebrew::DownloadQueue).returns(T::Array[Installer])
+    }
+    private_class_method def self.download_fallbacks(upgradable_casks, prefetched_cask_installers, binaries:, force:,
+                                                     require_sha:, skip_cask_deps:, verbose:, download_queue:)
+      upgradable_casks.filter_map do |old_cask, new_cask|
+        next if prefetched_cask_installers.any? { |installer| installer.cask.equal?(new_cask) }
+
+        new_cask.config = new_cask.default_config.merge(old_cask.config)
+        fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:, verbose:,
+                           download_queue:).tap(&:download_with_checks)
+      rescue
+        # upgrade_cask retries a failed fallback and reports a successful retry.
+        nil
+      end
     end
 
     sig {

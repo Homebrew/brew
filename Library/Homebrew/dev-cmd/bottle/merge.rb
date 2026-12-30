@@ -22,11 +22,7 @@ module Homebrew
         formula = Utils::Bottles.formula_from_bottle_metadata(formula_name, formula_metadata.fetch("path"))
 
         old_bottle_spec = formula.bottle_specification
-        old_pkg_version = if formula.tap
-          FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
-        end
-        old_pkg_version ||= formula.pkg_version
-
+        old_pkg_version = previous_pkg_version(formula)
         pkg_version = formula_metadata["pkg_version"]
         old_bottle_spec_matches = pkg_version == old_pkg_version.to_s &&
                                   bottle.root_url == old_bottle_spec.root_url &&
@@ -68,6 +64,14 @@ module Homebrew
         return if no_bottle_changes
 
         write_bottle(formula, formula_name, bottle_hash, bottle)
+      end
+
+      sig { params(formula: Formula).returns(PkgVersion) }
+      def previous_pkg_version(formula)
+        if formula.tap
+          version = FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
+        end
+        version || formula.pkg_version
       end
 
       sig {
