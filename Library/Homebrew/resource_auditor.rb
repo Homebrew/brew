@@ -197,13 +197,7 @@ module Homebrew
       urls = [url.to_s] + mirrors
 
       curl_dep = curl_dep?
-      # Ideally `ca-certificates` would not be excluded here, but sourcing a HTTP mirror was tricky.
-      # Instead, we have logic elsewhere to pass `--insecure` to curl when downloading the certs.
-      # TODO: try remove the OS/env conditional
-      if Homebrew::SimulateSystem.simulating_or_running_on_macos? && spec_name == :stable &&
-         owner!.name != "ca-certificates" && curl_dep && !urls.find { |u| u.start_with?("http://") }
-        problem "Should always include at least one HTTP mirror"
-      end
+      check_http_mirror(urls) if curl_dep
 
       return unless @online
 
@@ -311,6 +305,17 @@ module Homebrew
     end
 
     private
+
+    sig { params(urls: T::Array[String]).void }
+    def check_http_mirror(urls)
+      # Ideally `ca-certificates` would not be excluded here, but sourcing a HTTP mirror was tricky.
+      # Instead, we have logic elsewhere to pass `--insecure` to curl when downloading the certs.
+      # TODO: try remove the OS/env conditional
+      if Homebrew::SimulateSystem.simulating_or_running_on_macos? && spec_name == :stable &&
+         owner!.name != "ca-certificates" && urls.none? { |u| u.start_with?("http://") }
+        problem "Should always include at least one HTTP mirror"
+      end
+    end
 
     sig { returns(T::Boolean) }
     def curl_dep?

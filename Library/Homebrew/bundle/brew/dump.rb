@@ -53,13 +53,10 @@ module Homebrew
 
         sig { params(formula: Formula).returns(T::Hash[Symbol, T.untyped]) }
         def formula_to_hash(formula)
-          keg = if formula.linked?
-            link = true if formula.keg_only?
-            formula.linked_keg
-          else
-            link = false unless formula.keg_only?
-            formula.any_installed_prefix
-          end
+          linked = formula.linked?
+          # Only record a link setting when it differs from the default.
+          link = linked if linked == formula.keg_only?
+          keg = linked ? formula.linked_keg : formula.any_installed_prefix
 
           if keg
             require "tab"
@@ -102,7 +99,7 @@ module Homebrew
             dependencies:           runtime_dependencies,
             conflicts_with:         formula.conflicts.map(&:name),
             pinned?:                formula.pinned? || false,
-            outdated?:              formula.outdated? || false,
+            outdated?:              formula.outdated?,
             link?:                  link,
             bottle:                 bottle_hash || false,
             bottled:                bottled || false,

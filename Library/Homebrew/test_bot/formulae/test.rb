@@ -25,10 +25,7 @@ module Homebrew
           test "brew", "deps", "--tree", "--prune", "--annotate", "--include-build", "--include-test",
                named_args: formula_name
 
-          built = @built_formulae - @skipped_or_failed_formulae
-          deps_without_compatible_bottles = formula.deps.map(&:to_formula).reject do |dep|
-            bottled_or_built?(dep, built)
-          end
+          deps_without_compatible_bottles = dependencies_without_bottles(formula)
           bottled_on_current_version = bottled?(formula, no_older_versions: true)
 
           if deps_without_compatible_bottles.present? && !bottled_on_current_version
@@ -117,6 +114,14 @@ module Homebrew
           test_linkage_and_formula(formula, formula_name, deps, args:, ignore_failures:)
         ensure
           finish_formula_test(formula, args:)
+        end
+      end
+
+      sig { params(formula: Formula).returns(T::Array[Formula]) }
+      def dependencies_without_bottles(formula)
+        built = @built_formulae - @skipped_or_failed_formulae
+        formula.deps.map(&:to_formula).reject do |dep|
+          bottled_or_built?(dep, built)
         end
       end
 

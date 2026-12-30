@@ -24,18 +24,7 @@ module Homebrew
       url = "#{Homebrew::EnvConfig.api_domain}/#{endpoint}"
       primary_url = url
 
-      read_only_cache = Homebrew.running_as_root_but_not_owned_by_root?
-      if read_only_cache && !target.size?
-        require "shellwords"
-
-        brew = HOMEBREW_BREW_FILE.to_s.shellescape
-        odie <<~EOS
-          Root cannot download the missing API cache file #{target.to_s.dump}.
-          For system services, populate the Homebrew owner's private cache and retry.
-            #{brew} as-brew-user info
-            sudo HOMEBREW_CACHE="$(#{brew} as-brew-user --cache)" #{brew} services ...
-        EOS
-      end
+      read_only_cache = read_only_cache?(target)
 
       insecure_download = DevelopmentTools.ca_file_substitution_required? ||
                           DevelopmentTools.curl_substitution_required?
@@ -108,6 +97,22 @@ module Homebrew
       end
     ensure
       download_lock&.unlock
+    end
+
+    sig { params(target: Pathname).returns(T::Boolean) }
+    private_class_method def self.read_only_cache?(target)
+      return false unless Homebrew.running_as_root_but_not_owned_by_root?
+      return true if target.size?
+
+      require "shellwords"
+
+      brew = HOMEBREW_BREW_FILE.to_s.shellescape
+      odie <<~EOS
+        Root cannot download the missing API cache file #{target.to_s.dump}.
+        For system services, populate the Homebrew owner's private cache and retry.
+          #{brew} as-brew-user info
+          sudo HOMEBREW_CACHE="$(#{brew} as-brew-user --cache)" #{brew} services ...
+      EOS
     end
 
     sig {

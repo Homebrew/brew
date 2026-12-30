@@ -180,34 +180,19 @@ module Utils
         items = []
         total_count = 0
         each_influx_record(query) do |record|
-          count = record["count"]
-          if env_config
-            state = record["env_config_state"]
-            env_config_name = record["env_config"].to_s
-            # Drop malformed events from non-standard clients and events
-            # for variables Homebrew no longer supports.
-            next if %w[unset default non_default].exclude?(state)
-            next unless Homebrew::EnvConfig::ENVS.key?(env_config_name.to_sym)
-
-            state_counts = { state => count }
-            total_count += count
-            items << {
-              number: nil,
-              dimension_key => env_config_name,
-              count:,
-              non_default_count: state_counts.fetch("non_default", 0),
-              set_default_count: state_counts.fetch("default", 0),
-              unset_count:       state_counts.fetch("unset", 0),
-            }
-            next
-          end
-
           dimension = record_dimension(record, category, dimensions, package_renames:, all_core_formulae_json:)
           next unless dimension
 
+          count = record["count"]
           total_count += count
-
-          items << { number: nil, dimension_key => dimension, count: }
+          item = { number: nil, dimension_key => dimension, count: }
+          if env_config
+            state_counts = { record["env_config_state"] => count }
+            item[:non_default_count] = state_counts.fetch("non_default", 0)
+            item[:set_default_count] = state_counts.fetch("default", 0)
+            item[:unset_count] = state_counts.fetch("unset", 0)
+          end
+          items << item
         end
 
         # Released clients don't send `cpu_family` yet, so allow an empty report.
@@ -236,23 +221,26 @@ module Utils
               item[:count] = Utils::Analytics.format_count(item[:count])
             end
           end
-        else
-          items.each do |item|
-            count = env_config ? item[:non_default_count] : item[:count]
-            total = env_config ? item[:count] : total_count
-            item[:percent] = count.to_f / total
-          end
+          return json
+        end
 
-          sort_key = env_config ? :percent : :count
-          json[:items] = items
-          items.sort_by! { |item| -item[sort_key] }.each_with_index do |item, index|
-            item[:number] = index + 1
-            item[:percent] = Utils::Analytics.format_percent(item[:percent] * 100).delete_suffix(".00")
-            count_keys.each { |key| item[key] = Utils::Analytics.format_count(item[key]) }
-            next unless env_config
-
-            item[:default_value] = Homebrew::EnvConfig.default_description(item[dimension_key].to_sym)
+        items.each do |item|
+          item[:percent] = if env_config
+            item[:non_default_count].to_f / item[:count]
+          else
+            item[:count].to_f / total_count
           end
+        end
+
+        sort_key = env_config ? :percent : :count
+        json[:items] = items
+        items.sort_by! { |item| -item[sort_key] }.each_with_index do |item, index|
+          item[:number] = index + 1
+          item[:percent] = Utils::Analytics.format_percent(item[:percent] * 100).delete_suffix(".00")
+          count_keys.each { |key| item[key] = Utils::Analytics.format_count(item[key]) }
+          next unless env_config
+
+          item[:default_value] = Homebrew::EnvConfig.default_description(item[dimension_key].to_sym)
         end
 
         json
@@ -264,6 +252,10 @@ module Utils
           .returns(T.nilable(String))
       }
       def record_dimension(record, category, dimensions, package_renames:, all_core_formulae_json: false)
+        if category == :homebrew_env_config
+          return env_config_dimension(record["env_config"].to_s, record["env_config_state"])
+        end
+
         dimension_key = dimensions.dimension_key
         platform = [record["os"], record["arch"],
                     Hardware::CPU::X86_64_LEVELS[record["cpu_family"]&.to_s]].compact.join(" ")
@@ -274,9 +266,7 @@ module Utils
           ci_suffix = " (CI)" if record["ci"] == "true"
           "#{platform}#{ci_suffix}"
         when :homebrew_prefixes
-          prefix = record["prefix"].to_s
-          standard = STANDARD_PREFIXES.any? { |std| std.casecmp?(prefix) }
-          standard ? prefix : "custom-prefix (#{platform})"
+          prefix_dimension(record["prefix"].to_s, platform)
         when :os_versions
           format_os_version_dimension(record["os_name_and_version"]&.to_s)
         when :command_run_options
@@ -286,7 +276,7 @@ module Utils
           test_bot_dimension(record["command"].to_s, os: record["os"].to_s, arch: record["arch"].to_s,
                                                 passed: record["passed"] == "true")
         else
-          record[dimensions.groups.first.to_s]&.to_s
+          record[dimensions.groups.first.to_s].to_s
         end
         return if dimension.blank?
 
@@ -299,7 +289,7 @@ module Utils
         end
 
         if (all_core_formulae_json || category == :build_error) &&
-           (options = record["options"]&.to_s.presence)
+           (options = record["options"].to_s.presence)
           # homebrew/core formulae don't have non-HEAD options but they ended up in our analytics anyway.
           options = options.split.include?("--HEAD") ? "--HEAD" : "" if all_core_formulae_json
           dimension = "#{dimension} #{options}"
@@ -402,6 +392,22 @@ module Utils
       end
 
       private
+
+      sig { params(name: String, state: T.nilable(T.any(Integer, String))).returns(T.nilable(String)) }
+      def env_config_dimension(name, state)
+        # Drop malformed events from non-standard clients and events
+        # for variables Homebrew no longer supports.
+        return if %w[unset default non_default].exclude?(state)
+        return unless Homebrew::EnvConfig::ENVS.key?(name.to_sym)
+
+        name
+      end
+
+      sig { params(prefix: String, platform: String).returns(String) }
+      def prefix_dimension(prefix, platform)
+        standard = STANDARD_PREFIXES.any? { |std| std.casecmp?(prefix) }
+        standard ? prefix : "custom-prefix (#{platform})"
+      end
 
       sig { params(dimension: String, package_renames: T::Hash[String, String]).returns(String) }
       def resolve_package_renames(dimension, package_renames)

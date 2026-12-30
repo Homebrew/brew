@@ -72,10 +72,7 @@ module Homebrew
 
       sig { override.void }
       def run
-        tap = args.tap&.then { |name| Tap.fetch(name) }
-        if tap.nil? == args.no_named?
-          raise UsageError, "This command requires either a <formula> argument or `--tap`."
-        end
+        tap = verification_tap
 
         json = args.json?
         disabled_formulae = []
@@ -156,6 +153,16 @@ module Homebrew
       end
 
       private
+
+      sig { returns(T.nilable(Tap)) }
+      def verification_tap
+        tap = args.tap&.then { |name| Tap.fetch(name) }
+        if tap.nil? == args.no_named?
+          raise UsageError, "This command requires either a <formula> argument or `--tap`."
+        end
+
+        tap
+      end
 
       sig { params(tap: Tap, disabled_formulae: T::Array[String]).returns(T::Array[::Bottle]) }
       def tap_bottles(tap, disabled_formulae)

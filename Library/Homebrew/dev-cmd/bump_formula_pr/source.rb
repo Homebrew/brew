@@ -97,7 +97,7 @@ module Homebrew
       }
       def check_new_version(formula, tap_remote_repo, version: nil, url: nil, tag: nil)
         if version.nil?
-          return if url.blank?
+          return if args.version.present? || url.blank?
 
           version = Version.detect(url, tag: tag.presence).to_s
           return if version.blank?

@@ -226,15 +226,7 @@ module InstalledDependents
       installed_dependency_names = full_names.call(dependent.runtime_dependencies(stop_at_untrusted: true))
       next if installed_dependency_names.empty?
 
-      # Unlike `runtime_dependencies`, this raises when a dependency cannot be loaded.
-      declared_dependencies = dependent.recursive_dependencies do |formula, dep|
-        next Dependable::PRUNE if dep.build? || dep.test?
-        next if dep.required? || !formula.is_a?(Formula)
-
-        # Upgrades carry both inherited and installed options into the current formula.
-        used_options = formula.build.used_options | Tab.for_formula(formula).used_options
-        Dependable::PRUNE if BuildOptions.new(used_options, formula.options).without?(dep)
-      end
+      declared_dependencies = declared_runtime_dependencies(dependent)
       declared_dependency_names = full_names.call(declared_dependencies)
       dropped = installed_dependency_names - declared_dependency_names
       if dropped.any? && dependent.outdated? && !dependent.disabled?
@@ -258,6 +250,19 @@ module InstalledDependents
       "upgrade" => outdated,
     }.filter_map do |command, dependents|
       ["brew", command, *dependents.map(&:full_name).uniq.sort].join(" ") if dependents.any?
+    end
+  end
+
+  sig { params(dependent: Formula).returns(T::Array[Dependency]) }
+  private_class_method def self.declared_runtime_dependencies(dependent)
+    # Unlike `runtime_dependencies`, this raises when a dependency cannot be loaded.
+    dependent.recursive_dependencies do |formula, dep|
+      next Dependable::PRUNE if dep.build? || dep.test?
+      next if dep.required? || !formula.is_a?(Formula)
+
+      # Upgrades carry both inherited and installed options into the current formula.
+      used_options = formula.build.used_options | Tab.for_formula(formula).used_options
+      Dependable::PRUNE if BuildOptions.new(used_options, formula.options).without?(dep)
     end
   end
 

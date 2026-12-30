@@ -85,18 +85,15 @@ module Homebrew
       def run_specs(files)
         files, parallel = spec_files(files)
 
-        if args.changed? && files.blank?
-          opoo "No tests are directly associated with the changed files."
-          return
+        return opoo "No tests are directly associated with the changed files." if args.changed? && files.blank?
+
+        log_dir, parallel_args = if ENV["CI"]
+          ["tests", %w[--combine-stderr --serialize-stdout]]
+        else
+          [HOMEBREW_CACHE, %w[--nice]]
         end
-
-        parallel_rspec_log_name = [
-          "parallel_runtime_rspec", ("generic" if args.generic?), ("online" if args.online?), "log"
-        ].compact.join(".")
-
-        parallel_rspec_log_path = File.join(ENV["CI"] ? "tests" : HOMEBREW_CACHE, parallel_rspec_log_name)
+        parallel_rspec_log_path = File.join(log_dir, runtime_log_name)
         worker_log_path = parallel_rspec_log_path
-        parallel_args = ENV["CI"] ? %w[--combine-stderr --serialize-stdout] : %w[--nice]
 
         # Generate seed ourselves and output later to avoid multiple different
         # seeds being output when running parallel tests.
@@ -108,10 +105,10 @@ module Homebrew
           files, worker_log_path = shard_files(files, shard, parallel_rspec_log_path)
         end
         if files.blank?
-          raise UsageError, "No tests are available to run on this operating system." unless args.changed?
+          message = "No tests are available to run on this operating system."
+          raise UsageError, message unless args.changed?
 
-          opoo "No tests are available to run on this operating system."
-          return
+          return opoo message
         end
 
         parallel_args += ["--runtime-log", File.file?(worker_log_path) ? worker_log_path : parallel_rspec_log_path]
@@ -133,12 +130,8 @@ module Homebrew
           parallel = true
         end
 
-        if parallel
-          system("bundle", "exec", "parallel_rspec", *parallel_args,
-                 "--", *bundle_args, "--", *files)
-        else
-          system("bundle", "exec", "rspec", *bundle_args, "--", *files)
-        end
+        command = parallel ? ["parallel_rspec", *parallel_args, "--"] : ["rspec"]
+        system("bundle", "exec", *command, *bundle_args, "--", *files)
         Homebrew.failed = true unless $CHILD_STATUS.success?
 
         if args.stackprof?
@@ -265,6 +258,13 @@ module Homebrew
       end
 
       private
+
+      sig { returns(String) }
+      def runtime_log_name
+        [
+          "parallel_runtime_rspec", ("generic" if args.generic?), ("online" if args.online?), "log"
+        ].compact.join(".")
+      end
 
       sig { returns([T.nilable(String), T.nilable(String)]) }
       def setup_profiler

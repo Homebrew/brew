@@ -88,9 +88,9 @@ class Keg
         Find.prune if skip_link?(src, dst, relative_src)
 
         action = yield relative_path_from(src, root)
-        Find.prune if action.nil? || action == :skip_file
+        Find.prune if [nil, :skip_file].include?(action)
         next if action == :info && File.basename(src) == "dir" # skip historical local 'dir' files
-      elsif src.directory?
+      elsif (directory = src.directory?)
         # if the dst dir already exists, keep walking the rest of the tree
         next if dst.directory? && !dst.symlink?
 
@@ -111,7 +111,7 @@ class Keg
       end
 
       make_relative_symlink(dst, src, verbose:, dry_run:, overwrite:)
-      Find.prune if src.directory? && !src.symlink?
+      Find.prune if directory
       Utils::Path.install_info(dst, verbose: ObserverPathnameExtension.verbose?) if action == :info && !dry_run
     end
   end

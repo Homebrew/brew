@@ -814,9 +814,8 @@ class Version
     return -1 if null?
 
     return 0 if version == other.version
-    return 1 if head? && !other.head?
-    return -1 if !head? && other.head?
-    return 0 if head? && other.head?
+    return other.head? ? 0 : 1 if head?
+    return -1 if other.head?
 
     ltokens = tokens(for_comparison: true)
     rtokens = other.tokens(for_comparison: true)

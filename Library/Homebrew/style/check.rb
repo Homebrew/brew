@@ -40,21 +40,23 @@ module Homebrew
       actionlint_out = StringIO.new
       actionlint_err = StringIO.new
 
+      skipped_result = if output_type == :json
+        []
+      else
+        true
+      end
+
       # Run the shell and GitHub Actions checks on background threads with
       # buffered output while RuboCop runs on the main thread.
       shell_thread = Thread.new do
-        shellcheck_result = if shell_needed
-          run_shellcheck(shell_files, output_type, fix:, shellcheck_path:,
-                         out: shellcheck_out, err: shellcheck_err)
-        elsif output_type == :json
-          []
-        else
-          true
-        end
+        next [skipped_result, true] unless shell_needed
+
+        shellcheck_result = run_shellcheck(shell_files, output_type, fix:, shellcheck_path:,
+                                           out: shellcheck_out, err: shellcheck_err)
         # `shellcheck --fix` and `shfmt --write` may touch the same files so
         # they must not run concurrently with each other.
-        shfmt_result = !shell_needed || run_shfmt!(shell_files, fix:, shfmt_path:,
-                                                   out: shfmt_out, err: shfmt_err)
+        shfmt_result = run_shfmt!(shell_files, fix:, shfmt_path:,
+                                  out: shfmt_out, err: shfmt_err)
         [shellcheck_result, shfmt_result]
       end
       actionlint_thread = Thread.new do
@@ -65,10 +67,8 @@ module Homebrew
 
       rubocop_result = if rubocop_needed
         run_rubocop(ruby_files, output_type, fix:, todo:, except_cops:, only_cops:, reset_cache:, debug:, verbose:)
-      elsif output_type == :json
-        []
       else
-        true
+        skipped_result
       end
 
       shellcheck_result, shfmt_result = shell_thread.value

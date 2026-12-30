@@ -12,15 +12,7 @@ module Homebrew
           return [[nil, :arm, :general]]
         end
 
-        arch_options = OnSystem::ARCH_OPTIONS
-
-        # If the cask restricts to specific architectures via
-        # `depends_on arch:`, only simulate those architectures.
-        arch_deps = formula_or_cask.depends_on.arch
-        if arch_deps.present?
-          supported_archs = arch_deps.filter_map { |dep| dep[:type] } & arch_options
-          arch_options = supported_archs if supported_archs.present?
-        end
+        arch_options = cask_architectures(formula_or_cask)
 
         # Only resolve every platform for casks that already resolve to one version per operating system.
         # Casks with a shared version resolve versions by architecture only.
@@ -58,6 +50,22 @@ module Homebrew
         end
 
         system_options
+      end
+
+      private
+
+      sig { params(cask: Cask::Cask).returns(T::Array[Symbol]) }
+      def cask_architectures(cask)
+        arch_options = OnSystem::ARCH_OPTIONS
+
+        # If the cask restricts to specific architectures via
+        # `depends_on arch:`, only simulate those architectures.
+        arch_deps = cask.depends_on.arch
+        if arch_deps.present?
+          supported_archs = arch_deps.filter_map { |dep| dep[:type] } & arch_options
+          arch_options = supported_archs if supported_archs.present?
+        end
+        arch_options
       end
     end
   end

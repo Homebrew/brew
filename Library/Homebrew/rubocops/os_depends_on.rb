@@ -188,10 +188,11 @@ module RuboCop
           os_stanza = stanzas.find { |stanza| os_only_stanza?(stanza, os) }
           return unless os_stanza
 
-          macos = os == :macos
-          os_name = macos ? "macOS" : "Linux"
-          other_os = macos ? :linux : :macos
-          other_os_block = macos ? :on_linux : :on_macos
+          os_name, other_os, other_os_block = if os == :macos
+            ["macOS", :linux, :on_linux]
+          else
+            ["Linux", :macos, :on_macos]
+          end
           # `on_system` always spans both operating systems, so it can never imply a bare OS dependency.
           if stanzas.any? { |stanza| stanza.method?(:on_system) || stanza.method?(other_os_block) } ||
              stanzas.any? { |stanza| os_only_stanza?(stanza, other_os) }

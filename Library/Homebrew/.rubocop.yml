@@ -156,7 +156,7 @@ Metrics/CollectionLiteralLength:
   Max: 100
 
 Metrics/CyclomaticComplexity:
-  Max: 25
+  Max: 22
 
 Metrics/MethodLength:
   Max: 90
@@ -171,7 +171,7 @@ Metrics/ParameterLists:
   CountKeywordArgs: false
 
 Metrics/PerceivedComplexity:
-  Max: 25
+  Max: 22
 
 Naming/InclusiveLanguage:
   Enabled: true

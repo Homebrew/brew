@@ -37,12 +37,7 @@ module Homebrew
           :not_applicable
         end
 
-        resolved = Scanner.resolved_ids(formula.serialized_patches).map(&:upcase)
-        formula.resources.each do |resource|
-          resource.patches.each do |patch|
-            resolved.concat(patch.resolves.map(&:upcase)) if patch.is_a?(ExternalPatch) || patch.is_a?(LocalPatch)
-          end
-        end
+        resolved = resolved_ids(formula)
         HistoricalObservation.new(version: formula.pkg_version, state:,
                                   patched: resolved.intersect?(hit.identifiers.map(&:upcase)), reasons:)
       end
@@ -85,6 +80,17 @@ module Homebrew
       end
 
       private
+
+      sig { params(formula: Formula).returns(T::Array[String]) }
+      def resolved_ids(formula)
+        resolved = Scanner.resolved_ids(formula.serialized_patches).map(&:upcase)
+        formula.resources.each do |resource|
+          resource.patches.each do |patch|
+            resolved.concat(patch.resolves.map(&:upcase)) if patch.is_a?(ExternalPatch) || patch.is_a?(LocalPatch)
+          end
+        end
+        resolved
+      end
 
       # The state of one subject in `formula` according to each source. As in
       # `range_status`, a source that cannot be compared (such as a commit-only

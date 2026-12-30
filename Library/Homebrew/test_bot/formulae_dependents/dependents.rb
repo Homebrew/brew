@@ -17,13 +17,7 @@ module Homebrew
 
         info_header "Determining dependents..."
 
-        dependents = dependent_pairs_for_formula(formula_name, args:)
-        if (filter = @formulae_dependents_filter)
-          dependents = dependents.select do |dependent, _|
-            filter.include?(dependent.name) || filter.include?(dependent.full_name)
-          end
-        end
-        dependents.reject! { |dependent, _| @tested_dependents.include?(dependent.full_name) }
+        dependents = untested_dependents(formula_name, args:)
 
         # Split into dependents that we could potentially be building from source and those
         # we should not. The criteria is that a dependent must have bottled dependencies and
@@ -44,9 +38,8 @@ module Homebrew
         dependents = dependents.transpose.first.to_a
         source_dependents = source_dependents.transpose.first.to_a
 
-        testable_dependents = source_dependents.select(&:test_defined?)
         bottled_dependents = dependents.select { |dep| bottled?(dep) }
-        testable_dependents += bottled_dependents.select(&:test_defined?)
+        testable_dependents = (source_dependents + bottled_dependents).select(&:test_defined?)
 
         info_header "Source dependents:"
         puts source_dependents
@@ -102,6 +95,20 @@ module Homebrew
         end
 
         @tested_dependents |= (source_dependents + bottled_dependents).map(&:full_name)
+      end
+
+      sig {
+        params(formula_name: String, args: Homebrew::Cmd::TestBotCmd::Args).returns(T::Array[DependentWithDependencies])
+      }
+      def untested_dependents(formula_name, args:)
+        dependents = dependent_pairs_for_formula(formula_name, args:)
+        if (filter = @formulae_dependents_filter)
+          dependents = dependents.select do |dependent, _|
+            filter.include?(dependent.name) || filter.include?(dependent.full_name)
+          end
+        end
+        dependents.reject! { |dependent, _| @tested_dependents.include?(dependent.full_name) }
+        dependents
       end
 
       sig {

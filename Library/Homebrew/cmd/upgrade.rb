@@ -22,6 +22,13 @@ module Homebrew
 
         sig { returns(T::Array[VersionChange]) }
         def all_version_changes = version_changes | dependent_version_changes
+
+        sig { returns(T::Boolean) }
+        def empty?
+          version_changes.empty? && dependent_version_changes.empty? &&
+            pinned_formulae.empty? && pinned_casks.empty? &&
+            deprecated.empty? && disabled.empty? && source_build_formulae.empty?
+        end
       end
 
       cmd_args do

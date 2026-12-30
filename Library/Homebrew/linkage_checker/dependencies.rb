@@ -62,6 +62,12 @@ class LinkageChecker
     missing_deps = @broken_deps.values.flatten.map { |d| dylib_to_dep(d) }
     unnecessary_deps -= missing_deps
 
+    [indirect_deps, undeclared_deps,
+     unnecessary_deps, conflicting_versions, no_linkage_deps_full_names, unexpected_linkage_deps]
+  end
+
+  sig { returns(T::Array[String]) }
+  def conflicting_versions
     version_hash = {}
     version_conflict_deps = Set.new
     @brewed_dylibs.each_key do |l|
@@ -73,9 +79,7 @@ class LinkageChecker
 
       version_conflict_deps += version_hash[unversioned_name]
     end
-
-    [indirect_deps, undeclared_deps,
-     unnecessary_deps, version_conflict_deps.to_a, no_linkage_deps_full_names, unexpected_linkage_deps]
+    version_conflict_deps.to_a
   end
 
   sig {

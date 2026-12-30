@@ -55,7 +55,7 @@ module Homebrew
         if (args.casks? || args.url?) && args.named.empty?
           raise UsageError, "Please provide a `--cask` or `--url` argument."
         end
-        raise UsageError, "Only one `--url` can be specified." if pr_url&.count&.> 1
+        raise UsageError, "Only one `--url` can be specified." if pr_url.to_a.size > 1
 
         labels = Cask::CI::RunnerMatrix.labels(pr_url&.first)
         cask_jobs = if args.syntax_only? || labels.include?("ci-syntax-only")

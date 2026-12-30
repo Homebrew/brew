@@ -72,15 +72,7 @@ module Homebrew
 
       sig { override.void }
       def run
-        if args.formula_list && !args.reconcile_history? && !args.new_history?
-          raise UsageError, "`--formula-list` requires `--new-history` or `--reconcile-history`"
-        end
-        if args.reconcile_history? && !args.overrides
-          raise UsageError, "`--reconcile-history` requires an explicit `--overrides` file"
-        end
-        if args.formula_list && args.named.any?
-          raise UsageError, "`--formula-list` does not take named arguments"
-        end
+        validate_args
 
         formula_names = if (list = args.formula_list)
           File.readlines(list, chomp: true).reject(&:empty?).uniq
@@ -363,6 +355,21 @@ module Homebrew
         def finish
           Utils::Output.ohai "#{@count} candidate records"
         end
+      end
+
+      private
+
+      sig { void }
+      def validate_args
+        if args.formula_list && !args.reconcile_history? && !args.new_history?
+          raise UsageError, "`--formula-list` requires `--new-history` or `--reconcile-history`"
+        end
+        if args.reconcile_history? && !args.overrides
+          raise UsageError, "`--reconcile-history` requires an explicit `--overrides` file"
+        end
+        return if !args.formula_list || args.named.empty?
+
+        raise UsageError, "`--formula-list` does not take named arguments"
       end
     end
 

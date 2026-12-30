@@ -37,19 +37,19 @@ module Homebrew
 
         formulae_prefetched = T.let(false, T::Boolean)
         prefetched_casks = T.let(false, T::Boolean)
-        ask_upgrade_planned = T.let(false, T::Boolean)
+        upgrade_planned = !ask
         planned_fetch_names = T.let([], T::Array[String])
         if ask
           planned_fetch_names = preview_upgrades(formulae, casks)
-          ask_upgrade_planned = final_upgrade_summary.all_version_changes.present?
-          if Homebrew.failed? && !ask_upgrade_planned
+          upgrade_planned = final_upgrade_summary.all_version_changes.present?
+          if Homebrew.failed? && !upgrade_planned
             formulae = casks = nil
           else
             @final_upgrade_summary = FinalUpgradeSummary.new
           end
         end
 
-        if !dry_run && (!ask || ask_upgrade_planned) && (formulae || casks)
+        if !dry_run && upgrade_planned
           formulae_prefetched, prefetched_casks = prefetch_upgrades(
             formulae, casks, planned_fetch_names, prefetched_cask_upgrade_casks:, prefetched_cask_installers:,
             prefetched_cask_errors:
@@ -112,6 +112,8 @@ module Homebrew
       }
       def prefetch_upgrades(formulae, casks, planned_fetch_names, prefetched_cask_upgrade_casks:,
                             prefetched_cask_installers:, prefetched_cask_errors:)
+        return [false, false] if formulae.nil? && casks.nil?
+
         prefetched_formulae_names = T.let([], T::Array[String])
         prefetched_cask_names = T.let([], T::Array[String])
         formulae_prefetched = T.let(false, T::Boolean)

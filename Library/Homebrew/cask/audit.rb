@@ -649,18 +649,8 @@ module Cask
                        cask.tap&.audit_exception(:signing_audit_skiplist, cask.token, "all")
 
       extract_artifacts(include_all_signable_artifacts: true) do |artifacts, tmpdir|
-        is_container = artifacts.any? do |artifact|
-          artifact.is_a?(Artifact::App) || artifact.is_a?(Artifact::Pkg) ||
-            (artifact.is_a?(Artifact::Installer) && [".app", ".pkg"].include?(artifact.path.extname.downcase))
-        end
-
-        any_signing_failure = artifacts.any? do |artifact|
-          next false if artifact.is_a?(Artifact::Binary) && is_container
-
-          signing_failure?(artifact, tmpdir, expected: gatekeeper_failure_expected || !!is_in_skiplist)
-        end
-
-        return if any_signing_failure
+        expected = gatekeeper_failure_expected || !!is_in_skiplist
+        return if any_signing_failure?(artifacts, tmpdir, expected:)
 
         add_error "Cask is in the signing audit skiplist, but does not need to be skipped!" if is_in_skiplist
 
@@ -1181,6 +1171,23 @@ module Cask
     end
 
     private
+
+    sig {
+      params(artifacts: T::Array[T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)], tmpdir: Pathname,
+             expected: T::Boolean).returns(T::Boolean)
+    }
+    def any_signing_failure?(artifacts, tmpdir, expected:)
+      is_container = artifacts.any? do |artifact|
+        artifact.is_a?(Artifact::App) || artifact.is_a?(Artifact::Pkg) ||
+          (artifact.is_a?(Artifact::Installer) && [".app", ".pkg"].include?(artifact.path.extname.downcase))
+      end
+
+      artifacts.any? do |artifact|
+        next false if artifact.is_a?(Artifact::Binary) && is_container
+
+        signing_failure?(artifact, tmpdir, expected:)
+      end
+    end
 
     sig { params(path: Pathname).returns(T.nilable([Pathname, SystemCommand::Result])) }
     def first_signing_failure(path)

@@ -124,7 +124,6 @@ module Homebrew
       def run
         Formulary.enable_factory_cache!
 
-        args = self.args
         os_arch_combinations = args.os_arch_combinations
 
         Homebrew.auditing = true
@@ -137,9 +136,7 @@ module Homebrew
         skip_style = skip_style?(tap_audit:)
         no_named_args = args.changed? || ((args.installed? || args.no_named?) && !tap_audit)
 
-        gem_groups = ["audit", "ast"]
-        gem_groups << "style" unless skip_style
-        Utils::GemSetup.install_bundler_gems!(groups: gem_groups)
+        Utils::GemSetup.install_bundler_gems!(groups: skip_style ? %w[audit ast] : %w[audit ast style])
         require "utils/ast"
 
         ENV.activate_extensions!
@@ -150,16 +147,10 @@ module Homebrew
         return ofail "No matching formulae or casks to audit!" if
           audit_formulae.empty? && audit_casks.empty? && !args.tap
 
-        style_files = args.named.to_paths unless skip_style
-
         # Run tap audits first
-        named_packages = [*audit_formulae, *audit_casks] if !args.tap && !no_named_args
-        tap_problems = taps_to_audit(named_packages).each_with_object({}) do |tap, problems|
-          errors = TapAuditor.new(tap, strict: args.strict?).tap(&:audit).problems
-          problems[[tap.name, tap.path]] = errors if errors.any?
-        end
+        tap_problems = audit_taps(audit_formulae, audit_casks, no_named_args:)
 
-        style_offenses = check_style(style_files, new_formula:, strict:)
+        style_offenses = check_style(new_formula:, strict:) unless skip_style
 
         # load licenses
         spdx_license_data = SPDX.license_data
@@ -307,18 +298,16 @@ module Homebrew
 
       # Check style in a single batch run up front for performance.
       sig {
-        params(style_files: T.nilable(T::Array[Pathname]), new_formula: T::Boolean, strict: T::Boolean)
+        params(new_formula: T::Boolean, strict: T::Boolean)
           .returns(T.nilable(Style::Offenses))
       }
-      def check_style(style_files, new_formula:, strict:)
-        return if style_files.nil?
-
+      def check_style(new_formula:, strict:)
         only_cops = args.only_cops
         except_cops = if !only_cops && !new_formula
           args.except_cops || (%w[FormulaAuditStrict] unless strict)
         end
 
-        Style.check_style_json(style_files, fix: args.fix?, except_cops:, only_cops:, debug: args.debug?,
+        Style.check_style_json(args.named.to_paths, fix: args.fix?, except_cops:, only_cops:, debug: args.debug?,
                                verbose: args.verbose?)
       end
 
@@ -391,10 +380,20 @@ module Homebrew
       Problems = T.type_alias { T::Hash[[String, T.nilable(Pathname)], T::Array[Problem]] }
       private_constant :Problem, :Problems
 
+      sig {
+        params(formulae: T::Array[Formula], casks: T::Array[Cask::Cask], no_named_args: T::Boolean).returns(Problems)
+      }
+      def audit_taps(formulae, casks, no_named_args:)
+        named_packages = [*formulae, *casks] if !args.tap && !no_named_args
+        taps_to_audit(named_packages).each_with_object({}) do |tap, problems|
+          errors = TapAuditor.new(tap, strict: args.strict?).tap(&:audit).problems
+          problems[[tap.name, tap.path]] = errors if errors.any?
+        end
+      end
+
       sig { params(problem: Problem).returns([String, T.nilable(SourceLocation)]) }
       def problem_details(problem)
-        message = problem.fetch(:message)
-        location = problem.fetch(:location)
+        message, location = problem.fetch_values(:message, :location)
         message = "No audit message provided" unless message.is_a?(String)
         location = nil unless location.is_a?(SourceLocation)
         [message, location]
@@ -404,16 +403,7 @@ module Homebrew
       def report_problems(tap_problems, formula_problems, cask_problems)
         [tap_problems, formula_problems, cask_problems].each do |results|
           results.each do |(name, path), problems|
-            problem_lines = problems.map do |problem|
-              message, location = problem_details(problem)
-              status = " #{Formatter.success("[corrected]")}" if problem.fetch(:corrected) == true
-              location_label = if location
-                column_label = location.column&.to_s&.prepend(", col ")
-                "line #{location.line}#{column_label}: "
-              end
-              indented_message = message.chomp.gsub("\n", "\n    ")
-              "* #{location_label}#{indented_message}#{status}"
-            end
+            problem_lines = problems.map { |problem| format_problem(problem) }
 
             if args.display_filename?
               problem_lines.each { |line| puts "#{path}: #{line}" }
@@ -451,6 +441,18 @@ module Homebrew
             puts annotation if annotation.relevant?
           end
         end
+      end
+
+      sig { params(problem: Problem).returns(String) }
+      def format_problem(problem)
+        message, location = problem_details(problem)
+        status = " #{Formatter.success("[corrected]")}" if problem.fetch(:corrected) == true
+        location_label = if location
+          column_label = location.column&.to_s&.prepend(", col ")
+          "line #{location.line}#{column_label}: "
+        end
+        indented_message = message.chomp.gsub("\n", "\n    ")
+        "* #{location_label}#{indented_message}#{status}"
       end
     end
   end

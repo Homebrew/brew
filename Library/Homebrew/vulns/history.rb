@@ -79,18 +79,7 @@ module Homebrew
         end
         return :history_unavailable if revs.empty?
 
-        if complete
-          complete_history = @complete_history.fetch(tap_path) do
-            oldest_rev, oldest_path = revs.fetch(-1)
-            additions = Utils.popen_read("git", "-C", tap_key, "diff-tree", "--root",
-                                         "--no-commit-id", "--name-only", "--find-renames", "--diff-filter=AR",
-                                         "-r", oldest_rev, safe: true).lines(chomp: true)
-            @complete_history[tap_path] = additions.include?(oldest_path)
-          rescue ErrorDuringExecution
-            @complete_history[tap_path] = false
-          end
-          return :history_unavailable unless complete_history
-        end
+        return :history_unavailable if complete && !complete_history?(tap_path, tap_key, revs)
 
         revs.each do |rev, entry|
           # Wrap the verdict so keeping the walk going (`nil`) stays
@@ -127,6 +116,19 @@ module Homebrew
       end
 
       private
+
+      sig { params(tap_path: String, tap_key: String, revs: T::Array[[String, String]]).returns(T::Boolean) }
+      def complete_history?(tap_path, tap_key, revs)
+        @complete_history.fetch(tap_path) do
+          oldest_rev, oldest_path = revs.fetch(-1)
+          additions = Utils.popen_read("git", "-C", tap_key, "diff-tree", "--root",
+                                       "--no-commit-id", "--name-only", "--find-renames", "--diff-filter=AR",
+                                       "-r", oldest_rev, safe: true).lines(chomp: true)
+          @complete_history[tap_path] = additions.include?(oldest_path)
+        rescue ErrorDuringExecution
+          @complete_history[tap_path] = false
+        end
+      end
 
       sig { params(key: [String, String, String], tap_key: String).returns(T::Boolean) }
       def independent_revision?(key, tap_key)

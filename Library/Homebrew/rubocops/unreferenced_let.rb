@@ -92,36 +92,41 @@ module RuboCop
           return if called_from_included_group?(name, group)
 
           add_offense(node.loc.selector, message: format(MSG, name:)) do |corrector|
-            sig_block = block.left_sibling
-            first_node = if sig_block.is_a?(::RuboCop::AST::BlockNode) && sig_block.method?(:sig)
-              sig_block
-            else
-              block
-            end
-            start_line = first_node.first_line
-            while (comment = processed_source.comment_at_line(start_line - 1)) &&
-                  begins_its_line?(comment.source_range) && !DirectiveComment.new(comment).start_with_marker?
-              start_line -= 1
-            end
-
-            end_line = block.last_line
-            above = first_node.left_sibling
-            # Absorb the trailing blank unless it separates a now-final `let` or `subject` from what follows.
-            if processed_source[end_line]&.blank? &&
-               !((let?(above) || subject?(above)) && above.last_line == start_line - 1)
-              end_line += 1
-            end
-
-            buffer = processed_source.buffer
-            corrector.remove(range_by_whole_lines(
-                               buffer.line_range(start_line).join(buffer.line_range(end_line)),
-                               include_final_newline: true,
-                             ))
+            remove_let(corrector, block)
           end
         end
         # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
+
+        sig { params(corrector: RuboCop::Cop::Corrector, block: RuboCop::AST::BlockNode).void }
+        def remove_let(corrector, block)
+          sig_block = block.left_sibling
+          first_node = if sig_block.is_a?(::RuboCop::AST::BlockNode) && sig_block.method?(:sig)
+            sig_block
+          else
+            block
+          end
+          start_line = first_node.first_line
+          while (comment = processed_source.comment_at_line(start_line - 1)) &&
+                begins_its_line?(comment.source_range) && !DirectiveComment.new(comment).start_with_marker?
+            start_line -= 1
+          end
+
+          end_line = block.last_line
+          above = first_node.left_sibling
+          # Absorb the trailing blank unless it separates a now-final `let` or `subject` from what follows.
+          if processed_source[end_line]&.blank? &&
+             !((let?(above) || subject?(above)) && above.last_line == start_line - 1)
+            end_line += 1
+          end
+
+          buffer = processed_source.buffer
+          corrector.remove(range_by_whole_lines(
+                             buffer.line_range(start_line).join(buffer.line_range(end_line)),
+                             include_final_newline: true,
+                           ))
+        end
 
         # `nil` is file-wide: outside any group, or inside a shared group, which runs wherever included.
         sig { params(node: RuboCop::AST::Node).returns(T.nilable(RuboCop::AST::Node)) }

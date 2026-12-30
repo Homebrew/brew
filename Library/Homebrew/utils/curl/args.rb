@@ -57,12 +57,7 @@ module Utils
         header.each { |h| args << "--header" << h.strip }
       end
 
-      if show_output != true
-        args << "--fail"
-        args << "--progress-bar" unless Context.current.verbose?
-        args << "--verbose" if Homebrew::EnvConfig.curl_verbose?
-        args << "--silent" if !$stdout.tty? || Context.current.quiet?
-      end
+      args.concat(curl_output_args) if show_output != true
 
       args << "--connect-timeout" << connect_timeout.round(3) if connect_timeout.present?
       args << "--max-time" << max_time.round(3) if max_time.present?
@@ -84,6 +79,16 @@ module Utils
 
       (args + extra_args).map(&:to_s)
     end
+
+    sig { returns(T::Array[String]) }
+    module_function def curl_output_args
+      args = ["--fail"]
+      args << "--progress-bar" unless Context.current.verbose?
+      args << "--verbose" if Homebrew::EnvConfig.curl_verbose?
+      args << "--silent" if !$stdout.tty? || Context.current.quiet?
+      args
+    end
+    private_class_method :curl_output_args
 
     sig { returns(T::Array[String]) }
     module_function def curl_config_args

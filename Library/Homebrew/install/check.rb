@@ -61,16 +61,22 @@ module Homebrew
       end
 
       # Even if we don't install this formula, mark it as requested when appropriate.
-      return false if dry_run || !installed_on_request || !formula.opt_prefix.directory?
+      mark_installed_on_request(formula, dry_run:) if installed_on_request
+
+      false
+    end
+
+    sig { params(formula: Formula, dry_run: T::Boolean).void }
+    private_class_method def self.mark_installed_on_request(formula, dry_run:)
+      return if dry_run
+      return unless formula.opt_prefix.directory?
 
       keg = Keg.new(Utils::Path.resolved_path(formula.opt_prefix))
       tab = keg.tab
-      unless tab.installed_on_request
-        tab.installed_on_request = true
-        tab.write
-      end
+      return if tab.installed_on_request
 
-      false
+      tab.installed_on_request = true
+      tab.write
     end
 
     sig { params(formula: Formula, head: T::Boolean).void }

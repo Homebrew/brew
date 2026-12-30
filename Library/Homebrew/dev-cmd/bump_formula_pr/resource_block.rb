@@ -65,19 +65,14 @@ module Homebrew
             formula_ast.replace_resource_stanza_hash_value(resource_name, :url, :revision, new_revision)
           end
 
-          if formula_ast.resource_stanza?(resource_name, :version)
-            formula_ast.replace_resource_stanza_value(resource_name, :version, new_version)
-          elsif forced_version
-            formula_ast.add_stanzas_after(:url, [[:version, "version #{new_version.inspect}"]],
-                                          parent: formula_ast.resource(resource_name))
-          end
+          update_resource_version(formula_ast, resource_name, new_version, after: :url, forced_version:)
 
           formula.path.atomic_write(formula_ast.process)
 
           return :success
         end
 
-        new_url = update_url(old_url, resource.version.to_s, new_version)
+        new_url = update_url(old_url, old_version, new_version)
 
         if new_url == old_url
           opoo <<~EOS
@@ -89,7 +84,7 @@ module Homebrew
         end
 
         new_mirrors = resource.mirrors.map do |mirror|
-          update_url(mirror, resource.version.to_s, new_version)
+          update_url(mirror, old_version, new_version)
         end
         resource_path, forced_version = fetch_resource_and_forced_version(resource, new_version, new_url)
         Utils::Tar.validate_file(resource_path)
@@ -110,16 +105,24 @@ module Homebrew
           formula_ast.replace_resource_stanza_value(resource_name, :sha256, new_hash, old_value: old_checksum)
         end
 
-        if formula_ast.resource_stanza?(resource_name, :version)
-          formula_ast.replace_resource_stanza_value(resource_name, :version, new_version)
-        elsif forced_version
-          formula_ast.add_stanzas_after(:sha256, [[:version, "version #{new_version.inspect}"]],
-                                        parent: formula_ast.resource(resource_name))
-        end
+        update_resource_version(formula_ast, resource_name, new_version, after: :sha256, forced_version:)
 
         formula.path.atomic_write(formula_ast.process)
 
         :success
+      end
+
+      sig {
+        params(formula_ast: Utils::AST::FormulaAST, resource_name: String, new_version: String, after: Symbol,
+               forced_version: T.nilable(T::Boolean)).void
+      }
+      def update_resource_version(formula_ast, resource_name, new_version, after:, forced_version:)
+        if formula_ast.resource_stanza?(resource_name, :version)
+          formula_ast.replace_resource_stanza_value(resource_name, :version, new_version)
+        elsif forced_version
+          formula_ast.add_stanzas_after(after, [[:version, "version #{new_version.inspect}"]],
+                                        parent: formula_ast.resource(resource_name))
+        end
       end
     end
   end

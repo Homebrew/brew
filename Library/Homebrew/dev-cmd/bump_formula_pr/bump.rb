@@ -21,26 +21,7 @@ module Homebrew
         # Use the user's browser, too.
         ENV["BROWSER"] = Homebrew::EnvConfig.browser
 
-        retried = T.let(false, T::Boolean)
-        begin
-          formula = args.named.to_formulae.first
-          raise FormulaUnspecifiedError if formula.blank?
-
-          raise ArgumentError, "This formula is disabled!" if DeprecateDisable.disabled_on_all_platforms?(formula)
-          if formula.deprecation_reason == :does_not_build
-            raise ArgumentError, "This formula is deprecated and does not build!"
-          end
-
-          tap = formula.tap
-          raise ArgumentError, "This formula is not in a tap!" if tap.blank?
-          raise ArgumentError, "This formula's tap is not a Git repository!" unless tap.git?
-        rescue ArgumentError => e
-          odie e.message if retried
-
-          CoreTap.instance.install(force: true)
-          retried = true
-          retry
-        end
+        formula, tap = formula_and_tap
 
         Homebrew::Bump.check_not_autobumped!(tap, formula.name, type: "formula")
 
@@ -87,6 +68,32 @@ module Homebrew
       end
 
       private
+
+      sig { returns([Formula, Tap]) }
+      def formula_and_tap
+        retried = T.let(false, T::Boolean)
+        begin
+          formula = args.named.to_formulae.first
+          raise FormulaUnspecifiedError if formula.blank?
+
+          raise ArgumentError, "This formula is disabled!" if DeprecateDisable.disabled_on_all_platforms?(formula)
+          if formula.deprecation_reason == :does_not_build
+            raise ArgumentError, "This formula is deprecated and does not build!"
+          end
+
+          tap = formula.tap
+          raise ArgumentError, "This formula is not in a tap!" if tap.blank?
+          raise ArgumentError, "This formula's tap is not a Git repository!" unless tap.git?
+        rescue ArgumentError => e
+          odie e.message if retried
+
+          CoreTap.instance.install(force: true)
+          retried = true
+          retry
+        end
+
+        [formula, tap]
+      end
 
       sig { params(formula: Formula, tap: Tap, commits: T::Array[PreparedBump]).void }
       def submit_formula_bump(formula, tap, commits)

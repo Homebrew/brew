@@ -93,20 +93,15 @@ module Homebrew
           upgraded = upgraded_formula_installers.map(&:formula) + upgraded_dependent_formulae
           @upgraded_formulae.concat(upgraded).uniq!(&:full_name)
           upgraded_formulae_by_identity = T.let({}.compare_by_identity, T::Hash[Formula, T::Boolean])
-          upgraded.each do |formula|
-            upgraded_formulae_by_identity[formula] = true
-          end
-          formula_version_changes =
-            planned_formulae.each_with_index.filter_map do |formula, index|
-              planned_formula_version_changes.fetch(index) if upgraded_formulae_by_identity.key?(formula)
-            end
-          dependent_version_changes = dependent_formulae.each_with_index.filter_map do |formula, index|
-            planned_dependent_version_changes.fetch(index) if upgraded_formulae_by_identity.key?(formula)
-          end
+          upgraded.each { |formula| upgraded_formulae_by_identity[formula] = true }
+          version_changes = upgraded_changes(planned_formulae, planned_formula_version_changes,
+                                             upgraded_formulae_by_identity)
+          dependent_version_changes = upgraded_changes(dependent_formulae, planned_dependent_version_changes,
+                                                       upgraded_formulae_by_identity)
           record_formula_upgrade_summary(
             context,
             formulae_installer:        upgraded_formula_installers,
-            version_changes:           formula_version_changes,
+            version_changes:,
             dependent_version_changes:,
           )
         end
@@ -116,6 +111,16 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(formulae: T::Array[Formula], changes: T::Array[VersionChange], upgraded: T::Hash[Formula, T::Boolean])
+          .returns(T::Array[VersionChange])
+      }
+      def upgraded_changes(formulae, changes, upgraded)
+        formulae.each_with_index.filter_map do |formula, index|
+          changes.fetch(index) if upgraded.key?(formula)
+        end
+      end
 
       sig {
         params(context: FormulaeUpgradeContext, download_queue: T.nilable(Homebrew::DownloadQueue),

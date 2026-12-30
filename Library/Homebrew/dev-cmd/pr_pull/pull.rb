@@ -12,10 +12,7 @@ module Homebrew
         odie "Not a GitHub pull request: #{arg}" if !user || !repo || !pr
 
         git_repo = tap.git_repository
-        if !git_repo.default_origin_branch? && !args.branch_okay? && !args.no_commit? && !args.no_cherry_pick?
-          origin_branch_name = git_repo.origin_branch_name
-          opoo "Current branch is #{git_repo.branch_name}: do you need to pull inside #{origin_branch_name}?"
-        end
+        warn_if_not_on_origin_branch(git_repo)
 
         pr_labels = GitHub.pull_request_labels(user, repo, pr)
         if pr_labels.include?("autosquash") && !args.autosquash?
@@ -110,6 +107,16 @@ module Homebrew
       end
 
       private
+
+      sig { params(git_repo: GitRepository).void }
+      def warn_if_not_on_origin_branch(git_repo)
+        if git_repo.default_origin_branch? || args.branch_okay? || args.no_commit? || args.no_cherry_pick?
+          return
+        end
+
+        origin_branch_name = git_repo.origin_branch_name
+        opoo "Current branch is #{git_repo.branch_name}: do you need to pull inside #{origin_branch_name}?"
+      end
 
       sig { params(dir: String).void }
       def cleanup_bottle_dir(dir)

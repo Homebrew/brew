@@ -46,20 +46,20 @@ module PyPI
       if package_error.blank?
         # Fail if unable to find name, url or checksum for any resource
         if name.blank?
-          if ignore_errors
-            package_error = "unknown failure"
-          else
+          unless ignore_errors
             odie "Unable to resolve some dependencies. Please update the resources for \"#{@formula_name}\" manually."
           end
+
+          package_error = "unknown failure"
         elsif url.blank? || checksum.blank?
-          if ignore_errors
-            package_error = "unable to find URL and/or sha256"
-          else
+          unless ignore_errors
             odie <<~EOS
               Unable to find the URL and/or sha256 for the "#{name}" resource.
               Please update the resources for "#{@formula_name}" manually.
             EOS
           end
+
+          package_error = "unable to find URL and/or sha256"
         else
           existing_is_non_pypi = !@non_pypi_resource_names.delete?(name).nil?
 

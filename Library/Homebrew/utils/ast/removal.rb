@@ -30,7 +30,7 @@ module Utils
             value = call.first_argument
             value.str_content if call.arguments.length == 1 && value&.str_type?
           end
-          return [node] if urls.present? && urls.none?(&:nil?) && yield(urls.compact.uniq, node)
+          return [node] if urls.present? && urls.exclude?(nil) && yield(urls.compact.uniq, node)
         end
 
         return [] if children.any? do |child|

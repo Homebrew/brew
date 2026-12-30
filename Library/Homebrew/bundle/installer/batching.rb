@@ -17,19 +17,7 @@ module Homebrew
         ).returns(T::Boolean)
       }
       def self.homebrew_batchable?(entry, entries:, installed_taps:, formula_names:)
-        case entry.cls.name
-        when "Homebrew::Bundle::Brew"
-          return false if (entry.options.keys - BATCHABLE_OPTION_KEYS).any?
-          return false if Brew.formula_tap_changed?(entry.full_name)
-        when "Homebrew::Bundle::Cask"
-          return false if (entry.options.keys - [*BATCHABLE_OPTION_KEYS, :args]).any?
-
-          args = entry.options.fetch(:args, {})
-          return false if T.cast(args, Homebrew::Bundle::NestedEntryOptions).present?
-          return false if Cask.cask_tap_changed?(entry.name, entry.options)
-        else
-          return false
-        end
+        return false unless batchable_options?(entry)
         return false if tap_dependencies(entry, entries:, installed_taps:).present?
 
         package = if entry.cls == Brew
@@ -62,6 +50,25 @@ module Homebrew
         false
       end
       private_class_method :homebrew_batchable?
+
+      sig { params(entry: InstallableEntry).returns(T::Boolean) }
+      private_class_method def self.batchable_options?(entry)
+        case entry.cls.name
+        when "Homebrew::Bundle::Brew"
+          return false if (entry.options.keys - BATCHABLE_OPTION_KEYS).any?
+          return false if Brew.formula_tap_changed?(entry.full_name)
+        when "Homebrew::Bundle::Cask"
+          return false if (entry.options.keys - [*BATCHABLE_OPTION_KEYS, :args]).any?
+
+          args = entry.options.fetch(:args, {})
+          return false if T.cast(args, Homebrew::Bundle::NestedEntryOptions).present?
+          return false if Cask.cask_tap_changed?(entry.name, entry.options)
+        else
+          return false
+        end
+
+        true
+      end
 
       # Returns the requested formula names, including optional formula and cask dependencies.
       sig { params(entries: T::Array[InstallableEntry]).returns(T::Set[String]) }

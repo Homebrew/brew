@@ -46,21 +46,16 @@ module Homebrew
           [{}, []]
         end
 
-        if installed_tap_formulae.blank? && installed_tap_casks.blank?
+        named_args = installed_tap_formulae.keys + installed_tap_casks.map(&:full_name)
+        if named_args.empty?
           tap.uninstall manual: true
           return
         end
 
-        installed_formulae_names = installed_tap_formulae.keys
-        installed_cask_names = installed_tap_casks.map(&:full_name)
-        installed_package_types = if installed_formulae_names.empty?
-          "casks"
-        elsif installed_cask_names.empty?
-          "formulae"
-        else
-          "formulae and casks"
-        end
-        named_args = installed_formulae_names + installed_cask_names
+        installed_package_types = []
+        installed_package_types << "formulae" if installed_tap_formulae.present?
+        installed_package_types << "casks" if installed_tap_casks.present?
+        installed_package_types = installed_package_types.join(" and ")
         installed_names = named_args.join("\n")
         if Homebrew::EnvConfig.developer? && !args.force?
           opoo <<~EOS
@@ -68,22 +63,7 @@ module Homebrew
             #{installed_names}
           EOS
         else
-          unless args.force?
-            ohai "Would untap #{tap} after uninstalling the following #{installed_package_types}:"
-            puts installed_names
-            confirmed = begin
-              Homebrew::Ask.confirm?(action: "changes")
-            rescue SystemExit
-              false
-            end
-            unless confirmed
-              ofail <<~EOS
-                Refusing to untap #{tap} because it contains the following installed #{installed_package_types}:
-                #{installed_names}
-              EOS
-              return
-            end
-          end
+          return if !args.force? && !confirm_uninstall?(tap, installed_package_types, installed_names)
 
           kegs_by_rack = installed_tap_formulae.values.flatten(1).group_by(&:rack)
 
@@ -155,6 +135,25 @@ module Homebrew
       end
 
       private
+
+      sig { params(tap: Tap, installed_package_types: String, installed_names: String).returns(T::Boolean) }
+      def confirm_uninstall?(tap, installed_package_types, installed_names)
+        ohai "Would untap #{tap} after uninstalling the following #{installed_package_types}:"
+        puts installed_names
+        confirmed = begin
+          Homebrew::Ask.confirm?(action: "changes")
+        rescue SystemExit
+          false
+        end
+        unless confirmed
+          ofail <<~EOS
+            Refusing to untap #{tap} because it contains the following installed #{installed_package_types}:
+            #{installed_names}
+          EOS
+          return false
+        end
+        true
+      end
 
       sig { returns(T::Set[String]) }
       def installed_formulae_names

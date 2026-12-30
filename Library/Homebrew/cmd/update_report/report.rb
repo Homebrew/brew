@@ -19,25 +19,7 @@ module Homebrew
         initial_revision, current_revision = revisions
 
         brew_updated = initial_revision != current_revision
-        if brew_updated
-          auto_update_header
-
-          old_tag = Settings.read "latesttag"
-
-          new_tag = Utils.popen_read(
-            "git", "-C", HOMEBREW_REPOSITORY, "tag", "--list", "--sort=-version:refname", "*.*"
-          ).lines.fetch(0).chomp
-
-          Settings.write "latesttag", new_tag if new_tag != old_tag
-
-          initial_version = shorten_revision(initial_revision)
-          current_version = shorten_revision(current_revision)
-          if new_tag != old_tag
-            initial_version = "#{old_tag} (#{initial_version})" if old_tag.present?
-            current_version = "#{new_tag} (#{current_version})"
-          end
-          ohai "Updated Homebrew from #{initial_version} to #{current_version}."
-        end
+        old_tag, new_tag = report_brew_update(initial_revision, current_revision) if brew_updated
 
         # Check if we can parse the JSON and do any Ruby-side follow-up.
         Homebrew::API.write_names_and_aliases unless Homebrew::EnvConfig.no_install_from_api?
@@ -95,6 +77,28 @@ module Homebrew
         return if new_tag.blank? || new_tag == old_tag || args.quiet?
 
         report_release_notes(new_tag, old_tag, failed_fetch_dirs.present?)
+      end
+
+      sig { params(initial_revision: String, current_revision: String).returns([T.nilable(String), String]) }
+      def report_brew_update(initial_revision, current_revision)
+        auto_update_header
+
+        old_tag = Settings.read "latesttag"
+
+        new_tag = Utils.popen_read(
+          "git", "-C", HOMEBREW_REPOSITORY, "tag", "--list", "--sort=-version:refname", "*.*"
+        ).lines.fetch(0).chomp
+
+        Settings.write "latesttag", new_tag if new_tag != old_tag
+
+        initial_version = shorten_revision(initial_revision)
+        current_version = shorten_revision(current_revision)
+        if new_tag != old_tag
+          initial_version = "#{old_tag} (#{initial_version})" if old_tag.present?
+          current_version = "#{new_tag} (#{current_version})"
+        end
+        ohai "Updated Homebrew from #{initial_version} to #{current_version}."
+        [old_tag, new_tag]
       end
 
       sig { params(new_tag: String, old_tag: T.nilable(String), missing_branches: T::Boolean).void }

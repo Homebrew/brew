@@ -1072,17 +1072,7 @@ module Homebrew
 
         untrusted_tap_names = untrusted_taps.map(&:name)
         untrusted_tap_name_set = untrusted_tap_names.to_set
-        installed_formulae_by_tap = {}
-        Formula.racks.each do |rack|
-          next unless (keg = Keg.from_rack(rack))
-          next unless (tap = keg.tab.tap)
-          next unless untrusted_tap_name_set.include?(tap.name)
-
-          installed_formulae = installed_formulae_by_tap[tap.name] ||= []
-          installed_formulae << "#{tap.name}/#{rack.basename}"
-        rescue
-          nil
-        end
+        installed_formulae_by_tap = installed_formulae_by_tap(untrusted_tap_name_set)
         installed_casks_by_tap = {}
         Cask::Caskroom.casks.each do |cask|
           next unless (tap = cask.tab.tap)
@@ -1908,6 +1898,22 @@ module Homebrew
       end
 
       private
+
+      sig { params(untrusted_tap_name_set: T::Set[String]).returns(T::Hash[String, T::Array[String]]) }
+      def installed_formulae_by_tap(untrusted_tap_name_set)
+        installed_formulae_by_tap = {}
+        Formula.racks.each do |rack|
+          next unless (keg = Keg.from_rack(rack))
+          next unless (tap = keg.tab.tap)
+          next unless untrusted_tap_name_set.include?(tap.name)
+
+          installed_formulae = installed_formulae_by_tap[tap.name] ||= []
+          installed_formulae << "#{tap.name}/#{rack.basename}"
+        rescue
+          nil
+        end
+        installed_formulae_by_tap
+      end
 
       sig { returns(T::Array[Keg]) }
       def deleted_formula_kegs

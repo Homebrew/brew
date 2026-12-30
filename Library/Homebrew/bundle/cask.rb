@@ -104,20 +104,10 @@ module Homebrew
             true
           elsif installed_from_tap
             update_status = options[:greedy] ? "may not be" : "not"
-            status = "#{update_status} up-to-date"
-            puts "Upgrading #{name} cask. It is installed but #{status}." if verbose
+            puts "Upgrading #{name} cask. It is installed but #{update_status} up-to-date." if verbose
             Bundle.brew("upgrade", "--cask", full_name, verbose:)
           else
-            args = cask_install_args(options, force:)
-            command = tap_changed ? "reinstall" : "install"
-            with_args = " with #{args.join(" ")}" if args.present?
-            if verbose
-              puts "#{command.capitalize}ing #{full_name} cask#{with_args}."
-            end
-
-            installed = Bundle.brew(command, "--cask", full_name, *args, verbose:)
-            installed_casks << name if installed
-            installed
+            install_cask(name, full_name, options, tap_changed:, force:, verbose:)
           end
           result = install_result
 
@@ -140,6 +130,22 @@ module Homebrew
         end
 
         private
+
+        sig {
+          params(name: String, full_name: String, options: Homebrew::Bundle::EntryOptions,
+                 tap_changed: T::Boolean, force: T::Boolean, verbose: T::Boolean)
+            .returns(T::Boolean)
+        }
+        def install_cask(name, full_name, options, tap_changed:, force:, verbose:)
+          args = cask_install_args(options, force:)
+          command = tap_changed ? "reinstall" : "install"
+          with_args = " with #{args.join(" ")}" if args.present?
+          puts "#{command.capitalize}ing #{full_name} cask#{with_args}." if verbose
+
+          installed = Bundle.brew(command, "--cask", full_name, *args, verbose:)
+          installed_casks << name if installed
+          installed
+        end
 
         sig { params(options: Homebrew::Bundle::EntryOptions, force: T::Boolean).returns(T::Array[String]) }
         def cask_install_args(options, force:)

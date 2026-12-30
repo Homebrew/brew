@@ -150,15 +150,7 @@ module Homebrew
         preserve_ranges = boolean(entry, "preserve_homebrew_ranges", location)
         (@preserved_homebrew_ranges[formula_name] ||= []) << identifier if preserve_ranges
 
-        state = T.let(nil, T.nilable(Symbol))
-        if entry.key?("range_state")
-          raw_state = entry.fetch("range_state")
-          state = raw_state.to_sym if raw_state.is_a?(String)
-          if state.nil? || VALID_STATES.exclude?(state)
-            raise Error, "#{location}.range_state must be " \
-                         "affected, fixed, or not_applicable"
-          end
-        end
+        state = range_state(entry, location)
 
         fixed_in_overridden = entry.key?("upstream_fixed_in")
         fixed_in = entry["upstream_fixed_in"]
@@ -172,6 +164,20 @@ module Homebrew
         return if state.nil? && !fixed_in_overridden
 
         parsed[identifier] = Entry.new(state:, fixed_in:, fixed_in_overridden:)
+      end
+
+      sig { params(entry: T::Hash[String, Object], location: String).returns(T.nilable(Symbol)) }
+      def range_state(entry, location)
+        return unless entry.key?("range_state")
+
+        raw_state = entry.fetch("range_state")
+        state = raw_state.to_sym if raw_state.is_a?(String)
+        if state.nil? || VALID_STATES.exclude?(state)
+          raise Error, "#{location}.range_state must be " \
+                       "affected, fixed, or not_applicable"
+        end
+
+        state
       end
 
       sig { params(mapping: T::Hash[String, T.anything], key: String, location: String).returns(T::Boolean) }

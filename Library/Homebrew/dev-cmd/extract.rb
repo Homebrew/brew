@@ -224,18 +224,7 @@ module Homebrew
           result = ""
           loop do
             rev = rev.nil? ? start_rev : "#{rev}~1"
-            rev, (path,) = Utils::Git.last_revision_commit_of_files(repo, pattern, before_commit: rev)
-            if rev.nil? && source_tap.shallow?
-              odie <<~EOS
-                Could not find #{name} but #{source_tap} is a shallow clone!
-                Try again after running:
-                  git -C "#{source_tap.path}" fetch --unshallow
-              EOS
-            elsif rev.nil? || path.nil?
-              odie "Could not find #{name}! The formula or version may not have existed."
-            end
-
-            file = repo/path
+            rev, file = last_formula_revision(source_tap, pattern, name, rev, check_shallow: true)
             result = Utils::Git.last_revision_of_file(repo, file, before_commit: rev)
             if result.empty?
               odebug "Skipping revision #{rev} - file is empty at this revision"
@@ -256,14 +245,31 @@ module Homebrew
             odebug "Trying #{formula.version} from revision #{rev} against desired #{version}"
           end
         else
-          rev, (path,) = Utils::Git.last_revision_commit_of_files(repo, pattern, before_commit: start_rev)
-          odie "Could not find #{name}! The formula or version may not have existed." if rev.nil? || path.nil?
-          file = repo/path
+          rev, file = last_formula_revision(source_tap, pattern, name, start_rev, check_shallow: false)
           formula = formula_at_revision(repo, name, file, rev)
           result = Utils::Git.file_at_commit(repo, file, rev)
         end
         odie "Could not find #{name}! The formula or version may not have existed." if formula.nil?
         [formula, result, rev]
+      end
+
+      sig {
+        params(source_tap: Tap, pattern: T::Array[Pathname], name: String, before_commit: String,
+               check_shallow: T::Boolean).returns([String, Pathname])
+      }
+      def last_formula_revision(source_tap, pattern, name, before_commit, check_shallow:)
+        rev, (path,) = Utils::Git.last_revision_commit_of_files(source_tap.path, pattern, before_commit:)
+        if rev.nil? && check_shallow && source_tap.shallow?
+          odie <<~EOS
+            Could not find #{name} but #{source_tap} is a shallow clone!
+            Try again after running:
+              git -C "#{source_tap.path}" fetch --unshallow
+          EOS
+        elsif rev.nil? || path.nil?
+          odie "Could not find #{name}! The formula or version may not have existed."
+        end
+
+        [rev, source_tap.path/path]
       end
     end
   end

@@ -43,21 +43,7 @@ module RuboCop
               step_nodes[node] = ["symlink_children \"bin\", suffix: \"-{{version.major}}\""]
             end
           end
-          (0...(direct_nodes.length - 1)).each do |index|
-            remove_node = direct_nodes.fetch(index)
-            symlink_node = direct_nodes.fetch(index + 1)
-            next if normalised_install_step_source(remove_node) != CERTIFICATE_REMOVE_SOURCE
-            next if normalised_install_step_source(symlink_node) != CERTIFICATE_INSTALL_SYMLINK_SOURCE
-
-            step_nodes[remove_node] = []
-            step_nodes[symlink_node] = [<<~RUBY.chomp]
-              symlink "cert.pem", "cert.pem",
-                      source_formula: "ca-certificates",
-                      source_base: :formula_pkgetc,
-                      target_base: :pkgetc,
-                      overwrite: true
-            RUBY
-          end
+          add_certificate_step_nodes(direct_nodes, step_nodes)
           unless step_nodes.empty?
             step_lines = step_nodes.sort_by { |node, _| start_column(node) }.flat_map(&:last)
             remaining_nodes = direct_nodes.reject { |node| step_nodes.key?(node) }
@@ -105,6 +91,28 @@ module RuboCop
             )
           end
           true
+        end
+
+        sig {
+          params(direct_nodes: T::Array[RuboCop::AST::Node], step_nodes: T::Hash[RuboCop::AST::Node, T::Array[String]])
+            .void
+        }
+        def add_certificate_step_nodes(direct_nodes, step_nodes)
+          direct_nodes.each_cons(2) do |pair|
+            remove_node = pair.fetch(0)
+            symlink_node = pair.fetch(1)
+            next if normalised_install_step_source(remove_node) != CERTIFICATE_REMOVE_SOURCE
+            next if normalised_install_step_source(symlink_node) != CERTIFICATE_INSTALL_SYMLINK_SOURCE
+
+            step_nodes[remove_node] = []
+            step_nodes[symlink_node] = [<<~RUBY.chomp]
+              symlink "cert.pem", "cert.pem",
+                      source_formula: "ca-certificates",
+                      source_base: :formula_pkgetc,
+                      target_base: :pkgetc,
+                      overwrite: true
+            RUBY
+          end
         end
 
         sig {

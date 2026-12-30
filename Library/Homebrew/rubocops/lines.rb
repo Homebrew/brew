@@ -653,11 +653,8 @@ module RuboCop
             next unless (match = content.match(PYTHON_VERSION_REFERENCE_REGEX))
             next if python_version == match[2]
 
-            fix = if match[1]
-              "python@#{python_version}"
-            else
-              "python#{python_version}"
-            end
+            prefix = match[1] ? "python@" : "python"
+            fix = "#{prefix}#{python_version}"
 
             offending_node(str)
             problem "References to `#{content}` should " \

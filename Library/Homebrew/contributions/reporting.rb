@@ -93,21 +93,26 @@ module Homebrew
             ]
           end
           CSV.generate do |csv|
-            csv << [
-              "username", "name", "since", "tenure days",
-              *PRIMARY_REPOS.flat_map do |repository|
-                repository = repository_name(repository)
-                brew_repository = repository == "brew"
-                [
-                  "#{repository} merged", brew_repository ? "brew first approvals" : "#{repository} approvals",
-                  "#{repository} issues closed", "#{repository} total"
-                ]
-              end,
-              "total", "maintainer met", "lead met", "maintainer exempt", "capped", "role",
-              *(include_potential_role ? ["potential new role"] : [])
-            ]
+            csv << maintainer_report_headers(include_potential_role:)
             rows.each { |row| csv << row }
           end
+        end
+
+        sig { params(include_potential_role: T::Boolean).returns(T::Array[String]) }
+        def maintainer_report_headers(include_potential_role:)
+          [
+            "username", "name", "since", "tenure days",
+            *PRIMARY_REPOS.flat_map do |repository|
+              repository = repository_name(repository)
+              brew_repository = repository == "brew"
+              [
+                "#{repository} merged", brew_repository ? "brew first approvals" : "#{repository} approvals",
+                "#{repository} issues closed", "#{repository} total"
+              ]
+            end,
+            "total", "maintainer met", "lead met", "maintainer exempt", "capped", "role",
+            *(include_potential_role ? ["potential new role"] : [])
+          ]
         end
 
         sig { params(usernames: T::Array[String]).returns(T::Array[String]) }

@@ -17,7 +17,7 @@ module Homebrew
       }
       def parse_git_log(output, users, github_identities: nil, authored_pull_requests: nil, merged_pull_requests: nil,
                         merger_pull_requests: nil)
-        counts = users.transform_values { CONTRIBUTION_TYPES.transform_values { 0 } }
+        counts = users.transform_values { empty_contribution_counts }
         identity_users = git_identity_users(users, github_identities)
         merger_identities = args.maintainer_report_csv ? identity_users.dup : identity_users
         records = git_log_records(output)
@@ -70,6 +70,11 @@ module Homebrew
       end
 
       private
+
+      sig { returns(T::Hash[Symbol, Integer]) }
+      def empty_contribution_counts
+        CONTRIBUTION_TYPES.transform_values { 0 }
+      end
 
       sig { params(output: String).returns(T::Array[T::Hash[Symbol, String]]) }
       def git_log_records(output)

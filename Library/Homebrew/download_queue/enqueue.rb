@@ -54,34 +54,7 @@ module Homebrew
       end
 
       downloads[downloadable] = if stage
-        stage_download = lambda do
-          download.then_on(
-            pool, downloadable, pour, @cancelled
-          ) do |downloaded_path, queued_downloadable, queue_pour, cancelled|
-            with_active_thread do
-              raise CancelledDownloadError if cancelled.true?
-
-              if queued_downloadable.stage_from_download_queue?(downloaded_path, pour: queue_pour)
-                queued_downloadable.extracting!
-                queued_downloadable.stage_from_download_queue(downloaded_path, pour: queue_pour)
-                queued_downloadable.downloaded!
-              end
-              downloaded_path
-            end
-          end
-        end
-
-        if (staged_location = downloadable.staged_path_from_download_queue)
-          staged_download = @staged_downloads_by_location[staged_location] ||= stage_download.call
-          # The staged download may be another one's, so this one's verification must succeed too.
-          if verified_separately
-            download.then_on(pool) { staged_download }.flat
-          else
-            staged_download
-          end
-        else
-          stage_download.call
-        end
+        stage_queued_download(downloadable, download, verified_separately:)
       else
         download
       end
@@ -90,6 +63,41 @@ module Homebrew
     end
 
     private
+
+    sig {
+      params(downloadable: Downloadable, download: Concurrent::Promises::Future, verified_separately: T::Boolean)
+        .returns(Concurrent::Promises::Future)
+    }
+    def stage_queued_download(downloadable, download, verified_separately:)
+      stage_download = lambda do
+        download.then_on(
+          pool, downloadable, pour, @cancelled
+        ) do |downloaded_path, queued_downloadable, queue_pour, cancelled|
+          with_active_thread do
+            raise CancelledDownloadError if cancelled.true?
+
+            if queued_downloadable.stage_from_download_queue?(downloaded_path, pour: queue_pour)
+              queued_downloadable.extracting!
+              queued_downloadable.stage_from_download_queue(downloaded_path, pour: queue_pour)
+              queued_downloadable.downloaded!
+            end
+            downloaded_path
+          end
+        end
+      end
+
+      if (staged_location = downloadable.staged_path_from_download_queue)
+        staged_download = @staged_downloads_by_location[staged_location] ||= stage_download.call
+        # The staged download may be another one's, so this one's verification must succeed too.
+        if verified_separately
+          download.then_on(pool) { staged_download }.flat
+        else
+          staged_download
+        end
+      else
+        stage_download.call
+      end
+    end
 
     sig { params(downloadable: Bottle, download: Concurrent::Promises::Future).returns(Concurrent::Promises::Future) }
     def verify_bottle_download(downloadable, download)

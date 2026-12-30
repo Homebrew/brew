@@ -32,11 +32,12 @@ module Homebrew
           raise ArgumentError, "Candidate history must contain valid affected intervals"
         end
 
-        fixed = history ? history.fixed : first_fixed
-        fixed ||= formula.pkg_version.to_s if !history && status&.fixed?
         events = if history
+          fixed = history.fixed
           history.events
         else
+          fixed = first_fixed
+          fixed ||= formula.pkg_version.to_s if status&.fixed?
           range_events = T.let([], T::Array[T::Hash[Symbol, String]])
           range_events << { introduced: first_introduced || "0" }
           range_events << { fixed: } if fixed

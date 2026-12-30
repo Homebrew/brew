@@ -29,6 +29,11 @@ module SorbetDoubles
       end
     end
 
+    valid_collection?(type, value)
+  end
+
+  T::Sig::WithoutRuntime.sig { params(type: T::Types::Base, value: Object).returns(T::Boolean) }
+  private_class_method def self.valid_collection?(type, value)
     case type
     when T::Types::FixedArray
       value.is_a?(Array) && value.size == type.types.size &&

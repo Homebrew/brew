@@ -66,8 +66,7 @@ module Homebrew
 
         resource_versions = resource_updates(formula_or_cask, current_version, new_version)
 
-        if !args.no_pull_requests? &&
-           !newer_than_upstream.all? { |_k, v| v == true }
+        if !args.no_pull_requests? && !newer_than_upstream.values.all?
           # Prefer ARM for the pull request version, matching bump-cask-pr.
           pull_request_version = [
             [new_version.arm, current_version.arm],

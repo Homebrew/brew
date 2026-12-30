@@ -46,13 +46,7 @@ module SharedAudits
         end
         break if status_code != 200
 
-        registered_on = begin
-          events = JSON.parse(parsed.fetch(:body)).fetch("events", [])
-          registration = events.find { |event| event["eventAction"] == "registration" }
-          Date.parse(registration.fetch("eventDate")) unless registration.nil?
-        rescue JSON::ParserError, KeyError, TypeError, Date::Error
-          nil
-        end
+        registered_on = registration_date(parsed.fetch(:body))
         registered_domain = candidate unless registered_on.nil?
         break
       end
@@ -64,6 +58,15 @@ module SharedAudits
 
     "`homepage` domain `#{registered_domain}` was registered on #{registered_on}: " \
       "homepages should exist for at least #{NEW_DOMAIN_THRESHOLD_DAYS} days before inclusion"
+  end
+
+  sig { params(body: String).returns(T.nilable(Date)) }
+  private_class_method def self.registration_date(body)
+    events = JSON.parse(body).fetch("events", [])
+    registration = events.find { |event| event["eventAction"] == "registration" }
+    Date.parse(registration.fetch("eventDate")) unless registration.nil?
+  rescue JSON::ParserError, KeyError, TypeError, Date::Error
+    nil
   end
 
   sig { params(domain: String).returns(T.nilable(Date)) }

@@ -64,17 +64,7 @@ module Cask
       ::Utils::Interrupts.ignore do
         old_stage.rename(stage.to_s)
         begin
-          installed.artifacts.grep(Artifact::Symlinked).each do |artifact|
-            target = artifact.target
-            next unless target.symlink?
-
-            link = target.readlink
-            source = (target.dirname/link).cleanpath
-            next if source != artifact.source || source.ascend.exclude?(old_stage)
-
-            links[target] = link
-            FileUtils.ln_sf(stage/source.relative_path_from(old_stage), target)
-          end
+          relink_self_update(installed, old_stage, stage, links)
           save_caskfile(timestamp: timestamp_dir.basename.to_s)
           old_metadata_path.rename(previous_metadata.to_s)
           tab.write
@@ -102,6 +92,23 @@ module Cask
       return unless @cask.checksumable?
 
       @cask.download_sha_path.atomic_write(@cask.new_download_sha)
+    end
+
+    private
+
+    sig { params(installed: Cask, old_stage: Pathname, stage: Pathname, links: T::Hash[Pathname, Pathname]).void }
+    def relink_self_update(installed, old_stage, stage, links)
+      installed.artifacts.grep(Artifact::Symlinked).each do |artifact|
+        target = artifact.target
+        next unless target.symlink?
+
+        link = target.readlink
+        source = (target.dirname/link).cleanpath
+        next if source != artifact.source || source.ascend.exclude?(old_stage)
+
+        links[target] = link
+        FileUtils.ln_sf(stage/source.relative_path_from(old_stage), target)
+      end
     end
   end
 end

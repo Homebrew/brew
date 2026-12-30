@@ -67,23 +67,7 @@ module Homebrew
           @parameters[term.child] = union([*@parameters[term.child], type]) if term.child != 0
           []
         when :sequence
-          head, *terms = term.children
-          layouts = node_types(head).map { |node_type| ::RuboCop::AST::NodeLayout.of(node_type) }
-          # The head is matched against the type of the node rather than the node.
-          captures = captures_in(head, T::Utils.coerce(Symbol))
-
-          # Terms before this one may match a variable number of children, so consider each that it could match.
-          first = last = 0
-          terms.each do |child|
-            last += child.arity_range.end
-            kinds = (first...last).first(MAX_LAYOUT_CHILDREN).flat_map do |index|
-              layouts.flat_map { |layout| layout ? layout.kinds(index) : T.anything }
-            end
-            first += child.arity_range.begin
-            kinds << ::RuboCop::AST::Node if kinds.delete(:node)
-            captures.concat(captures_in(child, union(kinds)))
-          end
-          captures
+          sequence_captures(term)
         when :union
           # Every branch has the same number of captures but only one of the branches matches.
           term.children.map { |branch| captures_in(branch, type) }.transpose.map { |types| union(types) }
@@ -99,6 +83,27 @@ module Homebrew
         else
           term.children_nodes.flat_map { |child| captures_in(child, type) }
         end
+      end
+
+      sig { params(term: PatternNode).returns(T::Array[Type]) }
+      def sequence_captures(term)
+        head, *terms = term.children
+        layouts = node_types(head).map { |node_type| ::RuboCop::AST::NodeLayout.of(node_type) }
+        # The head is matched against the type of the node rather than the node.
+        captures = captures_in(head, T::Utils.coerce(Symbol))
+
+        # Terms before this one may match a variable number of children, so consider each that it could match.
+        first = last = 0
+        terms.each do |child|
+          last += child.arity_range.end
+          kinds = (first...last).first(MAX_LAYOUT_CHILDREN).flat_map do |index|
+            layouts.flat_map { |layout| layout ? layout.kinds(index) : T.anything }
+          end
+          first += child.arity_range.begin
+          kinds << ::RuboCop::AST::Node if kinds.delete(:node)
+          captures.concat(captures_in(child, union(kinds)))
+        end
+        captures
       end
 
       # Returns the type of the values of the given type that a term matches.

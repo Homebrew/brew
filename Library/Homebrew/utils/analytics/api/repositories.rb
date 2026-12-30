@@ -53,16 +53,7 @@ module Utils
         data[:security_disclosures] = disclosures
         data[:maintainer_history] = archived["maintainer_history"] if archived["maintainer_history"]
         combined = git_repositories.slice("Homebrew/brew", "Homebrew/homebrew-core", "Homebrew/homebrew-cask")
-        first_years = combined.values
-                              .flat_map { |repository| repository.author_identities.keys }
-                              .uniq
-                              .sort
-                              .each_with_object({}) do |period, first|
-          combined.each_value do |repository|
-            repository.author_identities.fetch(period, []).each { |identity| first[identity] ||= period }
-          end
-        end.values
-           .tally
+        first_years = first_year_counts(combined)
         data[:combined_contributors] = {
           repositories: combined.keys,
           rows:         ["current", *(2009..today.year).to_a.reverse.map(&:to_s)].map do |period|
@@ -94,6 +85,20 @@ module Utils
       end
 
       private
+
+      sig { params(combined: T::Hash[String, Utils::Analytics::Repository]).returns(T::Hash[String, Integer]) }
+      def first_year_counts(combined)
+        combined.values
+                .flat_map { |repository| repository.author_identities.keys }
+                .uniq
+                .sort
+                .each_with_object({}) do |period, first|
+          combined.each_value do |repository|
+            repository.author_identities.fetch(period, []).each { |identity| first[identity] ||= period }
+          end
+        end.values
+           .tally
+      end
 
       sig {
         params(repo: String, repository: Repository, archived: T::Hash[String, T.anything],
@@ -127,10 +132,11 @@ module Utils
           else
             github_activity(repo, from:, to:).except("pull_requests_merged")
           end
+          period_dates = from...to
           activity.merge(
-            row, "security_advisories" => advisories.count { |date| date >= from && date < to },
+            row, "security_advisories" => advisories.count { |date| period_dates.cover?(date) },
             "security_disclosures" => disclosures.count do |post|
-              repo == "Homebrew/brew" && post.fetch("date") >= from && post.fetch("date") < to
+              repo == "Homebrew/brew" && period_dates.cover?(post.fetch("date"))
             end,
             "start_date" => from, "end_date" => to
           )

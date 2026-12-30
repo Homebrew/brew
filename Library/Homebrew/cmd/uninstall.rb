@@ -81,8 +81,11 @@ module Homebrew
           named_args:          args.named,
           dry_run:,
         )
-        return if dry_run && kegs_to_uninstall.nil?
-        return if !dry_run && Homebrew.failed?
+        if dry_run
+          return if kegs_to_uninstall.nil?
+        elsif Homebrew.failed?
+          return
+        end
 
         casks_to_uninstall = uninstall_casks(casks, dry_run:)
 
@@ -98,14 +101,7 @@ module Homebrew
         else
           untrust_packages(trusted_items_to_remove)
 
-          if ENV["HOMEBREW_AUTOREMOVE"].present?
-            opoo "Homebrew removes unused dependencies by default. You can unset `HOMEBREW_AUTOREMOVE`.\n" \
-                 "To keep unused dependencies, set `HOMEBREW_NO_AUTOREMOVE=1`."
-          end
-          unless Homebrew::EnvConfig.no_autoremove?
-            require "cleanup"
-            Cleanup.autoremove
-          end
+          autoremove
         end
 
         Homebrew.failed = true if skipped.any?
@@ -113,6 +109,18 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def autoremove
+        if ENV["HOMEBREW_AUTOREMOVE"].present?
+          opoo "Homebrew removes unused dependencies by default. You can unset `HOMEBREW_AUTOREMOVE`.\n" \
+               "To keep unused dependencies, set `HOMEBREW_NO_AUTOREMOVE=1`."
+        end
+        return if Homebrew::EnvConfig.no_autoremove?
+
+        require "cleanup"
+        Cleanup.autoremove
+      end
 
       sig { params(casks: T::Array[Cask::Cask], dry_run: T::Boolean).returns(T::Array[Cask::Cask]) }
       def uninstall_casks(casks, dry_run:)

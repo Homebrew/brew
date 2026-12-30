@@ -42,7 +42,7 @@ module Homebrew
         dependencies = prepare_cask_test(cask, installer, args)
         return unless dependencies
 
-        snapshot = (@dry_run ? {} : Cask::CI::Check.all) if cleanup?(args) && Utils::Bottles.tag.macos?
+        snapshot = cask_snapshot(args)
         already_installed = cask.installed?
         install_args = ["brew", "install", "--cask", cask.full_name]
         install_args << "--verbose" if args.verbose?
@@ -69,6 +69,13 @@ module Homebrew
       end
 
       private
+
+      sig { params(args: Homebrew::Cmd::TestBotCmd::Args).returns(T.nilable(Cask::CI::Check::Snapshot)) }
+      def cask_snapshot(args)
+        return if !cleanup?(args) || !Utils::Bottles.tag.macos?
+
+        @dry_run ? {} : Cask::CI::Check.all
+      end
 
       sig { params(cask: Cask::Cask, path: Pathname, snapshot: Cask::CI::Check::Snapshot).void }
       def check_cask_uninstall(cask, path, snapshot)

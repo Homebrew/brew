@@ -12,6 +12,21 @@ class Reporter
     }
     return @report unless updated?
 
+    record_changes(@report)
+
+    if @report[:AC].any? || @report[:DC].any?
+      reconcile_changes(@report[:AC], @report[:DC], @report[:RC], tap.cask_renames, core: tap.core_cask_tap?)
+    end
+    if @report[:A].any? || @report[:D].any?
+      reconcile_changes(@report[:A], @report[:D], @report[:R], tap.formula_renames, core: tap.core_tap?)
+    end
+    @report
+  end
+
+  private
+
+  sig { params(report: Report).void }
+  def record_changes(report)
     diff.each_line do |line|
       status, *paths = line.split
       next if status.nil?
@@ -28,33 +43,23 @@ class Reporter
         # Don't report formulae that are moved within a tap but not renamed.
         next if full_name == new_name
 
-        record_rename(@report[:DC], @report[:AC], full_name, new_name) if cask
-        record_rename(@report[:D], @report[:A], full_name, new_name) if formula
+        record_rename(report[:DC], report[:AC], full_name, new_name) if cask
+        record_rename(report[:D], report[:A], full_name, new_name) if formula
         next
       end
       next unless %w[A D M].include?(status)
 
-      @report[:"#{status}C"] << full_name if cask
+      report[:"#{status}C"] << full_name if cask
       next unless formula
 
       if status == "M" || tap.tap_migrations[Utils.name_from_full_name(full_name)].blank?
-        @report[status.to_sym] << full_name
+        report[status.to_sym] << full_name
       elsif status == "D"
         # Retain deleted formulae for tap migrations separately to avoid reporting as deleted
-        @report[:T] << full_name
+        report[:T] << full_name
       end
     end
-
-    if @report[:AC].any? || @report[:DC].any?
-      reconcile_changes(@report[:AC], @report[:DC], @report[:RC], tap.cask_renames, core: tap.core_cask_tap?)
-    end
-    if @report[:A].any? || @report[:D].any?
-      reconcile_changes(@report[:A], @report[:D], @report[:R], tap.formula_renames, core: tap.core_tap?)
-    end
-    @report
   end
-
-  private
 
   sig { params(paths: T::Array[String], status: String).returns(T::Boolean) }
   def formula_change?(paths, status)

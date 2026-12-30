@@ -61,21 +61,8 @@ module Homebrew
 
           hash["ruby_source_checksum"] = hash.dig("ruby_source_checksum", "sha256")
 
-          if (service_hash = hash["service"])
-            service_hash = Homebrew::Service.from_hash(service_hash)
-
-            hash["service_run_args"], hash["service_run_kwargs"] = case (run = service_hash[:run])
-            when Hash
-              [[], run]
-            when Array, String
-              [[run], {}]
-            else
-              [[], {}]
-            end
-
-            hash["service_name_args"] = service_hash[:name]
-
-            hash["service_args"] = service_hash.except(:name, :run).map { |key, arg| [key.to_sym, arg] }
+          if (service = hash["service"])
+            process_service(hash, service)
           end
 
           # Do dependency processing last because it's more involved and depends on other fields
@@ -102,6 +89,24 @@ module Homebrew
           end
 
           FormulaStruct.from_hash(hash)
+        end
+
+        sig { params(hash: T::Hash[String, Object], service: T::Hash[String, Object]).void }
+        private_class_method def self.process_service(hash, service)
+          service_hash = Homebrew::Service.from_hash(service)
+
+          hash["service_run_args"], hash["service_run_kwargs"] = case (run = service_hash[:run])
+          when Hash
+            [[], run]
+          when Array, String
+            [[run], {}]
+          else
+            [[], {}]
+          end
+
+          hash["service_name_args"] = service_hash[:name]
+
+          hash["service_args"] = service_hash.except(:name, :run).map { |key, arg| [key.to_sym, arg] }
         end
 
         sig { params(hash: T::Hash[String, Object]).void }

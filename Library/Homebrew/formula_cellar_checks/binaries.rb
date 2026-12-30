@@ -69,15 +69,15 @@ module FormulaCellarChecks
     compatible_universal_binaries = compatible_universal_binaries.to_h
     mismatches = mismatches.to_h
 
-    universal_binaries_expected = if (formula_tap = formula.tap).present? && formula_tap.core_tap?
+    formula_tap = formula.tap
+    universal_binaries_expected = true
+    if formula_tap&.core_tap?
       # Apply audit exception to versioned formulae too from the unversioned name.
       formula_name = formula.unversioned_formula_name || formula.name
-      formula_tap.audit_exception(:universal_binary_allowlist, formula_name)
-    else
-      true
+      universal_binaries_expected = formula_tap.audit_exception(:universal_binary_allowlist, formula_name)
     end
 
-    mismatches_expected = (formula_tap = formula.tap).blank? ||
+    mismatches_expected = formula_tap.nil? ||
                           formula_tap.audit_exception(:mismatched_binary_allowlist, formula.name)
     mismatches_expected = [mismatches_expected] if mismatches_expected.is_a?(String)
     if mismatches_expected.is_a?(Array)

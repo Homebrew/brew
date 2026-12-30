@@ -116,13 +116,7 @@ module Homebrew
         if use_runtime_dependents
           # We can only get here if `used_formulae_missing` is false, thus there are no UnavailableFormula.
           used_formulae = T.cast(used_formulae, T::Array[Formula])
-          if show_formulae
-            all_dependents = used_formulae.map(&:runtime_installed_formula_dependents)
-            common_dependents = all_dependents.drop(1).reduce(all_dependents.fetch(0)) do |common, dependents|
-              common & dependents
-            end
-            deps += common_dependents.select(&:any_version_installed?)
-          end
+          deps.concat(runtime_formula_dependents(used_formulae)) if show_formulae
           if show_casks
             deps += select_used_dependents(
               dependents(Cask::Caskroom.casks),
@@ -166,6 +160,15 @@ module Homebrew
 
           select_used_dependents(dependents(deps), used_formulae, recursive, includes, ignores)
         end
+      end
+
+      sig { params(used_formulae: T::Array[Formula]).returns(T::Array[Formula]) }
+      def runtime_formula_dependents(used_formulae)
+        all_dependents = used_formulae.map(&:runtime_installed_formula_dependents)
+        common_dependents = all_dependents.drop(1).reduce(all_dependents.fetch(0)) do |common, dependents|
+          common & dependents
+        end
+        common_dependents.select(&:any_version_installed?)
       end
 
       # A formula or cask can only list a used formula as a direct dependency if

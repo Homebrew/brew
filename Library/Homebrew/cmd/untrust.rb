@@ -29,39 +29,7 @@ module Homebrew
 
       sig { override.void }
       def run
-        if args.no_named?
-          types = selected_type ? [selected_type] : [:tap, :formula, :cask, :command]
-          printed = T.let(false, T::Boolean)
-          labels = { tap: "taps", formula: "formulae", cask: "casks", command: "commands" }
-          types.each do |type|
-            values = Homebrew::Trust.untrusted_taps.flat_map do |tap|
-              next [tap.name] if type == :tap
-
-              files = case type
-              when :formula then tap.formula_files
-              when :cask then tap.cask_files
-              when :command then tap.command_files
-              # Unreachable: `types` only holds the four types handled above.
-              else raise "Unsupported trust type: #{type}" # simplecov:disable
-              end
-              files.filter_map do |file|
-                name = file.basename(file.extname).to_s
-                name = name.delete_prefix("brew-") if type == :command
-                full_name = "#{tap.name}/#{name}"
-                full_name unless Homebrew::Trust.trusted?(type, full_name)
-              end
-            end.sort
-            next if values.empty?
-
-            label = labels.fetch(type)
-            puts "Untrusted #{label}:"
-            values.each { |value| puts "  #{value}" }
-            printed = true
-          end
-
-          puts "No untrusted taps, formulae, casks or commands." unless printed
-          return
-        end
+        return print_untrusted if args.no_named?
 
         args.named.each do |name|
           item_types = [:formula, :cask, :command]
@@ -86,6 +54,40 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def print_untrusted
+        types = selected_type ? [selected_type] : [:tap, :formula, :cask, :command]
+        printed = T.let(false, T::Boolean)
+        labels = { tap: "taps", formula: "formulae", cask: "casks", command: "commands" }
+        types.each do |type|
+          values = Homebrew::Trust.untrusted_taps.flat_map do |tap|
+            next [tap.name] if type == :tap
+
+            files = case type
+            when :formula then tap.formula_files
+            when :cask then tap.cask_files
+            when :command then tap.command_files
+            # Unreachable: `types` only holds the four types handled above.
+            else raise "Unsupported trust type: #{type}" # simplecov:disable
+            end
+            files.filter_map do |file|
+              name = file.basename(file.extname).to_s
+              name = name.delete_prefix("brew-") if type == :command
+              full_name = "#{tap.name}/#{name}"
+              full_name unless Homebrew::Trust.trusted?(type, full_name)
+            end
+          end.sort
+          next if values.empty?
+
+          label = labels.fetch(type)
+          puts "Untrusted #{label}:"
+          values.each { |value| puts "  #{value}" }
+          printed = true
+        end
+
+        puts "No untrusted taps, formulae, casks or commands." unless printed
+      end
 
       sig { returns(T.nilable(Symbol)) }
       def selected_type

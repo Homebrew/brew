@@ -62,19 +62,8 @@ module Homebrew
         end
         return [latest, nil] unless releases
 
-        cutoff = DateTime.now - Homebrew::RELEASE_COOLDOWN_DAYS
-        # Check the already-matched release before running blocks on older metadata.
-        releases.select! { |_, date, _| date && DateTime.parse(date) < cutoff }
-        return [latest, nil] if releases.assoc(registry_latest)
-
-        versions = releases.flat_map do |raw, _, data|
-          next [raw] unless data
-
-          matches = Strategy::Json.versions_from_content(data, regex, &block)
-          return [latest, nil] if matches.include?(latest_str)
-
-          matches
-        end
+        versions = release_versions(releases, registry_latest, latest_str, regex, block)
+        return [latest, nil] unless versions
 
         cooldown_version = eligible_version(formula_or_cask, versions, strategy, latest: latest_str,
                                             current: current_str, throttle_rate: version_info.dig(:meta, :throttle),
@@ -86,6 +75,26 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(releases: T::Array[Release], registry_latest: T.nilable(String), latest: String,
+               regex: T.nilable(Regexp), block: T.nilable(Proc)).returns(T.nilable(T::Array[String]))
+      }
+      def release_versions(releases, registry_latest, latest, regex, block)
+        cutoff = DateTime.now - Homebrew::RELEASE_COOLDOWN_DAYS
+        # Check the already-matched release before running blocks on older metadata.
+        releases.select! { |_, date, _| date && DateTime.parse(date) < cutoff }
+        return if releases.assoc(registry_latest)
+
+        releases.flat_map do |raw, _, data|
+          next [raw] unless data
+
+          matches = Strategy::Json.versions_from_content(data, regex, &block)
+          return nil if matches.include?(latest)
+
+          matches
+        end
+      end
 
       sig {
         params(original_url: T.nilable(String), url: T.nilable(String), content: T.nilable(String),
@@ -117,14 +126,14 @@ module Homebrew
 
       sig {
         params(releases: T::Array[[String, T.nilable(String), String]], current_str: String)
-          .returns(T::Array[[String, T.nilable(String)]])
+          .returns(T::Array[Release])
       }
       def crate_release_history(releases, current_str)
         current_is_prerelease = Semver.prerelease?(current_str)
         releases.filter_map do |raw, date, match|
           next if !current_is_prerelease && Semver.prerelease?(raw)
 
-          [match, date]
+          [match, date, nil]
         end
       end
 

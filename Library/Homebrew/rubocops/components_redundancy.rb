@@ -43,28 +43,15 @@ module RuboCop
               problem "`#{method_name}` should be put inside `stable` block" if method_called?(body_node, method_name)
             end
 
-            unless stable_block.body.nil?
-              child_nodes = body_children(stable_block.body)
-              if child_nodes.all? { |n| n.send_type? && STABLE_BLOCK_METHODS.include?(format_component(n)) }
-                problem "`stable do` should not be present with only #{STABLE_BLOCK_METHODS.join("/")}"
-              end
-            end
+            check_shorthand_block(stable_block, STABLE_BLOCK_METHODS)
           end
 
+          head_url = method_called?(body_node, :head)
           head_block = find_block(body_node, :head)
-          if head_block && !head_block.body.nil?
-            child_nodes = body_children(head_block.body)
-            shorthand_head_methods = [:url]
-            if child_nodes.all? { |n| n.send_type? && shorthand_head_methods.include?(format_component(n)) }
-              problem "`head do` should not be present with only #{shorthand_head_methods.join("/")}"
-            end
-          end
+          check_shorthand_block(head_block, [:url]) if head_block
 
-          problem HEAD_MSG if method_called?(body_node, :head) &&
-                              find_block(body_node, :head)
-
-          return if method_called?(body_node, :head) ||
-                    find_block(body_node, :head)
+          problem HEAD_MSG if head_url && head_block
+          return if head_url || head_block
 
           problem STABLE_MSG if stable_block
         end
@@ -76,6 +63,16 @@ module RuboCop
         def_node_matcher :using_spec, <<~PATTERN
           (hash <(pair (sym :using) $_) ...>)
         PATTERN
+
+        private
+
+        sig { params(block: RuboCop::AST::BlockNode, methods: T::Array[Symbol]).void }
+        def check_shorthand_block(block, methods)
+          return unless block.body
+          return unless body_children(block.body).all? { |n| n.send_type? && methods.include?(format_component(n)) }
+
+          problem "`#{block.method_name} do` should not be present with only #{methods.join("/")}"
+        end
       end
     end
   end

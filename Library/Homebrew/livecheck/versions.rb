@@ -23,11 +23,14 @@ module Homebrew
     end
 
     sig {
-      params(source: T.any(Formula, Cask::Cask, Resource), livecheck: ::Livecheck,
-             reference: T.nilable(::Livecheck), parent: T::Boolean)
-        .returns([Options, T.nilable(T.any(Symbol, String)), T::Array[String], T.nilable(Symbol)])
+      params(source: T.any(Formula, Cask::Cask, Resource), package: T.any(Formula, Cask::Cask, Resource),
+             reference: T.nilable(::Livecheck))
+        .returns([Options, T.nilable(T.any(Symbol, String)), T::Array[String], T.nilable(Symbol),
+                  T.nilable(Resource)])
     }
-    def self.version_sources(source, livecheck, reference, parent:)
+    def self.version_sources(source, package, reference)
+      livecheck = package.livecheck
+      parent = package if package.is_a?(Resource) && livecheck.formula == :parent
       options = reference ? reference.options.merge(livecheck.options) : livecheck.options.deep_dup
       url_spec = livecheck.url || reference&.url
       url = livecheck_url_to_string(url_spec, source) if url_spec
@@ -39,12 +42,14 @@ module Homebrew
         checkable_urls(source).dup
       end
       url_symbol = url_spec if url_spec.is_a?(Symbol)
-      [options, url_spec, urls, url_symbol]
+      [options, url_spec, urls, url_symbol, parent]
     end
     private_class_method :version_sources
 
-    sig { params(resource: Resource, full_name: T::Boolean, debug: T::Boolean).returns(T.nilable(String)) }
+    sig { params(resource: T.nilable(Resource), full_name: T::Boolean, debug: T::Boolean).returns(T.nilable(String)) }
     def self.parent_formula_name(resource, full_name:, debug:)
+      return unless resource
+
       owner = resource.owner || raise("Resource owner is nil")
       name = owner.is_a?(Formula) ? formula_name(owner, full_name:) : owner.name
       puts "Formula Ref:      #{name} (parent)" if debug
@@ -65,8 +70,7 @@ module Homebrew
     def self.find_versions(package, source: package, reference: nil, formula_latest: nil, json: false,
                            full_name: false, quiet: false, debug: false, verbose: false, include_meta: true, &_block)
       livecheck = package.livecheck
-      parent = package.is_a?(Resource) && livecheck.formula == :parent
-      options, url_spec, remaining_urls, url_symbol = version_sources(source, livecheck, reference, parent:)
+      options, url_spec, remaining_urls, url_symbol, parent = version_sources(source, package, reference)
       url_options = options.url_options.compact
       regex, strategy_block, livecheck_strategy = matching_options(livecheck, reference)
       checked_urls = []
@@ -80,9 +84,11 @@ module Homebrew
 
           url, strategies = candidate
           strategy = Strategy.from_symbol(livecheck_strategy) || strategies.first
-          next if !strategy && !parent
-
-          strategy_name = livecheck_strategy_names(strategy) if strategy
+          strategy_name = if strategy
+            livecheck_strategy_names(strategy)
+          elsif !parent
+            next
+          end
           if strategy.respond_to?(:preprocess_url)
             url = strategy.preprocess_url(url)
             next if checked_urls.include?(url)
@@ -92,15 +98,13 @@ module Homebrew
             print_strategy_info(original_url:, url:, url_spec:, url_options:, strategies:, strategy:, regex:,
                                 verbose:)
           end
-          formula = parent_formula_name(package, full_name:, debug:) if parent
+          formula = parent_formula_name(parent, full_name:, debug:)
 
           next unless strategy_applicable?(strategy, strategies, livecheck_strategy, url_spec:)
 
           configure_curl(options, source, url, strategy_name, debug:)
 
-          data = if parent && formula_latest
-            { matches: { formula_latest => Version.new(formula_latest) }, cached: true }
-          else
+          data = parent_version_data(parent, formula_latest) || begin
             # Third-party strategies may accept only a subset of the arguments.
             args = { cask:, url:, regex:, options: }.slice(*livecheck_find_versions_parameters(strategy)).compact
             strategy.find_versions(**args, &strategy_block)
@@ -138,6 +142,16 @@ module Homebrew
       nil
     end
     private_class_method :find_versions
+
+    sig {
+      params(parent:         T.nilable(Resource),
+             formula_latest: T.nilable(String)).returns(T.nilable(T::Hash[Symbol, Object]))
+    }
+    private_class_method def self.parent_version_data(parent, formula_latest)
+      return if !parent || !formula_latest
+
+      { matches: { formula_latest => Version.new(formula_latest) }, cached: true }
+    end
 
     sig {
       params(original_url: String, checked_urls: T::Array[String], formula_latest: T.nilable(String),

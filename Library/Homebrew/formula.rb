@@ -3724,13 +3724,7 @@ class Formula # rubocop:disable Metrics/ClassLength
     end
 
     eligible_kegs.reject do |keg|
-      reason = if keg.linked?
-        "Skipping (old) #{keg} due to it being linked"
-      elsif pinned? && keg == Keg.new(resolved_path(@pin.path))
-        "Skipping (old) #{keg} due to it being pinned"
-      elsif (keepme_refs = keg.keepme_refs.presence)
-        "Skipping #{keg} as it is needed by #{keepme_refs.join(", ")}"
-      end
+      reason = cleanup_skip_reason(keg)
       opoo reason if reason && !quiet
       reason
     end
@@ -5155,6 +5149,17 @@ class Formula # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  sig { params(keg: Keg).returns(T.nilable(String)) }
+  def cleanup_skip_reason(keg)
+    if keg.linked?
+      "Skipping (old) #{keg} due to it being linked"
+    elsif pinned? && keg == Keg.new(resolved_path(@pin.path))
+      "Skipping (old) #{keg} due to it being pinned"
+    elsif (keepme_refs = keg.keepme_refs.presence)
+      "Skipping #{keg} as it is needed by #{keepme_refs.join(", ")}"
+    end
+  end
 
   sig { params(spec_deps: T::Array[Dependency]).returns(T::Hash[String, Object]) }
   def spec_dependencies_hash(spec_deps)

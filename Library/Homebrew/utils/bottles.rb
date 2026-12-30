@@ -338,13 +338,12 @@ module Utils
       parsed = Prism.parse(source)
       return source unless parsed.success?
 
-      nodes = T.let([], T::Array[Prism::Node])
-      parsed.value.statements.body.grep(Prism::ClassNode).each do |definition|
-        body = definition.body
-        nodes << body if body && definition.constant_path.slice == class_name
+      class_bodies = parsed.value.statements.body.grep(Prism::ClassNode).filter_map do |definition|
+        definition.body if definition.constant_path.slice == class_name
       end
-      return source if nodes.empty?
+      return source if class_bodies.empty?
 
+      nodes = T.let(class_bodies, T::Array[Prism::Node])
       edits = T.let({}, T::Hash[Prism::Location, T.nilable(String)])
       while (node = nodes.pop)
         if bottle_declaration?(node)

@@ -55,19 +55,23 @@ module RuboCop
                  (preceding_blank_line = processed_source.buffer.source[...range.begin_pos].to_s[/\n[ \t]*\n\z/])
                 range = range.adjust(begin_pos: -(preceding_blank_line.length - 1))
               end
-              stanzas, stanza_index = stanzas_and_index(block, node)
-              preserve_following_blank_line = if stanza_index&.positive?
-                previous_stanza = stanzas.fetch(stanza_index - 1)
-                next_stanza = stanzas[stanza_index + 1]
-                next_stanza && !previous_stanza.same_group?(next_stanza)
-              end
               following_blank_line = ""
-              unless preserve_following_blank_line
+              unless preserve_following_blank_line?(block, node)
                 following_blank_line = processed_source.buffer.source[range.end_pos..].to_s[/\A[ \t]*\n/].to_s
               end
               corrector.remove(range.adjust(end_pos: following_blank_line.length))
             end
           end
+        end
+
+        sig { params(block: RuboCop::AST::BlockNode, node: RuboCop::AST::SendNode).returns(T::Boolean) }
+        def preserve_following_blank_line?(block, node)
+          stanzas, stanza_index = stanzas_and_index(block, node)
+          return false unless stanza_index&.positive?
+
+          previous_stanza = stanzas.fetch(stanza_index - 1)
+          next_stanza = stanzas[stanza_index + 1]
+          !next_stanza.nil? && !previous_stanza.same_group?(next_stanza)
         end
 
         sig {

@@ -60,13 +60,7 @@ module Homebrew
 
         print_formula_dependencies(formula, kegs, outdated:, missing_libraries:, missing_library_deps:)
 
-        requirements_section = Utils::InfoDisplay.requirements_section(formula.requirements.to_a, bold: true)
-        puts requirements_section if requirements_section
-
-        if !formula.options.empty? || formula.head
-          ohai "Options"
-          Options.dump_for_formula formula
-        end
+        print_formula_requirements_and_options(formula)
 
         print_formula_caveats(formula, kegs, verbose:)
 
@@ -76,6 +70,17 @@ module Homebrew
       end
 
       private
+
+      sig { params(formula: Formula).void }
+      def print_formula_requirements_and_options(formula)
+        requirements_section = Utils::InfoDisplay.requirements_section(formula.requirements.to_a, bold: true)
+        puts requirements_section if requirements_section
+
+        return if formula.options.empty? && !formula.head
+
+        ohai "Options"
+        Options.dump_for_formula formula
+      end
 
       sig { params(formula: Formula, kegs: T::Array[Keg], verbose: T::Boolean).void }
       def print_formula_caveats(formula, kegs, verbose:)
@@ -113,7 +118,7 @@ module Homebrew
           deps = formula.deps.public_send(type).uniq
           next if deps.empty?
 
-          tab_deps = tab_runtime_deps if installed && type == "required"
+          tab_deps = tab_runtime_deps if type == "required"
           mark_uninstalled = installed && %w[build required].include?(type)
           dependency_list = decorate_dependencies(deps, tab_runtime_deps: tab_deps, mark_uninstalled:,
                                                   formula_outdated: outdated, missing_library_deps:)
