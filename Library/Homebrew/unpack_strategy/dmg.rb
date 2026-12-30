@@ -92,23 +92,30 @@ module UnpackStrategy
       sig { params(verbose: T::Boolean).void }
       def eject(verbose: false)
         tries = 3
+        eject_paths = T.let(nil, T.nilable(T::Array[String]))
         begin
           return unless path.exist?
 
           if tries > 1
-            disk_info = system_command!(
-              "diskutil",
-              args:         ["info", "-plist", path],
-              print_stderr: false,
-              verbose:,
-            )
+            eject_paths ||= begin
+              disk_info = system_command!(
+                "diskutil",
+                args:         ["info", "-plist", path],
+                print_stderr: false,
+                verbose:,
+              ).plist
 
-            # For HFS, just use <mount-path>
-            # For APFS, find the <physical-store> corresponding to <mount-path>
-            eject_paths = disk_info.plist
-                                   .fetch("APFSPhysicalStores", [])
-                                   .filter_map { |store| store["APFSPhysicalStore"] }
-                                   .presence || [path]
+              # For HFS, just use the device
+              # For APFS, find the <physical-store> corresponding to <mount-path>
+              disk_info.fetch("APFSPhysicalStores", [])
+                       .filter_map { |store| store["APFSPhysicalStore"] }
+                       .presence || [disk_info.fetch("DeviceNode")]
+            end
+
+            # Ejecting a mounted volume makes macOS pause all Spotlight indexing for
+            # 20 seconds, which hides newly installed apps. `umount` avoids this.
+            # If it fails, `diskutil eject` unmounts the volume itself.
+            system_command("umount", args: [path], print_stderr: false, verbose:)
 
             eject_paths.each do |eject_path|
               system_command! "diskutil",
@@ -116,7 +123,7 @@ module UnpackStrategy
                               print_stderr: false,
                               verbose:
             end
-          else
+          elsif path.mountpoint?
             system_command! "diskutil",
                             args:         ["unmount", "force", path],
                             print_stderr: false,
