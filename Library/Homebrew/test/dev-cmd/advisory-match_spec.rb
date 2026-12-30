@@ -539,6 +539,14 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to output(/history_unavailable: 1/).to_stdout
     end
 
+    it "counts held records only in the reconciliation summary" do
+      allow(matcher).to receive(:reconcile_history)
+        .and_return(history_result(state: :unresolved, reasons: [:history_unavailable]))
+
+      expect { reconcile_record { nil } }
+        .to output(/ history walks, 0 range-basis skips\)\n  Reconciliation:.*history_unavailable: 1/m).to_stdout
+    end
+
     it "does not delete a record affected on only one platform" do
       allow(matcher).to receive(:reconcile_history) do
         Homebrew::SimulateSystem.simulating_or_running_on_linux? ? result : result.with(state: :never_affected)
@@ -1324,7 +1332,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
           original = File.read(path)
 
           output = capture_stdout { cmd_for("requests", "--output", dir, "--new-history").run }
-          [File.read(path) == original, output.include?("1 history walks, 1 history-unavailable skips")]
+          [File.read(path) == original, output.include?("1 history walks, 1 held")]
         end
       end
 
@@ -1398,7 +1406,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       it "does not adopt provenance" do
         output = capture_stdout { cmd_for("requests", "--output", dir, "--new-history").run }
 
-        expect([File.read(path), output.include?("1 history-unavailable skips")]).to eq [original, true]
+        expect([File.read(path), output.include?("1 held")]).to eq [original, true]
       end
     end
 
@@ -2025,7 +2033,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
 
     it "skips a new record when formula history is unavailable", :aggregate_failures do
       expect(matcher).to receive(:reconcile_history).once.and_return(unresolved)
-      report = /1 history-unavailable skips.*Unavailable history by formula:\n    requests: 1/m
+      report = /1 held.*Held candidates by reason:\n    history_unavailable: 1\n      requests: 1/m
       expect { cmd_for("requests", "--output", dir, "--new-history").run }
         .to output(/formula history is unavailable.*skipping automatic update/).to_stderr.and output(report).to_stdout
       expect(Dir.glob(File.join(dir, "*.json"))).to be_empty
@@ -2047,7 +2055,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       expect do
         expect { cmd_for("requests", "--output", dir, "--new-history").run }
           .to output(/formula history is unavailable.*history_unavailable.*skipping automatic update/).to_stderr
-      end.to output(/1 history walks, 1 history-unavailable skips/).to_stdout
+      end.to output(/1 history walks, 1 held/).to_stdout
       expect(Dir.glob(File.join(dir, "*.json"))).to be_empty
     end
   end
@@ -2091,21 +2099,27 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  context "with unavailable history" do
+  context "with held candidates" do
     let(:dir) { mktmpdir.to_s }
 
     let(:emitter) { Homebrew::DevCmd::AdvisoryMatch::DirEmitter.new(dir, verbose: false, close_open_ranges: false) }
 
     before do
-      emitter.record_history_unavailable("requests")
-      emitter.record_history_unavailable("curl")
-      emitter.record_history_unavailable("requests")
+      emitter.record_held("requests", [:uncomparable_source])
+      emitter.record_held("curl", [:uncomparable_source])
+      emitter.record_held("requests", [:conflicting_upstream, :uncomparable_source])
     end
 
-    it "summarises unavailable history deterministically by formula" do
-      expect { emitter.finish }
-        .to output(/3 history-unavailable skips.*Unavailable history by formula:\n    curl: 1\n    requests: 2/m)
-        .to_stdout
+    it "summarises them deterministically by reason and formula" do
+      expect { emitter.finish }.to output(<<~EOS).to_stdout
+        ==> 0 records written to #{dir} (0 unchanged, 0 generated left as-is, 0 history walks, 3 held, 0 range-basis skips)
+          Held candidates by reason:
+            conflicting_upstream: 1
+              requests: 1
+            uncomparable_source: 3
+              curl: 1
+              requests: 2
+      EOS
     end
   end
 
@@ -2160,6 +2174,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       expect(matcher).to receive(:first_fixed_version).and_return(:shared_fixed_version)
       expect { cmd_for("requests", "--output", dir, "--new-history").run }
         .to output(/also has an affected build; skipping automatic update until a later version/).to_stderr
+        .and output(/1 held.*shared_fixed_version: 1\n      requests: 1/m).to_stdout
       expect([JSON.parse(File.read(path)), Homebrew.failed?]).to eq [existing, false]
     end
   end
@@ -2329,7 +2344,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       File.write(path, original)
       output = capture_stdout { cmd_for("requests", "--output", dir, "--new-history").run }
 
-      expect([File.read(path), Homebrew.failed?, output.include?("1 history-unavailable skips")])
+      expect([File.read(path), Homebrew.failed?, output.include?("1 held")])
         .to eq [original, false, true]
     end
   end

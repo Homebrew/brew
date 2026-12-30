@@ -23,8 +23,9 @@ Known intervals are unioned across platforms; a history or provenance failure on
 Additional platform views are queried once per formula for its new candidates, and a held candidate stops visiting further platforms.
 For a resource-only hit absent from another platform's current formula, the original upstream constraints are checked against that platform's complete history.
 Absence today alone does not establish historical absence; unreadable history, unknown resource identities and missing query results for present resources still require review.
-The command warns and counts these as history-unavailable skips instead of inventing a boundary.
+The command warns and counts these as held, by reason and formula, instead of inventing a boundary.
 This includes a historical subject whose prerelease suffix changes its `SEMVER` range state compared with its release version.
+Reason counts may overlap.
 A skip does not mean the formula is unaffected, so an ingest run can omit a currently affected formula and is not evidence of complete vulnerability coverage.
 Reviewers must establish the ranges and matching provenance together from upstream evidence and formula build history, then contribute the record manually.
 

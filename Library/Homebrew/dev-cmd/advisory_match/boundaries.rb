@@ -80,10 +80,14 @@ module Homebrew
           puts "  #{@history_walks} history walks" if @verbose && (@history_walks % 100).zero?
         end
 
-        sig { override.params(formula_name: String).void }
-        def record_history_unavailable(formula_name)
-          count = @history_unavailable_by_formula.fetch(formula_name, 0)
-          @history_unavailable_by_formula[formula_name] = count + 1
+        # A candidate can be held for several reasons, so their counts overlap.
+        sig { override.params(formula_name: String, reasons: T::Array[Symbol]).void }
+        def record_held(formula_name, reasons)
+          @held += 1
+          reasons.each do |reason|
+            formulae = @held_by_reason[reason] ||= {}
+            formulae[formula_name] = formulae.fetch(formula_name, 0) + 1
+          end
         end
 
         sig { params(formula_name: String).void }

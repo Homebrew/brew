@@ -83,7 +83,7 @@ module Homebrew
         else
           raise TypeError, "unexpected fixed-history result: #{fixed_boundary.inspect}"
         end
-        emitter.record_history_unavailable(formula.name)
+        emitter.record_held(formula.name, [fixed_boundary])
         opoo message
       end
 
@@ -98,7 +98,7 @@ module Homebrew
         if override&.state
           upstream_state = matcher.aggregate_state_at(formula, hit)
           if override.state != upstream_state
-            emitter.record_history_unavailable(formula.name)
+            emitter.record_held(formula.name, [:upstream_override_requires_review])
             comparison = upstream_state.nil? ? "cannot be checked against" : "disagrees with"
             opoo "#{record_id}: reviewed state override #{comparison} upstream history; " \
                  "skipping automatic update. Review its ranges and provenance together."
@@ -110,7 +110,7 @@ module Homebrew
         return if history.state == :never_affected
 
         if history.state != :range
-          emitter.record_history_unavailable(formula.name)
+          emitter.record_held(formula.name, history.reasons)
           reason = if history.reasons.include?(:history_unavailable)
             "formula history is unavailable"
           else
@@ -132,7 +132,7 @@ module Homebrew
         emitter.record_history_walk
         reintroduced = matcher.first_reintroduced_version(formula, hit)
         if reintroduced == :history_unavailable
-          emitter.record_history_unavailable(formula.name)
+          emitter.record_held(formula.name, [:history_unavailable])
           opoo "#{record_id}: reintroduction history is unavailable; skipping automatic update"
           return
         end
