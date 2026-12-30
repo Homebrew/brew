@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        Report security issues only through [GitHub's private security advisory form](https://github.com/Homebrew/brew/security/advisories/new).
+
         Complete the checklist and include all requested information so maintainers can investigate. For help or questions, use [Homebrew Discussions](https://github.com/orgs/Homebrew/discussions).
 
         We may close incomplete issues without comment. If you will not use the issue template, we may block you from submitting future issues to Homebrew.
@@ -19,7 +21,7 @@ body:
       label: Verification
       description: Verify you've followed these steps. If you can't truthfully check these boxes, open a discussion at https://github.com/orgs/Homebrew/discussions instead. Don't delete these checkboxes or your issue will be closed automatically.
       options:
-        - label: I ran `brew update` twice and am still able to reproduce my issue.
+        - label: I encountered this bug and can still reproduce it after running `brew update` twice.
           required: true
         - label: I have supplied my `brew doctor` output above and it seems unrelated to my issue.
           required: true
@@ -52,5 +54,6 @@ body:
     attributes:
       render: shell
       label: Step-by-step reproduction instructions (running `brew` commands)
+      description: Do not use `brew ruby` in your reproduction steps.
     validations:
       required: true

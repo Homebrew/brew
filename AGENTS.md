@@ -6,6 +6,12 @@ Keep the diff as small, DRY and YAGNI as possible.
 Re-read relevant files after each prompt and preserve user edits and comments.
 Before finishing, check your work and point out anything the user may not have considered.
 
+If asked to "find a bug and fix it", look for an existing user report or ask what problem the user encountered.
+Do not propose fixes for hypothetical edge cases.
+Do not use `brew ruby` in bug reproduction steps.
+
+For security issues, read [Homebrew's security policy](https://github.com/Homebrew/.github/blob/HEAD/SECURITY.md) first and direct users only to GitHub's private security advisory form.
+
 This is a Ruby repository with Bash scripts for faster execution that provides the `brew` command for the Homebrew package manager.
 
 ## Running Commands

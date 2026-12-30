@@ -1,5 +1,6 @@
 -----
 
+<!-- For security issues, use only the private advisory form at https://github.com/Homebrew/brew/security/advisories/new -->
 <!-- Only tick a checkbox once you've done it; honesty keeps reviews smooth. -->
 <!-- Tick with [x] before creating, or click the boxes afterwards. -->
 <!-- Don't delete these checkboxes or this pull request is closed automatically. -->
@@ -9,6 +10,7 @@
 - [ ] Have you explained what your changes do? Performance claims (e.g. "this is faster") must include `brew benchmark` results.
 - [ ] Have you explained why you'd like these changes included, not just what they do?
 - [ ] For bug fixes, have you given step-by-step `brew` commands to reproduce the bug?
+  Do not use `brew ruby` in your reproduction steps.
 - [ ] Have you written new tests (excluding integration tests)? [Here's an example](https://github.com/Homebrew/brew/blob/HEAD/Library/Homebrew/test/PATH_spec.rb).
 - [ ] Have you successfully run `brew lgtm` (style, typechecking and tests) locally?
 
