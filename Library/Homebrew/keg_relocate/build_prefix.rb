@@ -124,36 +124,62 @@ class Keg
   }
   def replace_c_strings(binary, old_prefix, &block)
     patched = binary.split(NULL_BYTE, -1).map!(&block).join(NULL_BYTE)
-    return patched if !patched.start_with?(AR_MAGIC) || patched.exclude?(old_prefix)
+    return patched if !patched.start_with?(AR_MAGIC, ELF64_LITTLE_ENDIAN_MAGIC) || patched.exclude?(old_prefix)
 
-    # The first literal in a Mach-O object can follow instructions without
-    # an intervening NUL. Use its section to recover the string boundary.
-    each_archive_member(patched) do |offset, object|
-      next if object.exclude?(old_prefix) || !MachO::Utils.magic64?(object.unpack1("N"))
+    # The first literal can follow instructions or other data without a NUL.
+    # Recover its boundary from the object and apply the same C string checks.
+    each_object(patched) do |offset, object|
+      next if object.exclude?(old_prefix)
 
-      macho = MachO::MachOFile.new_from_bin(object)
-      next unless macho.object?
+      each_string_region(object) do |start, size|
+        next if start + size > object.bytesize
 
-      macho.segments.flat_map(&:sections).each do |section|
-        next unless section.type?(:S_CSTRING_LITERALS)
-        next if section.offset + section.size > object.bytesize
+        terminator = object.index(NULL_BYTE, start)
+        next if terminator.nil? || terminator >= start + size
 
-        terminator = object.index(NULL_BYTE, section.offset)
-        next if terminator.nil? || terminator >= section.offset + section.size
-
-        literal = object[section.offset...terminator]
+        literal = object[start...terminator]
         next if literal.nil?
 
-        patched[offset + section.offset, literal.bytesize] = yield literal
+        patched[offset + start, literal.bytesize] = yield literal
       end
-    rescue MachO::MachOError
-      next
     end
     patched
   end
 
+  sig { params(object: String, block: T.proc.params(start: Integer, size: Integer).void).void }
+  def each_string_region(object, &block)
+    if object.start_with?(ELF64_LITTLE_ENDIAN_MAGIC)
+      require "elftools"
+      require "stringio"
+
+      elf = ELFTools::ELFFile.new(StringIO.new(object))
+      if elf.header.e_type.to_i == ELFTools::Constants::ET::ET_REL
+        elf.sections_by_type(:progbits).each do |section|
+          header = section.header
+          next if header.sh_flags.to_i.nobits?(ELFTools::Constants::SHF::SHF_STRINGS) || header.sh_entsize.to_i != 1
+
+          yield header.sh_offset.to_i, header.sh_size.to_i
+        end
+      elsif (interp = elf.segment_by_type(:interp))
+        # glibc skips patchelf, so its interpreter still needs in-place relocation.
+        yield interp.header.p_offset.to_i, interp.header.p_filesz.to_i
+      end
+    elsif MachO::Utils.magic64?(object.unpack1("N"))
+      macho = MachO::MachOFile.new_from_bin(object)
+      return unless macho.object?
+
+      macho.segments.flat_map(&:sections).each do |section|
+        yield section.offset, section.size if section.type?(:S_CSTRING_LITERALS)
+      end
+    end
+  rescue MachO::MachOError, ELFTools::ELFError, IOError
+    nil
+  end
+
   sig { params(binary: String, block: T.proc.params(offset: Integer, object: String).void).void }
-  def each_archive_member(binary, &block)
+  def each_object(binary, &block)
+    return yield 0, binary unless binary.start_with?(AR_MAGIC)
+
     offset = AR_MAGIC.bytesize
     while (header = AR_HEADER.match(binary, offset))
       length = header[:size].to_s.strip

@@ -155,6 +155,52 @@ RSpec.describe Keg do
       keg.relocate_build_prefix(keg, dir, newdir)
     end
 
+    def member(name, data)
+      header = [name, data.bytesize.to_s].pack("A16x32A10")
+      padding = "\n" if data.bytesize.odd?
+      "#{header}`\n#{data}#{padding}".b
+    end
+
+    context "with a static library containing ELF objects" do
+      before { require "elftools" }
+
+      # The last byte of an instruction precedes the literal in glibc's tzfile.o.
+      sig { params(contents: String, flags: Integer, width: Integer).returns(String) }
+      def object(contents, flags: ELFTools::Constants::SHF::SHF_STRINGS, width: 1)
+        header_size = ELFTools::Structs::ELF_Ehdr.num_bytes(elf_class: 64, endian: :little)
+        section_size = ELFTools::Structs::ELF_Shdr.num_bytes(elf_class: 64, endian: :little)
+        header = [ELFTools::Constants::ET::ET_REL, ELFTools::Constants::EM::EM_AARCH64, 1, header_size,
+                  header_size, section_size, 2].pack("v2Vx16Q<x4vx4v2x2")
+        offset = header_size + (2 * section_size) + 1
+        section = [ELFTools::Constants::SHT::SHT_PROGBITS, flags, offset, contents.bytesize, width]
+                  .pack("x4VQ<x8Q<2x16Q<")
+        "\x7fELF\x02\x01\x01".b.ljust(16, "\0") + header + ("\0" * section_size) + section + "\x94".b + contents
+      end
+
+      it "patches the first string in a byte string section after instructions" do
+        tzfile = member("tzfile.o/", object("#{dir}/etc/localtime\0"))
+        archive = "!<arch>\n#{tzfile}"
+        binary_file.binwrite(archive)
+
+        keg.relocate_build_prefix(keg, dir, newdir, files: [Pathname("file.bin")])
+
+        expect(binary_file.binread).to eq archive.gsub(dir.to_s, padded_prefix)
+      end
+
+      it "ignores other sections, unterminated strings and malformed objects" do
+        data = member("data.o/", object("#{dir}/etc\0", flags: 0))
+        wide = member("wide.o/", object("#{dir}/etc\0", width: 4))
+        unterminated = member("bad.o/", object("#{dir}/etc"))
+        malformed = member("junk.o/", "\x7fELF\x02\x01\x94#{dir}/etc\0".b)
+        archive = "!<arch>\n#{data}#{wide}#{unterminated}#{malformed}"
+        binary_file.binwrite(archive)
+
+        keg.relocate_build_prefix(keg, dir, newdir)
+
+        expect(binary_file.binread).to eq archive
+      end
+    end
+
     context "with a static library containing Mach-O objects" do
       # A single section immediately after a non-UTF-8 instruction byte.
       def object(contents, type: :S_CSTRING_LITERALS)
@@ -169,12 +215,6 @@ RSpec.describe Keg do
         section = ["__cstring", "__TEXT", contents.bytesize, offset + 1, MachO::Sections::SECTION_TYPES.fetch(type)]
                   .pack("a16a16x8Q<Vx12Vx12")
         header + segment + section + "\x94".b + contents
-      end
-
-      def member(name, data)
-        header = [name, data.bytesize.to_s].pack("A16x32A10")
-        padding = "\n" if data.bytesize.odd?
-        "#{header}`\n#{data}#{padding}".b
       end
 
       it "patches the first literal after instructions with short and extended member names" do
@@ -222,6 +262,17 @@ RSpec.describe Keg do
         end
         referenced = File.binread(elf, 8, value_offset).unpack1("Q<")
         File.binwrite(elf, [referenced + dir.to_s.length + 1].pack("Q<"), value_offset)
+      end
+
+      it "relocates an interpreter immediately after binary data without moving it" do
+        original = elf.binread
+        interpreter = ELFTools::ELFFile.new(StringIO.new(original)).segment_by_type(:interp)
+        original.setbyte(interpreter.header.p_offset.to_i - 1, 0xff)
+        elf.binwrite(original)
+
+        keg.relocate_build_prefix(keg, "/lib64", "/lib")
+
+        expect(elf.binread).to eq original.sub("/lib64/ld-linux", "/lib///ld-linux")
       end
 
       specify "keeps suffix-merged references into ELF string tables valid" do

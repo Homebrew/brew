@@ -84,6 +84,33 @@ RSpec.describe Keg do
       keg.codesign_patched_binary(file)
     end
 
+    context "when codesign cannot seal a framework" do
+      let(:version) { keg_path/"lib/Foo.framework/Versions/A" }
+      let(:file) { (version/"Foo").to_s }
+
+      before do
+        (version/"_CodeSignature").mkpath
+        touch version/"_CodeSignature/CodeResources"
+        allow(keg).to receive(:system_command)
+          .with("codesign", args: array_including("--sign", file), print_stderr: false)
+          .and_return(instance_double(SystemCommand::Result, success?: false, stderr: "cannot seal resources"))
+      end
+
+      it "reports the error and falls back to ruby-macho on Apple Silicon", :aggregate_failures do
+        allow(Hardware::CPU).to receive(:arm?).and_return(true)
+        expect(MachO).to receive(:codesign!).with(file)
+
+        expect { keg.codesign_patched_binary(file) }.to output(/cannot seal resources/).to_stderr
+      end
+
+      it "reports the error without signing a detached copy on Intel", :aggregate_failures do
+        allow(Hardware::CPU).to receive(:arm?).and_return(false)
+        expect(MachO).not_to receive(:codesign!)
+
+        expect { keg.codesign_patched_binary(file) }.to output(/cannot seal resources/).to_stderr
+      end
+    end
+
     context "with a broken signature on Intel" do
       let(:codesign_command) do
         receive(:system_command).with("codesign", args: ["--verify", file], print_stderr: false)
@@ -337,6 +364,40 @@ RSpec.describe Keg do
     end
 
     after { keg.unlink }
+
+    it "preserves a framework's resource seal when signing a library inside it" do
+      allow(Hardware::CPU).to receive_messages(arm?: true, cores: 1)
+      framework = keg_path/"lib/Foo.framework"
+      framework.mkpath
+      cp dylib_path("x86_64"), framework/"Foo"
+      (framework/"Info.plist").write <<~PLIST
+        <plist version="1.0"><dict>
+          <key>CFBundleIdentifier</key><string>test.Foo</string>
+          <key>CFBundleExecutable</key><string>Foo</string>
+          <key>CFBundlePackageType</key><string>FMWK</string>
+        </dict></plist>
+      PLIST
+      cp dylib_path("x86_64"), framework/"helper.dylib"
+      SystemCommand.safe_system "codesign", "--sign", "-", framework
+
+      keg.codesign_patched_binaries([framework/"Foo", framework/"helper.dylib"])
+
+      expect(SystemCommand.quiet_system("codesign", "--verify", framework)).to be true
+    end
+
+    it "seals nested frameworks before their parents", :aggregate_failures do
+      outer = keg_path/"lib/Foo.framework/Versions/A/Foo"
+      inner = outer.dirname/"Frameworks/Bar.framework/Bar"
+      [outer, inner].each do |binary|
+        (binary.dirname/"_CodeSignature").mkpath
+        touch binary.dirname/"_CodeSignature/CodeResources"
+        touch binary
+      end
+      expect(keg).to receive(:codesign_patched_binary).with(inner.to_s).ordered
+      expect(keg).to receive(:codesign_patched_binary).with(outer.to_s).ordered
+
+      keg.codesign_patched_binaries([outer, inner])
+    end
 
     it "codesigns every file" do
       files.each { |file| expect(keg).to receive(:codesign_patched_binary).with(file.to_s) }
