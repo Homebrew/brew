@@ -39,7 +39,8 @@ jobs:
         run: |
           status=0
           git grep --line-number --word-regexp --extended-regexp 'brew[[:space:]]+ruby' -- \
-            .github ':(glob)**/action.yml' ':(glob)**/action.yaml' ':!.github/workflows/actionlint.yml' || status=$?
+            .github ':(glob)**/action.yml' ':(glob)**/action.yaml' \
+            ':!.github/ISSUE_TEMPLATE' ':!.github/PULL_REQUEST_TEMPLATE.md' ':!.github/workflows/actionlint.yml' || status=$?
           if [[ "${status}" -eq 0 ]]
           then
             echo "::error::Use a dedicated brew command or Homebrew/actions/setup-ruby instead of \`brew ruby\`."
