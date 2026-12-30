@@ -3,8 +3,6 @@
 
 module Utils
   module Curl
-    module_function
-
     # Keep environment options in sync with setup_curl_args in utils/curl.sh.
     sig {
       params(
@@ -22,7 +20,7 @@ module Utils
         use_homebrew_curl: T::Boolean,
       ).returns(T::Array[String])
     }
-    def curl_args(
+    module_function def curl_args(
       *extra_args,
       connect_timeout: nil,
       max_time: nil,
@@ -88,7 +86,7 @@ module Utils
     end
 
     sig { returns(T::Array[String]) }
-    def curl_config_args
+    module_function def curl_config_args
       # Personal curl defaults can change downloads or the output Homebrew parses.
       # --disable must be first to ignore them, even when the shim adds certificate options.
       curlrc = Homebrew::EnvConfig.curlrc
@@ -106,7 +104,7 @@ module Utils
     private_class_method :curl_config_args
 
     sig { params(user_agent: T.nilable(T.any(String, Symbol))).returns(String) }
-    def curl_user_agent(user_agent)
+    module_function def curl_user_agent(user_agent)
       case user_agent
       when :browser, :fake
         HOMEBREW_USER_AGENT_FAKE_SAFARI
@@ -121,19 +119,19 @@ module Utils
     private_class_method :curl_user_agent
 
     sig { params(url: String, resolved_url: String).returns(T::Boolean) }
-    def insecure_redirect?(url:, resolved_url:)
+    module_function def insecure_redirect?(url:, resolved_url:)
       Homebrew::EnvConfig.no_insecure_redirect? &&
         url.start_with?("https://") && !resolved_url.start_with?("https://")
     end
 
     sig { returns(T::Array[String]) }
-    def https_redirect_curl_args
+    module_function def https_redirect_curl_args
       HTTPS_REDIRECT_CURL_ARGS
     end
 
     # Keep redirect policy in sync with setup_curl_args in utils/curl.sh.
     sig { params(args: T::Array[String]).returns(T::Array[String]) }
-    def no_insecure_redirect_curl_args(args)
+    module_function def no_insecure_redirect_curl_args(args)
       return args unless Homebrew::EnvConfig.no_insecure_redirect?
 
       # `--proto-redir =https` tells `curl --location` to reject any redirect

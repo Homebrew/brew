@@ -16,10 +16,8 @@ module Utils
 
     @install_info_executable = T.let(nil, T.nilable(String))
 
-    module_function
-
     sig { params(parent: T.any(Pathname, String), child: T.any(Pathname, String)).returns(T::Boolean) }
-    def child_of?(parent, child)
+    module_function def child_of?(parent, child)
       parent_pathname = Pathname(parent).expand_path
       child_pathname = Pathname(child).expand_path
       child_pathname.ascend { |p| return true if p == parent_pathname }
@@ -27,7 +25,7 @@ module Utils
     end
 
     sig { params(parent: T.any(Pathname, String), child: T.any(Pathname, String), message: String).void }
-    def ensure_child_of!(parent, child, message:)
+    module_function def ensure_child_of!(parent, child, message:)
       return if child_of?(resolve_symlinks(parent), resolve_symlinks(child))
 
       raise message
@@ -44,7 +42,7 @@ module Utils
         _block:      T.nilable(T.proc.params(src: Pathname, dst: Pathname).returns(Pathname)),
       ).void
     }
-    def cp_path_sub(path, pattern, replacement, &_block)
+    module_function def cp_path_sub(path, pattern, replacement, &_block)
       raise "#{path} does not exist" unless path.exist?
 
       pattern = pattern.to_s if pattern.is_a?(Pathname)
@@ -63,7 +61,7 @@ module Utils
     end
 
     sig { params(path: Pathname).returns(T::Boolean) }
-    def rmdir_if_possible(path)
+    module_function def rmdir_if_possible(path)
       path.rmdir
       true
     rescue Errno::ENOTEMPTY
@@ -78,17 +76,17 @@ module Utils
     end
 
     sig { params(path: Pathname).returns(T::Boolean) }
-    def text_executable?(path)
+    module_function def text_executable?(path)
       /\A#!\s*\S+/.match?(path.open("r") { |file| file.read(1024) })
     end
 
     sig { params(path: Pathname).returns(Pathname) }
-    def resolved_path(path)
+    module_function def resolved_path(path)
       path.symlink? ? path.dirname.join(path.readlink) : path
     end
 
     sig { params(path: Pathname).returns(T::Boolean) }
-    def resolved_path_exists?(path)
+    module_function def resolved_path_exists?(path)
       link = path.readlink
     rescue ArgumentError
       false
@@ -97,7 +95,7 @@ module Utils
     end
 
     sig { params(path: T.any(Pathname, String), _block: T.proc.void).void }
-    def ensure_writable(path, &_block)
+    module_function def ensure_writable(path, &_block)
       path = Pathname(path)
       saved_perms = nil
       unless path.writable?
@@ -111,7 +109,7 @@ module Utils
 
     # `Pathname#relative_path_from` without its `cleanpath` calls for clean absolute paths.
     sig { params(path: Pathname, base: Pathname).returns(Pathname) }
-    def relative_path_from(path, base)
+    module_function def relative_path_from(path, base)
       path_string = path.to_s
       base_string = base.to_s
       if File::FNM_SYSCASE.zero? && clean_absolute_path?(path_string) && clean_absolute_path?(base_string)
@@ -132,7 +130,7 @@ module Utils
     # `child_of?` is lexical, so resolve the deepest existing component first.
     # Stop at a symlink too: `exist?` follows one, hiding a dangling link.
     sig { params(path: T.any(Pathname, String)).returns(Pathname) }
-    def resolve_symlinks(path)
+    module_function def resolve_symlinks(path)
       pathname = Pathname(path).expand_path
       existing = pathname
       existing = existing.parent until existing.exist? || existing.symlink? || existing.root?
@@ -141,7 +139,7 @@ module Utils
     private_class_method :resolve_symlinks
 
     sig { params(path: String).returns(T::Boolean) }
-    def clean_absolute_path?(path)
+    module_function def clean_absolute_path?(path)
       path.start_with?("/") && path.exclude?("//") && path.exclude?("/./") && path.exclude?("/../") &&
         !path.end_with?("/.", "/..") && (path == "/" || !path.end_with?("/"))
     end

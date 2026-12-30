@@ -14,11 +14,11 @@ RSpec.describe Homebrew::EnvConfig do
 
   describe ".env_method_name" do
     it "generates method names" do
-      expect(env_config.env_method_name("HOMEBREW_FOO", {})).to eql("foo")
+      expect(env_config.env_method_name(:HOMEBREW_FOO, {})).to eql("foo")
     end
 
     it "generates boolean method names" do
-      expect(env_config.env_method_name("HOMEBREW_BAR", boolean: true)).to eql("bar?")
+      expect(env_config.env_method_name(:HOMEBREW_BAR, { boolean: true })).to eql("bar?")
     end
   end
 

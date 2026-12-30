@@ -17,10 +17,8 @@ module Utils
     ProcessedSource = RuboCop::AST::ProcessedSource
     TreeRewriter = Parser::Source::TreeRewriter
 
-    module_function
-
     sig { params(body_node: T.nilable(Node)).returns(T::Array[Node]) }
-    def body_children(body_node)
+    module_function def body_children(body_node)
       if body_node.blank?
         []
       elsif body_node.begin_type?
@@ -31,7 +29,7 @@ module Utils
     end
 
     sig { params(name: Symbol, value: T.any(Numeric, String, Symbol), indent: T.nilable(Integer)).returns(String) }
-    def stanza_text(name, value, indent: nil)
+    module_function def stanza_text(name, value, indent: nil)
       text = if value.is_a?(String)
         _, node = process_source(value)
         value if (node.is_a?(SendNode) || node.is_a?(BlockNode)) && node.method_name == name
@@ -42,12 +40,12 @@ module Utils
     end
 
     sig { params(value: T.any(Numeric, String, Symbol)).returns(String) }
-    def ruby_literal(value)
+    module_function def ruby_literal(value)
       value.inspect
     end
 
     sig { params(node: T.nilable(Node)).returns(T.untyped) }
-    def literal_value(node)
+    module_function def literal_value(node)
       return if node.nil?
       return node.str_content if node.str_type?
       return node.value if node.is_a?(RuboCop::AST::BasicLiteralNode) && (node.sym_type? || node.numeric_type?)
@@ -56,12 +54,12 @@ module Utils
     end
 
     sig { params(node: Node).returns(Parser::Source::Range) }
-    def node_range(node)
+    module_function def node_range(node)
       node.source_range || raise("`#{node.type}` node has no source range!")
     end
 
     sig { params(source: String).returns([ProcessedSource, T.nilable(Node)]) }
-    def process_source(source)
+    module_function def process_source(source)
       ruby_version = Version.new(HOMEBREW_REQUIRED_RUBY_VERSION).major_minor.to_f
       processed_source = ProcessedSource.new(source, ruby_version)
       root_node = processed_source.ast
@@ -76,12 +74,12 @@ module Utils
         target_type:    T.nilable(Symbol),
       ).returns(T::Boolean)
     }
-    def component_match?(component_name:, component_type:, target_name:, target_type: nil)
+    module_function def component_match?(component_name:, component_type:, target_name:, target_type: nil)
       component_name == target_name && (target_type.nil? || component_type == target_type)
     end
 
     sig { params(node: Node, name: Symbol, type: T.nilable(Symbol)).returns(T::Boolean) }
-    def call_node_match?(node, name:, type: nil)
+    module_function def call_node_match?(node, name:, type: nil)
       node_type = case node
       when SendNode then :method_call
       when BlockNode then :block_call

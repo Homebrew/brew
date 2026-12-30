@@ -137,8 +137,6 @@ module Language
 
       requires_ancestor { Formula }
 
-      module_function
-
       # A regex to match potential shebang permutations.
       PYTHON_SHEBANG_REGEX = %r{\A#! ?(?:/usr/bin/(?:env )?)?python(?:[23](?:\.\d{1,2})?)?( |$)}
 
@@ -147,7 +145,7 @@ module Language
 
       # @private
       sig { params(python_path: T.any(String, Pathname)).returns(Utils::Shebang::RewriteInfo) }
-      def python_shebang_rewrite_info(python_path)
+      module_function def python_shebang_rewrite_info(python_path)
         Utils::Shebang::RewriteInfo.new(
           PYTHON_SHEBANG_REGEX,
           PYTHON_SHEBANG_MAX_LENGTH,
@@ -156,7 +154,7 @@ module Language
       end
 
       sig { params(formula: Formula, use_python_from_path: T::Boolean).returns(Utils::Shebang::RewriteInfo) }
-      def detected_python_shebang(formula = T.cast(self, Formula), use_python_from_path: false)
+      module_function def detected_python_shebang(formula = T.cast(self, Formula), use_python_from_path: false)
         python_path = if use_python_from_path
           "/usr/bin/env python3"
         else

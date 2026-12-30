@@ -8,8 +8,6 @@ module Utils
 
     requires_ancestor { Kernel }
 
-    module_function
-
     # Specification on how to rewrite a given shebang.
     class RewriteInfo
       sig { returns(Regexp) }
@@ -39,7 +37,7 @@ module Utils
     #
     # @api public
     sig { params(rewrite_info: RewriteInfo, paths: T.any(String, Pathname)).void }
-    def rewrite_shebang(rewrite_info, *paths)
+    module_function def rewrite_shebang(rewrite_info, *paths)
       paths.each do |f|
         f = Pathname(f)
         next unless f.file?

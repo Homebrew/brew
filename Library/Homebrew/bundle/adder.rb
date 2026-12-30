@@ -9,10 +9,8 @@ require "trust"
 module Homebrew
   module Bundle
     module Adder
-      module_function
-
       sig { params(args: String, type: Symbol, global: T::Boolean, file: String, describe: T::Boolean).void }
-      def add(*args, type:, global:, file:, describe: false)
+      def self.add(*args, type:, global:, file:, describe: false)
         item_type = case type
         when :brew
           :formula

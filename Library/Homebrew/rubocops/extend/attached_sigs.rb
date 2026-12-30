@@ -21,6 +21,10 @@ module RuboCop
 
         private
 
+        # `Style/ModuleFunction` forbids the bare form, so accept `module_function def foo`.
+        sig { params(node: RuboCop::AST::SendNode).returns(T::Boolean) }
+        def allowed?(node) = node.method?(:module_function) || !!super
+
         sig { params(node: RuboCop::AST::SendNode, def_nodes: T::Array[RuboCop::AST::Node]).returns(String) }
         def def_source(node, def_nodes)
           indentation = " " * node.loc.column

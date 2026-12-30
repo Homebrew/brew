@@ -3,8 +3,6 @@
 
 module Utils
   module Curl
-    module_function
-
     sig {
       params(
         url:               String,
@@ -16,7 +14,7 @@ module Utils
         referer:           T.nilable(String),
       ).returns(T::Hash[Symbol, T.untyped])
     }
-    def curl_http_content_headers_and_checksum(
+    module_function def curl_http_content_headers_and_checksum(
       url, specs: {}, hash_needed: false, head_only: false,
       use_homebrew_curl: false, user_agent: :default, referer: nil
     )

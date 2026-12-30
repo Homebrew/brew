@@ -3,14 +3,12 @@
 
 module Utils
   module Curl
-    module_function
-
     # Check if a URL is protected by CloudFlare (e.g. badlion.net and jaxx.io).
     # @param response [Hash] A response hash from `#parse_curl_response`.
     # @return [true, false] Whether a response contains headers indicating that
     #   the URL is protected by Cloudflare.
     sig { params(response: T::Hash[Symbol, T.untyped]).returns(T::Boolean) }
-    def url_protected_by_cloudflare?(response)
+    module_function def url_protected_by_cloudflare?(response)
       return false if response[:headers].blank?
       return false unless [403, 503].include?(response[:status_code].to_i)
 
@@ -22,7 +20,7 @@ module Utils
     # @return [true, false] Whether a response contains headers indicating that
     #   the URL is protected by Incapsula.
     sig { params(response: T::Hash[Symbol, T.untyped]).returns(T::Boolean) }
-    def url_protected_by_incapsula?(response)
+    module_function def url_protected_by_incapsula?(response)
       return false if response[:headers].blank?
       return false if response[:status_code].to_i != 403
 
@@ -31,7 +29,7 @@ module Utils
     end
 
     sig { params(status: T.nilable(String)).returns(T::Boolean) }
-    def http_status_ok?(status)
+    module_function def http_status_ok?(status)
       return false if status.nil?
 
       (100..299).cover?(status.to_i)
@@ -50,7 +48,7 @@ module Utils
     # @return [Hash] A hash containing an array of response hashes and the body
     #   content, if found.
     sig { params(output: String, max_iterations: Integer).returns(T::Hash[Symbol, T.untyped]) }
-    def parse_curl_output(output, max_iterations: 25)
+    module_function def parse_curl_output(output, max_iterations: 25)
       responses = []
 
       iterations = 0
@@ -87,7 +85,7 @@ module Utils
         base_url:   T.nilable(String),
       ).returns(T.nilable(String))
     }
-    def curl_response_last_location(responses, absolutize: false, base_url: nil)
+    module_function def curl_response_last_location(responses, absolutize: false, base_url: nil)
       responses.reverse_each do |response|
         next if response[:headers].blank?
 
@@ -112,7 +110,7 @@ module Utils
         base_url:  String,
       ).returns(String)
     }
-    def curl_response_follow_redirections(responses, base_url)
+    module_function def curl_response_follow_redirections(responses, base_url)
       responses.each do |response|
         next if response[:headers].blank?
 
@@ -133,7 +131,7 @@ module Utils
     # @return [Hash] A hash containing the response status information and
     #   headers (as a hash with header names as keys).
     sig { params(response_text: String).returns(T::Hash[Symbol, T.untyped]) }
-    def parse_curl_response(response_text)
+    module_function def parse_curl_response(response_text)
       response = {}
       return response unless (match = response_text.match(HTTP_STATUS_LINE_REGEX))
 

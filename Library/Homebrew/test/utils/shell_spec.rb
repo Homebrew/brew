@@ -381,7 +381,7 @@ RSpec.describe Utils::Shell do
   end
 
   describe "::shell_with_prompt" do
-    let(:home) { HOMEBREW_TEMP }
+    let(:home) { HOMEBREW_TEMP.to_s }
     let(:notice) { "" }
     let(:prompt) { "test" }
     let(:path) { "/some/path" }

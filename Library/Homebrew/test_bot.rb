@@ -25,23 +25,21 @@ module Homebrew
   module TestBot
     extend Utils::Output::Mixin
 
-    module_function
-
     GIT = "/usr/bin/git"
 
     sig { params(args: Homebrew::Cmd::TestBotCmd::Args).returns(T::Boolean) }
-    def cleanup?(args)
+    def self.cleanup?(args)
       args.cleanup? || GitHub::Actions.env_set?
     end
 
     sig { params(args: Homebrew::Cmd::TestBotCmd::Args).returns(T::Boolean) }
-    def local?(args)
+    def self.local?(args)
       # Cask installers and GUI apps use the runner's actual home directory.
       args.local? || (GitHub::Actions.env_set? && !args.only_casks?)
     end
 
     sig { params(args: Homebrew::Cmd::TestBotCmd::Args).void }
-    def run!(args)
+    def self.run!(args)
       $stdout.sync = true
       $stderr.sync = true
 
@@ -136,7 +134,7 @@ module Homebrew
     HOMEBREW_TAP_REGEX = %r{\A([\w-]+)/homebrew-([\w-]+)\z}
 
     sig { params(tap: T.nilable(Tap)).void }
-    def trust_test_tap!(tap)
+    def self.trust_test_tap!(tap)
       return if tap.nil? || tap.official?
 
       action = Homebrew::Trust.trust!(:tap, tap) ? "Trusted" : "Already trusted"
@@ -144,7 +142,7 @@ module Homebrew
     end
 
     sig { params(tap: T.nilable(String)).returns(T.nilable(Tap)) }
-    def resolve_test_tap(tap = nil)
+    def self.resolve_test_tap(tap = nil)
       return Tap.fetch(tap) if tap
 
       # Get tap from GitHub Actions GITHUB_REPOSITORY
