@@ -86,7 +86,7 @@ module Homebrew
       params(tap: Tap, packages: T::Hash[String, String], version: String, alias_prefix: String,
              casks: T::Boolean).returns(T::Array[[Pathname, String, T::Array[Pathname]]])
     }
-    def self.prepared_changes(tap, packages, version, alias_prefix, casks:)
+    private_class_method def self.prepared_changes(tap, packages, version, alias_prefix, casks:)
       destinations = Set.new
       packages.map do |package_name, contents|
         path = (casks ? tap.cask_files_by_name : tap.formula_files_by_name).fetch(package_name)
@@ -105,13 +105,12 @@ module Homebrew
         [path, contents, rename]
       end
     end
-    private_class_method :prepared_changes
 
     sig {
       params(tap: Tap, requested: T::Array[String], alias_prefix: String, casks: T::Boolean)
         .returns(T::Array[String])
     }
-    def self.allowed_bumps(tap, requested, alias_prefix, casks:)
+    private_class_method def self.allowed_bumps(tap, requested, alias_prefix, casks:)
       if requested.present? && casks
         requested
       elsif requested.present?
@@ -122,6 +121,5 @@ module Homebrew
         (casks ? tap.cask_files_by_name : tap.formula_files_by_name).keys
       end
     end
-    private_class_method :allowed_bumps
   end
 end

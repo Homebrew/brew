@@ -101,7 +101,7 @@ module Homebrew
     end
 
     sig { params(one: Formula, two: Formula).returns(Integer) }
-    def self.depends_on(one, two)
+    private_class_method def self.depends_on(one, two)
       if one.any_installed_keg
             &.runtime_dependencies
             &.any? { |dependency| dependency["full_name"] == two.full_name }
@@ -113,6 +113,5 @@ module Homebrew
 
       comparison
     end
-    private_class_method :depends_on
   end
 end

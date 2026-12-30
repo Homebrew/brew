@@ -45,33 +45,6 @@ module Utils
       result
     end
 
-    sig {
-      params(node: Prism::Node, edits: T::Hash[Prism::Location, T.nilable(String)],
-             heredocs: T::Hash[Integer, T::Array[Prism::Location]], removal: T.nilable(Prism::Location)).void
-    }
-    def self.record_heredocs(node, edits, heredocs, removal = nil)
-      removal = node.location if edits.key?(node.location)
-      case node
-      when Prism::StringNode, Prism::XStringNode, Prism::InterpolatedStringNode, Prism::InterpolatedXStringNode
-        if node.heredoc? && (closing = node.closing_loc)
-          (heredocs[node.location.start_line] ||= []) << node.location.join(closing)
-          start = case node
-          when Prism::StringNode, Prism::XStringNode then node.content_loc
-          else node.parts.first&.location || closing
-          end
-          if removal && closing.start_offset >= removal.end_offset
-            # Prism can omit indentation before the first interpolation in a squiggly heredoc.
-            offset = start.start_offset - start.start_column
-            edits[closing.copy(start_offset: offset, length: closing.end_offset - offset)] = ""
-            return
-          end
-        end
-      end
-
-      node.compact_child_nodes.each { |child| record_heredocs(child, edits, heredocs, removal) }
-    end
-    private_class_method :record_heredocs
-
     # Remove a Ruby statement in place, preserving other statements on its line.
     # Apply edits from the end of the source so Prism's byte offsets stay valid.
     sig { params(source: String, location: Prism::Location, remove_blank_line: T::Boolean).void }
@@ -112,6 +85,32 @@ module Utils
       true
     rescue LoadError
       false
+    end
+
+    sig {
+      params(node: Prism::Node, edits: T::Hash[Prism::Location, T.nilable(String)],
+             heredocs: T::Hash[Integer, T::Array[Prism::Location]], removal: T.nilable(Prism::Location)).void
+    }
+    private_class_method def self.record_heredocs(node, edits, heredocs, removal = nil)
+      removal = node.location if edits.key?(node.location)
+      case node
+      when Prism::StringNode, Prism::XStringNode, Prism::InterpolatedStringNode, Prism::InterpolatedXStringNode
+        if node.heredoc? && (closing = node.closing_loc)
+          (heredocs[node.location.start_line] ||= []) << node.location.join(closing)
+          start = case node
+          when Prism::StringNode, Prism::XStringNode then node.content_loc
+          else node.parts.first&.location || closing
+          end
+          if removal && closing.start_offset >= removal.end_offset
+            # Prism can omit indentation before the first interpolation in a squiggly heredoc.
+            offset = start.start_offset - start.start_column
+            edits[closing.copy(start_offset: offset, length: closing.end_offset - offset)] = ""
+            return
+          end
+        end
+      end
+
+      node.compact_child_nodes.each { |child| record_heredocs(child, edits, heredocs, removal) }
     end
   end
 end

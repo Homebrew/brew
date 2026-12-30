@@ -17,15 +17,15 @@ module Homebrew
 
       Cache = type_template { { fixed: T::Hash[String, T.untyped] } }
 
-      sig { returns(Cache) }
-      private_class_method def self.cache
-        (@caches ||= T.let({}, T.nilable(T::Hash[Utils::Bottles::Tag, Cache])))[effective_tag] ||= {}
-      end
-
       sig { void }
       def self.clear_cache
         @caches&.clear
         @effective_tags = nil
+      end
+
+      sig { returns(Cache) }
+      private_class_method def self.cache
+        (@caches ||= T.let({}, T.nilable(T::Hash[Utils::Bottles::Tag, Cache])))[effective_tag] ||= {}
       end
 
       sig { params(json_contents: T::Hash[String, T.untyped]).void }

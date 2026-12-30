@@ -123,14 +123,13 @@ module Cask
       params(upgradable_casks: T::Array[[Cask, Cask]], summary_deprecated: T.nilable(T::Array[String]))
         .returns(T::Array[VersionChange])
     }
-    def self.upgrade_summary(upgradable_casks, summary_deprecated)
+    private_class_method def self.upgrade_summary(upgradable_casks, summary_deprecated)
       upgradable_casks.map do |old_cask, new_cask|
         summary_deprecated << new_cask.full_name if summary_deprecated && new_cask.deprecated?
         VersionChange.new(name: new_cask.full_name, old_version: old_cask.version.to_s,
                           new_version: new_cask.version.to_s)
       end
     end
-    private_class_method :upgrade_summary
 
     sig {
       params(upgradable_casks: T::Array[[Cask, Cask]], prefetched_cask_installers: T::Array[Installer],
@@ -139,8 +138,8 @@ module Cask
              require_sha: T.nilable(T::Boolean))
         .returns(Homebrew::DownloadQueue)
     }
-    def self.prefetch_upgrades(upgradable_casks, prefetched_cask_installers, download_queue:,
-                               binaries:, verbose:, force:, skip_cask_deps:, require_sha:)
+    private_class_method def self.prefetch_upgrades(upgradable_casks, prefetched_cask_installers, download_queue:,
+                                                    binaries:, verbose:, force:, skip_cask_deps:, require_sha:)
       created_download_queue = download_queue.nil?
       prefetch_download_queue = download_queue || Homebrew::DownloadQueue.new(pour: true)
       begin
@@ -175,6 +174,5 @@ module Cask
       end
       prefetch_download_queue
     end
-    private_class_method :prefetch_upgrades
   end
 end

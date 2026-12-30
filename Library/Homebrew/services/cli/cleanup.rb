@@ -43,26 +43,6 @@ module Homebrew
         cleaned
       end
 
-      sig {
-        params(
-          service:        Services::FormulaWrapper,
-          disabled_units: T::Array[String],
-        ).void
-      }
-      private_class_method def self.remove_service_files(service, disabled_units: [])
-        files = service.destinations
-        files += service.timer_destinations if System.systemctl? && service.timed?
-        files.each do |file|
-          next unless file.exist?
-
-          unit_name = file.basename.to_s
-          if System.systemctl? && disabled_units.exclude?(unit_name)
-            System::Systemctl.quiet_run("disable", unit_name)
-          end
-          rm file
-        end
-      end
-
       # Stop a service but keep it registered.
       sig { params(targets: T::Array[Services::FormulaWrapper], verbose: T::Boolean).void }
       def self.kill(targets, verbose: false)
@@ -89,6 +69,26 @@ module Homebrew
               ohai "Successfully killed `#{service.name}` (label: #{killed_service_names.join(", ")})"
             end
           end
+        end
+      end
+
+      sig {
+        params(
+          service:        Services::FormulaWrapper,
+          disabled_units: T::Array[String],
+        ).void
+      }
+      private_class_method def self.remove_service_files(service, disabled_units: [])
+        files = service.destinations
+        files += service.timer_destinations if System.systemctl? && service.timed?
+        files.each do |file|
+          next unless file.exist?
+
+          unit_name = file.basename.to_s
+          if System.systemctl? && disabled_units.exclude?(unit_name)
+            System::Systemctl.quiet_run("disable", unit_name)
+          end
+          rm file
         end
       end
     end

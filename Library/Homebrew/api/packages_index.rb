@@ -56,38 +56,6 @@ module Homebrew
         nil
       end
 
-      # The recorded top-level spans must reconstruct the payload's
-      # top-level object exactly: starting at the opening brace, each span
-      # is immediately preceded by its own comma-separated JSON key and the
-      # last ends at the closing brace. This proves every span, including
-      # the section spans entry lookups are bounded by, is the real
-      # top-level value for its key rather than an arbitrary or inflated
-      # byte range.
-      sig { params(payload: String, top_level: T::Hash[String, T.untyped]).returns(T::Boolean) }
-      private_class_method def self.top_level_spans_tile_payload?(payload, top_level)
-        return false if payload.byteslice(0, 1) != "{"
-
-        spans = top_level.map do |key, location|
-          offset, bytesize = location
-          return false if !offset.is_a?(Integer) || !bytesize.is_a?(Integer) || bytesize.negative?
-
-          [key.to_s, offset, bytesize]
-        end
-        spans.sort_by! { |_, offset, _| offset }
-
-        position = 1
-        spans.each_with_index do |(key, offset, bytesize), index|
-          key_bytes = "#{key.to_json}:"
-          key_bytes = ",#{key_bytes}" if index.positive?
-          return false if payload.byteslice(position, key_bytes.bytesize) != key_bytes
-          return false if position + key_bytes.bytesize != offset
-
-          position = offset + bytesize
-        end
-
-        position + 1 == payload.bytesize && payload.byteslice(position, 1) == "}"
-      end
-
       # Builds and persists an index for a freshly verified and parsed
       # payload. Failing to build or write one only costs the fast path.
       sig {
@@ -115,6 +83,17 @@ module Homebrew
         end
       rescue SystemCallError
         nil
+      end
+
+      sig {
+        params(payload: String, source_stat: File::Stat, top_level: T::Hash[String, T.untyped],
+               sections: T::Hash[String, T::Hash[String, T.untyped]]).void
+      }
+      def initialize(payload:, source_stat:, top_level:, sections:)
+        @payload = payload
+        @source_stat = source_stat
+        @top_level = top_level
+        @sections = sections
       end
 
       # Locates every top-level value and every formula and cask entry in the
@@ -154,42 +133,6 @@ module Homebrew
         end
 
         data
-      end
-
-      # Finds `"<key>":<value>` at or after `position`, returning the value's
-      # byte offset and length only when the payload bytes match the value's
-      # canonical serialisation exactly.
-      sig {
-        params(payload: String, key: String, value: T.untyped, position: Integer)
-          .returns(T.nilable([Integer, Integer]))
-      }
-      private_class_method def self.locate(payload, key, value, position)
-        key_bytes = "#{key.to_json}:"
-        key_position = payload.byteindex(key_bytes, position)
-        return if key_position.nil?
-
-        value_bytes = JSON.generate(value)
-        value_start = key_position + key_bytes.bytesize
-        return if payload.byteslice(value_start, value_bytes.bytesize) != value_bytes
-
-        [value_start, value_bytes.bytesize]
-      end
-
-      sig { returns(String) }
-      attr_reader :payload
-
-      sig { returns(File::Stat) }
-      attr_reader :source_stat
-
-      sig {
-        params(payload: String, source_stat: File::Stat, top_level: T::Hash[String, T.untyped],
-               sections: T::Hash[String, T::Hash[String, T.untyped]]).void
-      }
-      def initialize(payload:, source_stat:, top_level:, sections:)
-        @payload = payload
-        @source_stat = source_stat
-        @top_level = top_level
-        @sections = sections
       end
 
       sig { params(name: String).returns(T.nilable(T::Hash[String, T.untyped])) }
@@ -260,6 +203,63 @@ module Homebrew
 
         slice_value(key, location)
       end
+
+      # The recorded top-level spans must reconstruct the payload's
+      # top-level object exactly: starting at the opening brace, each span
+      # is immediately preceded by its own comma-separated JSON key and the
+      # last ends at the closing brace. This proves every span, including
+      # the section spans entry lookups are bounded by, is the real
+      # top-level value for its key rather than an arbitrary or inflated
+      # byte range.
+      sig { params(payload: String, top_level: T::Hash[String, T.untyped]).returns(T::Boolean) }
+      private_class_method def self.top_level_spans_tile_payload?(payload, top_level)
+        return false if payload.byteslice(0, 1) != "{"
+
+        spans = top_level.map do |key, location|
+          offset, bytesize = location
+          return false if !offset.is_a?(Integer) || !bytesize.is_a?(Integer) || bytesize.negative?
+
+          [key.to_s, offset, bytesize]
+        end
+        spans.sort_by! { |_, offset, _| offset }
+
+        position = 1
+        spans.each_with_index do |(key, offset, bytesize), index|
+          key_bytes = "#{key.to_json}:"
+          key_bytes = ",#{key_bytes}" if index.positive?
+          return false if payload.byteslice(position, key_bytes.bytesize) != key_bytes
+          return false if position + key_bytes.bytesize != offset
+
+          position = offset + bytesize
+        end
+
+        position + 1 == payload.bytesize && payload.byteslice(position, 1) == "}"
+      end
+
+      # Finds `"<key>":<value>` at or after `position`, returning the value's
+      # byte offset and length only when the payload bytes match the value's
+      # canonical serialisation exactly.
+      sig {
+        params(payload: String, key: String, value: T.untyped, position: Integer)
+          .returns(T.nilable([Integer, Integer]))
+      }
+      private_class_method def self.locate(payload, key, value, position)
+        key_bytes = "#{key.to_json}:"
+        key_position = payload.byteindex(key_bytes, position)
+        return if key_position.nil?
+
+        value_bytes = JSON.generate(value)
+        value_start = key_position + key_bytes.bytesize
+        return if payload.byteslice(value_start, value_bytes.bytesize) != value_bytes
+
+        [value_start, value_bytes.bytesize]
+      end
+
+      sig { returns(String) }
+      attr_reader :payload
+
+      sig { returns(File::Stat) }
+      attr_reader :source_stat
 
       private
 

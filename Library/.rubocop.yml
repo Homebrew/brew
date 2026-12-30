@@ -72,6 +72,11 @@ Homebrew/CompactBlank:
     # `blank?` is not necessarily available here:
     - "Homebrew/extend/enumerable.rb"
 
+Homebrew/InlinePrivateClassMethod:
+  Description: "Use `private_class_method def self.foo` rather than `private_class_method :foo`."
+  Include:
+    - "Homebrew/**/*.rb"
+
 Homebrew/InstallStepsSourceIndependence:
   Include:
     - "Homebrew/install_steps.rb"

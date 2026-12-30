@@ -134,45 +134,6 @@ module UnpackStrategy
     end
   end
 
-  sig { returns(T::Array[UnpackStrategyType]) }
-  def self.strategies
-    @strategies ||= T.let([
-      Tar, # Needs to be before Bzip2/Gzip/Xz/Lzma/Zstd.
-      Pax,
-      Gzip,
-      Dmg, # Needs to be before Bzip2/Xz/Lzma.
-      Lzma,
-      Xz,
-      Zstd,
-      Lzip,
-      Air, # Needs to be before `Zip`.
-      Jar, # Needs to be before `Zip`.
-      LuaRock, # Needs to be before `Zip`.
-      MicrosoftOfficeXml, # Needs to be before `Zip`.
-      Zip,
-      Pkg, # Needs to be before `Xar`.
-      Xar,
-      Ttf,
-      Otf,
-      Git,
-      Mercurial,
-      Subversion,
-      Cvs,
-      SelfExtractingExecutable, # Needs to be before `Cab`.
-      Cab,
-      Executable,
-      Bzip2,
-      Fossil,
-      Bazaar,
-      Compress,
-      P7Zip,
-      Sit,
-      Rar,
-      Lha,
-    ].freeze, T.nilable(T::Array[UnpackStrategyType]))
-  end
-  private_class_method :strategies
-
   sig { params(name: String).returns(UnpackStrategyType) }
   def self.from_name(name)
     [*strategies, Directory, Dmg::Mount, Uncompressed].find { |strategy| strategy.name == name } ||
@@ -261,6 +222,44 @@ module UnpackStrategy
   sig { params(to: Pathname, basename: Pathname, verbose: T::Boolean).void }
   def extract_to_staging(to:, basename:, verbose:)
     extract_nestedly(to:, basename:, verbose:)
+  end
+
+  sig { returns(T::Array[UnpackStrategyType]) }
+  private_class_method def self.strategies
+    @strategies ||= T.let([
+      Tar, # Needs to be before Bzip2/Gzip/Xz/Lzma/Zstd.
+      Pax,
+      Gzip,
+      Dmg, # Needs to be before Bzip2/Xz/Lzma.
+      Lzma,
+      Xz,
+      Zstd,
+      Lzip,
+      Air, # Needs to be before `Zip`.
+      Jar, # Needs to be before `Zip`.
+      LuaRock, # Needs to be before `Zip`.
+      MicrosoftOfficeXml, # Needs to be before `Zip`.
+      Zip,
+      Pkg, # Needs to be before `Xar`.
+      Xar,
+      Ttf,
+      Otf,
+      Git,
+      Mercurial,
+      Subversion,
+      Cvs,
+      SelfExtractingExecutable, # Needs to be before `Cab`.
+      Cab,
+      Executable,
+      Bzip2,
+      Fossil,
+      Bazaar,
+      Compress,
+      P7Zip,
+      Sit,
+      Rar,
+      Lha,
+    ].freeze, T.nilable(T::Array[UnpackStrategyType]))
   end
 
   private

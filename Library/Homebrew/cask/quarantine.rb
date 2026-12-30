@@ -20,12 +20,6 @@ module Cask
     # https://github.com/apple-oss-distributions/WebKit/blob/WebKit-7618.2.12.11.6/Source/WebCore/PAL/pal/spi/mac/QuarantineSPI.h#L40-L45
     USER_APPROVED_FLAG = 0x0040
 
-    sig { returns(T.nilable(Pathname)) }
-    def self.xattr
-      @xattr ||= T.let(DevelopmentTools.locate("xattr"), T.nilable(Pathname))
-    end
-    private_class_method :xattr
-
     sig { returns(T::Boolean) }
     def self.xattr_available?
       xattr = self.xattr
@@ -288,6 +282,11 @@ module Cask
         System Settings → Privacy & Security → App Management and add or enable your terminal.
         Then run this command again.
       EOS
+    end
+
+    sig { returns(T.nilable(Pathname)) }
+    private_class_method def self.xattr
+      @xattr ||= T.let(DevelopmentTools.locate("xattr"), T.nilable(Pathname))
     end
   end
 end

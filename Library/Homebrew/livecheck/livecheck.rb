@@ -84,19 +84,6 @@ module Homebrew
       puts JSON.pretty_generate(results)
     end
 
-    sig {
-      params(livecheck: ::Livecheck, reference: T.nilable(::Livecheck))
-        .returns([T.nilable(Regexp), T.nilable(Proc), T.nilable(Symbol)])
-    }
-    def self.matching_options(livecheck, reference)
-      [
-        livecheck.regex || reference&.regex,
-        livecheck.strategy_block || reference&.strategy_block,
-        livecheck.strategy || reference&.strategy,
-      ]
-    end
-    private_class_method :matching_options
-
     sig { params(strategy_class: T::Class[Strategic]).returns(String) }
     def self.livecheck_strategy_names(strategy_class)
       @livecheck_strategy_names ||= T.let({}, T.nilable(T::Hash[T::Class[Strategic], String]))
@@ -111,15 +98,26 @@ module Homebrew
          strategy_class.method(:find_versions).parameters).map(&:second)
     end
 
+    sig {
+      params(livecheck: ::Livecheck, reference: T.nilable(::Livecheck))
+        .returns([T.nilable(Regexp), T.nilable(Proc), T.nilable(Symbol)])
+    }
+    private_class_method def self.matching_options(livecheck, reference)
+      [
+        livecheck.regex || reference&.regex,
+        livecheck.strategy_block || reference&.strategy_block,
+        livecheck.strategy || reference&.strategy,
+      ]
+    end
+
     sig { params(package: T.any(Formula, Cask::Cask, Resource), matches: T::Hash[String, Version]).returns(T.nilable(Version)) }
-    def self.latest_match(package, matches)
+    private_class_method def self.latest_match(package, matches)
       latest = matches.values.max_by { |v| LivecheckVersion.create(package, v) }
       Version.new(latest) if latest
     end
-    private_class_method :latest_match
 
     sig { params(matches: T::Hash[String, T.nilable(Version)], livecheck_defined: T::Boolean).void }
-    def self.filter_unstable_versions!(matches, livecheck_defined:)
+    private_class_method def self.filter_unstable_versions!(matches, livecheck_defined:)
       matches.delete_if do |_match, version|
         next true if version.blank?
         next false if livecheck_defined
@@ -127,6 +125,5 @@ module Homebrew
         UNSTABLE_VERSION_KEYWORDS.any? { |rejection| version.to_s.include?(rejection) }
       end
     end
-    private_class_method :filter_unstable_versions!
   end
 end

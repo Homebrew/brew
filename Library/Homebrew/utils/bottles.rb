@@ -388,17 +388,6 @@ module Utils
       Utils::Ruby.replace_statements(source, parsed.value, edits, remove_blank_line: true)
     end
 
-    sig { params(node: Prism::Node).returns(T.nilable(T::Array[Prism::Node])) }
-    def self.bottle_expression_operands(node)
-      case node
-      when Prism::AndNode, Prism::OrNode then [node.right]
-      when Prism::RescueModifierNode then [node.expression, node.rescue_expression]
-      when Prism::IfNode
-        [node.statements, node.subsequent&.statements].compact.flat_map(&:body) if node.then_keyword == "?"
-      end
-    end
-    private_class_method :bottle_expression_operands
-
     # Load only the installed tap formula named by bottle metadata.
     sig { params(name: String, path: String).returns(Formula) }
     def self.formula_from_bottle_metadata(name, path)
@@ -421,15 +410,6 @@ module Utils
       raise UsageError, error
     end
 
-    sig { params(node: Prism::Node).returns(T::Boolean) }
-    def self.bottle_declaration?(node)
-      return bottle_declaration?(node.expression) if node.is_a?(Prism::RescueModifierNode)
-
-      node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :bottle &&
-        (!node.block.nil? || node.arguments&.arguments&.first.is_a?(Prism::SymbolNode))
-    end
-    private_class_method :bottle_declaration?
-
     sig { params(bottle_file: Pathname).returns(T.nilable(String)) }
     def self.receipt_path(bottle_file)
       bottle_file_list(bottle_file).find do |line|
@@ -437,9 +417,25 @@ module Utils
       end
     end
 
+    sig { params(bottle_file: Pathname).returns(PkgVersion) }
+    def self.resolve_version(bottle_file)
+      version = bottle_file_list(bottle_file).first.to_s.split("/").fetch(1)
+      PkgVersion.parse(version)
+    end
+
     sig { params(bottle_file: Pathname, file_path: String).returns(String) }
     def self.file_from_bottle(bottle_file, file_path)
       Utils.popen_read("tar", "--extract", "--to-stdout", "--file", bottle_file, file_path)
+    end
+
+    sig { params(bottle_file: Pathname, name: String).returns(String) }
+    def self.formula_contents(bottle_file, name: resolve_formula_names(bottle_file)[0])
+      bottle_version = resolve_version bottle_file
+      formula_path = "#{name}/#{bottle_version}/.brew/#{name}.rb"
+      contents = file_from_bottle(bottle_file, formula_path)
+      raise BottleFormulaUnavailableError.new(bottle_file, formula_path) unless $CHILD_STATUS.success?
+
+      contents
     end
 
     sig { params(bottle_file: Pathname).returns([String, String]) }
@@ -453,56 +449,6 @@ module Utils
       end
 
       [name, tap ? "#{tap}/#{name}" : name]
-    end
-
-    sig {
-      params(bottle_file: Pathname, name: String)
-        .returns(T.nilable([T.nilable(Tap), T.nilable(T::Hash[String, T.anything])]))
-    }
-    def self.bottle_json_entry(bottle_file, name)
-      json_path = bottle_file.sub(/\.(?:\d+\.)?tar\.gz$/, ".json")
-      return unless json_path.exist?
-      return unless (contents = json_path.read.presence)
-      return unless (metadata = JSON.parse(contents)).is_a?(Hash)
-
-      matches = metadata.select { |key, _| Utils.name_from_full_name(key) == name }
-      return unless matches.one?
-
-      full_name, entry = matches.first
-      return unless entry.is_a?(Hash)
-
-      # Core formulae have an unqualified key in the bottle JSON.
-      tap = if full_name == name
-        path = entry.dig("formula", "path")
-        CoreTap.instance if path.is_a?(String) && Tap.from_path(HOMEBREW_REPOSITORY/path)&.core_tap?
-      else
-        Tap.with_formula_name(full_name)&.first
-      end
-
-      _, tag, = extname_tag_rebuild(bottle_file.to_s)
-      attributes = entry.dig("bottle", "tags", tag, "tab")
-      if attributes.is_a?(Hash)
-        cellar = entry.dig("bottle", "cellar")
-        attributes["bottle_relocatable"] = BottleSpecification::RELOCATABLE_CELLARS.any? { it.to_s == cellar }
-      end
-      [tap, attributes]
-    end
-    private_class_method :bottle_json_entry
-
-    sig { params(bottle_file: Pathname).returns(PkgVersion) }
-    def self.resolve_version(bottle_file)
-      version = bottle_file_list(bottle_file).first.to_s.split("/").fetch(1)
-      PkgVersion.parse(version)
-    end
-
-    sig { params(bottle_file: Pathname, name: String).returns(String) }
-    def self.formula_contents(bottle_file, name: resolve_formula_names(bottle_file)[0])
-      bottle_version = resolve_version bottle_file
-      formula_path = "#{name}/#{bottle_version}/.brew/#{name}.rb"
-      contents = file_from_bottle(bottle_file, formula_path)
-      raise BottleFormulaUnavailableError.new(bottle_file, formula_path) unless $CHILD_STATUS.success?
-
-      contents
     end
 
     sig {
@@ -547,14 +493,64 @@ module Utils
       tab
     end
 
+    sig { params(node: Prism::Node).returns(T.nilable(T::Array[Prism::Node])) }
+    private_class_method def self.bottle_expression_operands(node)
+      case node
+      when Prism::AndNode, Prism::OrNode then [node.right]
+      when Prism::RescueModifierNode then [node.expression, node.rescue_expression]
+      when Prism::IfNode
+        [node.statements, node.subsequent&.statements].compact.flat_map(&:body) if node.then_keyword == "?"
+      end
+    end
+
+    sig { params(node: Prism::Node).returns(T::Boolean) }
+    private_class_method def self.bottle_declaration?(node)
+      return bottle_declaration?(node.expression) if node.is_a?(Prism::RescueModifierNode)
+
+      node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :bottle &&
+        (!node.block.nil? || node.arguments&.arguments&.first.is_a?(Prism::SymbolNode))
+    end
+
+    sig {
+      params(bottle_file: Pathname, name: String)
+        .returns(T.nilable([T.nilable(Tap), T.nilable(T::Hash[String, T.anything])]))
+    }
+    private_class_method def self.bottle_json_entry(bottle_file, name)
+      json_path = bottle_file.sub(/\.(?:\d+\.)?tar\.gz$/, ".json")
+      return unless json_path.exist?
+      return unless (contents = json_path.read.presence)
+      return unless (metadata = JSON.parse(contents)).is_a?(Hash)
+
+      matches = metadata.select { |key, _| Utils.name_from_full_name(key) == name }
+      return unless matches.one?
+
+      full_name, entry = matches.first
+      return unless entry.is_a?(Hash)
+
+      # Core formulae have an unqualified key in the bottle JSON.
+      tap = if full_name == name
+        path = entry.dig("formula", "path")
+        CoreTap.instance if path.is_a?(String) && Tap.from_path(HOMEBREW_REPOSITORY/path)&.core_tap?
+      else
+        Tap.with_formula_name(full_name)&.first
+      end
+
+      _, tag, = extname_tag_rebuild(bottle_file.to_s)
+      attributes = entry.dig("bottle", "tags", tag, "tab")
+      if attributes.is_a?(Hash)
+        cellar = entry.dig("bottle", "cellar")
+        attributes["bottle_relocatable"] = BottleSpecification::RELOCATABLE_CELLARS.any? { it.to_s == cellar }
+      end
+      [tap, attributes]
+    end
+
     sig { params(bottle_file: Pathname).returns(T::Array[String]) }
-    def self.bottle_file_list(bottle_file)
+    private_class_method def self.bottle_file_list(bottle_file)
       @bottle_file_list ||= T.let({}, T.nilable(T::Hash[Pathname, T::Array[String]]))
       @bottle_file_list[bottle_file] ||= Utils.popen_read("tar", "--list", "--file", bottle_file)
                                               .lines
                                               .map(&:chomp)
     end
-    private_class_method :bottle_file_list
   end
 end
 

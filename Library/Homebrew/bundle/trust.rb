@@ -36,7 +36,7 @@ module Homebrew
         params(entry: Homebrew::Bundle::Dsl::Entry, tap_remotes: T::Hash[String, String])
           .returns(T::Array[[Symbol, String]])
       }
-      def self.trusted_targets(entry, tap_remotes)
+      private_class_method def self.trusted_targets(entry, tap_remotes)
         trusted = entry.options[:trusted]
         return [] if trusted.blank?
 
@@ -87,7 +87,6 @@ module Homebrew
 
         targets.map { |type, name, tap_remote| Homebrew::Trust.target(name, type:, tap_remote:) }
       end
-      private_class_method :trusted_targets
     end
   end
 end

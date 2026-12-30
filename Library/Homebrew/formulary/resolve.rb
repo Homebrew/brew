@@ -47,27 +47,6 @@ module Formulary
     formula
   end
 
-  sig { params(formula: Formula, spec: T.nilable(Symbol)).returns(Formula) }
-  def self.resolve_installed_spec(formula, spec:)
-    if formula.any_version_installed?
-      tab = Tab.for_formula(formula)
-      resolved_spec = spec || tab.spec
-      case resolved_spec
-      when :stable
-        formula.active_spec = :stable if formula.stable
-      when :head
-        formula.active_spec = :head if formula.head
-      end
-      formula.build = tab
-      if formula.head? && (tabfile = tab.tabfile)
-        k = Keg.new(tabfile.parent)
-        formula.version.update_commit(k.version.version.commit) if k.version.head?
-      end
-    end
-    formula
-  end
-  private_class_method :resolve_installed_spec
-
   # Return a {Formula} instance for the given rack.
   #
   # @param spec when nil, will auto resolve the formula's spec.
@@ -144,5 +123,25 @@ module Formulary
       from_path(keg/".brew/#{keg.name}.rb", spec, alias_path:, force_bottle:, flags:)
     end
     with_keg_options(f, keg)
+  end
+
+  sig { params(formula: Formula, spec: T.nilable(Symbol)).returns(Formula) }
+  private_class_method def self.resolve_installed_spec(formula, spec:)
+    if formula.any_version_installed?
+      tab = Tab.for_formula(formula)
+      resolved_spec = spec || tab.spec
+      case resolved_spec
+      when :stable
+        formula.active_spec = :stable if formula.stable
+      when :head
+        formula.active_spec = :head if formula.head
+      end
+      formula.build = tab
+      if formula.head? && (tabfile = tab.tabfile)
+        k = Keg.new(tabfile.parent)
+        formula.version.update_commit(k.version.version.commit) if k.version.head?
+      end
+    end
+    formula
   end
 end

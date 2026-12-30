@@ -73,127 +73,6 @@ module Homebrew
       false
     end
 
-    sig { params(formula: Formula, head: T::Boolean).void }
-    def self.check_requested_spec(formula, head:)
-      # HEAD-only without --HEAD is an error
-      if !head && formula.stable.nil?
-        odie <<~EOS
-          #{formula.full_name} is a HEAD-only formula.
-          To install it, run:
-            brew install --HEAD #{formula.full_name}
-        EOS
-      end
-
-      # --HEAD, fail with no head defined
-      odie "No head is defined for #{formula.full_name}" if head && formula.head.nil?
-    end
-    private_class_method :check_requested_spec
-
-    sig { params(old_formula: Formula, quiet: T::Boolean).void }
-    def self.warn_old_formula(old_formula, quiet:)
-      if !old_formula.linked? && !old_formula.keg_only?
-        warn_unlinked(old_formula, old_formula.any_installed_version)
-      elsif !quiet
-        opoo "#{old_formula.full_name} #{old_formula.any_installed_version} is already installed."
-      end
-    end
-    private_class_method :warn_old_formula
-
-    sig {
-      params(formula: Formula, installed_version: T.nilable(PkgVersion), only_dependencies: T::Boolean,
-             overwrite: T::Boolean, quiet: T::Boolean).returns(T::Boolean)
-    }
-    def self.install_existing_version?(formula, installed_version, only_dependencies:, overwrite:, quiet:)
-      linked_version = formula.linked_version
-      if linked_version && linked_version != installed_version
-        opoo <<~EOS unless quiet
-          #{formula.full_name} #{installed_version} is already installed.
-          The currently linked version is: #{linked_version}
-        EOS
-        return false
-      end
-      return true if only_dependencies
-
-      if linked_version
-        warn_reinstall(formula, installed_version) unless quiet
-      elsif overwrite
-        return true
-      elsif formula.keg_only? && !formula.keg_only_reason&.versioned_formula?
-        opoo <<~EOS
-          #{formula.full_name} #{installed_version} is already installed and is keg-only.
-          To see how to use it, run:
-            brew info #{formula.full_name}
-        EOS
-      else
-        warn_unlinked(formula, installed_version)
-      end
-      false
-    end
-    private_class_method :install_existing_version?
-
-    sig {
-      params(formula: Formula, optlinked: T::Boolean, only_dependencies: T::Boolean, quiet: T::Boolean,
-             head: T::Boolean, skip_link: T::Boolean).returns(T::Boolean)
-    }
-    def self.install_linked_formula?(formula, optlinked:, only_dependencies:, quiet: false, head: false,
-                                     skip_link: false)
-      if !formula.outdated? || head
-        return true if only_dependencies || skip_link
-
-        if optlinked
-          warn_reinstall(formula, formula.pkg_version) unless quiet
-        else
-          onoe <<~EOS
-            #{formula.name} #{formula.linked_version} is already installed
-            To install #{formula.pkg_version}, first run:
-              brew unlink #{formula.name}
-          EOS
-        end
-        return false
-      end
-
-      if !Homebrew::EnvConfig.no_install_upgrade? && !formula.pinned?
-        puts "#{formula.name} #{formula.linked_version} is already installed but outdated (so it will be upgraded)."
-        return true
-      end
-
-      message = if optlinked
-        optlinked_version = Keg.for(formula.opt_prefix).version
-        "#{formula.full_name} #{optlinked_version} is already installed."
-      else
-        "#{formula.name} #{formula.linked_version} is already installed"
-      end
-      target_version = optlinked ? formula.version : formula.pkg_version
-      unpin = "brew unpin #{formula.full_name} && " if formula.pinned?
-      onoe <<~EOS
-        #{message}
-        To upgrade to #{target_version}, run:
-          #{unpin}brew upgrade #{formula.full_name}
-      EOS
-      false
-    end
-    private_class_method :install_linked_formula?
-
-    sig { params(formula: Formula, version: T.nilable(PkgVersion)).void }
-    def self.warn_reinstall(formula, version)
-      opoo_without_github_actions_annotation <<~EOS
-        #{formula.full_name} #{version} is already installed and up-to-date.
-        To reinstall #{formula.pkg_version}, run:
-          brew reinstall #{formula.name}
-      EOS
-    end
-    private_class_method :warn_reinstall
-
-    sig { params(formula: Formula, version: T.nilable(PkgVersion)).void }
-    def self.warn_unlinked(formula, version)
-      opoo <<~EOS
-        #{formula.full_name} #{version} is already installed but is not linked.
-        To link this version, run:
-          brew link #{formula.full_name}
-      EOS
-    end
-    private_class_method :warn_unlinked
-
     sig { void }
     def self.warn_on_build_from_source
       return if Homebrew::EnvConfig.developer?
@@ -262,18 +141,133 @@ module Homebrew
       Diagnostic.checks(:fatal_preinstall_checks)
     end
 
+    sig { params(formula: Formula, head: T::Boolean).void }
+    private_class_method def self.check_requested_spec(formula, head:)
+      # HEAD-only without --HEAD is an error
+      if !head && formula.stable.nil?
+        odie <<~EOS
+          #{formula.full_name} is a HEAD-only formula.
+          To install it, run:
+            brew install --HEAD #{formula.full_name}
+        EOS
+      end
+
+      # --HEAD, fail with no head defined
+      odie "No head is defined for #{formula.full_name}" if head && formula.head.nil?
+    end
+
+    sig { params(old_formula: Formula, quiet: T::Boolean).void }
+    private_class_method def self.warn_old_formula(old_formula, quiet:)
+      if !old_formula.linked? && !old_formula.keg_only?
+        warn_unlinked(old_formula, old_formula.any_installed_version)
+      elsif !quiet
+        opoo "#{old_formula.full_name} #{old_formula.any_installed_version} is already installed."
+      end
+    end
+
+    sig {
+      params(formula: Formula, installed_version: T.nilable(PkgVersion), only_dependencies: T::Boolean,
+             overwrite: T::Boolean, quiet: T::Boolean).returns(T::Boolean)
+    }
+    private_class_method def self.install_existing_version?(formula, installed_version, only_dependencies:,
+                                                            overwrite:, quiet:)
+      linked_version = formula.linked_version
+      if linked_version && linked_version != installed_version
+        opoo <<~EOS unless quiet
+          #{formula.full_name} #{installed_version} is already installed.
+          The currently linked version is: #{linked_version}
+        EOS
+        return false
+      end
+      return true if only_dependencies
+
+      if linked_version
+        warn_reinstall(formula, installed_version) unless quiet
+      elsif overwrite
+        return true
+      elsif formula.keg_only? && !formula.keg_only_reason&.versioned_formula?
+        opoo <<~EOS
+          #{formula.full_name} #{installed_version} is already installed and is keg-only.
+          To see how to use it, run:
+            brew info #{formula.full_name}
+        EOS
+      else
+        warn_unlinked(formula, installed_version)
+      end
+      false
+    end
+
+    sig {
+      params(formula: Formula, optlinked: T::Boolean, only_dependencies: T::Boolean, quiet: T::Boolean,
+             head: T::Boolean, skip_link: T::Boolean).returns(T::Boolean)
+    }
+    private_class_method def self.install_linked_formula?(formula, optlinked:, only_dependencies:, quiet: false,
+                                                          head: false, skip_link: false)
+      if !formula.outdated? || head
+        return true if only_dependencies || skip_link
+
+        if optlinked
+          warn_reinstall(formula, formula.pkg_version) unless quiet
+        else
+          onoe <<~EOS
+            #{formula.name} #{formula.linked_version} is already installed
+            To install #{formula.pkg_version}, first run:
+              brew unlink #{formula.name}
+          EOS
+        end
+        return false
+      end
+
+      if !Homebrew::EnvConfig.no_install_upgrade? && !formula.pinned?
+        puts "#{formula.name} #{formula.linked_version} is already installed but outdated (so it will be upgraded)."
+        return true
+      end
+
+      message = if optlinked
+        optlinked_version = Keg.for(formula.opt_prefix).version
+        "#{formula.full_name} #{optlinked_version} is already installed."
+      else
+        "#{formula.name} #{formula.linked_version} is already installed"
+      end
+      target_version = optlinked ? formula.version : formula.pkg_version
+      unpin = "brew unpin #{formula.full_name} && " if formula.pinned?
+      onoe <<~EOS
+        #{message}
+        To upgrade to #{target_version}, run:
+          #{unpin}brew upgrade #{formula.full_name}
+      EOS
+      false
+    end
+
+    sig { params(formula: Formula, version: T.nilable(PkgVersion)).void }
+    private_class_method def self.warn_reinstall(formula, version)
+      opoo_without_github_actions_annotation <<~EOS
+        #{formula.full_name} #{version} is already installed and up-to-date.
+        To reinstall #{formula.pkg_version}, run:
+          brew reinstall #{formula.name}
+      EOS
+    end
+
+    sig { params(formula: Formula, version: T.nilable(PkgVersion)).void }
+    private_class_method def self.warn_unlinked(formula, version)
+      opoo <<~EOS
+        #{formula.full_name} #{version} is already installed but is not linked.
+        To link this version, run:
+          brew link #{formula.full_name}
+      EOS
+    end
+
     sig { void }
-    def self.attempt_directory_creation
+    private_class_method def self.attempt_directory_creation
       Keg.must_exist_directories.each do |dir|
         FileUtils.mkdir_p(dir) unless dir.exist?
       rescue
         nil
       end
     end
-    private_class_method :attempt_directory_creation
 
     sig { void }
-    def self.check_cpu
+    private_class_method def self.check_cpu
       return unless Hardware::CPU.ppc?
 
       odie <<~EOS
@@ -282,6 +276,5 @@ module Homebrew
           #{Formatter.url("https://github.com/mistydemeo/tigerbrew")}
       EOS
     end
-    private_class_method :check_cpu
   end
 end

@@ -40,20 +40,6 @@ module Homebrew
       const :commits, T::Array[Commit]
     end
 
-    # Formulae or casks selected in a manual autobump run, including aliases.
-    sig { params(tap: Tap, casks: T::Boolean).returns(T::Array[String]) }
-    private_class_method def self.requested_packages(tap, casks:)
-      require "shellwords"
-
-      input = JSON.parse(File.read(ENV.fetch("GITHUB_EVENT_PATH"))).dig("inputs", casks ? "casks" : "formulae").to_s
-      Shellwords.split(input).map do |arg|
-        name = arg.sub(%r{\A#{Regexp.escape(tap.name)}/}i, "")
-        raise ArgumentError, "Expected a #{tap.name} name." unless name.match?(/\A[a-z0-9][a-z0-9+._@-]*\z/)
-
-        name
-      end
-    end
-
     sig { params(tap: Tap, name: String, type: String).void }
     def self.check_not_autobumped!(tap, name, type:)
       return if tap.allow_bump?(name)
@@ -63,6 +49,12 @@ module Homebrew
         To submit a manual update, choose a #{type} excluded from autobump, such as
         one with `no_autobump!` or a `livecheck` block that uses `skip`.
       EOS
+    end
+
+    # The configured push URL can contain credentials.
+    sig { params(url: T.nilable(String)).returns(String) }
+    def self.redacted_url(url)
+      Formatter.redact_secrets(url.to_s, [GitHub::API.credentials].compact)
     end
 
     # Reuse a matching signed push from an earlier attempt or replace a branch pushed without a pull request.
@@ -120,6 +112,20 @@ module Homebrew
       [versioned_alias, "#{name}@#{new_alias_version}"]
     end
 
+    # Formulae or casks selected in a manual autobump run, including aliases.
+    sig { params(tap: Tap, casks: T::Boolean).returns(T::Array[String]) }
+    private_class_method def self.requested_packages(tap, casks:)
+      require "shellwords"
+
+      input = JSON.parse(File.read(ENV.fetch("GITHUB_EVENT_PATH"))).dig("inputs", casks ? "casks" : "formulae").to_s
+      Shellwords.split(input).map do |arg|
+        name = arg.sub(%r{\A#{Regexp.escape(tap.name)}/}i, "")
+        raise ArgumentError, "Expected a #{tap.name} name." unless name.match?(/\A[a-z0-9][a-z0-9+._@-]*\z/)
+
+        name
+      end
+    end
+
     sig { params(remote: String, token: T.nilable(String)).returns(T::Array[String]) }
     private_class_method def self.git_credential_args(remote, token:)
       return [] unless token
@@ -138,12 +144,6 @@ module Homebrew
           test "$1" != get || printf '%s\\n' username=x-access-token "password=$HOMEBREW_GITHUB_API_TOKEN"
         }; credentials
       SH
-    end
-
-    # The configured push URL can contain credentials.
-    sig { params(url: T.nilable(String)).returns(String) }
-    def self.redacted_url(url)
-      Formatter.redact_secrets(url.to_s, [GitHub::API.credentials].compact)
     end
 
     sig { params(tap_remote_repo: String, org: T.nilable(String)).returns([String, String]) }

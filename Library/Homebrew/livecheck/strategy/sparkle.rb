@@ -173,8 +173,38 @@ module Homebrew
           end
         end
 
+        # Filters out items that aren't suitable for Homebrew.
+        #
+        # @param items [Array] appcast items
+        # @return [Array]
+        sig { params(items: T::Array[Item]).returns(T::Array[Item]) }
+        def self.filter_items(items)
+          items.select do |item|
+            # Omit items with an explicit `os` value that isn't macOS
+            next false if item.os && APPCAST_MACOS_STRINGS.none?(item.os)
+
+            # Omit items for prerelease macOS versions
+            if (minimum_system_version = item.minimum_system_version) &&
+               minimum_system_version.strip_patch.prerelease?
+              next false
+            end
+
+            true
+          end.compact
+        end
+
+        # Sorts items from newest to oldest.
+        #
+        # @param items [Array] appcast items
+        # @return [Array]
+        sig { params(items: T::Array[Item]).returns(T::Array[Item]) }
+        def self.sort_items(items)
+          items.sort_by { |item| [item.pub_date, item.bundle_version] }
+               .reverse
+        end
+
         sig { params(item: REXML::Element).returns(T.nilable(Item)) }
-        def self.parse_item(item)
+        private_class_method def self.parse_item(item)
           enclosure = item.elements["enclosure"]
 
           if enclosure
@@ -236,37 +266,6 @@ module Homebrew
           data[:pub_date] ||= Time.new(0)
 
           Item.new(**data)
-        end
-        private_class_method :parse_item
-
-        # Filters out items that aren't suitable for Homebrew.
-        #
-        # @param items [Array] appcast items
-        # @return [Array]
-        sig { params(items: T::Array[Item]).returns(T::Array[Item]) }
-        def self.filter_items(items)
-          items.select do |item|
-            # Omit items with an explicit `os` value that isn't macOS
-            next false if item.os && APPCAST_MACOS_STRINGS.none?(item.os)
-
-            # Omit items for prerelease macOS versions
-            if (minimum_system_version = item.minimum_system_version) &&
-               minimum_system_version.strip_patch.prerelease?
-              next false
-            end
-
-            true
-          end.compact
-        end
-
-        # Sorts items from newest to oldest.
-        #
-        # @param items [Array] appcast items
-        # @return [Array]
-        sig { params(items: T::Array[Item]).returns(T::Array[Item]) }
-        def self.sort_items(items)
-          items.sort_by { |item| [item.pub_date, item.bundle_version] }
-               .reverse
         end
       end
     end

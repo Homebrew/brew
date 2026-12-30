@@ -9,13 +9,6 @@ require "bundle/package_types"
 module Homebrew
   module Bundle
     module Dumper
-      sig { params(brewfile_path: Pathname, force: T::Boolean).returns(T::Boolean) }
-      private_class_method def self.can_write_to_brewfile?(brewfile_path, force: false)
-        raise "#{brewfile_path} already exists" if should_not_write_file?(brewfile_path, overwrite: force)
-
-        true
-      end
-
       sig {
         params(
           describe:        T::Boolean,
@@ -55,6 +48,11 @@ module Homebrew
         "#{entries}\n"
       end
 
+      sig { params(file: Pathname, content: String).void }
+      def self.write_file(file, content)
+        file.open("w") { |io| io.write content }
+      end
+
       sig {
         params(
           global:          T::Boolean,
@@ -84,14 +82,16 @@ module Homebrew
         Brewfile.path(dash_writes_to_stdout: true, global:, file:)
       end
 
+      sig { params(brewfile_path: Pathname, force: T::Boolean).returns(T::Boolean) }
+      private_class_method def self.can_write_to_brewfile?(brewfile_path, force: false)
+        raise "#{brewfile_path} already exists" if should_not_write_file?(brewfile_path, overwrite: force)
+
+        true
+      end
+
       sig { params(file: Pathname, overwrite: T::Boolean).returns(T::Boolean) }
       private_class_method def self.should_not_write_file?(file, overwrite: false)
         file.exist? && !overwrite && file.to_s != "/dev/stdout"
-      end
-
-      sig { params(file: Pathname, content: String).void }
-      def self.write_file(file, content)
-        file.open("w") { |io| io.write content }
       end
     end
   end

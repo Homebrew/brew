@@ -158,7 +158,7 @@ module CPAN
     params(formula: Formula, resource_section: String, quiet: T::Boolean, updated_count: Integer, errors: T::Boolean)
       .void
   }
-  def self.write_updated_resources(formula, resource_section, quiet:, updated_count:, errors:)
+  private_class_method def self.write_updated_resources(formula, resource_section, quiet:, updated_count:, errors:)
     ohai "Updating resource blocks" unless quiet
     formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
     if formula_ast.replace_resource_stanzas(
@@ -177,19 +177,17 @@ module CPAN
       end
     end
   end
-  private_class_method :write_updated_resources
 
   sig { params(formula: Formula, cpan_resources: T::Array[Resource]).returns(T::Hash[String, String]) }
-  def self.existing_resource_blocks(formula, cpan_resources)
+  private_class_method def self.existing_resource_blocks(formula, cpan_resources)
     # The last resource with a repeated name, e.g. in `stable` and `head`, may be inactive.
     Utils::AST.resource_blocks_from_formula(formula.path.read).select do |name, block|
       cpan_resources.any? { |resource| resource.name == name && block.include?(resource.url.to_s) }
     end
   end
-  private_class_method :existing_resource_blocks
 
   sig { params(formula: Formula, cpan_resources: T::Array[Resource], other_resources: T::Array[Resource]).void }
-  def self.validate_resources!(formula, cpan_resources, other_resources)
+  private_class_method def self.validate_resources!(formula, cpan_resources, other_resources)
     non_cpan_resource_names = other_resources.map(&:name)
     livecheck_resource_names = cpan_resources.select(&:livecheck_defined?).map(&:name)
     odie <<~EOS unless non_cpan_resource_names.empty?
@@ -201,13 +199,12 @@ module CPAN
       Please update the resources manually.
     EOS
   end
-  private_class_method :validate_resources!
 
   sig {
     params(resource: Resource, block: T.nilable(String), url: String, checksum: String,
            dropped_patches: T::Array[String]).returns(String)
   }
-  def self.resource_block(resource, block, url:, checksum:, dropped_patches:)
+  private_class_method def self.resource_block(resource, block, url:, checksum:, dropped_patches:)
     name = resource.name
     if block && (resource.url != url || resource.checksum&.hexdigest != checksum)
       block = Utils::AST.update_resource_block(name, block, url:, checksum:)
@@ -224,5 +221,4 @@ module CPAN
     block = aligned_block if Utils::AST.process_source(aligned_block).last == Utils::AST.process_source(block).last
     "  #{block}\n\n"
   end
-  private_class_method :resource_block
 end

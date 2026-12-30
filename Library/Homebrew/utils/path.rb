@@ -188,71 +188,6 @@ module Utils
       puts "uninfo #{path}" if verbose
     end
 
-    sig { returns(T.nilable(String)) }
-    private_class_method def self.install_info_executable
-      @install_info_executable ||= if File.executable?("/usr/bin/install-info")
-        "/usr/bin/install-info"
-      elsif (texinfo_formula = Formula["texinfo"]).any_version_installed?
-        (texinfo_formula.opt_bin/"install-info").to_s
-      end
-    end
-
-    # Public Formula and Cask DSL path helpers.
-    module FormulaHelpers
-      # The stable install path for a given formula name.
-      #
-      # @api public
-      sig { params(formula_name: String).returns(Pathname) }
-      def formula_opt_prefix(formula_name)
-        HOMEBREW_PREFIX/"opt/#{Utils.name_from_full_name(formula_name)}"
-      end
-
-      # The `bin` directory under the stable install path for a given formula name.
-      #
-      # @api public
-      sig { params(formula_name: String).returns(Pathname) }
-      def formula_opt_bin(formula_name)
-        formula_opt_prefix(formula_name)/"bin"
-      end
-
-      # The `lib` directory under the stable install path for a given formula name.
-      #
-      # @api public
-      sig { params(formula_name: String).returns(Pathname) }
-      def formula_opt_lib(formula_name)
-        formula_opt_prefix(formula_name)/"lib"
-      end
-
-      # The `libexec` directory under the stable install path for a given formula name.
-      #
-      # @api public
-      sig { params(formula_name: String).returns(Pathname) }
-      def formula_opt_libexec(formula_name)
-        formula_opt_prefix(formula_name)/"libexec"
-      end
-
-      # The `include` directory under the stable install path for a given formula name.
-      #
-      # @api public
-      sig { params(formula_name: String).returns(Pathname) }
-      def formula_opt_include(formula_name)
-        formula_opt_prefix(formula_name)/"include"
-      end
-
-      # Whether any installed keg for one or more formula names has an install receipt.
-      #
-      # @api public
-      sig { params(formula_names: T.any(String, T::Array[String])).returns(T::Boolean) }
-      def formula_any_version_installed?(formula_names)
-        Utils::Path.formula_installed_prefixes(formula_names).any? do |keg|
-          (keg/"INSTALL_RECEIPT.json").file?
-        end
-      end
-    end
-
-    include FormulaHelpers
-    extend FormulaHelpers
-
     # The installed prefix directories for one or more formula names.
     #
     # @api public
@@ -330,5 +265,70 @@ module Utils
       candidate = tap.path/path.realpath.relative_path_from(tap.path.realpath)
       candidate if files.bsearch { |file| file.to_s >= candidate.to_s } == candidate
     end
+
+    sig { returns(T.nilable(String)) }
+    private_class_method def self.install_info_executable
+      @install_info_executable ||= if File.executable?("/usr/bin/install-info")
+        "/usr/bin/install-info"
+      elsif (texinfo_formula = Formula["texinfo"]).any_version_installed?
+        (texinfo_formula.opt_bin/"install-info").to_s
+      end
+    end
+
+    # Public Formula and Cask DSL path helpers.
+    module FormulaHelpers
+      # The stable install path for a given formula name.
+      #
+      # @api public
+      sig { params(formula_name: String).returns(Pathname) }
+      def formula_opt_prefix(formula_name)
+        HOMEBREW_PREFIX/"opt/#{Utils.name_from_full_name(formula_name)}"
+      end
+
+      # The `bin` directory under the stable install path for a given formula name.
+      #
+      # @api public
+      sig { params(formula_name: String).returns(Pathname) }
+      def formula_opt_bin(formula_name)
+        formula_opt_prefix(formula_name)/"bin"
+      end
+
+      # The `lib` directory under the stable install path for a given formula name.
+      #
+      # @api public
+      sig { params(formula_name: String).returns(Pathname) }
+      def formula_opt_lib(formula_name)
+        formula_opt_prefix(formula_name)/"lib"
+      end
+
+      # The `libexec` directory under the stable install path for a given formula name.
+      #
+      # @api public
+      sig { params(formula_name: String).returns(Pathname) }
+      def formula_opt_libexec(formula_name)
+        formula_opt_prefix(formula_name)/"libexec"
+      end
+
+      # The `include` directory under the stable install path for a given formula name.
+      #
+      # @api public
+      sig { params(formula_name: String).returns(Pathname) }
+      def formula_opt_include(formula_name)
+        formula_opt_prefix(formula_name)/"include"
+      end
+
+      # Whether any installed keg for one or more formula names has an install receipt.
+      #
+      # @api public
+      sig { params(formula_names: T.any(String, T::Array[String])).returns(T::Boolean) }
+      def formula_any_version_installed?(formula_names)
+        Utils::Path.formula_installed_prefixes(formula_names).any? do |keg|
+          (keg/"INSTALL_RECEIPT.json").file?
+        end
+      end
+    end
+
+    include FormulaHelpers
+    extend FormulaHelpers
   end
 end

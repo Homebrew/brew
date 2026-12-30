@@ -42,7 +42,7 @@ module Homebrew
              overwrite: T::Boolean, debug: T::Boolean, quiet: T::Boolean,
              verbose: T::Boolean).returns(FormulaInstaller)
     }
-    def self.create_formula_installer(
+    private_class_method def self.create_formula_installer(
       formula,
       flags:,
       download_queue:,
@@ -100,6 +100,5 @@ module Homebrew
         }.compact,
       )
     end
-    private_class_method :create_formula_installer
   end
 end

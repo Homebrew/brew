@@ -20,7 +20,7 @@ module Homebrew
     end
 
     sig { params(name: String, include_existing: T::Boolean).returns([Symbol, String]) }
-    def self.infer_target(name, include_existing:)
+    private_class_method def self.infer_target(name, include_existing:)
       return [:tap, trust_name(:tap, name)] if name.count("/") == 1 || Tap.remote_reference?(name)
 
       tap_with_name = Tap.with_formula_name(name)
@@ -54,23 +54,20 @@ module Homebrew
 
       raise UsageError, "Ambiguous trust target #{name}. Use `--formula`, `--cask` or `--command`."
     end
-    private_class_method :infer_target
 
     sig { params(name: String, noun: String).returns([Tap, String]) }
-    def self.fully_qualified_package_name(name, noun)
+    private_class_method def self.fully_qualified_package_name(name, noun)
       tap_with_name = Tap.with_formula_name(name)
       raise UsageError, "#{noun} must be fully-qualified as <user>/<tap>/<name>." unless tap_with_name
 
       tap_with_name
     end
-    private_class_method :fully_qualified_package_name
 
     sig { params(path: Pathname).returns(T.nilable(Tap)) }
-    def self.tap_from_path(path)
+    private_class_method def self.tap_from_path(path)
       Tap.from_path(path.realpath) || Tap.from_path(path)
     rescue SystemCallError
       Tap.from_path(path)
     end
-    private_class_method :tap_from_path
   end
 end

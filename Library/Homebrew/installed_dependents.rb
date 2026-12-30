@@ -313,11 +313,20 @@ module InstalledDependents
     Formula.clear_cache if pruned
   end
 
+  sig { params(keg: Keg, rack: Pathname, opt_links: T::Array[Pathname]).returns(T::Boolean) }
+  def self.references_rack?(keg, rack, opt_links)
+    directories = [HOMEBREW_CELLAR/rack.basename, *opt_links]
+    paths_one_per_line = directories.map { |directory| "#{directory}/" }.join("\n")
+    keg.find.any? { |file| file.symlink? && file.exist? && file.realpath.to_s.start_with?("#{rack}/") } ||
+      keg.files_matching_by_inode(paths_one_per_line).any?
+  end
+
   sig {
     params(dependent: Formula, keg: Keg, undeclared: T::Array[String], declared_somewhere: T::Set[String],
            possible_names: T::Hash[String, T::Array[String]]).returns(T::Array[String])
   }
-  def self.potentially_stale_names(dependent, keg, undeclared, declared_somewhere, possible_names)
+  private_class_method def self.potentially_stale_names(dependent, keg, undeclared, declared_somewhere,
+                                                        possible_names)
     stale_names = undeclared.reject { |name| declared_somewhere.include?(name) }
                             .select { |name| (HOMEBREW_PREFIX/"opt"/name).directory? }
     return [] if stale_names.empty? || keg.version != dependent.pkg_version
@@ -330,14 +339,5 @@ module InstalledDependents
 
     # A receipt also lists what the keg links to, whether or not a formula declares it.
     stale_names - current_names.call(dependent.runtime_dependencies(read_from_tab: false))
-  end
-  private_class_method :potentially_stale_names
-
-  sig { params(keg: Keg, rack: Pathname, opt_links: T::Array[Pathname]).returns(T::Boolean) }
-  def self.references_rack?(keg, rack, opt_links)
-    directories = [HOMEBREW_CELLAR/rack.basename, *opt_links]
-    paths_one_per_line = directories.map { |directory| "#{directory}/" }.join("\n")
-    keg.find.any? { |file| file.symlink? && file.exist? && file.realpath.to_s.start_with?("#{rack}/") } ||
-      keg.files_matching_by_inode(paths_one_per_line).any?
   end
 end

@@ -100,6 +100,8 @@ module OS
                         issues_url: "https://github.com/chef/chef/issues"),
       wrapper:      new(check: method(:wrapper?), diagnostic: "A third-party wrapper invoked Homebrew."),
     }
+    # `configurations` uses the private class methods above, so this has to follow their definitions.
+    # rubocop:disable-next Layout/ClassStructure
     CONFIGURATIONS = T.let(configurations.freeze, T::Hash[Symbol, ThirdPartyHomebrew])
 
     # Only the script operand identifies a provisioner. Stop at unknown options and inline code.

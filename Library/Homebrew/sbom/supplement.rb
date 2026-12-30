@@ -58,7 +58,7 @@ class SBOM
   end
 
   sig { params(spdx: SPDXHash, supplement: SPDXHash).void }
-  def self.merge_spdx_supplement(spdx, supplement)
+  private_class_method def self.merge_spdx_supplement(spdx, supplement)
     ["documentDescribes", "packages", "relationships"].each do |key|
       spdx_value = spdx[key]
       supplement_value = supplement[key]
@@ -67,7 +67,6 @@ class SBOM
       spdx_value.concat(supplement_value)
     end
   end
-  private_class_method :merge_spdx_supplement
 
   sig {
     params(
@@ -75,7 +74,7 @@ class SBOM
       bottle_package: SPDXHash,
     ).returns(T.nilable(SPDXHash))
   }
-  def self.add_bottle_package_to_supplement(supplement, bottle_package)
+  private_class_method def self.add_bottle_package_to_supplement(supplement, bottle_package)
     return if supplement.nil?
 
     if (tags = supplement["tags"]).is_a?(Hash)
@@ -106,5 +105,4 @@ class SBOM
       "relationships"     => relationships.is_a?(Array) ? relationships : [],
     }
   end
-  private_class_method :add_bottle_package_to_supplement
 end

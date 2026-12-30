@@ -33,23 +33,6 @@ module Cask
         @caveat_names ||= T.let([], T.nilable(T::Array[Symbol]))
       end
 
-      sig {
-        params(name: Symbol, block: T.proc.bind(Caveats).void).void
-      }
-      def self.caveat(name, &block)
-        caveat_names << name
-        define_method(name) do |*args|
-          T.bind(self, Caveats)
-          key = [name, *args]
-          invoked_caveats.add(name)
-          text = instance_exec(*args, &block)
-          built_in_caveats[key] = text if text
-          :built_in_caveat
-        end
-      end
-
-      private_class_method :caveat
-
       sig { returns(T::Boolean) }
       def discontinued? = @discontinued
 
@@ -89,6 +72,21 @@ module Cask
         return if result == :built_in_caveat
 
         @custom_caveats << result.to_s.sub(/\s*\Z/, "\n")
+      end
+
+      sig {
+        params(name: Symbol, block: T.proc.bind(Caveats).void).void
+      }
+      private_class_method def self.caveat(name, &block)
+        caveat_names << name
+        define_method(name) do |*args|
+          T.bind(self, Caveats)
+          key = [name, *args]
+          invoked_caveats.add(name)
+          text = instance_exec(*args, &block)
+          built_in_caveats[key] = text if text
+          :built_in_caveat
+        end
       end
 
       caveat :kext do

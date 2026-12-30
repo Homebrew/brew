@@ -50,7 +50,7 @@ module Homebrew
       end
 
       sig { params(body: T.nilable(Prism::Node), context: Symbol).returns(T::Boolean) }
-      def self.body?(body, context)
+      private_class_method def self.body?(body, context)
         return true if body.nil?
         return false unless body.is_a?(Prism::StatementsNode)
 
@@ -78,7 +78,7 @@ module Homebrew
       end
 
       sig { params(node: Prism::CallNode, context: Symbol, arguments: T::Array[Prism::Node]).returns(T::Boolean) }
-      def self.allowed_block?(node, context, arguments)
+      private_class_method def self.allowed_block?(node, context, arguments)
         block = node.block
         return false if !block.is_a?(Prism::BlockNode) || !block.parameters.nil?
         return true if context == :formula && node.name == :test && arguments.empty?
@@ -88,10 +88,9 @@ module Homebrew
 
         body?(block.body, nested)
       end
-      private_class_method :allowed_block?
 
       sig { params(name: Symbol, context: Symbol, arguments: T::Array[Prism::Node]).returns(T.nilable(Symbol)) }
-      def self.block_context(name, context, arguments)
+      private_class_method def self.block_context(name, context, arguments)
         case name
         when :stable, :head then :source if context == :formula && arguments.empty?
         when :bottle then :bottle if context == :formula && arguments.empty?
@@ -103,7 +102,7 @@ module Homebrew
       end
 
       sig { params(node: Prism::Node).returns(T::Boolean) }
-      def self.literal?(node)
+      private_class_method def self.literal?(node)
         case node
         when Prism::StringNode, Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode,
              Prism::TrueNode, Prism::FalseNode, Prism::NilNode
@@ -118,7 +117,6 @@ module Homebrew
           false
         end
       end
-      private_class_method :body?, :block_context, :literal?
     end
   end
 end

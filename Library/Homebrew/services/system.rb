@@ -159,7 +159,7 @@ module Homebrew
 
       # Run a launchctl command, optionally via sudo, capturing its output.
       sig { params(cmd: T::Array[String], sudo: T::Boolean).returns([String, T::Boolean]) }
-      def self.launchctl_run(cmd, sudo:)
+      private_class_method def self.launchctl_run(cmd, sudo:)
         if sudo
           result = SystemCommand.run(
             cmd.fetch(0),
@@ -174,7 +174,6 @@ module Homebrew
           [output, ($CHILD_STATUS.present? && $CHILD_STATUS.success?) || false]
         end
       end
-      private_class_method :launchctl_run
     end
   end
 end

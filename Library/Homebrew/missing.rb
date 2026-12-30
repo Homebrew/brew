@@ -48,7 +48,7 @@ module Homebrew
     end
 
     sig { params(cask: Cask::Cask, hide: T::Array[String]).returns(T::Array[String]) }
-    def self.cask_deps(cask, hide)
+    private_class_method def self.cask_deps(cask, hide)
       tab_deps = Cask::Tab.for_cask(cask).runtime_dependencies
       return [] unless tab_deps.is_a?(Hash)
 
@@ -77,6 +77,5 @@ module Homebrew
         end
       end.sort
     end
-    private_class_method :cask_deps
   end
 end

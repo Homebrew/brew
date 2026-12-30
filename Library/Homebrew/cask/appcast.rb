@@ -24,7 +24,7 @@ module Cask
     end
 
     sig { params(app: Pathname).returns(T.nilable(Result)) }
-    def self.find_sparkle(app)
+    private_class_method def self.find_sparkle(app)
       info_plist = app/"Contents/Info.plist"
       return unless info_plist.file?
 
@@ -40,10 +40,9 @@ module Cask
 
       Result.new(url:, strategy: :sparkle)
     end
-    private_class_method :find_sparkle
 
     sig { params(app: Pathname).returns(T.nilable(Result)) }
-    def self.find_electron_builder(app)
+    private_class_method def self.find_electron_builder(app)
       appcast_file = app/"Contents/Resources/app-update.yml"
       return unless appcast_file.exist?
 
@@ -90,10 +89,9 @@ module Cask
 
       Result.new(url:, strategy: :electron_builder)
     end
-    private_class_method :find_electron_builder
 
     sig { params(url: String).returns(T::Boolean) }
-    def self.url_exist?(url)
+    private_class_method def self.url_exist?(url)
       # A feed URL comes from the app bundle, so refuse anything that is not
       # HTTP(S) and pass it after `--` so cURL cannot read it as an option.
       return false unless url.start_with?("http://", "https://")
@@ -108,6 +106,5 @@ module Cask
     rescue Timeout::Error
       false
     end
-    private_class_method :url_exist?
   end
 end

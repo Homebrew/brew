@@ -120,19 +120,6 @@ module Cask
         jobs
       end
 
-      sig { params(cask: Cask, runners: T::Array[Runner]).returns(T::Boolean) }
-      def self.skip_sequoia_signing?(cask, runners)
-        # `macos-15` intermittently fails `signing` on notarized artifacts that other
-        # macOS runners accept, e.g. https://github.com/Homebrew/homebrew-cask/pull/294364,
-        # so skip it there when another macOS runner audits the same URL.
-        macos_urls = runners.reject { |runner| runner.fetch(:symbol) == :linux }.to_h do |runner|
-          tag = ::Utils::Bottles::Tag.new(system: runner.fetch(:symbol).to_sym, arch: runner.fetch(:arch).to_sym)
-          [runner.fetch(:symbol), cask.refresh_for_tag(tag) { cask.url.to_s }]
-        end
-        macos_urls.except(:sequoia).value?(macos_urls[:sequoia])
-      end
-      private_class_method :skip_sequoia_signing?
-
       sig { params(cask: Cask).returns(T::Hash[Runner, Float]) }
       def self.filter_runners(cask)
         filtered_runners = T.let({}, T::Hash[Runner, Float])
@@ -173,6 +160,14 @@ module Cask
         end
       end
 
+      sig { params(available_runners: T::Hash[Runner, Float]).returns(Runner) }
+      def self.random_runner(available_runners = MACOS_RUNNERS)
+        max_runner = available_runners.max_by { |(_, weight)| rand ** (1.0 / weight) }
+        raise "unexpected nil max_runner" unless max_runner
+
+        max_runner.first
+      end
+
       sig { params(cask: Cask).returns(T::Array[Runner]) }
       def self.runners(cask:)
         filtered_runners = filter_runners(cask)
@@ -191,8 +186,20 @@ module Cask
         selected_runners + linux_runners.map(&:first)
       end
 
+      sig { params(cask: Cask, runners: T::Array[Runner]).returns(T::Boolean) }
+      private_class_method def self.skip_sequoia_signing?(cask, runners)
+        # `macos-15` intermittently fails `signing` on notarized artifacts that other
+        # macOS runners accept, e.g. https://github.com/Homebrew/homebrew-cask/pull/294364,
+        # so skip it there when another macOS runner audits the same URL.
+        macos_urls = runners.reject { |runner| runner.fetch(:symbol) == :linux }.to_h do |runner|
+          tag = ::Utils::Bottles::Tag.new(system: runner.fetch(:symbol).to_sym, arch: runner.fetch(:arch).to_sym)
+          [runner.fetch(:symbol), cask.refresh_for_tag(tag) { cask.url.to_s }]
+        end
+        macos_urls.except(:sequoia).value?(macos_urls[:sequoia])
+      end
+
       sig { params(cask: Cask, os: Symbol).returns(T::Array[Symbol]) }
-      def self.architectures(cask:, os:)
+      private_class_method def self.architectures(cask:, os:)
         architectures = T.let([], T::Array[Symbol])
         [:arm, :intel].each do |arch|
           tag = ::Utils::Bottles::Tag.new(system: os, arch:)
@@ -208,16 +215,6 @@ module Cask
         end
 
         architectures
-      end
-
-      private_class_method :architectures
-
-      sig { params(available_runners: T::Hash[Runner, Float]).returns(Runner) }
-      def self.random_runner(available_runners = MACOS_RUNNERS)
-        max_runner = available_runners.max_by { |(_, weight)| rand ** (1.0 / weight) }
-        raise "unexpected nil max_runner" unless max_runner
-
-        max_runner.first
       end
     end
   end

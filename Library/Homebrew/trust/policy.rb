@@ -70,7 +70,7 @@ module Homebrew
     end
 
     sig { params(type: Symbol, full_name: String, tap: Tap).returns(T::Boolean) }
-    def self.explicitly_allowed?(type, full_name, tap)
+    private_class_method def self.explicitly_allowed?(type, full_name, tap)
       return false if type != :formula
       return false unless %w[install reinstall upgrade].include?(Homebrew.running_command)
       return false if Thread.current[:homebrew_formula_options_name] != full_name.downcase
@@ -78,13 +78,11 @@ module Homebrew
       name = ::Utils.name_from_full_name(full_name).downcase
       tap.formula_files_by_name.key?(name) && tap_formula_name(tap, name) == name
     end
-    private_class_method :explicitly_allowed?
 
     sig { params(type: Symbol, name: String, tap: Tap).void }
-    def self.raise_untrusted!(type, name, tap)
+    private_class_method def self.raise_untrusted!(type, name, tap)
       raise UntrustedTapError, "Refusing to load #{type} #{name} from untrusted tap #{tap.name}.\n" \
                                "Run `brew trust --#{type} #{name}` or `brew trust #{tap.name}` to trust it."
     end
-    private_class_method :raise_untrusted!
   end
 end

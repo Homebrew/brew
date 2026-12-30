@@ -67,7 +67,7 @@ module SharedAudits
   end
 
   sig { params(domain: String).returns(T.nilable(Date)) }
-  def self.whois_registration_date(domain)
+  private_class_method def self.whois_registration_date(domain)
     return unless which("whois")
 
     whois = SystemCommand.run("whois", args: [domain], print_stderr: false, timeout: WHOIS_TIMEOUT_SECONDS)
@@ -96,7 +96,6 @@ module SharedAudits
   rescue Timeout::Error
     nil
   end
-  private_class_method :whois_registration_date
 
   sig { params(url: String).returns(T.nilable(String)) }
   private_class_method def self.url_domain(url)

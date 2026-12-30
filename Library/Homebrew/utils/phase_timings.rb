@@ -66,30 +66,6 @@ module Homebrew
       output_path.write("#{report}\n")
     end
 
-    sig {
-      params(
-        phase:        String,
-        started_at:   Float,
-        completed_at: Float,
-        detail:       T.nilable(String),
-      ).void
-    }
-    private_class_method def self.record(phase, started_at, completed_at, detail: nil)
-      event = {
-        "phase"     => phase,
-        "start"     => ((started_at - @started_at) * 1_000_000).round,
-        "duration"  => ((completed_at - started_at) * 1_000_000).round,
-        "thread_id" => Thread.current.object_id,
-      }
-      event["detail"] = detail if detail
-      @mutex.synchronize { @events << event }
-    end
-
-    sig { returns(Float) }
-    private_class_method def self.monotonic_time
-      Process.clock_gettime(Process::CLOCK_MONOTONIC).to_f
-    end
-
     sig { void }
     def self.install!
       # A class can only be instrumented once it is loaded, so load the install
@@ -151,6 +127,30 @@ module Homebrew
       elsif object.is_a?(String) || object.is_a?(Symbol) || object.is_a?(Pathname)
         object.to_s
       end
+    end
+
+    sig {
+      params(
+        phase:        String,
+        started_at:   Float,
+        completed_at: Float,
+        detail:       T.nilable(String),
+      ).void
+    }
+    private_class_method def self.record(phase, started_at, completed_at, detail: nil)
+      event = {
+        "phase"     => phase,
+        "start"     => ((started_at - @started_at) * 1_000_000).round,
+        "duration"  => ((completed_at - started_at) * 1_000_000).round,
+        "thread_id" => Thread.current.object_id,
+      }
+      event["detail"] = detail if detail
+      @mutex.synchronize { @events << event }
+    end
+
+    sig { returns(Float) }
+    private_class_method def self.monotonic_time
+      Process.clock_gettime(Process::CLOCK_MONOTONIC).to_f
     end
 
     sig { params(klass: T::Module[T.anything], method_name: Symbol, phase: String).void }

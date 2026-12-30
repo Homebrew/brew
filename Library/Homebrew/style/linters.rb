@@ -11,21 +11,6 @@ module Homebrew
 
     sig {
       params(
-        executable: T.any(String, Pathname),
-        args:       T::Array[T.any(String, Pathname)],
-        files:      T::Array[Pathname],
-        timeout:    Integer,
-      ).returns(SystemCommand::Result)
-    }
-    private_class_method def self.run_linter(executable, args, files, timeout:)
-      system_command executable, args: [*args, *files], print_stderr: false, timeout:
-    rescue Timeout::Error
-      raise Timeout::Error, "#{File.basename(executable)} did not finish within #{timeout}s on " \
-                            "#{files.length} file(s)."
-    end
-
-    sig {
-      params(
         files:           T::Array[Pathname],
         actionlint_path: T.nilable(Pathname),
         shellcheck_path: T.nilable(Pathname),
@@ -77,6 +62,21 @@ module Homebrew
                                                            executable:   "actionlint",
                                                            version_args: ["-version"])
       T.cast(executable, Pathname)
+    end
+
+    sig {
+      params(
+        executable: T.any(String, Pathname),
+        args:       T::Array[T.any(String, Pathname)],
+        files:      T::Array[Pathname],
+        timeout:    Integer,
+      ).returns(SystemCommand::Result)
+    }
+    private_class_method def self.run_linter(executable, args, files, timeout:)
+      system_command executable, args: [*args, *files], print_stderr: false, timeout:
+    rescue Timeout::Error
+      raise Timeout::Error, "#{File.basename(executable)} did not finish within #{timeout}s on " \
+                            "#{files.length} file(s)."
     end
   end
 end

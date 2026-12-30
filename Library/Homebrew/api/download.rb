@@ -7,8 +7,8 @@ module Homebrew
       params(url: String, target: Pathname, endpoint: String, primary_url: String, insecure_download: T::Boolean,
              skip_download: T::Boolean, conditional: T::Boolean).returns(T::Boolean)
     }
-    def self.download_json_api_file(url, target, endpoint:, primary_url:, insecure_download:, skip_download: false,
-                                    conditional: true)
+    private_class_method def self.download_json_api_file(url, target, endpoint:, primary_url:, insecure_download:,
+                                                         skip_download: false, conditional: true)
       require "utils/curl"
       args = [
         "--compressed",
@@ -59,19 +59,17 @@ module Homebrew
 
       true
     end
-    private_class_method :download_json_api_file
 
     sig {
       params(target: Pathname, url: String, etag_path: Pathname, etag_url_path: Pathname,
              primary_url: String).returns(T::Array[String])
     }
-    def self.conditional_download_args(target, url, etag_path, etag_url_path, primary_url)
+    private_class_method def self.conditional_download_args(target, url, etag_path, etag_url_path, primary_url)
       return [] if !target.size? || url != primary_url
       return ["--time-cond", target.to_s] unless HOMEBREW_CURL_SUPPORTS_ETAGS
       return [] if !etag_path.size? || !etag_url_path.exist? || etag_url_path.read != url
 
       ["--etag-compare", etag_path.to_s]
     end
-    private_class_method :conditional_download_args
   end
 end

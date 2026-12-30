@@ -2,46 +2,6 @@
 # frozen_string_literal: true
 
 class SBOM
-  sig {
-    params(
-      formula_full_name: String,
-      formula_name:      String,
-      version:           Version,
-      tar_gz_sha256:     String,
-      root_url:          String,
-      license:           String,
-      created_date:      String,
-    ).returns(SPDXHash)
-  }
-  def self.bottle_package(formula_full_name, formula_name, version, tar_gz_sha256, root_url:, license:, created_date:)
-    {
-      "SPDXID"           => spdx_id("Bottle-#{formula_name}"),
-      "name"             => formula_name,
-      "versionInfo"      => version.to_s,
-      "filesAnalyzed"    => false,
-      "licenseDeclared"  => "NOASSERTION",
-      "builtDate"        => created_date,
-      "licenseConcluded" => license.presence || "NOASSERTION",
-      "downloadLocation" => "#{root_url}/#{GitHubPackages.image_formula_name(formula_name)}/" \
-                            "blobs/sha256:#{tar_gz_sha256}",
-      "copyrightText"    => "NOASSERTION",
-      "externalRefs"     => [
-        {
-          "referenceCategory" => "PACKAGE-MANAGER",
-          "referenceLocator"  => brew_purl(formula_full_name, version),
-          "referenceType"     => "purl",
-        },
-      ],
-      "checksums"        => [
-        {
-          "algorithm"     => "SHA256",
-          "checksumValue" => tar_gz_sha256,
-        },
-      ],
-    }
-  end
-  private_class_method :bottle_package
-
   # Returns an SPDX identifier, escaping punctuation and the dot escape delimiter.
   sig { params(id: String).returns(String) }
   def self.spdx_id(id)
@@ -229,6 +189,46 @@ class SBOM
       "documentDescribes" => packages.map { |package| package[:SPDXID] },
       "packages"          => packages,
       "relationships"     => relationships,
+    }
+  end
+
+  sig {
+    params(
+      formula_full_name: String,
+      formula_name:      String,
+      version:           Version,
+      tar_gz_sha256:     String,
+      root_url:          String,
+      license:           String,
+      created_date:      String,
+    ).returns(SPDXHash)
+  }
+  private_class_method def self.bottle_package(formula_full_name, formula_name, version, tar_gz_sha256, root_url:,
+                                               license:, created_date:)
+    {
+      "SPDXID"           => spdx_id("Bottle-#{formula_name}"),
+      "name"             => formula_name,
+      "versionInfo"      => version.to_s,
+      "filesAnalyzed"    => false,
+      "licenseDeclared"  => "NOASSERTION",
+      "builtDate"        => created_date,
+      "licenseConcluded" => license.presence || "NOASSERTION",
+      "downloadLocation" => "#{root_url}/#{GitHubPackages.image_formula_name(formula_name)}/" \
+                            "blobs/sha256:#{tar_gz_sha256}",
+      "copyrightText"    => "NOASSERTION",
+      "externalRefs"     => [
+        {
+          "referenceCategory" => "PACKAGE-MANAGER",
+          "referenceLocator"  => brew_purl(formula_full_name, version),
+          "referenceType"     => "purl",
+        },
+      ],
+      "checksums"        => [
+        {
+          "algorithm"     => "SHA256",
+          "checksumValue" => tar_gz_sha256,
+        },
+      ],
     }
   end
 

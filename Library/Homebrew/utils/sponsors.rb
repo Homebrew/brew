@@ -219,7 +219,7 @@ module Sponsors
   end
 
   sig { params(frequency: String, status: T.nilable(String), paid_at: T.nilable(String)).returns(T::Boolean) }
-  def self.eligible_order?(frequency, status, paid_at)
+  private_class_method def self.eligible_order?(frequency, status, paid_at)
     case frequency
     when "MONTHLY" then return status == "ACTIVE"
     when "YEARLY" then return false if status != "ACTIVE" && status != "CANCELLED"
@@ -228,5 +228,4 @@ module Sponsors
     end
     paid_at.present? && (Date.parse(paid_at) >> BENEFIT_MONTHS) > Date.today
   end
-  private_class_method :eligible_order?
 end

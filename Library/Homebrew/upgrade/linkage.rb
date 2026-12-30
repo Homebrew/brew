@@ -4,7 +4,7 @@
 module Homebrew
   module Upgrade
     sig { params(dry_run: T::Boolean).returns(T.nilable(T::Array[Formula])) }
-    def self.check_broken_dependents(dry_run:)
+    private_class_method def self.check_broken_dependents(dry_run:)
       # Update non-core installed formulae for linkage checks after upgrading
       # Don't need to check core formulae because we do so at CI time.
       installed_non_core_formulae = FormulaInstaller.installed.to_a.reject(&:core_formula?)
@@ -73,6 +73,5 @@ module Homebrew
 
       reinstallable_broken_dependents
     end
-    private_class_method :check_broken_dependents
   end
 end

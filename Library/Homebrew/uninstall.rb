@@ -69,67 +69,6 @@ module Homebrew
       end
     end
 
-    sig { params(keg: Keg, kegs_to_uninstall: T::Array[Keg], dry_run: T::Boolean).void }
-    def self.uninstall_keg(keg, kegs_to_uninstall, dry_run:)
-      puts "Would uninstall #{keg.name} #{keg.version}" if dry_run
-      kegs_to_uninstall << keg
-      keg.unlink(dry_run:)
-      keg.uninstall(dry_run:)
-    end
-    private_class_method :uninstall_keg
-
-    sig { params(keg: Keg, formula: T.nilable(Formula)).void }
-    def self.report_remaining_files(keg, formula)
-      rack = keg.rack
-      rm_pin rack
-
-      if rack.directory?
-        kegs = rack.subdirs.map { |prefix| Keg.new(prefix) }
-        versions = kegs.sort_by(&:scheme_and_version).map(&:version)
-        verb = versions.one? ? "is" : "are"
-        puts <<~EOS
-          #{keg.name} #{Utils::Text.to_sentence(versions)} #{verb} still installed.
-          To remove all versions, run:
-            brew uninstall --force #{keg.name}
-        EOS
-      end
-
-      return unless formula
-
-      paths = formula.pkgetc.find.map(&:to_s) if formula.pkgetc.exist?
-      warn_about_config_files(paths, "The following #{formula.name} configuration files") if paths.present?
-
-      unversioned_name = formula.name.gsub(/@.+$/, "")
-      maybe_paths = Dir.glob("#{formula.etc}/#{unversioned_name}*")
-      excluded_names = if Homebrew::EnvConfig.no_install_from_api?
-        Formula.names
-      else
-        Homebrew::API.formula_names
-      end.to_set
-      maybe_paths.reject! do |path|
-        # Remove extension only if a file
-        # (e.g. directory with name "openssl@1.1" will be trimmed to "openssl@1")
-        excluded_names.include?(File.directory?(path) ? File.basename(path) : File.basename(path, ".*"))
-      end
-      maybe_paths -= paths if paths.present?
-      return if maybe_paths.blank?
-
-      warn_about_config_files(maybe_paths, "The following may be #{formula.name} configuration files and")
-    end
-    private_class_method :report_remaining_files
-
-    sig { params(paths: T::Array[String], description: String).void }
-    def self.warn_about_config_files(paths, description)
-      puts
-      paths_list = paths.sort.uniq.join("\n  ")
-      opoo <<~EOS
-        #{description} have not been removed.
-        If desired, remove them manually with `rm -rf`:
-          #{paths_list}
-      EOS
-    end
-    private_class_method :warn_about_config_files
-
     sig { params(rack: Pathname).void }
     def self.rm_pin(rack)
       Formulary.from_rack(rack).unpin
@@ -178,6 +117,64 @@ module Homebrew
         return false
       end
       true
+    end
+
+    sig { params(keg: Keg, kegs_to_uninstall: T::Array[Keg], dry_run: T::Boolean).void }
+    private_class_method def self.uninstall_keg(keg, kegs_to_uninstall, dry_run:)
+      puts "Would uninstall #{keg.name} #{keg.version}" if dry_run
+      kegs_to_uninstall << keg
+      keg.unlink(dry_run:)
+      keg.uninstall(dry_run:)
+    end
+
+    sig { params(keg: Keg, formula: T.nilable(Formula)).void }
+    private_class_method def self.report_remaining_files(keg, formula)
+      rack = keg.rack
+      rm_pin rack
+
+      if rack.directory?
+        kegs = rack.subdirs.map { |prefix| Keg.new(prefix) }
+        versions = kegs.sort_by(&:scheme_and_version).map(&:version)
+        verb = versions.one? ? "is" : "are"
+        puts <<~EOS
+          #{keg.name} #{Utils::Text.to_sentence(versions)} #{verb} still installed.
+          To remove all versions, run:
+            brew uninstall --force #{keg.name}
+        EOS
+      end
+
+      return unless formula
+
+      paths = formula.pkgetc.find.map(&:to_s) if formula.pkgetc.exist?
+      warn_about_config_files(paths, "The following #{formula.name} configuration files") if paths.present?
+
+      unversioned_name = formula.name.gsub(/@.+$/, "")
+      maybe_paths = Dir.glob("#{formula.etc}/#{unversioned_name}*")
+      excluded_names = if Homebrew::EnvConfig.no_install_from_api?
+        Formula.names
+      else
+        Homebrew::API.formula_names
+      end.to_set
+      maybe_paths.reject! do |path|
+        # Remove extension only if a file
+        # (e.g. directory with name "openssl@1.1" will be trimmed to "openssl@1")
+        excluded_names.include?(File.directory?(path) ? File.basename(path) : File.basename(path, ".*"))
+      end
+      maybe_paths -= paths if paths.present?
+      return if maybe_paths.blank?
+
+      warn_about_config_files(maybe_paths, "The following may be #{formula.name} configuration files and")
+    end
+
+    sig { params(paths: T::Array[String], description: String).void }
+    private_class_method def self.warn_about_config_files(paths, description)
+      puts
+      paths_list = paths.sort.uniq.join("\n  ")
+      opoo <<~EOS
+        #{description} have not been removed.
+        If desired, remove them manually with `rm -rf`:
+          #{paths_list}
+      EOS
     end
   end
 end

@@ -144,39 +144,10 @@ module Utils
     server&.close
   end
 
-  sig { params(data: String).void }
-  def self.check_child_status(data)
-    # 130 is the exit status for a process interrupted via Ctrl-C.
-    raise Interrupt if $CHILD_STATUS.exitstatus == 130
-    raise Interrupt if $CHILD_STATUS.termsig == Signal.list["INT"]
-
-    if data.present?
-      error_hash = JSON.parse(data.lines.fetch(0))
-      raise rewrite_child_error(error_hash)
-    end
-
-    raise ChildProcessError, $CHILD_STATUS unless $CHILD_STATUS.success?
-  end
-  private_class_method :check_child_status
-
   sig { returns(IO) }
   def self.forked_child_error_pipe
     UNIXSocketExt.open(ENV.fetch("HOMEBREW_ERROR_PIPE")) do |socket|
       receive_forked_child_pipe(socket)
-    end
-  end
-
-  sig { returns(ForkedChildChannel) }
-  def self.forked_child_channel
-    UNIXSocketExt.open(ENV.fetch("HOMEBREW_ERROR_PIPE")) do |socket|
-      ForkedChildChannel.new(receive_forked_child_pipe(socket), receive_forked_child_pipe(socket))
-    end
-  end
-
-  sig { params(socket: UNIXSocket).returns(IO) }
-  private_class_method def self.receive_forked_child_pipe(socket)
-    socket.recv_io.tap do |pipe|
-      pipe.fcntl(Fcntl::F_SETFD, Fcntl::FD_CLOEXEC)
     end
   end
 
@@ -206,6 +177,13 @@ module Utils
       error_hash["output"] = error.output
     end
     error_hash
+  end
+
+  sig { returns(ForkedChildChannel) }
+  def self.forked_child_channel
+    UNIXSocketExt.open(ENV.fetch("HOMEBREW_ERROR_PIPE")) do |socket|
+      ForkedChildChannel.new(receive_forked_child_pipe(socket), receive_forked_child_pipe(socket))
+    end
   end
 
   sig { params(error_pipe: T.nilable(T.any(IO, ForkedChildChannel)), error: Exception).void }
@@ -254,5 +232,26 @@ module Utils
     error.set_backtrace child_error["b"]
 
     error
+  end
+
+  sig { params(data: String).void }
+  private_class_method def self.check_child_status(data)
+    # 130 is the exit status for a process interrupted via Ctrl-C.
+    raise Interrupt if $CHILD_STATUS.exitstatus == 130
+    raise Interrupt if $CHILD_STATUS.termsig == Signal.list["INT"]
+
+    if data.present?
+      error_hash = JSON.parse(data.lines.fetch(0))
+      raise rewrite_child_error(error_hash)
+    end
+
+    raise ChildProcessError, $CHILD_STATUS unless $CHILD_STATUS.success?
+  end
+
+  sig { params(socket: UNIXSocket).returns(IO) }
+  private_class_method def self.receive_forked_child_pipe(socket)
+    socket.recv_io.tap do |pipe|
+      pipe.fcntl(Fcntl::F_SETFD, Fcntl::FD_CLOEXEC)
+    end
   end
 end

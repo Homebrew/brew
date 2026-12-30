@@ -25,11 +25,6 @@ module OS
           T::Array[Integer],
         )
 
-        sig { params(name: String).returns(Fiddle::Function) }
-        private_class_method def self.security_function(name)
-          function(name, FUNCTION_ARGUMENT_TYPES, Fiddle::TYPE_INT)
-        end
-
         # Validate every architecture, nested code and strict bundle structure.
         # https://developer.apple.com/documentation/security/static-code-validation-flags
         validation_flags = ((1 << 0) | (1 << 3) | (1 << 4))
@@ -37,39 +32,6 @@ module OS
 
         # https://developer.apple.com/documentation/security/errseccsreqfailed
         REQUIREMENT_FAILED_STATUS = -67050
-
-        sig {
-          params(
-            pool:  CoreFoundation::ReleasePool,
-            block: T.proc.params(result: Fiddle::Pointer).returns(Integer),
-          ).returns(T.nilable(Fiddle::Pointer))
-        }
-        private_class_method def self.retained_pointer(pool, &block)
-          # Plain malloc scratch for the out-parameter, safely left to GC;
-          # only the Core Foundation object it yields needs pool-scoped release.
-          result = Fiddle::Pointer.malloc(Fiddle::SIZEOF_VOIDP, Fiddle::RUBY_FREE)
-          result[0, Fiddle::SIZEOF_VOIDP] = [0].pack("J")
-          return unless yield(result).zero?
-
-          pointer = result.ptr
-          return if pointer.null?
-
-          pool.track(pointer)
-        end
-
-        sig { params(path: String, pool: CoreFoundation::ReleasePool).returns(T.nilable(Fiddle::Pointer)) }
-        private_class_method def self.static_code(path, pool)
-          path_string = pool.track(CoreFoundation.string_create(File.expand_path(path)))
-          return if path_string.null?
-
-          path_url = pool.track(CoreFoundation.url_create_with_file_system_path(path_string))
-          return if path_url.null?
-
-          retained_pointer(pool) do |result|
-            # https://developer.apple.com/documentation/security/secstaticcodecreatewithpath%28_%3A_%3A_%3A%29
-            security_function("SecStaticCodeCreateWithPath").call(path_url, 0, result)
-          end
-        end
 
         # A designated requirement is macOS's durable identity for recognising
         # successive versions of the same signed code.
@@ -120,6 +82,44 @@ module OS
             next true if status.zero?
 
             false if status == REQUIREMENT_FAILED_STATUS
+          end
+        end
+
+        sig { params(name: String).returns(Fiddle::Function) }
+        private_class_method def self.security_function(name)
+          function(name, FUNCTION_ARGUMENT_TYPES, Fiddle::TYPE_INT)
+        end
+
+        sig {
+          params(
+            pool:  CoreFoundation::ReleasePool,
+            block: T.proc.params(result: Fiddle::Pointer).returns(Integer),
+          ).returns(T.nilable(Fiddle::Pointer))
+        }
+        private_class_method def self.retained_pointer(pool, &block)
+          # Plain malloc scratch for the out-parameter, safely left to GC;
+          # only the Core Foundation object it yields needs pool-scoped release.
+          result = Fiddle::Pointer.malloc(Fiddle::SIZEOF_VOIDP, Fiddle::RUBY_FREE)
+          result[0, Fiddle::SIZEOF_VOIDP] = [0].pack("J")
+          return unless yield(result).zero?
+
+          pointer = result.ptr
+          return if pointer.null?
+
+          pool.track(pointer)
+        end
+
+        sig { params(path: String, pool: CoreFoundation::ReleasePool).returns(T.nilable(Fiddle::Pointer)) }
+        private_class_method def self.static_code(path, pool)
+          path_string = pool.track(CoreFoundation.string_create(File.expand_path(path)))
+          return if path_string.null?
+
+          path_url = pool.track(CoreFoundation.url_create_with_file_system_path(path_string))
+          return if path_url.null?
+
+          retained_pointer(pool) do |result|
+            # https://developer.apple.com/documentation/security/secstaticcodecreatewithpath%28_%3A_%3A_%3A%29
+            security_function("SecStaticCodeCreateWithPath").call(path_url, 0, result)
           end
         end
       end

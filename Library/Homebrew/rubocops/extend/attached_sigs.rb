@@ -69,6 +69,10 @@ module RuboCop
 
         requires_ancestor { Layout::ClassStructure }
 
+        # RuboCop only checks classes.
+        sig { params(node: RuboCop::AST::ModuleNode).void }
+        def on_module(node) = on_class(node)
+
         private
 
         sig {

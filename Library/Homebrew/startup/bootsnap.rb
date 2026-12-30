@@ -19,10 +19,6 @@ module Homebrew
 
     def self.core_gem_names = CORE_GEM_NAMES
 
-    private_class_method def self.gem_directories
-      Dir.children(File.join(Gem.paths.path, "gems")).sort
-    end
-
     def self.key
       @key ||= begin
         require "digest/sha2"
@@ -36,31 +32,6 @@ module Homebrew
 
         checksum.hexdigest
       end
-    end
-
-    private_class_method def self.cache_dir
-      cache = ENV.fetch("HOMEBREW_CACHE", nil) || ENV.fetch("HOMEBREW_DEFAULT_CACHE", nil)
-      raise "Needs `$HOMEBREW_CACHE` or `$HOMEBREW_DEFAULT_CACHE`!" if cache.nil? || cache.empty?
-
-      File.join(cache, "bootsnap", key)
-    end
-
-    private_class_method def self.load_path_cache
-      File.join(cache_dir, "bootsnap/load-path-cache")
-    end
-
-    private_class_method def self.ignore_directories
-      # We never do `require "vendor/bundle/ruby/..."` or `require "vendor/portable-ruby/..."`,
-      # so let's slim the cache a bit by excluding them.
-      # Note that gems within `bundle/ruby` will still be cached - these are when directory walking down from above.
-      [
-        (HOMEBREW_LIBRARY_PATH/"vendor/bundle/ruby").to_s,
-        (HOMEBREW_LIBRARY_PATH/"vendor/portable-ruby").to_s,
-      ]
-    end
-
-    private_class_method def self.enabled?
-      !ENV["HOMEBREW_BOOTSNAP_GEM_PATH"].to_s.empty? && ENV["HOMEBREW_NO_BOOTSNAP"].nil?
     end
 
     def self.load!(compile_cache: true)
@@ -131,6 +102,35 @@ module Homebrew
       Process.detach(pid)
     rescue SystemCallError
       nil
+    end
+
+    private_class_method def self.gem_directories
+      Dir.children(File.join(Gem.paths.path, "gems")).sort
+    end
+
+    private_class_method def self.cache_dir
+      cache = ENV.fetch("HOMEBREW_CACHE", nil) || ENV.fetch("HOMEBREW_DEFAULT_CACHE", nil)
+      raise "Needs `$HOMEBREW_CACHE` or `$HOMEBREW_DEFAULT_CACHE`!" if cache.nil? || cache.empty?
+
+      File.join(cache, "bootsnap", key)
+    end
+
+    private_class_method def self.load_path_cache
+      File.join(cache_dir, "bootsnap/load-path-cache")
+    end
+
+    private_class_method def self.ignore_directories
+      # We never do `require "vendor/bundle/ruby/..."` or `require "vendor/portable-ruby/..."`,
+      # so let's slim the cache a bit by excluding them.
+      # Note that gems within `bundle/ruby` will still be cached - these are when directory walking down from above.
+      [
+        (HOMEBREW_LIBRARY_PATH/"vendor/bundle/ruby").to_s,
+        (HOMEBREW_LIBRARY_PATH/"vendor/portable-ruby").to_s,
+      ]
+    end
+
+    private_class_method def self.enabled?
+      !ENV["HOMEBREW_BOOTSNAP_GEM_PATH"].to_s.empty? && ENV["HOMEBREW_NO_BOOTSNAP"].nil?
     end
   end
 end

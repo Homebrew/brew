@@ -18,72 +18,27 @@ module Cask
       @path ||= T.let(HOMEBREW_PREFIX/"Caskroom", T.nilable(Pathname))
     end
 
-    # Return all paths for installed casks.
-    sig { returns(T::Array[Pathname]) }
-    def self.paths
-      return [] unless path.exist?
-
-      path.children.select { |p| p.directory? && !p.symlink? }
-    end
-    private_class_method :paths
-
     # Return all tokens for installed casks.
     sig { returns(T::Array[String]) }
     def self.tokens
       paths.map { |path| path.basename.to_s }
     end
 
-    sig { returns(T::Boolean) }
-    def self.any_casks_installed?
-      paths.any?
-    end
-
-    sig { params(token: String).returns(T::Boolean) }
-    def self.cask_installed?(token)
-      !cask_installed_version(token).nil?
-    end
-
-    sig { params(token: String, old_tokens: T::Array[String]).returns(T.nilable(Pathname)) }
-    def self.cask_installed_caskfile(token, old_tokens: [])
-      # Check if the cask is installed with an old name.
-      [token, *old_tokens].map { |cask_token| token_from_full_token(cask_token) }.uniq.each do |cask_token|
-        caskroom_path = path/cask_token
-        next if !caskroom_path.directory? || caskroom_path.symlink?
-
-        timestamped_path = Pathname.glob((caskroom_path/".metadata/*/*").to_s).max_by { |p| p.basename.to_s }
-        next unless timestamped_path
-
-        caskfile = CASKFILE_EXTENSIONS.map { |ext| timestamped_path/"Casks/#{cask_token}.#{ext}" }
-                                      .find(&:exist?)
-        return caskfile if caskfile
-      end
-
-      nil
-    end
-
-    sig { params(token: String, old_tokens: T::Array[String]).returns(T.nilable(String)) }
-    def self.cask_installed_version(token, old_tokens: [])
-      return unless (caskfile = cask_installed_caskfile(token, old_tokens:))
-
-      caskfile.dirname.dirname.dirname.basename.to_s
-    end
-
-    # Return tokens for Caskroom directories missing expected installed metadata.
-    sig { returns(T::Array[String]) }
-    def self.corrupt_cask_dirs
-      paths.filter_map { |p| p.basename.to_s unless cask_with_metadata?(p) }
-    end
-
-    sig { params(cask_path: Pathname).returns(T::Boolean) }
-    def self.cask_with_metadata?(cask_path)
-      cask_path.glob(".metadata/*/*/Casks/*.{rb,json}").any?
-    end
-    private_class_method :cask_with_metadata?
-
     sig { params(token: String).returns(String) }
     def self.token_from_full_token(token)
       _, _, cask_token = token.split("/", 3)
       cask_token || token
+    end
+
+    sig { params(first: T::Array[T.anything], second: T::Array[T.anything]).returns(T::Boolean) }
+    def self.artifacts_equivalent?(first, second)
+      # Installed JSON represents DSL values such as Pathnames and symbols as strings.
+      JSON.parse(first.to_json).tally == JSON.parse(second.to_json).tally
+    end
+
+    sig { returns(T::Boolean) }
+    def self.any_casks_installed?
+      paths.any?
     end
 
     # Resolve bare and tap-qualified dependencies, preferring current tokens over old ones.
@@ -98,6 +53,29 @@ module Cask
           index["#{tap.name}/#{token}"] ||= cask if tap
         end
       end
+    end
+
+    sig { void }
+    def self.ensure_caskroom_exists
+      return if path.exist?
+
+      if !path.parent.writable? && !ENV.key?("SUDO_ASKPASS") && $stdout.tty? && SystemCommand.sudo_available?
+        ohai "Creating Caskroom directory: #{path}",
+             "Using `sudo` to create it and set its ownership."
+      end
+
+      SystemCommand.run("mkdir", args: ["-p", path], sudo: nil)
+      mode = "g+rwx"
+      mode = "go-w" if expected_caskroom_group == shared_caskroom_group || expected_caskroom_group.match?(/\A\d+\z/)
+      SystemCommand.run("chmod", args: [mode, path], sudo: nil)
+      SystemCommand.run("chown", args: [User.current.to_s, path], sudo: nil)
+
+      chgrp_path(path, nil) unless caskroom_group_correct?(path)
+    end
+
+    sig { params(token: String).returns(T::Boolean) }
+    def self.cask_installed?(token)
+      !cask_installed_version(token).nil?
     end
 
     # Get installed casks, optionally limited to specific Caskroom tokens.
@@ -140,6 +118,29 @@ module Cask
         # Don't blow up because of a single unavailable cask.
         nil
       end.select(&:installed?).uniq(&:full_name)
+    end
+
+    sig { returns(T.nilable(String)) }
+    def self.shared_caskroom_group
+      "staff"
+    end
+
+    sig { params(token: String, old_tokens: T::Array[String]).returns(T.nilable(Pathname)) }
+    def self.cask_installed_caskfile(token, old_tokens: [])
+      # Check if the cask is installed with an old name.
+      [token, *old_tokens].map { |cask_token| token_from_full_token(cask_token) }.uniq.each do |cask_token|
+        caskroom_path = path/cask_token
+        next if !caskroom_path.directory? || caskroom_path.symlink?
+
+        timestamped_path = Pathname.glob((caskroom_path/".metadata/*/*").to_s).max_by { |p| p.basename.to_s }
+        next unless timestamped_path
+
+        caskfile = CASKFILE_EXTENSIONS.map { |ext| timestamped_path/"Casks/#{cask_token}.#{ext}" }
+                                      .find(&:exist?)
+        return caskfile if caskfile
+      end
+
+      nil
     end
 
     sig { params(caskfile: Pathname).void }
@@ -194,10 +195,63 @@ module Cask
       replace_caskfile(caskfile, token, installed_json, version, uninstall_artifacts)
     end
 
+    sig { params(path: Pathname, sudo: T.nilable(T::Boolean)).void }
+    def self.chgrp_path(path, sudo)
+      SystemCommand.run("chgrp", args: [expected_caskroom_group, path], sudo:)
+    end
+
+    sig { params(token: String, old_tokens: T::Array[String]).returns(T.nilable(String)) }
+    def self.cask_installed_version(token, old_tokens: [])
+      return unless (caskfile = cask_installed_caskfile(token, old_tokens:))
+
+      caskfile.dirname.dirname.dirname.basename.to_s
+    end
+
+    sig { params(path: Pathname).returns(T::Boolean) }
+    def self.caskroom_group_correct?(path)
+      group = expected_caskroom_group
+      return path.stat.gid == group.to_i if group.match?(/\A\d+\z/)
+
+      group = Etc.getgrnam(group)
+      return false if group.nil?
+
+      path.stat.gid == group.gid
+    end
+
+    # Return tokens for Caskroom directories missing expected installed metadata.
+    sig { returns(T::Array[String]) }
+    def self.corrupt_cask_dirs
+      paths.filter_map { |p| p.basename.to_s unless cask_with_metadata?(p) }
+    end
+
+    sig { returns(String) }
+    def self.expected_caskroom_group
+      if !Homebrew::EnvConfig.no_sudo? && (group = Etc.getgrnam("admin")) && Process.groups.include?(group.gid)
+        return "admin"
+      end
+
+      Etc.getgrgid(Process.egid)&.name || Process.egid.to_s
+    rescue ArgumentError
+      Process.egid.to_s
+    end
+
+    # Return all paths for installed casks.
+    sig { returns(T::Array[Pathname]) }
+    private_class_method def self.paths
+      return [] unless path.exist?
+
+      path.children.select { |p| p.directory? && !p.symlink? }
+    end
+
+    sig { params(cask_path: Pathname).returns(T::Boolean) }
+    private_class_method def self.cask_with_metadata?(cask_path)
+      cask_path.glob(".metadata/*/*/Casks/*.{rb,json}").any?
+    end
+
     # Installed JSON only supplements metadata available from the path or receipt: artifacts and version preserve
     # otherwise-lost installed values, while url_specs preserves an artifact's staged source path.
     sig { params(json: T.nilable(T::Hash[String, Object])).returns(T::Boolean) }
-    def self.current_installed_json?(json)
+    private_class_method def self.current_installed_json?(json)
       return false unless json
 
       json.all? do |key, value|
@@ -209,14 +263,13 @@ module Cask
         end
       end
     end
-    private_class_method :current_installed_json?
 
     sig {
       params(caskfile: Pathname, token: String, installed_json: T::Hash[String, T.anything], version: String,
              uninstall_artifacts: T::Array[T.anything])
         .void
     }
-    def self.replace_caskfile(caskfile, token, installed_json, version, uninstall_artifacts)
+    private_class_method def self.replace_caskfile(caskfile, token, installed_json, version, uninstall_artifacts)
       # Replace the old metadata only after the new JSON reloads with the selected version and artifacts.
       json_caskfile = caskfile.dirname/"#{token}.json"
       original_contents = caskfile.read if caskfile == json_caskfile
@@ -240,69 +293,12 @@ module Cask
       end
       caskfile.unlink if caskfile != json_caskfile
     end
-    private_class_method :replace_caskfile
-
-    sig { params(first: T::Array[T.anything], second: T::Array[T.anything]).returns(T::Boolean) }
-    def self.artifacts_equivalent?(first, second)
-      # Installed JSON represents DSL values such as Pathnames and symbols as strings.
-      JSON.parse(first.to_json).tally == JSON.parse(second.to_json).tally
-    end
-
-    sig { void }
-    def self.ensure_caskroom_exists
-      return if path.exist?
-
-      if !path.parent.writable? && !ENV.key?("SUDO_ASKPASS") && $stdout.tty? && SystemCommand.sudo_available?
-        ohai "Creating Caskroom directory: #{path}",
-             "Using `sudo` to create it and set its ownership."
-      end
-
-      SystemCommand.run("mkdir", args: ["-p", path], sudo: nil)
-      mode = "g+rwx"
-      mode = "go-w" if expected_caskroom_group == shared_caskroom_group || expected_caskroom_group.match?(/\A\d+\z/)
-      SystemCommand.run("chmod", args: [mode, path], sudo: nil)
-      SystemCommand.run("chown", args: [User.current.to_s, path], sudo: nil)
-
-      chgrp_path(path, nil) unless caskroom_group_correct?(path)
-    end
-
-    sig { returns(T.nilable(String)) }
-    def self.shared_caskroom_group
-      "staff"
-    end
-
-    sig { params(path: Pathname, sudo: T.nilable(T::Boolean)).void }
-    def self.chgrp_path(path, sudo)
-      SystemCommand.run("chgrp", args: [expected_caskroom_group, path], sudo:)
-    end
-
-    sig { params(path: Pathname).returns(T::Boolean) }
-    def self.caskroom_group_correct?(path)
-      group = expected_caskroom_group
-      return path.stat.gid == group.to_i if group.match?(/\A\d+\z/)
-
-      group = Etc.getgrnam(group)
-      return false if group.nil?
-
-      path.stat.gid == group.gid
-    end
 
     @expected_caskroom_group = T.let(nil, T.nilable(String))
 
     class << self
       sig { params(expected_caskroom_group: T.nilable(String)).void }
       attr_writer :expected_caskroom_group
-    end
-
-    sig { returns(String) }
-    def self.expected_caskroom_group
-      if !Homebrew::EnvConfig.no_sudo? && (group = Etc.getgrnam("admin")) && Process.groups.include?(group.gid)
-        return "admin"
-      end
-
-      Etc.getgrgid(Process.egid)&.name || Process.egid.to_s
-    rescue ArgumentError
-      Process.egid.to_s
     end
   end
 end

@@ -81,8 +81,31 @@ module Homebrew
       end
     end
 
+    sig { params(files: T::Array[Pathname]).returns(T.nilable([Pathname, T::Array[Pathname]])) }
+    def self.single_tap_paths(files)
+      return if files.empty?
+
+      taps = files.map { |file| Tap.from_path(file) }.uniq
+      tap = taps.first
+      return [tap.path, files] if tap && taps.length == 1
+
+      # setup-homebrew symlinks the installed tap to the workflow checkout.
+      roots = (taps.compact | Tap.installed).map(&:path).select(&:symlink?)
+      return if roots.empty? || !files.all?(&:exist?)
+
+      resolved = files.map(&:realpath)
+      roots.each do |root|
+        checkout = root.realpath
+        relative = resolved.map { |file| file.relative_path_from(checkout) }
+        next if relative.any? { |file| file.each_filename.first == ".." }
+
+        return [root, relative.map { |file| root/file }.uniq]
+      end
+      nil
+    end
+
     sig { params(args: T::Array[String], reset_cache: T::Boolean).returns(T::Hash[String, String]) }
-    def self.rubocop_cache_env(args, reset_cache:)
+    private_class_method def self.rubocop_cache_env(args, reset_cache:)
       HOMEBREW_CACHE.mkpath
       cache_dir = HOMEBREW_CACHE.realpath/"style"
       if (!cache_dir.exist? && cache_dir.parent.writable?) || cache_dir.writable?
@@ -97,14 +120,13 @@ module Homebrew
         {}
       end
     end
-    private_class_method :rubocop_cache_env
 
     sig {
       params(files: T::Array[Pathname], args: T::Array[String],
              rubocop_command: T::Array[T.any(String, Pathname)])
         .returns([T.any(String, Pathname), T::Array[Pathname]])
     }
-    def self.rubocop_target(files, args, rubocop_command)
+    private_class_method def self.rubocop_target(files, args, rubocop_command)
       files.map!(&:expand_path)
       base_dir = Dir.pwd
       if files.blank? || files == [HOMEBREW_REPOSITORY]
@@ -129,30 +151,6 @@ module Homebrew
         base_dir = HOMEBREW_LIBRARY if files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY.to_s }
       end
       [base_dir, files]
-    end
-    private_class_method :rubocop_target
-
-    sig { params(files: T::Array[Pathname]).returns(T.nilable([Pathname, T::Array[Pathname]])) }
-    def self.single_tap_paths(files)
-      return if files.empty?
-
-      taps = files.map { |file| Tap.from_path(file) }.uniq
-      tap = taps.first
-      return [tap.path, files] if tap && taps.length == 1
-
-      # setup-homebrew symlinks the installed tap to the workflow checkout.
-      roots = (taps.compact | Tap.installed).map(&:path).select(&:symlink?)
-      return if roots.empty? || !files.all?(&:exist?)
-
-      resolved = files.map(&:realpath)
-      roots.each do |root|
-        checkout = root.realpath
-        relative = resolved.map { |file| file.relative_path_from(checkout) }
-        next if relative.any? { |file| file.each_filename.first == ".." }
-
-        return [root, relative.map { |file| root/file }.uniq]
-      end
-      nil
     end
   end
 end

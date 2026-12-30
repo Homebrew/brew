@@ -8,8 +8,37 @@ module Utils
   module Link
     extend Utils::Output::Mixin
 
+    sig { params(path: Pathname, command: String).void }
+    def self.link_manpages(path, command)
+      link_src_dst_dirs(path/"manpages", HOMEBREW_PREFIX/"share/man/man1", command)
+    end
+
+    sig { params(path: Pathname).void }
+    def self.unlink_manpages(path)
+      unlink_src_dst_dirs(path/"manpages", HOMEBREW_PREFIX/"share/man/man1")
+    end
+
+    sig { params(path: Pathname, command: String).void }
+    def self.link_completions(path, command)
+      link_src_dst_dirs(path/"completions/bash", HOMEBREW_PREFIX/"etc/bash_completion.d", command)
+      link_src_dst_dirs(path/"completions/zsh", HOMEBREW_PREFIX/"share/zsh/site-functions", command)
+      link_src_dst_dirs(path/"completions/fish", HOMEBREW_PREFIX/"share/fish/vendor_completions.d", command)
+    end
+
+    sig { params(path: Pathname).void }
+    def self.unlink_completions(path)
+      unlink_src_dst_dirs(path/"completions/bash", HOMEBREW_PREFIX/"etc/bash_completion.d")
+      unlink_src_dst_dirs(path/"completions/zsh", HOMEBREW_PREFIX/"share/zsh/site-functions")
+      unlink_src_dst_dirs(path/"completions/fish", HOMEBREW_PREFIX/"share/fish/vendor_completions.d")
+    end
+
+    sig { params(path: Pathname, command: String).void }
+    def self.link_docs(path, command)
+      link_src_dst_dirs(path/"docs", HOMEBREW_PREFIX/"share/doc/homebrew", command, link_dir: true)
+    end
+
     sig { params(src_dir: Pathname, dst_dir: Pathname, command: String, link_dir: T::Boolean).void }
-    def self.link_src_dst_dirs(src_dir, dst_dir, command, link_dir: false)
+    private_class_method def self.link_src_dst_dirs(src_dir, dst_dir, command, link_dir: false)
       return unless src_dir.exist?
 
       conflicts = []
@@ -41,10 +70,9 @@ module Utils
           #{command}
       EOS
     end
-    private_class_method :link_src_dst_dirs
 
     sig { params(src_dir: Pathname, dst_dir: Pathname, unlink_dir: T::Boolean).void }
-    def self.unlink_src_dst_dirs(src_dir, dst_dir, unlink_dir: false)
+    private_class_method def self.unlink_src_dst_dirs(src_dir, dst_dir, unlink_dir: false)
       return unless src_dir.exist?
 
       src_paths = unlink_dir ? [src_dir] : src_dir.find
@@ -55,36 +83,6 @@ module Utils
         dst.delete if dst.symlink? && src == Utils::Path.resolved_path(dst)
         Utils::Path.rmdir_if_possible(dst.parent)
       end
-    end
-    private_class_method :unlink_src_dst_dirs
-
-    sig { params(path: Pathname, command: String).void }
-    def self.link_manpages(path, command)
-      link_src_dst_dirs(path/"manpages", HOMEBREW_PREFIX/"share/man/man1", command)
-    end
-
-    sig { params(path: Pathname).void }
-    def self.unlink_manpages(path)
-      unlink_src_dst_dirs(path/"manpages", HOMEBREW_PREFIX/"share/man/man1")
-    end
-
-    sig { params(path: Pathname, command: String).void }
-    def self.link_completions(path, command)
-      link_src_dst_dirs(path/"completions/bash", HOMEBREW_PREFIX/"etc/bash_completion.d", command)
-      link_src_dst_dirs(path/"completions/zsh", HOMEBREW_PREFIX/"share/zsh/site-functions", command)
-      link_src_dst_dirs(path/"completions/fish", HOMEBREW_PREFIX/"share/fish/vendor_completions.d", command)
-    end
-
-    sig { params(path: Pathname).void }
-    def self.unlink_completions(path)
-      unlink_src_dst_dirs(path/"completions/bash", HOMEBREW_PREFIX/"etc/bash_completion.d")
-      unlink_src_dst_dirs(path/"completions/zsh", HOMEBREW_PREFIX/"share/zsh/site-functions")
-      unlink_src_dst_dirs(path/"completions/fish", HOMEBREW_PREFIX/"share/fish/vendor_completions.d")
-    end
-
-    sig { params(path: Pathname, command: String).void }
-    def self.link_docs(path, command)
-      link_src_dst_dirs(path/"docs", HOMEBREW_PREFIX/"share/doc/homebrew", command, link_dir: true)
     end
   end
 end

@@ -110,27 +110,6 @@ module Formatter
     "#{Tty.underline}#{string}#{Tty.no_underline}"
   end
 
-  sig { params(label: T.nilable(String), string: T.any(String, Exception), color: Symbol).returns(String) }
-  def self.label(label, string, color)
-    label = "#{label}:" unless label.nil?
-    prefix(label, string, color)
-  end
-  private_class_method :label
-
-  sig {
-    params(prefix: T.nilable(String), string: T.any(String, Exception), color: T.nilable(Symbol)).returns(String)
-  }
-  def self.prefix(prefix, string, color)
-    if color.nil?
-      prefix.nil? ? string.to_s : "#{prefix} #{string}"
-    elsif prefix.nil?
-      "#{Tty.public_send(color)}#{string}#{Tty.reset}"
-    else
-      "#{Tty.public_send(color)}#{prefix}#{Tty.reset} #{string}"
-    end
-  end
-  private_class_method :prefix
-
   # Align version changes into columns: `name  old -> new` or `name  version`, followed by the download size
   # like `(2.4MB)` in its own column. The columns are wide enough for `aligned_with` too, so that lists printed
   # separately line up.
@@ -262,5 +241,24 @@ module Formatter
     secrets.compact
            .reduce(input) { |str, secret| str.gsub secret, "******" }
            .freeze
+  end
+
+  sig { params(label: T.nilable(String), string: T.any(String, Exception), color: Symbol).returns(String) }
+  private_class_method def self.label(label, string, color)
+    label = "#{label}:" unless label.nil?
+    prefix(label, string, color)
+  end
+
+  sig {
+    params(prefix: T.nilable(String), string: T.any(String, Exception), color: T.nilable(Symbol)).returns(String)
+  }
+  private_class_method def self.prefix(prefix, string, color)
+    if color.nil?
+      prefix.nil? ? string.to_s : "#{prefix} #{string}"
+    elsif prefix.nil?
+      "#{Tty.public_send(color)}#{string}#{Tty.reset}"
+    else
+      "#{Tty.public_send(color)}#{prefix}#{Tty.reset} #{string}"
+    end
   end
 end

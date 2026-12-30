@@ -37,7 +37,7 @@ module Homebrew
     end
 
     sig { params(version: String).returns(T.nilable(::Version)) }
-    def self.comparable_cask_version(version)
+    private_class_method def self.comparable_cask_version(version)
       cask_version = Cask::DSL::Version.new(version)
       return if cask_version.latest?
 
@@ -45,6 +45,5 @@ module Homebrew
     rescue TypeError
       nil
     end
-    private_class_method :comparable_cask_version
   end
 end

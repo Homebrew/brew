@@ -137,39 +137,6 @@ module Tty
     @stream.tty?
   end
 
-  sig { void }
-  def self.clear_stale_size!
-    return unless @size_stale
-
-    @size_stale = false
-    @size = T.let(nil, T.nilable([Integer, Integer]))
-    @height = nil
-    @width = nil
-  end
-  private_class_method :clear_stale_size!
-
-  TERMINAL_CONTROL_SEQUENCE = %r{
-      (?:\e\]|\u009D).*?(?:\a|\e\\|\u009C|\z) |
-      (?:\e[P^_X]|\u0090|\u0098|\u009E|\u009F).*?(?:\e\\|\u009C|\z) |
-      (?:\e\[|\u009B)[0-?]*[\x20-/]*[@-~] |
-      \e[\x20-/]*[@-~] |
-      \e |
-      [\u0080-\u009F] |
-      [\a\r]
-    }mx
-  private_constant :TERMINAL_CONTROL_SEQUENCE
-
-  BINARY_TERMINAL_CONTROL_SEQUENCE = /
-      (?:\x1B\]|\x9D).*?(?:\x07|\x1B\\|\x9C|\z) |
-      (?:\x1B[P^_X]|\x90|\x98|\x9E|\x9F).*?(?:\x1B\\|\x9C|\z) |
-      (?:\x1B\[|\x9B)[0-?]*[\x20-\x2F]*[@-~] |
-      \x1B[\x20-\x2F]*[@-~] |
-      \x1B |
-      [\x80-\x9F] |
-      [\x07\r]
-    /mnx
-  private_constant :BINARY_TERMINAL_CONTROL_SEQUENCE
-
   sig { params(string: String).returns(String) }
   def self.strip_ansi(string)
     if string.ascii_only? || (string.encoding == Encoding::UTF_8 && string.valid_encoding?)
@@ -252,4 +219,36 @@ module Tty
 
     string.to_s[0, w - 4] || ""
   end
+
+  sig { void }
+  private_class_method def self.clear_stale_size!
+    return unless @size_stale
+
+    @size_stale = false
+    @size = T.let(nil, T.nilable([Integer, Integer]))
+    @height = nil
+    @width = nil
+  end
+
+  TERMINAL_CONTROL_SEQUENCE = %r{
+      (?:\e\]|\u009D).*?(?:\a|\e\\|\u009C|\z) |
+      (?:\e[P^_X]|\u0090|\u0098|\u009E|\u009F).*?(?:\e\\|\u009C|\z) |
+      (?:\e\[|\u009B)[0-?]*[\x20-/]*[@-~] |
+      \e[\x20-/]*[@-~] |
+      \e |
+      [\u0080-\u009F] |
+      [\a\r]
+    }mx
+  private_constant :TERMINAL_CONTROL_SEQUENCE
+
+  BINARY_TERMINAL_CONTROL_SEQUENCE = /
+      (?:\x1B\]|\x9D).*?(?:\x07|\x1B\\|\x9C|\z) |
+      (?:\x1B[P^_X]|\x90|\x98|\x9E|\x9F).*?(?:\x1B\\|\x9C|\z) |
+      (?:\x1B\[|\x9B)[0-?]*[\x20-\x2F]*[@-~] |
+      \x1B[\x20-\x2F]*[@-~] |
+      \x1B |
+      [\x80-\x9F] |
+      [\x07\r]
+    /mnx
+  private_constant :BINARY_TERMINAL_CONTROL_SEQUENCE
 end

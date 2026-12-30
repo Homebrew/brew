@@ -40,7 +40,7 @@ module Cask
     end
 
     sig { params(old_cask: Cask, new_cask: Cask).void }
-    def self.reopen_apps_after_upgrade(old_cask, new_cask)
+    private_class_method def self.reopen_apps_after_upgrade(old_cask, new_cask)
       bundle_ids = old_cask.artifacts
                            .grep(Artifact::Uninstall)
                            .flat_map(&:bundle_ids_to_reopen)
@@ -65,17 +65,16 @@ module Cask
         system("open", "-b", bundle_id, unsetenv_others: true)
       end
     end
-    private_class_method :reopen_apps_after_upgrade
 
     sig {
       params(new_cask: Cask, binaries: T.nilable(T::Boolean), force: T.nilable(T::Boolean),
              require_sha: T.nilable(T::Boolean), skip_cask_deps: T.nilable(T::Boolean),
              verbose: T.nilable(T::Boolean), download_queue: Homebrew::DownloadQueue).returns(Installer)
     }
-    def self.fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:, verbose:, download_queue:)
+    private_class_method def self.fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:,
+                                                     verbose:, download_queue:)
       Installer.new(new_cask, **{ binaries:, force:, require_sha:, skip_cask_deps:, verbose: }.compact,
                     upgrade: true, defer_fetch: true, download_queue:)
     end
-    private_class_method :fallback_installer
   end
 end

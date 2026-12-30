@@ -57,12 +57,11 @@ module Utils
     end
 
     sig { params(args: T::Array[String]).void }
-    def self.exec_without_disclaim(args)
+    private_class_method def self.exec_without_disclaim(args)
       warn "Warning: macOS privacy permission isolation is unavailable.\n" \
            "Continuing with the existing sandbox restrictions."
       Kernel.exec([args.fetch(0), args.fetch(0)], *args.drop(1))
     end
-    private_class_method :exec_without_disclaim
   end
 end
 

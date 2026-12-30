@@ -8,6 +8,12 @@ module Homebrew
     sig { returns(String) }
     def self.key; end
 
+    sig { params(compile_cache: T::Boolean).void }
+    def self.load!(compile_cache: true); end
+
+    sig { void }
+    def self.reset!; end
+
     sig { returns(T::Array[String]) }
     private_class_method def self.gem_directories; end
 
@@ -22,12 +28,6 @@ module Homebrew
 
     sig { returns(T::Boolean) }
     private_class_method def self.enabled?; end
-
-    sig { params(compile_cache: T::Boolean).void }
-    def self.load!(compile_cache: true); end
-
-    sig { void }
-    def self.reset!; end
   end
 end
 

@@ -101,10 +101,9 @@ module Homebrew
     end
 
     sig { params(action: String).void }
-    def self.ask_input(action: "installation")
+    private_class_method def self.ask_input(action: "installation")
       Homebrew::Ask.confirm?(action:)
       nil
     end
-    private_class_method :ask_input
   end
 end

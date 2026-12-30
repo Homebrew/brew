@@ -90,26 +90,6 @@ module Homebrew
 
     sig {
       params(
-        shellcheck_path: Pathname,
-        files:           T::Array[Pathname],
-        args:            T::Array[String],
-      ).returns(T::Array[SystemCommand::Result])
-    }
-    private_class_method def self.shellcheck_chunks(shellcheck_path, files, args)
-      require "hardware"
-
-      chunk_count = [Hardware::CPU.cores, files.length].min
-      return [] if chunk_count.zero?
-
-      files.each_slice((files.length.to_f / chunk_count).ceil).map do |chunk|
-        Thread.new do
-          run_linter(shellcheck_path, [*args, "--"], chunk, timeout: SHELLCHECK_TIMEOUT)
-        end
-      end.map(&:value)
-    end
-
-    sig {
-      params(
         files:      T::Array[Pathname],
         fix:        T::Boolean,
         shfmt_path: T.nilable(Pathname),
@@ -170,6 +150,26 @@ module Homebrew
                                                       reason:     "formatting shell scripts",
                                                       executable: "shfmt")
       T.cast(executable, Pathname)
+    end
+
+    sig {
+      params(
+        shellcheck_path: Pathname,
+        files:           T::Array[Pathname],
+        args:            T::Array[String],
+      ).returns(T::Array[SystemCommand::Result])
+    }
+    private_class_method def self.shellcheck_chunks(shellcheck_path, files, args)
+      require "hardware"
+
+      chunk_count = [Hardware::CPU.cores, files.length].min
+      return [] if chunk_count.zero?
+
+      files.each_slice((files.length.to_f / chunk_count).ceil).map do |chunk|
+        Thread.new do
+          run_linter(shellcheck_path, [*args, "--"], chunk, timeout: SHELLCHECK_TIMEOUT)
+        end
+      end.map(&:value)
     end
   end
 end

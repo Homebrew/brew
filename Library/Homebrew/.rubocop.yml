@@ -65,12 +65,12 @@ Layout/ClassStructure:
     public_section:
       - constants
       - public_class_methods
-      - private_class_methods
       - initializer
       - public_methods
   ExpectedOrder:
     - public_section
     - protected_methods
+    - private_class_methods
     - private_methods
 
 # The project index does not model explicit removal or isolated entry points.

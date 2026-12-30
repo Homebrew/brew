@@ -127,14 +127,13 @@ module Homebrew
       end
 
       sig { params(file: Pathname).void }
-      def self.ensure_blank_file_exists!(file)
+      private_class_method def self.ensure_blank_file_exists!(file)
         if file.exist?
           file.truncate(0)
         else
           FileUtils.touch(file)
         end
       end
-      private_class_method :ensure_blank_file_exists!
 
       sig {
         params(
@@ -148,8 +147,8 @@ module Homebrew
           args:                Homebrew::Cmd::TestBotCmd::Args,
         ).returns(TestRunnerTypes)
       }
-      def self.build_tests(argument, tap:, git:, output_paths:, skip_setup:,
-                           skip_cleanup_before:, skip_cleanup_after:, args:)
+      private_class_method def self.build_tests(argument, tap:, git:, output_paths:, skip_setup:,
+                                                skip_cleanup_before:, skip_cleanup_after:, args:)
         full_run = full_run?(args)
         test_formulae = full_run || args.only_formulae?
         test_casks = full_run || args.only_casks?
@@ -183,23 +182,21 @@ module Homebrew
         { setup:, tap_syntax:, detect:, casks:, formulae:, formulae_dependents:,
           cleanup_before:, cleanup_after:, bottles_fetch: }
       end
-      private_class_method :build_tests
 
       sig {
         params(args: Homebrew::Cmd::TestBotCmd::Args, test_formulae: T::Boolean, test_casks: T::Boolean)
           .returns(T::Boolean)
       }
-      def self.detect_packages?(args, test_formulae:, test_casks:)
+      private_class_method def self.detect_packages?(args, test_formulae:, test_casks:)
         return true if args.only_packages_detect?
         return false if !test_formulae && !test_casks
 
         [args.testing_casks, args.testing_formulae, args.added_formulae,
          args.deleted_formulae].all?(&:nil?)
       end
-      private_class_method :detect_packages?
 
       sig { params(tests: TestRunnerTypes, args: Homebrew::Cmd::TestBotCmd::Args).void }
-      def self.run_tests(tests, args:)
+      private_class_method def self.run_tests(tests, args:)
         tests[:cleanup_before]&.run!(args:)
         begin
           tests[:setup]&.run!(args:)
@@ -248,7 +245,6 @@ module Homebrew
           tests[:cleanup_after]&.run!(args:)
         end
       end
-      private_class_method :run_tests
     end
   end
 end

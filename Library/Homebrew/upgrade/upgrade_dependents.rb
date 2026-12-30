@@ -79,7 +79,8 @@ module Homebrew
       params(upgradeable: T::Array[Formula], formulae: T::Array[Formula], dry_run: T::Boolean,
              planned_version_changes: T::Array[VersionChange]).void
     }
-    def self.report_upgradeable_dependents(upgradeable, formulae, dry_run:, planned_version_changes:)
+    private_class_method def self.report_upgradeable_dependents(upgradeable, formulae, dry_run:,
+                                                                planned_version_changes:)
       return if upgradeable.empty?
 
       installed_formulae = dry_run ? formulae : FormulaInstaller.installed
@@ -92,10 +93,9 @@ module Homebrew
       puts Formatter.version_changes(upgradeable.map { |f| formula_version_change(f) },
                                      aligned_with: planned_version_changes).join("\n")
     end
-    private_class_method :report_upgradeable_dependents
 
     sig { params(reinstall_contexts: T::Array[Reinstall::InstallationContext], verbose: T::Boolean).void }
-    def self.reinstall_broken_dependents(reinstall_contexts, verbose:)
+    private_class_method def self.reinstall_broken_dependents(reinstall_contexts, verbose:)
       valid_formula_installers = Install.fetch_formulae(reinstall_contexts.map(&:formula_installer))
 
       reinstall_contexts.each do |reinstall_context|
@@ -114,10 +114,9 @@ module Homebrew
         ofail e
       end
     end
-    private_class_method :reinstall_broken_dependents
 
     sig { params(deps: Dependents, show_pinned_summary: T::Boolean).void }
-    def self.report_skipped_dependents(deps, show_pinned_summary:)
+    private_class_method def self.report_skipped_dependents(deps, show_pinned_summary:)
       pinned      = deps.pinned
       skipped     = deps.skipped
       if pinned.present? && show_pinned_summary
@@ -135,6 +134,5 @@ module Homebrew
           #{skipped.join("\n  ")}
       EOS
     end
-    private_class_method :report_skipped_dependents
   end
 end

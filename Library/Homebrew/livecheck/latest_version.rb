@@ -85,7 +85,7 @@ module Homebrew
     end
 
     sig { params(livecheck_throttle: T.nilable(Integer), livecheck_throttle_days: T.nilable(Integer)).void }
-    def self.print_throttle(livecheck_throttle, livecheck_throttle_days)
+    private_class_method def self.print_throttle(livecheck_throttle, livecheck_throttle_days)
       throttle_items = []
       if livecheck_throttle
         throttle_items << "#{livecheck_throttle} #{Utils.pluralize("version", livecheck_throttle)}"
@@ -95,6 +95,5 @@ module Homebrew
       end
       puts "Throttle:         #{throttle_items.join(" or ")}" if throttle_items.present?
     end
-    private_class_method :print_throttle
   end
 end

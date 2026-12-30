@@ -13,7 +13,7 @@ module Homebrew
           quiet:      T::Boolean,
         ).returns([Integer, Integer])
       }
-      def self.batch_install_homebrew!(entries, no_upgrade:, verbose:, force:, quiet:)
+      private_class_method def self.batch_install_homebrew!(entries, no_upgrade:, verbose:, force:, quiet:)
         actionable = entries.select do |entry|
           if entry.cls.preinstall!(entry.name, **entry.options, no_upgrade:, verbose:)
             puts Formatter.success("#{entry.verb} #{entry.name}")
@@ -61,7 +61,6 @@ module Homebrew
         failure = 1 if !batch_succeeded && failure.zero?
         [success, failure]
       end
-      private_class_method :batch_install_homebrew!
 
       sig {
         params(
@@ -72,7 +71,7 @@ module Homebrew
           quiet:      T::Boolean,
         ).returns([Integer, Integer])
       }
-      def self.batch_install_package_type!(entries, no_upgrade:, verbose:, force:, quiet:)
+      private_class_method def self.batch_install_package_type!(entries, no_upgrade:, verbose:, force:, quiet:)
         cls = entries.fetch(0).cls
         batch_options = {}
         batch_options[:npm_packages] = entries.map(&:name) if cls == Npm
@@ -113,7 +112,6 @@ module Homebrew
         end
         [entries.length - failure, failure]
       end
-      private_class_method :batch_install_package_type!
     end
   end
 end

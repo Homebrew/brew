@@ -143,14 +143,6 @@ module Cask
         ].compact
       end
 
-      sig { params(items: T::Array[String], message: String, directive: Symbol).returns(T.nilable(String)) }
-      def self.uninstall_error(items, message, directive)
-        return if items.empty?
-
-        "Some #{message}, add them to #{Formatter.identifier("uninstall #{directive}:")}\n#{items.join("\n")}"
-      end
-      private_class_method :uninstall_error
-
       # Match `*` wildcards as `Cask::Artifact::AbstractUninstall` resolves them:
       # `quit:` anchors and ignores case, `launchctl:` does neither.
       sig {
@@ -169,6 +161,13 @@ module Cask
           Regexp.new(source, ignore_case ? Regexp::IGNORECASE : nil)
         end
         ids.reject { |id| patterns.any? { |pattern| pattern.match?(id) } }
+      end
+
+      sig { params(items: T::Array[String], message: String, directive: Symbol).returns(T.nilable(String)) }
+      private_class_method def self.uninstall_error(items, message, directive)
+        return if items.empty?
+
+        "Some #{message}, add them to #{Formatter.identifier("uninstall #{directive}:")}\n#{items.join("\n")}"
       end
     end
   end

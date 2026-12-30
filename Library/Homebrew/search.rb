@@ -227,7 +227,7 @@ module Homebrew
     end
 
     sig { params(package: T.any(Formula, Cask::Cask), name: String).returns(T.nilable(String)) }
-    def self.format_search_result(package, name: package.full_name)
+    private_class_method def self.format_search_result(package, name: package.full_name)
       return if package.is_a?(Cask::Cask) && ignore_cask?(package)
 
       installed = package.any_version_installed?(from_tap: true)
@@ -236,7 +236,6 @@ module Homebrew
       pretty_install_status(name, installed:, deprecated: package.deprecated?, disabled: package.disabled?,
                                   incompatible: package.incompatible?)
     end
-    private_class_method :format_search_result
   end
 end
 

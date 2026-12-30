@@ -12,12 +12,6 @@ module OS
 
       FINDER_TAGS_XATTR = "com.apple.metadata:_kMDItemUserTags"
 
-      sig { params(operation: String, path: String, attribute: T.nilable(String)).void }
-      private_class_method def self.raise_xattr_error(operation, path, attribute = nil)
-        target = attribute || path
-        raise SystemCallError.new("#{operation} for #{target}", Fiddle.last_error)
-      end
-
       sig { params(path: String).returns(T::Array[String]) }
       def self.list_xattrs(path)
         names_length = function(
@@ -98,6 +92,12 @@ module OS
         (list_xattrs(source) - kept_attributes).each do |attribute|
           set_xattr(destination, attribute, get_xattr(source, attribute))
         end
+      end
+
+      sig { params(operation: String, path: String, attribute: T.nilable(String)).void }
+      private_class_method def self.raise_xattr_error(operation, path, attribute = nil)
+        target = attribute || path
+        raise SystemCallError.new("#{operation} for #{target}", Fiddle.last_error)
       end
     end
   end

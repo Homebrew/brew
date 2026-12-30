@@ -18,7 +18,7 @@ module Homebrew
         type: Symbol, name: String, include_existing: T::Boolean, tap_remote: T.nilable(String),
       ).returns(String)
     }
-    def self.trust_name(type, name, include_existing: false, tap_remote: nil)
+    private_class_method def self.trust_name(type, name, include_existing: false, tap_remote: nil)
       case type
       when :tap
         if Tap.remote_reference?(name)
@@ -58,14 +58,13 @@ module Homebrew
     rescue Tap::InvalidNameError => e
       raise UsageError, e.message
     end
-    private_class_method :trust_name
 
     sig {
       params(
         type: Symbol, tap: Tap, item_name: String, include_existing: T::Boolean, tap_remote: T.nilable(String),
       ).returns(String)
     }
-    def self.item_trust_name(type, tap, item_name, include_existing: false, tap_remote: nil)
+    private_class_method def self.item_trust_name(type, tap, item_name, include_existing: false, tap_remote: nil)
       item_name = normalise_name(item_name)
       full_name = "#{tap.name}/#{item_name}"
       return full_name if include_existing && trusted_entries(type).include?(normalise_name(full_name))
@@ -75,11 +74,10 @@ module Homebrew
 
       "#{normalise_name(reference)}/#{item_name}"
     end
-    private_class_method :item_trust_name
 
     # Match Formulary.tap_formula_name_type without loading Ruby or following tap migrations.
     sig { params(tap: Tap, name: String).returns(String) }
-    def self.tap_formula_name(tap, name)
+    private_class_method def self.tap_formula_name(tap, name)
       name = name.downcase
       if (alias_target = tap.alias_table[tap.core_tap? ? name : "#{tap.name}/#{name}"].presence)
         name = ::Utils.name_from_full_name(alias_target)
@@ -88,16 +86,14 @@ module Homebrew
       end
       name
     end
-    private_class_method :tap_formula_name
 
     sig { params(type: Symbol, tap: Tap).returns(T::Boolean) }
-    def self.trusted_entry_prefix?(type, tap)
+    private_class_method def self.trusted_entry_prefix?(type, tap)
       prefixes = T.let([normalise_name(tap.reference)], T::Array[String])
       prefixes << tap.name if tap.uses_custom_remote?
       trusted_entries(type).any? do |entry|
         prefixes.any? { |prefix| entry.start_with?("#{prefix}/") }
       end
     end
-    private_class_method :trusted_entry_prefix?
   end
 end

@@ -8,6 +8,20 @@ module Homebrew
       # only these can share one invocation.
       BATCHABLE_OPTION_KEYS = [:full_name, :trusted].freeze
 
+      # Returns the requested formula names, including optional formula and cask dependencies.
+      sig { params(entries: T::Array[InstallableEntry]).returns(T::Set[String]) }
+      def self.formula_names_with_dependencies(entries)
+        require "formula"
+
+        formula_names = Brew.formula_names_with_dependencies(
+          entries.filter_map { |entry| Formula[entry.full_name] if entry.cls == Brew },
+        )
+        formula_names += Cask.formula_dependencies(
+          entries.filter_map { |entry| entry.full_name if entry.cls == Cask }, recursive: true
+        )
+        formula_names.to_set
+      end
+
       sig {
         params(
           entry:          InstallableEntry,
@@ -16,7 +30,7 @@ module Homebrew
           formula_names:  T::Set[String],
         ).returns(T::Boolean)
       }
-      def self.homebrew_batchable?(entry, entries:, installed_taps:, formula_names:)
+      private_class_method def self.homebrew_batchable?(entry, entries:, installed_taps:, formula_names:)
         case entry.cls.name
         when "Homebrew::Bundle::Brew"
           return false if (entry.options.keys - BATCHABLE_OPTION_KEYS).any?
@@ -61,21 +75,6 @@ module Homebrew
       rescue
         false
       end
-      private_class_method :homebrew_batchable?
-
-      # Returns the requested formula names, including optional formula and cask dependencies.
-      sig { params(entries: T::Array[InstallableEntry]).returns(T::Set[String]) }
-      def self.formula_names_with_dependencies(entries)
-        require "formula"
-
-        formula_names = Brew.formula_names_with_dependencies(
-          entries.filter_map { |entry| Formula[entry.full_name] if entry.cls == Brew },
-        )
-        formula_names += Cask.formula_dependencies(
-          entries.filter_map { |entry| entry.full_name if entry.cls == Cask }, recursive: true
-        )
-        formula_names.to_set
-      end
 
       sig {
         params(
@@ -86,7 +85,7 @@ module Homebrew
           quiet:      T::Boolean,
         ).returns(T::Boolean)
       }
-      def self.install_entry!(entry, no_upgrade:, verbose:, force:, quiet:)
+      private_class_method def self.install_entry!(entry, no_upgrade:, verbose:, force:, quiet:)
         name = entry.name
         options = entry.options
         verb = entry.verb
@@ -111,7 +110,6 @@ module Homebrew
         report_install_error(entry.name, e)
         false
       end
-      private_class_method :install_entry!
     end
   end
 end

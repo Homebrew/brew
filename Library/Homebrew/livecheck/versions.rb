@@ -27,7 +27,7 @@ module Homebrew
              reference: T.nilable(::Livecheck), parent: T::Boolean)
         .returns([Options, T.nilable(T.any(Symbol, String)), T::Array[String], T.nilable(Symbol)])
     }
-    def self.version_sources(source, livecheck, reference, parent:)
+    private_class_method def self.version_sources(source, livecheck, reference, parent:)
       options = reference ? reference.options.merge(livecheck.options) : livecheck.options.deep_dup
       url_spec = livecheck.url || reference&.url
       url = livecheck_url_to_string(url_spec, source) if url_spec
@@ -41,16 +41,14 @@ module Homebrew
       url_symbol = url_spec if url_spec.is_a?(Symbol)
       [options, url_spec, urls, url_symbol]
     end
-    private_class_method :version_sources
 
     sig { params(resource: Resource, full_name: T::Boolean, debug: T::Boolean).returns(T.nilable(String)) }
-    def self.parent_formula_name(resource, full_name:, debug:)
+    private_class_method def self.parent_formula_name(resource, full_name:, debug:)
       owner = resource.owner || raise("Resource owner is nil")
       name = owner.is_a?(Formula) ? formula_name(owner, full_name:) : owner.name
       puts "Formula Ref:      #{name} (parent)" if debug
       name
     end
-    private_class_method :parent_formula_name
 
     # Packages use the first matching URL. Resources can try further URLs after an error.
     sig {
@@ -62,8 +60,9 @@ module Homebrew
                                    registry: T::Hash[Symbol, T.anything]).void)
         .returns(T.nilable(T::Hash[Symbol, T.anything]))
     }
-    def self.find_versions(package, source: package, reference: nil, formula_latest: nil, json: false,
-                           full_name: false, quiet: false, debug: false, verbose: false, include_meta: true, &_block)
+    private_class_method def self.find_versions(package, source: package, reference: nil, formula_latest: nil,
+                                                json: false, full_name: false, quiet: false, debug: false,
+                                                verbose: false, include_meta: true, &_block)
       livecheck = package.livecheck
       parent = package.is_a?(Resource) && livecheck.formula == :parent
       options, url_spec, remaining_urls, url_symbol = version_sources(source, livecheck, reference, parent:)
@@ -137,14 +136,14 @@ module Homebrew
       end
       nil
     end
-    private_class_method :find_versions
 
     sig {
       params(original_url: String, checked_urls: T::Array[String], formula_latest: T.nilable(String),
              livecheck_strategy: T.nilable(Symbol), regex: T.nilable(Regexp), strategy_block: T.nilable(Proc))
         .returns(T.nilable([String, T::Array[T::Class[Strategic]]]))
     }
-    def self.url_strategies(original_url, checked_urls, formula_latest:, livecheck_strategy:, regex:, strategy_block:)
+    private_class_method def self.url_strategies(original_url, checked_urls, formula_latest:, livecheck_strategy:,
+                                                 regex:, strategy_block:)
       url = formula_latest ? original_url.gsub(Constants::LATEST_VERSION, formula_latest) : original_url
       return if checked_urls.include?(url)
 
@@ -152,45 +151,41 @@ module Homebrew
                                      block_provided: strategy_block.present?)
       [url, strategies]
     end
-    private_class_method :url_strategies
 
     sig {
       params(options: Options, source: T.any(Formula, Cask::Cask, Resource), url: String,
              strategy_name: T.nilable(String), debug: T::Boolean)
         .void
     }
-    def self.configure_curl(options, source, url, strategy_name, debug:)
+    private_class_method def self.configure_curl(options, source, url, strategy_name, debug:)
       if options.homebrew_curl.nil? && use_homebrew_curl?(source, url, strategy: strategy_name)
         options.homebrew_curl = true
       end
       puts "Homebrew curl?:   Yes" if debug && options.homebrew_curl
     end
-    private_class_method :configure_curl
 
     sig {
       params(package: T.any(Formula, Cask::Cask, Resource), error: StandardError, json: T::Boolean,
              quiet: T::Boolean, debug: T::Boolean, remaining_urls: T::Array[String])
         .returns(T.nilable(Output::StatusHash))
     }
-    def self.resource_error(package, error, json:, quiet:, debug:, remaining_urls:)
+    private_class_method def self.resource_error(package, error, json:, quiet:, debug:, remaining_urls:)
       raise error unless package.is_a?(Resource)
 
       Homebrew.failed = true
       status = report_error(package, error, json:, quiet: quiet && !json, debug:)
       status if remaining_urls.empty?
     end
-    private_class_method :resource_error
 
     sig {
       params(messages: Object, matches: T.nilable(T::Hash[String, Version]), json: T::Boolean)
         .returns(T.nilable(T::Array[String]))
     }
-    def self.strategy_error_messages(messages, matches, json:)
+    private_class_method def self.strategy_error_messages(messages, matches, json:)
       return if !messages.is_a?(Array) || matches.present?
 
       puts messages unless json
       messages
     end
-    private_class_method :strategy_error_messages
   end
 end

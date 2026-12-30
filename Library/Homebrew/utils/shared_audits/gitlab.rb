@@ -13,18 +13,6 @@ module SharedAudits
     end
   end
 
-  sig { params(user: String, repo: String, tag: String).returns(T.nilable(T::Hash[String, T.untyped])) }
-  private_class_method def self.gitlab_release_data(user, repo, tag)
-    id = "#{user}/#{repo}/#{tag}"
-    @gitlab_release_data ||= T.let({}, T.nilable(T::Hash[String, T.untyped]))
-    @gitlab_release_data[id] ||= begin
-      result = Utils::Curl.curl_output(
-        "https://gitlab.com/api/v4/projects/#{user}%2F#{repo}/releases/#{tag}", "--fail"
-      )
-      JSON.parse(result.stdout) if result.status.success?
-    end
-  end
-
   sig {
     params(
       user: String, repo: String, tag: String, formula: T.nilable(Formula), cask: T.nilable(Cask::Cask),
@@ -77,5 +65,17 @@ module SharedAudits
   sig { params(url: String).returns(T.nilable(String)) }
   def self.gitlab_tag_from_url(url)
     url[%r{^https://gitlab\.com/(?:\w[\w.-]*/){2,}-/archive/([^/]+)/}, 1]
+  end
+
+  sig { params(user: String, repo: String, tag: String).returns(T.nilable(T::Hash[String, T.untyped])) }
+  private_class_method def self.gitlab_release_data(user, repo, tag)
+    id = "#{user}/#{repo}/#{tag}"
+    @gitlab_release_data ||= T.let({}, T.nilable(T::Hash[String, T.untyped]))
+    @gitlab_release_data[id] ||= begin
+      result = Utils::Curl.curl_output(
+        "https://gitlab.com/api/v4/projects/#{user}%2F#{repo}/releases/#{tag}", "--fail"
+      )
+      JSON.parse(result.stdout) if result.status.success?
+    end
   end
 end

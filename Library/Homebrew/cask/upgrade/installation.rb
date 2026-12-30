@@ -129,7 +129,7 @@ module Cask
       params(new_cask: Cask, decision: Symbol, old_unquarantined: T::Hash[String, T::Boolean],
              verbose: T.nilable(T::Boolean)).void
     }
-    def self.apply_quarantine_decision(new_cask, decision, old_unquarantined, verbose:)
+    private_class_method def self.apply_quarantine_decision(new_cask, decision, old_unquarantined, verbose:)
       case decision
       when :release
         if old_unquarantined.value?(true)
@@ -156,6 +156,5 @@ module Cask
         end
       end
     end
-    private_class_method :apply_quarantine_decision
   end
 end

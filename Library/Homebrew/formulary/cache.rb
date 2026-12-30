@@ -17,12 +17,6 @@ module Formulary
     !!@factory_cache_enabled
   end
 
-  sig { returns(String) }
-  def self.platform_cache_tag
-    "#{Homebrew::SimulateSystem.current_os}_#{Homebrew::SimulateSystem.current_arch}"
-  end
-  private_class_method :platform_cache_tag
-
   sig {
     returns({
       api:               T.nilable(T::Hash[String, T.class_of(Formula)]),
@@ -80,5 +74,10 @@ module Formulary
     end
 
     super
+  end
+
+  sig { returns(String) }
+  private_class_method def self.platform_cache_tag
+    "#{Homebrew::SimulateSystem.current_os}_#{Homebrew::SimulateSystem.current_arch}"
   end
 end

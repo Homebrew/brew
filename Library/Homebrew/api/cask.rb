@@ -58,25 +58,6 @@ module Homebrew
         Homebrew::API.fetch_json_api_file "cask_tap_migrations.jws.json", stale_seconds:, download_queue:, enqueue:
       end
 
-      sig { returns(T::Boolean) }
-      def self.download_and_cache_data!
-        json_casks, updated = fetch_api!
-
-        cache["renames"] = {}
-        cache["casks"] = json_casks.to_h do |json_cask|
-          token = json_cask["token"]
-
-          json_cask.fetch("old_tokens", []).each do |old_token|
-            cache["renames"][old_token] = token
-          end
-
-          [token, json_cask.except("token")]
-        end
-
-        updated
-      end
-      private_class_method :download_and_cache_data!
-
       sig { returns(T::Hash[String, T::Hash[String, T.untyped]]) }
       def self.all_casks
         unless cache.key?("casks")
@@ -102,6 +83,24 @@ module Homebrew
         download_and_cache_data! unless cache.key?("casks")
 
         Homebrew::API.write_names_file!("cask", regenerate:) { all_casks.keys }
+      end
+
+      sig { returns(T::Boolean) }
+      private_class_method def self.download_and_cache_data!
+        json_casks, updated = fetch_api!
+
+        cache["renames"] = {}
+        cache["casks"] = json_casks.to_h do |json_cask|
+          token = json_cask["token"]
+
+          json_cask.fetch("old_tokens", []).each do |old_token|
+            cache["renames"][old_token] = token
+          end
+
+          [token, json_cask.except("token")]
+        end
+
+        updated
       end
     end
   end

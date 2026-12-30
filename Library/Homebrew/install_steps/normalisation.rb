@@ -16,7 +16,7 @@ module Homebrew
       end
 
       sig { params(step: ::T::Hash[::String, ::T.nilable(StepValue)]).returns(Step) }
-      def self.compact_step(step)
+      private_class_method def self.compact_step(step)
         compacted_step = ::Utils.deep_compact_blank(step.except(*PRESERVED_STEP_VALUE_KEYS)) || {}
         compacted_step = ::T.cast(compacted_step, Step)
         PRESERVED_STEP_VALUE_KEYS.each do |key|
@@ -28,10 +28,9 @@ module Homebrew
         end
         compacted_step
       end
-      private_class_method :compact_step
 
       sig { params(key: ::String, obj: RawStepValue).returns(::T.nilable(StepValue)) }
-      def self.normalise_step_value(key, obj)
+      private_class_method def self.normalise_step_value(key, obj)
         case obj
         when ::Symbol
           obj.to_s
@@ -60,10 +59,9 @@ module Homebrew
           obj
         end
       end
-      private_class_method :normalise_step_value
 
       sig { params(obj: ::T.any(::String, ::Symbol, ::Pathname, RawPathSpec)).returns(PathSpec) }
-      def self.normalise_path_value(obj)
+      private_class_method def self.normalise_path_value(obj)
         case obj
         when ::Hash
           values = obj.to_h { |key, value| [key.to_s, value&.to_s] }.compact_blank
@@ -72,7 +70,6 @@ module Homebrew
           { "path" => obj.to_s }
         end
       end
-      private_class_method :normalise_path_value
 
       private
 

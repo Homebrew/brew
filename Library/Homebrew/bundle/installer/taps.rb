@@ -28,7 +28,7 @@ module Homebrew
       end
 
       sig { params(entry: InstallableEntry).returns(T::Boolean) }
-      def self.unavailable_without_tap?(entry)
+      private_class_method def self.unavailable_without_tap?(entry)
         require "api"
 
         case entry.cls.name
@@ -50,7 +50,6 @@ module Homebrew
              "check API metadata: #{e}"
         true
       end
-      private_class_method :unavailable_without_tap?
 
       # Installs the taps that entries live in but the Brewfile does not list, returning
       # the names of every tap now installed.
@@ -60,7 +59,7 @@ module Homebrew
           tap_entries: T::Array[InstallableEntry],
         ).returns(T::Array[String])
       }
-      def self.ensure_entry_taps_installed!(entries, tap_entries:)
+      private_class_method def self.ensure_entry_taps_installed!(entries, tap_entries:)
         require "tap"
 
         installed_taps = Tap.installed_taps
@@ -80,7 +79,6 @@ module Homebrew
         end
         installed_taps
       end
-      private_class_method :ensure_entry_taps_installed!
     end
   end
 end

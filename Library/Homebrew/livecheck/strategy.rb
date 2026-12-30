@@ -97,28 +97,6 @@ module Homebrew
       # an inappropriate type.
       INVALID_BLOCK_RETURN_VALUE_MSG = "Return value of a strategy block must be a string or array of strings."
 
-      # Creates and/or returns a `@strategies` `Hash`, which maps a snake
-      # case strategy name symbol (e.g. `:page_match`) to the associated
-      # strategy.
-      #
-      # At present, this should only be called after tap strategies have been
-      # loaded, otherwise livecheck won't be able to use them.
-      # @return [Hash]
-      sig { returns(T::Hash[Symbol, T.untyped]) }
-      def self.strategies
-        # Strategies (including tap-provided ones) are discovered dynamically.
-        # rubocop:disable Sorbet/ConstantsFromStrings
-        @strategies ||= Strategy.constants.sort.each_with_object({}) do |const_symbol, hash|
-          constant = Strategy.const_get(const_symbol)
-          next unless constant.is_a?(Class)
-
-          key = Utils.underscore(const_symbol).to_sym
-          hash[key] = constant
-        end
-        # rubocop:enable Sorbet/ConstantsFromStrings
-      end
-      private_class_method :strategies
-
       # Returns the strategy that corresponds to the provided `Symbol` (or
       # `nil` if there is no matching strategy).
       #
@@ -365,6 +343,27 @@ module Homebrew
 
         error_msgs = stderr&.scan(/^curl:.+$/)
         { messages: error_msgs.presence || ["cURL failed without a detectable error"] }
+      end
+
+      # Creates and/or returns a `@strategies` `Hash`, which maps a snake
+      # case strategy name symbol (e.g. `:page_match`) to the associated
+      # strategy.
+      #
+      # At present, this should only be called after tap strategies have been
+      # loaded, otherwise livecheck won't be able to use them.
+      # @return [Hash]
+      sig { returns(T::Hash[Symbol, T.untyped]) }
+      private_class_method def self.strategies
+        # Strategies (including tap-provided ones) are discovered dynamically.
+        # rubocop:disable Sorbet/ConstantsFromStrings
+        @strategies ||= Strategy.constants.sort.each_with_object({}) do |const_symbol, hash|
+          constant = Strategy.const_get(const_symbol)
+          next unless constant.is_a?(Class)
+
+          key = Utils.underscore(const_symbol).to_sym
+          hash[key] = constant
+        end
+        # rubocop:enable Sorbet/ConstantsFromStrings
       end
     end
   end

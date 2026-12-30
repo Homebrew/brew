@@ -173,7 +173,10 @@ RSpec.describe RuboCop::Cop::AttachedSigs do
   describe RuboCop::Cop::Layout::ClassStructure, :config do
     sig { returns(T::Hash[String, T.any(T::Hash[String, T.anything], T::Array[String])]) }
     let(:cop_config) do
-      { "Categories" => {}, "ExpectedOrder" => ["public_class_methods", "public_methods", "private_methods"] }
+      {
+        "Categories"    => {},
+        "ExpectedOrder" => %w[public_class_methods public_methods private_class_methods private_methods],
+      }
     end
 
     it "moves signatures and comments with their methods" do
@@ -247,6 +250,29 @@ RSpec.describe RuboCop::Cop::AttachedSigs do
 
           sig { void }
           def second; end
+        end
+      RUBY
+    end
+
+    it "moves class methods in modules" do
+      expect_offense(<<~RUBY)
+        module Foo
+          sig { void }
+          private_class_method def self.install; end
+
+          sig { void }
+          def self.build; end
+          ^^^^^^^^^^^^^^^^^^^ `public_class_methods` is supposed to appear before `private_class_methods`.
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        module Foo
+          sig { void }
+          def self.build; end
+
+          sig { void }
+          private_class_method def self.install; end
         end
       RUBY
     end

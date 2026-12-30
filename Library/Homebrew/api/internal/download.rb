@@ -4,27 +4,6 @@
 module Homebrew
   module API
     module Internal
-      sig { returns(T::Hash[Utils::Bottles::Tag, Utils::Bottles::Tag]) }
-      private_class_method def self.effective_tags
-        @effective_tags ||= T.let({}, T.nilable(T::Hash[Utils::Bottles::Tag, Utils::Bottles::Tag]))
-      end
-
-      sig { returns(Utils::Bottles::Tag) }
-      private_class_method def self.effective_tag
-        current_tag = SimulateSystem.current_tag
-        effective_tags[current_tag] ||= current_tag
-      end
-
-      sig { returns(Utils::Bottles::Tag) }
-      private_class_method def self.fallback_tag
-        effective_tag
-      end
-
-      sig { returns(String) }
-      private_class_method def self.packages_endpoint
-        "internal/packages.#{effective_tag}.jws.json"
-      end
-
       sig { returns(Pathname) }
       def self.cached_packages_json_file_path
         HOMEBREW_CACHE_API/packages_endpoint
@@ -48,6 +27,27 @@ module Homebrew
         end
 
         [T.cast(json_contents, T.any(T::Hash[String, T.untyped], Homebrew::API::PackagesIndex)), updated]
+      end
+
+      sig { returns(T::Hash[Utils::Bottles::Tag, Utils::Bottles::Tag]) }
+      private_class_method def self.effective_tags
+        @effective_tags ||= T.let({}, T.nilable(T::Hash[Utils::Bottles::Tag, Utils::Bottles::Tag]))
+      end
+
+      sig { returns(Utils::Bottles::Tag) }
+      private_class_method def self.effective_tag
+        current_tag = SimulateSystem.current_tag
+        effective_tags[current_tag] ||= current_tag
+      end
+
+      sig { returns(Utils::Bottles::Tag) }
+      private_class_method def self.fallback_tag
+        effective_tag
+      end
+
+      sig { returns(String) }
+      private_class_method def self.packages_endpoint
+        "internal/packages.#{effective_tag}.jws.json"
       end
 
       # Serves a fresh cached packages payload through its byte-offset index
@@ -76,7 +76,7 @@ module Homebrew
       end
 
       sig { returns(T::Boolean) }
-      def self.download_and_cache_data!
+      private_class_method def self.download_and_cache_data!
         json_contents, updated = fetch_packages_api!
         cache["formula_structs"] = {}
         cache["cask_structs"] = {}
@@ -88,7 +88,6 @@ module Homebrew
 
         updated
       end
-      private_class_method :download_and_cache_data!
     end
   end
 end

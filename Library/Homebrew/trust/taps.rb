@@ -78,11 +78,10 @@ module Homebrew
     end
 
     sig { params(tap: Tap).returns(T::Boolean) }
-    def self.partially_trusted_tap?(tap)
+    private_class_method def self.partially_trusted_tap?(tap)
       trusted_entry_prefix?(:formula, tap) ||
         trusted_entry_prefix?(:cask, tap) ||
         trusted_entry_prefix?(:command, tap)
     end
-    private_class_method :partially_trusted_tap?
   end
 end

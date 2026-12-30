@@ -211,7 +211,7 @@ module PyPI
   end
 
   sig { params(formula: Formula).returns([String, T.nilable(Formula)]) }
-  def self.python_interpreter(formula)
+  private_class_method def self.python_interpreter(formula)
     python_deps = formula.deps
                          .select { |d| d.name.match?(/^python(@.+)?$/) }
                          .map(&:to_formula)
@@ -220,7 +220,6 @@ module PyPI
     python_name = (python_deps.find(&:any_version_installed?) || python_deps.first)&.name || "python"
     [python_name, python_deps.first]
   end
-  private_class_method :python_interpreter
 
   sig {
     params(section: ResourceSection, found_packages: T::Array[Package], exclude_packages: T::Array[Package],
@@ -228,8 +227,9 @@ module PyPI
            print_stderr: T::Boolean, show_info: T::Boolean, ignore_errors: T::Boolean)
       .void
   }
-  def self.populate_resources(section, found_packages, exclude_packages, extra_packages, main_package,
-                              python_name:, print_stderr:, show_info:, ignore_errors:)
+  private_class_method def self.populate_resources(section, found_packages, exclude_packages, extra_packages,
+                                                   main_package, python_name:, print_stderr:, show_info:,
+                                                   ignore_errors:)
     exclude_packages.delete_if { |package| found_packages.exclude? package }
     if exclude_packages.present?
       ohai "Retrieving PyPI dependencies for excluded \"#{exclude_packages.join(" ")}\"..." if show_info
@@ -249,7 +249,6 @@ module PyPI
 
     odie "Excluded superfluous packages: #{exclude_packages.join(", ")}" if exclude_packages.any?
   end
-  private_class_method :populate_resources
 
   sig { params(formula_name: String, dependencies: T::Array[String], install_dependencies: T::Boolean).void }
   private_class_method def self.ensure_dependencies(formula_name, dependencies, install_dependencies:)

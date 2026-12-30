@@ -40,13 +40,12 @@ module Cask
       end
 
       sig { returns(Pathname) }
-      def self.home_trash_path
+      private_class_method def self.home_trash_path
         Pathname.new(ENV["XDG_DATA_HOME"].presence || "#{Dir.home}/.local/share")/"Trash"
       end
-      private_class_method :home_trash_path
 
       sig { params(path: Pathname, files_path: Pathname, info_path: Pathname).void }
-      def self.trash_path(path, files_path:, info_path:)
+      private_class_method def self.trash_path(path, files_path:, info_path:)
         basename = path.basename.to_s
         deletion_date = Time.now.strftime("%Y-%m-%dT%H:%M:%S")
         suffix = 0
@@ -84,7 +83,6 @@ module Cask
           return
         end
       end
-      private_class_method :trash_path
     end
   end
 end

@@ -14,20 +14,6 @@ module SharedAudits
     raise unless e.message.match?(GitHub::API::GITHUB_IP_ALLOWLIST_ERROR)
   end
 
-  sig { params(user: String, repo: String, tag: String).returns(T.nilable(T::Hash[String, T.untyped])) }
-  private_class_method def self.github_release_data(user, repo, tag)
-    id = "#{user}/#{repo}/#{tag}"
-    url = "#{GitHub::API_URL}/repos/#{user}/#{repo}/releases/tags/#{tag}"
-    @github_release_data ||= T.let({}, T.nilable(T::Hash[String, T.untyped]))
-    @github_release_data[id] ||= GitHub::API.open_rest(url)
-
-    @github_release_data[id]
-  rescue GitHub::API::HTTPNotFoundError
-    nil
-  rescue GitHub::API::AuthenticationFailedError => e
-    raise unless e.message.match?(GitHub::API::GITHUB_IP_ALLOWLIST_ERROR)
-  end
-
   sig {
     params(
       user: String, repo: String, tag: String, formula: T.nilable(Formula), cask: T.nilable(Cask::Cask),
@@ -86,5 +72,19 @@ module SharedAudits
   def self.github_tag_from_url(url)
     tag = url[%r{^https://github\.com/[\w-]+/[\w.-]+/archive/refs/tags/(.+)\.(?:tar\.gz|zip)$}, 1]
     tag || url[%r{^https://github\.com/[\w-]+/[\w.-]+/releases/download/([^/]+)/}, 1]
+  end
+
+  sig { params(user: String, repo: String, tag: String).returns(T.nilable(T::Hash[String, T.untyped])) }
+  private_class_method def self.github_release_data(user, repo, tag)
+    id = "#{user}/#{repo}/#{tag}"
+    url = "#{GitHub::API_URL}/repos/#{user}/#{repo}/releases/tags/#{tag}"
+    @github_release_data ||= T.let({}, T.nilable(T::Hash[String, T.untyped]))
+    @github_release_data[id] ||= GitHub::API.open_rest(url)
+
+    @github_release_data[id]
+  rescue GitHub::API::HTTPNotFoundError
+    nil
+  rescue GitHub::API::AuthenticationFailedError => e
+    raise unless e.message.match?(GitHub::API::GITHUB_IP_ALLOWLIST_ERROR)
   end
 end

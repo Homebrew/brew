@@ -82,7 +82,8 @@ module Homebrew
              progress: Progress, json: T::Boolean, verbose: T::Boolean, debug: T::Boolean, ambiguous_cask: T::Boolean)
         .returns(T.any(T::Boolean, T::Hash[Symbol, T.anything]))
     }
-    def self.report_package_version(info, resource_version_info, progress, json:, verbose:, debug:, ambiguous_cask:)
+    private_class_method def self.report_package_version(info, resource_version_info, progress, json:, verbose:,
+                                                         debug:, ambiguous_cask:)
       if json
         progress.increment
         info.delete(:meta) unless verbose
@@ -93,7 +94,6 @@ module Homebrew
       print_resources_info(resource_version_info, verbose:) if resource_version_info
       true
     end
-    private_class_method :report_package_version
 
     sig {
       params(formula_or_cask: T.any(Formula, Cask::Cask), name: String, current: Version,
@@ -101,8 +101,8 @@ module Homebrew
              resource_version_info: T.nilable(T::Array[T::Hash[Symbol, T.anything]]), newer_only: T::Boolean)
         .returns(T.nilable(T::Hash[Symbol, T.anything]))
     }
-    def self.package_version_info(formula_or_cask, name, current, latest, version_info:,
-                                  resource_version_info:, newer_only:)
+    private_class_method def self.package_version_info(formula_or_cask, name, current, latest, version_info:,
+                                                       resource_version_info:, newer_only:)
       formula = formula_or_cask if formula_or_cask.is_a?(Formula)
       head_only = formula&.head_only?
       current_str = current.to_s
@@ -136,7 +136,6 @@ module Homebrew
       info[:resources] = resource_version_info if resource_version_info
       info
     end
-    private_class_method :package_version_info
 
     sig {
       params(package: T.any(Formula, Cask::Cask), message: String, json: T::Boolean, quiet: T::Boolean,
@@ -144,7 +143,8 @@ module Homebrew
              resources: T.nilable(T::Array[T::Hash[Symbol, T.anything]]))
         .returns(T.nilable(T::Hash[Symbol, T.anything]))
     }
-    def self.version_error(package, message, json:, quiet:, full_name:, version_info: nil, resources: nil)
+    private_class_method def self.version_error(package, message, json:, quiet:, full_name:, version_info: nil,
+                                                resources: nil)
       raise Livecheck::Error, message unless json
       return if quiet
       return version_info if version_info && version_info[:status] && version_info[:messages]
@@ -153,17 +153,16 @@ module Homebrew
       info[:resources] = resources if resources
       info
     end
-    private_class_method :version_error
 
     sig {
       params(formula_or_cask: T.any(Formula, Cask::Cask), reference: T.nilable(T.any(Formula, Cask::Cask)),
              name: String, full_name: T::Boolean, extract_plist: T::Boolean).returns(T.nilable(Output::StatusHash))
     }
-    def self.package_skip_information(formula_or_cask, reference, name, full_name:, extract_plist:)
+    private_class_method def self.package_skip_information(formula_or_cask, reference, name, full_name:,
+                                                           extract_plist:)
       # Check skip conditions for a referenced formula/cask
       skip_info = SkipConditions.referenced_skip_information(reference, name, full_name:, extract_plist:) if reference
       skip_info || SkipConditions.skip_information(formula_or_cask, full_name:, extract_plist:)
     end
-    private_class_method :package_skip_information
   end
 end

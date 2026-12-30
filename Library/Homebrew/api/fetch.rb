@@ -115,8 +115,8 @@ module Homebrew
              skip_download: T::Boolean, retry_count: Integer)
         .returns([String, T::Boolean, T::Boolean])
     }
-    def self.refresh_json_api_file(url, target, endpoint:, primary_url:, insecure_download:, skip_download:,
-                                   retry_count:)
+    private_class_method def self.refresh_json_api_file(url, target, endpoint:, primary_url:, insecure_download:,
+                                                        skip_download:, retry_count:)
       default_url = "#{HOMEBREW_API_DEFAULT_DOMAIN}/#{endpoint}"
       download_succeeded = T.let(false, T::Boolean)
       begin
@@ -151,6 +151,5 @@ module Homebrew
       end
       [url, skip_download, download_succeeded]
     end
-    private_class_method :refresh_json_api_file
   end
 end

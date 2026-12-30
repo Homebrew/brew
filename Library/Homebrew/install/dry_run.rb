@@ -113,7 +113,7 @@ module Homebrew
     end
 
     sig { params(action: String).returns(String) }
-    def self.dry_run_action(action)
+    private_class_method def self.dry_run_action(action)
       case action
       when "reinstallation"
         "reinstall"
@@ -123,6 +123,5 @@ module Homebrew
         "install"
       end
     end
-    private_class_method :dry_run_action
   end
 end

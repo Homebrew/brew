@@ -5,19 +5,18 @@ module Homebrew
   module Vulns
     module OsvExport
       sig { params(events: T::Array[Object]).returns(T.nilable(Integer)) }
-      def self.last_range_event_index(events)
+      private_class_method def self.last_range_event_index(events)
         events.rindex do |event|
           event.is_a?(Hash) && RANGE_EVENT_KEYS.any? do |key|
             event.key?(key) || event.key?(key.to_sym)
           end
         end
       end
-      private_class_method :last_range_event_index
 
       sig {
         params(existing_ranges: T.untyped, incoming_ranges: T.untyped, initial_introduction: T::Boolean).returns(T.untyped)
       }
-      def self.merge_range_transitions(existing_ranges, incoming_ranges, initial_introduction:)
+      private_class_method def self.merge_range_transitions(existing_ranges, incoming_ranges, initial_introduction:)
         return incoming_ranges if !existing_ranges.is_a?(Array) || existing_ranges.empty?
 
         incoming_ranges = Array(incoming_ranges)
@@ -55,10 +54,9 @@ module Homebrew
           end
         end
       end
-      private_class_method :merge_range_transitions
 
       sig { params(events: T::Array[Object], fixed_version: String).returns(T::Array[Object]) }
-      def self.fixed_range_events(events, fixed_version)
+      private_class_method def self.fixed_range_events(events, fixed_version)
         last_event_index = last_range_event_index(events)
         last_event = events[last_event_index] if last_event_index
         if last_event_index && last_event.is_a?(Hash) && (last_event["limit"] || last_event[:limit]) == "*"
@@ -69,10 +67,9 @@ module Homebrew
         end
         events
       end
-      private_class_method :fixed_range_events
 
       sig { params(range: T.anything, replacement: T.anything).returns(T.anything) }
-      def self.replace_invalid_range(range, replacement)
+      private_class_method def self.replace_invalid_range(range, replacement)
         return range unless replacement
 
         case range
@@ -84,10 +81,9 @@ module Homebrew
         end
         replacement
       end
-      private_class_method :replace_invalid_range
 
       sig { params(ranges: T.untyped).returns(T.nilable(String)) }
-      def self.explicit_reintroduction(ranges)
+      private_class_method def self.explicit_reintroduction(ranges)
         event = Array(ranges).filter_map do |range|
           Array(range[:events] || range["events"]).rfind do |event|
             next false unless event.is_a?(Hash)
@@ -98,10 +94,9 @@ module Homebrew
         end.first
         event[:introduced] || event["introduced"] if event
       end
-      private_class_method :explicit_reintroduction
 
       sig { params(ranges: T.untyped).returns(T.nilable(String)) }
-      def self.explicit_fixed(ranges)
+      private_class_method def self.explicit_fixed(ranges)
         event = Array(ranges).filter_map do |range|
           Array(range[:events] || range["events"]).rfind do |item|
             item.is_a?(Hash) && (item.key?(:fixed) || item.key?("fixed"))
@@ -109,7 +104,6 @@ module Homebrew
         end.first
         event[:fixed] || event["fixed"] if event
       end
-      private_class_method :explicit_fixed
     end
   end
 end

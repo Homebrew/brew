@@ -176,29 +176,6 @@ module Homebrew
         package if package.name == name
       end
 
-      sig { params(ecosystem: String, purl: Purl).returns(RegistryPackage) }
-      def self.registry_package_from_purl(ecosystem, purl)
-        name = case purl.type
-        when "maven" then "#{purl.namespace}:#{purl.name}"
-        # OSV keys PyPI packages by their PEP 503 normalised name.
-        when "pypi" then purl.name.gsub(/[-_.]+/, "-")
-        # CPANSA is keyed on the distribution name alone, without the author.
-        when "cpan" then purl.name
-        else purl.namespace ? "#{purl.namespace}/#{purl.name}" : purl.name
-        end
-        RegistryPackage.new(ecosystem:, name:, version: purl.version, purl: purl.to_s).freeze
-      end
-      private_class_method :registry_package_from_purl
-
-      sig {
-        params(ecosystem: String, name: String, namespace: T.nilable(String),
-               version: T.nilable(String)).returns(Purl)
-      }
-      def self.purl_for(ecosystem, name:, namespace: nil, version: nil)
-        Purl.new(type: REGISTRY_PURL_TYPES.fetch(ecosystem), namespace:, name:, version:)
-      end
-      private_class_method :purl_for
-
       sig { params(url: String).returns(T.nilable([String, Purl])) }
       def self.registry_purl(url)
         url = url.sub(/#.*\z/, "")
@@ -267,24 +244,6 @@ module Homebrew
         end
       end
 
-      sig {
-        params(ecosystem: String, basename: String, name: T.nilable(String), namespace: T.nilable(String))
-          .returns(T.nilable([String, Purl]))
-      }
-      def self.prefixed_purl(ecosystem, basename, name, namespace: nil)
-        return if name.nil?
-
-        if namespace
-          decoded = decode(namespace)
-          namespace = "@#{decoded.delete_prefix("@")}"
-        end
-        name = decode(name)
-        return unless (version = version_after_prefix(basename, name))
-
-        [ecosystem, purl_for(ecosystem, namespace:, name:, version:)]
-      end
-      private_class_method :prefixed_purl
-
       # Percent-decode a URL path segment. Unlike `decode_www_form_component`
       # this leaves `+` alone and unlike `decode_uri_component` (missing from
       # Sorbet's stdlib RBI) it never raises on malformed input.
@@ -315,6 +274,44 @@ module Homebrew
         return [nil, nil] if sep.empty? || !version.match?(/\A\d[\w.]*\z/)
 
         [name, version]
+      end
+
+      sig { params(ecosystem: String, purl: Purl).returns(RegistryPackage) }
+      private_class_method def self.registry_package_from_purl(ecosystem, purl)
+        name = case purl.type
+        when "maven" then "#{purl.namespace}:#{purl.name}"
+        # OSV keys PyPI packages by their PEP 503 normalised name.
+        when "pypi" then purl.name.gsub(/[-_.]+/, "-")
+        # CPANSA is keyed on the distribution name alone, without the author.
+        when "cpan" then purl.name
+        else purl.namespace ? "#{purl.namespace}/#{purl.name}" : purl.name
+        end
+        RegistryPackage.new(ecosystem:, name:, version: purl.version, purl: purl.to_s).freeze
+      end
+
+      sig {
+        params(ecosystem: String, name: String, namespace: T.nilable(String),
+               version: T.nilable(String)).returns(Purl)
+      }
+      private_class_method def self.purl_for(ecosystem, name:, namespace: nil, version: nil)
+        Purl.new(type: REGISTRY_PURL_TYPES.fetch(ecosystem), namespace:, name:, version:)
+      end
+
+      sig {
+        params(ecosystem: String, basename: String, name: T.nilable(String), namespace: T.nilable(String))
+          .returns(T.nilable([String, Purl]))
+      }
+      private_class_method def self.prefixed_purl(ecosystem, basename, name, namespace: nil)
+        return if name.nil?
+
+        if namespace
+          decoded = decode(namespace)
+          namespace = "@#{decoded.delete_prefix("@")}"
+        end
+        name = decode(name)
+        return unless (version = version_after_prefix(basename, name))
+
+        [ecosystem, purl_for(ecosystem, namespace:, name:, version:)]
       end
     end
   end

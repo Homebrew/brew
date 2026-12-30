@@ -73,7 +73,7 @@ module Homebrew
         usage_error:    T::Boolean,
       ).returns(String)
     }
-    def self.command_help(cmd, path, remaining_args:, usage_error:)
+    private_class_method def self.command_help(cmd, path, remaining_args:, usage_error:)
       # Only some types of commands can have a parser.
       output = if Commands.valid_internal_cmd?(cmd) ||
                   Commands.valid_internal_dev_cmd?(cmd) ||
@@ -94,7 +94,6 @@ module Homebrew
 
       output
     end
-    private_class_method :command_help
 
     sig {
       params(
@@ -103,7 +102,7 @@ module Homebrew
         usage_error:    T::Boolean,
       ).returns(T.nilable(String))
     }
-    def self.parser_help(path, remaining_args:, usage_error:)
+    private_class_method def self.parser_help(path, remaining_args:, usage_error:)
       # Let OptionParser generate help text for commands which have a parser.
       cmd_parser = CLI::Parser.from_cmd_path(path)
       return unless cmd_parser
@@ -113,19 +112,17 @@ module Homebrew
       remaining_args = cmd_parser.args.remaining if usage_error || cmd_parser.subcommands.present?
       cmd_parser.generate_help_text(remaining_args:)
     end
-    private_class_method :parser_help
 
     sig { params(path: Pathname).returns(T::Array[String]) }
-    def self.command_help_lines(path)
+    private_class_method def self.command_help_lines(path)
       path.read
           .lines
           .grep(/^#:/)
           .filter_map { |line| line.slice(2..-1)&.delete_prefix("  ") }
     end
-    private_class_method :command_help_lines
 
     sig { params(path: Pathname).returns(T.nilable(String)) }
-    def self.comment_help(path)
+    private_class_method def self.comment_help(path)
       # Otherwise read #: lines from the file.
       help_lines = command_help_lines(path)
       return if help_lines.blank?
@@ -138,6 +135,5 @@ module Homebrew
                .gsub(/<(.*?)>/m, "#{Tty.underline}\\1#{Tty.reset}")
                .gsub(/\*(.*?)\*/m, "#{Tty.underline}\\1#{Tty.reset}")
     end
-    private_class_method :comment_help
   end
 end

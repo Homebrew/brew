@@ -197,31 +197,6 @@ module Homebrew
           end
         end
 
-        sig { params(dsl: Homebrew::Bundle::Dsl).void }
-        def self.preview_trust_changes(dsl)
-          untrusted, trusted = Homebrew::Trust.replacement_changes(Homebrew::Bundle::Trust.entries(dsl.entries))
-          { "untrust" => untrusted, "trust" => trusted }.each do |action, entries|
-            entries.group_by(&:first).each do |type, typed_entries|
-              puts "Would #{action} #{Utils.pluralize(type.to_s, 2)}:"
-              puts Formatter.columns typed_entries.map(&:last)
-            end
-          end
-        end
-        private_class_method :preview_trust_changes
-
-        sig { params(type: String, names: T::Array[String], zap: T::Boolean).void }
-        private_class_method def self.uninstall(type, names, zap: false)
-          return if names.empty?
-
-          args = zap ? ["--zap"] : []
-          if Kernel.system HOMEBREW_BREW_FILE, "uninstall", "--#{type}", *args, "--force", *names
-            count = Utils.pluralize(type, names.size, include_count: true)
-            puts "Uninstalled #{count}"
-          else
-            ofail "Failed to uninstall #{Utils.pluralize(type, 2)}. Some may have been removed."
-          end
-        end
-
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.casks_to_uninstall(global: false, file: nil)
           raise ArgumentError, "@dsl is unset!" unless @dsl
@@ -229,6 +204,8 @@ module Homebrew
           require "bundle/cask"
           Homebrew::Bundle::Cask.cask_names - kept_casks(global:, file:)
         end
+
+        IGNORED_TAPS = %w[homebrew/core].freeze
 
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.formulae_to_uninstall(global: false, file: nil)
@@ -242,6 +219,56 @@ module Homebrew
             Homebrew::Bundle::Brew.formula_in_array?(f[:full_name], kept_formulae)
           end
           current_formulae.map { |f| f[:full_name] }
+        end
+
+        sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
+        def self.taps_to_untap(global: false, file: nil)
+          raise ArgumentError, "@dsl is unset!" unless @dsl
+
+          require "bundle/tap"
+
+          kept_formulae = self.kept_formulae(global:, file:).filter_map { lookup_formula(it) }
+          kept_taps = @dsl.entries.select { |e| e.type == :tap }.map(&:name)
+          kept_taps += @dsl.entries.filter_map do |entry|
+            case entry.type
+            when :brew
+              Utils.tap_from_full_name(entry.name)
+            when :cask
+              full_name = entry.options.fetch(:full_name, entry.name)
+              Utils.tap_from_full_name(T.cast(full_name, String))
+            end
+          end
+          kept_taps += kept_formulae.filter_map(&:tap).map(&:name)
+          kept_casks = self.kept_casks(global:, file:)
+          kept_taps += Homebrew::Bundle::Cask.casks.filter_map do |cask|
+            cask.tap&.name if kept_casks.include?(cask.token)
+          end
+          current_taps = Homebrew::Bundle::Tap.tap_names
+          current_taps - kept_taps - IGNORED_TAPS
+        end
+
+        sig { params(dsl: Homebrew::Bundle::Dsl).void }
+        private_class_method def self.preview_trust_changes(dsl)
+          untrusted, trusted = Homebrew::Trust.replacement_changes(Homebrew::Bundle::Trust.entries(dsl.entries))
+          { "untrust" => untrusted, "trust" => trusted }.each do |action, entries|
+            entries.group_by(&:first).each do |type, typed_entries|
+              puts "Would #{action} #{Utils.pluralize(type.to_s, 2)}:"
+              puts Formatter.columns typed_entries.map(&:last)
+            end
+          end
+        end
+
+        sig { params(type: String, names: T::Array[String], zap: T::Boolean).void }
+        private_class_method def self.uninstall(type, names, zap: false)
+          return if names.empty?
+
+          args = zap ? ["--zap"] : []
+          if Kernel.system HOMEBREW_BREW_FILE, "uninstall", "--#{type}", *args, "--force", *names
+            count = Utils.pluralize(type, names.size, include_count: true)
+            puts "Uninstalled #{count}"
+          else
+            ofail "Failed to uninstall #{Utils.pluralize(type, 2)}. Some may have been removed."
+          end
         end
 
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
@@ -293,34 +320,6 @@ module Homebrew
 
           casks = @dsl.entries.select { |e| e.type == :cask }.map(&:name)
           @kept_casks = Homebrew::Bundle::Cask.casks_with_dependencies(casks)
-        end
-
-        IGNORED_TAPS = %w[homebrew/core].freeze
-
-        sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
-        def self.taps_to_untap(global: false, file: nil)
-          raise ArgumentError, "@dsl is unset!" unless @dsl
-
-          require "bundle/tap"
-
-          kept_formulae = self.kept_formulae(global:, file:).filter_map { lookup_formula(it) }
-          kept_taps = @dsl.entries.select { |e| e.type == :tap }.map(&:name)
-          kept_taps += @dsl.entries.filter_map do |entry|
-            case entry.type
-            when :brew
-              Utils.tap_from_full_name(entry.name)
-            when :cask
-              full_name = entry.options.fetch(:full_name, entry.name)
-              Utils.tap_from_full_name(T.cast(full_name, String))
-            end
-          end
-          kept_taps += kept_formulae.filter_map(&:tap).map(&:name)
-          kept_casks = self.kept_casks(global:, file:)
-          kept_taps += Homebrew::Bundle::Cask.casks.filter_map do |cask|
-            cask.tap&.name if kept_casks.include?(cask.token)
-          end
-          current_taps = Homebrew::Bundle::Tap.tap_names
-          current_taps - kept_taps - IGNORED_TAPS
         end
 
         sig { params(formula: String).returns(T.nilable(Formula)) }

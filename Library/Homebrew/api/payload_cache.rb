@@ -3,6 +3,29 @@
 
 module Homebrew
   module API
+    # Returns the verified raw payload bytes, and the envelope stat they were
+    # validated against, for an internal packages endpoint served entirely
+    # from a fresh cached envelope's sidecar. Returns nil when a download,
+    # revalidation or envelope parse is needed instead.
+    sig {
+      params(endpoint: String, stale_seconds: T.nilable(Integer))
+        .returns(T.nilable([String, File::Stat]))
+    }
+    def self.cached_internal_packages_payload(endpoint, stale_seconds:)
+      target = HOMEBREW_CACHE_API/endpoint
+      return unless jws_payload_cacheable?(target)
+      return if !target.exist? || target.empty?
+      return unless skip_download?(target:, stale_seconds:)
+
+      source_stat = target.stat
+      payload = cached_jws_payload_string(target, source_stat:)
+      return if payload.nil?
+
+      [payload, source_stat]
+    rescue SystemCallError
+      nil
+    end
+
     sig { params(target: Pathname).returns(Pathname) }
     private_class_method def self.jws_payload_cache_path(target)
       Pathname("#{target}.payload")
@@ -26,29 +49,6 @@ module Homebrew
         "source_size"     => stat.size,
         "source_mtime_ns" => (stat.mtime.to_r * 1_000_000_000).to_i,
       }
-    end
-
-    # Returns the verified raw payload bytes, and the envelope stat they were
-    # validated against, for an internal packages endpoint served entirely
-    # from a fresh cached envelope's sidecar. Returns nil when a download,
-    # revalidation or envelope parse is needed instead.
-    sig {
-      params(endpoint: String, stale_seconds: T.nilable(Integer))
-        .returns(T.nilable([String, File::Stat]))
-    }
-    def self.cached_internal_packages_payload(endpoint, stale_seconds:)
-      target = HOMEBREW_CACHE_API/endpoint
-      return unless jws_payload_cacheable?(target)
-      return if !target.exist? || target.empty?
-      return unless skip_download?(target:, stale_seconds:)
-
-      source_stat = target.stat
-      payload = cached_jws_payload_string(target, source_stat:)
-      return if payload.nil?
-
-      [payload, source_stat]
-    rescue SystemCallError
-      nil
     end
 
     # Loads the signed payload of a `.jws.json` file from the sidecar cache

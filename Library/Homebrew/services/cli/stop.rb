@@ -63,7 +63,7 @@ module Homebrew
       end
 
       sig { params(service: Services::FormulaWrapper, keep: T::Boolean).void }
-      def self.stop_unloaded_service(service, keep:)
+      private_class_method def self.stop_unloaded_service(service, keep:)
         remove_service_files(service) unless keep
         if service.service_file_present?
           sudo = System.root? ? "" : "sudo "
@@ -79,7 +79,6 @@ module Homebrew
           opoo "Service `#{service.name}` is not started."
         end
       end
-      private_class_method :stop_unloaded_service
 
       sig {
         params(service: Services::FormulaWrapper, names: T::Array[String], args: T::Array[String], keep: T::Boolean)

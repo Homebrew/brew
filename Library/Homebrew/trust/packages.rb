@@ -69,7 +69,7 @@ module Homebrew
     end
 
     sig { params(type: Symbol, path: Pathname).returns(T::Boolean) }
-    def self.trusted_file?(type, path)
+    private_class_method def self.trusted_file?(type, path)
       return true if Homebrew::EnvConfig.no_require_tap_trust?
       return true unless (tap = tap_from_path(path))
       return true if trusted_tap?(tap)
@@ -82,10 +82,9 @@ module Homebrew
 
       false
     end
-    private_class_method :trusted_file?
 
     sig { params(type: Symbol, files: T::Array[Pathname]).returns(T::Array[Pathname]) }
-    def self.trusted_files(type, files)
+    private_class_method def self.trusted_files(type, files)
       trusted_files = files.select { |file| trusted_file?(type, file) }
       # Keep in sync with the `HOMEBREW_COMPLETION` check in `homebrew-trusted-items` in `items.sh`.
       return trusted_files if ENV["HOMEBREW_COMPLETION"].present?
@@ -99,6 +98,5 @@ module Homebrew
 
       trusted_files
     end
-    private_class_method :trusted_files
   end
 end

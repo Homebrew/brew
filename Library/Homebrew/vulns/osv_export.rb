@@ -166,15 +166,6 @@ module Homebrew
         record
       end
 
-      # A file that is not a record, or is too damaged to parse, has no boundary to keep, so it is a new record.
-      sig { params(path: String).returns(T::Boolean) }
-      def self.existing_record?(path)
-        File.file?(path) && JSON.parse(File.read(path)).is_a?(Hash)
-      rescue JSON::ParserError
-        false
-      end
-      private_class_method :existing_record?
-
       # Returns `:failed` (not `nil`) on error so callers can distinguish a
       # transient outage from a successful fetch that returned no enrichment.
       sig { params(vuln_id: String).returns(T.any(T::Hash[String, T.untyped], Symbol)) }
@@ -182,6 +173,14 @@ module Homebrew
         OSV.vulnerability(vuln_id)
       rescue OSV::Error
         :failed
+      end
+
+      # A file that is not a record, or is too damaged to parse, has no boundary to keep, so it is a new record.
+      sig { params(path: String).returns(T::Boolean) }
+      private_class_method def self.existing_record?(path)
+        File.file?(path) && JSON.parse(File.read(path)).is_a?(Hash)
+      rescue JSON::ParserError
+        false
       end
     end
   end

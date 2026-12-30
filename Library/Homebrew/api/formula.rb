@@ -40,27 +40,6 @@ module Homebrew
         Homebrew::API.fetch_json_api_file "formula_tap_migrations.jws.json", stale_seconds:, download_queue:, enqueue:
       end
 
-      sig { returns(T::Boolean) }
-      def self.download_and_cache_data!
-        json_formulae, updated = fetch_api!
-
-        cache["aliases"] = {}
-        cache["renames"] = {}
-        cache["formulae"] = json_formulae.to_h do |json_formula|
-          json_formula["aliases"].each do |alias_name|
-            cache["aliases"][alias_name] = json_formula["name"]
-          end
-          (json_formula["oldnames"] || [json_formula["oldname"]].compact).each do |oldname|
-            cache["renames"][oldname] = json_formula["name"]
-          end
-
-          [json_formula["name"], json_formula.except("name")]
-        end
-
-        updated
-      end
-      private_class_method :download_and_cache_data!
-
       sig { returns(T::Hash[String, T.untyped]) }
       def self.all_formulae
         unless cache.key?("formulae")
@@ -172,6 +151,26 @@ module Homebrew
         end
 
         source_formula
+      end
+
+      sig { returns(T::Boolean) }
+      private_class_method def self.download_and_cache_data!
+        json_formulae, updated = fetch_api!
+
+        cache["aliases"] = {}
+        cache["renames"] = {}
+        cache["formulae"] = json_formulae.to_h do |json_formula|
+          json_formula["aliases"].each do |alias_name|
+            cache["aliases"][alias_name] = json_formula["name"]
+          end
+          (json_formula["oldnames"] || [json_formula["oldname"]].compact).each do |oldname|
+            cache["renames"][oldname] = json_formula["name"]
+          end
+
+          [json_formula["name"], json_formula.except("name")]
+        end
+
+        updated
       end
     end
   end

@@ -155,20 +155,6 @@ class AbstractTab
     )
   end
 
-  sig { params(formula: Formula, declared_deps: T::Array[String]).returns(T::Hash[String, T.untyped]) }
-  def self.formula_to_dep_hash(formula, declared_deps)
-    {
-      "full_name"             => formula.full_name,
-      "version"               => formula.version.to_s,
-      "revision"              => formula.revision,
-      "bottle_rebuild"        => formula.bottle_for_tag(Utils::Bottles.tag)&.rebuild,
-      "pkg_version"           => formula.pkg_version.to_s,
-      "declared_directly"     => declared_deps.include?(formula.full_name),
-      "compatibility_version" => formula.compatibility_version,
-    }.compact
-  end
-  private_class_method :formula_to_dep_hash
-
   sig { returns(Version) }
   def parsed_homebrew_version
     homebrew_version = self.homebrew_version
@@ -229,6 +215,19 @@ class AbstractTab
 
     self.class.cache[tfile] = self
     tfile.atomic_write(to_json)
+  end
+
+  sig { params(formula: Formula, declared_deps: T::Array[String]).returns(T::Hash[String, T.untyped]) }
+  private_class_method def self.formula_to_dep_hash(formula, declared_deps)
+    {
+      "full_name"             => formula.full_name,
+      "version"               => formula.version.to_s,
+      "revision"              => formula.revision,
+      "bottle_rebuild"        => formula.bottle_for_tag(Utils::Bottles.tag)&.rebuild,
+      "pkg_version"           => formula.pkg_version.to_s,
+      "declared_directly"     => declared_deps.include?(formula.full_name),
+      "compatibility_version" => formula.compatibility_version,
+    }.compact
   end
 
   private

@@ -147,10 +147,9 @@ module Homebrew
       end
 
       sig { params(name: String, error: StandardError).void }
-      def self.report_install_error(name, error)
+      private_class_method def self.report_install_error(name, error)
         $stderr.puts Formatter.error("Failed to install #{name}: #{error}")
       end
-      private_class_method :report_install_error
     end
   end
 end

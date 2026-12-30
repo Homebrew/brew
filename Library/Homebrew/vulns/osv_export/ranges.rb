@@ -78,7 +78,7 @@ module Homebrew
       end
 
       sig { params(ranges: T.untyped).returns(T::Boolean) }
-      def self.multiple_intervals?(ranges)
+      private_class_method def self.multiple_intervals?(ranges)
         Array(ranges).sum do |range|
           next 0 unless range.is_a?(Hash)
 
@@ -87,10 +87,9 @@ module Homebrew
           end
         end > 1
       end
-      private_class_method :multiple_intervals?
 
       sig { params(range: T.untyped).returns(Symbol) }
-      def self.range_state(range)
+      private_class_method def self.range_state(range)
         return :invalid unless range.is_a?(Hash)
 
         events = range["events"] || range[:events]
@@ -109,10 +108,9 @@ module Homebrew
           :terminal
         end
       end
-      private_class_method :range_state
 
       sig { params(range: T.untyped).returns(T.nilable(T::Hash[T.untyped, T.untyped])) }
-      def self.terminal_event(range)
+      private_class_method def self.terminal_event(range)
         return unless range.is_a?(Hash)
 
         Array(range["events"] || range[:events]).rfind do |event|
@@ -121,7 +119,6 @@ module Homebrew
           end
         end
       end
-      private_class_method :terminal_event
     end
   end
 end

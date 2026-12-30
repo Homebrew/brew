@@ -106,7 +106,7 @@ module Cask
     # Attempt to find an English app name for an app bundle whose name on disk
     # contains non-ASCII characters.
     sig { params(app: String).returns(String) }
-    def self.english_app_name(app)
+    private_class_method def self.english_app_name(app)
       return app if app.ascii_only?
 
       app_path = Pathname(app)
@@ -120,10 +120,9 @@ module Cask
       ]
       candidates.compact.find(&:ascii_only?) || app
     end
-    private_class_method :english_app_name
 
     sig { params(app_path: Pathname, key: String).returns(T.nilable(String)) }
-    def self.bundle_info_string(app_path, key)
+    private_class_method def self.bundle_info_string(app_path, key)
       info_plist = app_path/"Contents/Info.plist"
       return unless info_plist.file?
 
@@ -134,10 +133,9 @@ module Cask
 
       result.stdout.lines.first&.force_encoding(Encoding::UTF_8)&.chomp
     end
-    private_class_method :bundle_info_string
 
     sig { params(app_path: Pathname).returns(T.nilable(String)) }
-    def self.localized_app_name(app_path)
+    private_class_method def self.localized_app_name(app_path)
       strings_file = app_path/"Contents/Resources/en.lproj/InfoPlist.strings"
       strings_file = app_path/"Contents/Resources/English.lproj/InfoPlist.strings" unless strings_file.exist?
       return unless strings_file.exist?
@@ -151,22 +149,20 @@ module Cask
       # Not UTF-16 text, e.g. a binary property list.
       nil
     end
-    private_class_method :localized_app_name
 
     # Crudely (and incorrectly) decompose extended Latin characters to ASCII.
     sig { params(name: String).returns(String) }
-    def self.decompose_to_ascii(name)
+    private_class_method def self.decompose_to_ascii(name)
       name = name.tr("·‧・･", "-")
       return name if name.ascii_only?
 
       name.unicode_normalize(:nfkd).each_char.select(&:ascii_only?).join
     end
-    private_class_method :decompose_to_ascii
 
     # Only terms separated by a space are removed: a term joined to the name,
     # as in `WhatsApp` or `PlayOnMac`, is part of it.
     sig { params(name: String).returns(String) }
-    def self.remove_trailing_strings(name)
+    private_class_method def self.remove_trailing_strings(name)
       name = name.tr("_", " ")
       loop do
         break if !name.match?(REMOVE_TRAILING_PAT) || name.match?(PRESERVE_TRAILING_PAT)
@@ -175,6 +171,5 @@ module Cask
       end
       name
     end
-    private_class_method :remove_trailing_strings
   end
 end

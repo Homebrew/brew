@@ -61,16 +61,14 @@ module Warnings
   end
 
   sig { returns(T::Array[Regexp]) }
-  def self.ignored_warnings
+  private_class_method def self.ignored_warnings
     Thread.current.thread_variable_get(IGNORED_WARNINGS_KEY) || []
   end
-  private_class_method :ignored_warnings
 
   sig { returns(T::Array[Regexp]) }
-  def self.fatal_warnings
+  private_class_method def self.fatal_warnings
     Thread.current.thread_variable_get(FATAL_WARNINGS_KEY) || []
   end
-  private_class_method :fatal_warnings
 
   Warning.singleton_class.prepend(Filter)
   private_constant :Filter

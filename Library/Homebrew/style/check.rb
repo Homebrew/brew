@@ -94,17 +94,16 @@ module Homebrew
     end
 
     sig { params(actionlint_files: T::Array[Pathname], all: T::Boolean).returns(T::Boolean) }
-    def self.actionlint_required?(actionlint_files, all:)
+    private_class_method def self.actionlint_required?(actionlint_files, all:)
       has_actionlint_workflow = actionlint_files.any? do |path|
         path.to_s.end_with?("/.github/workflows/actionlint.yml")
       end
       odebug "actionlint workflow detected. Skipping actionlint checks." if has_actionlint_workflow
       all || (!has_actionlint_workflow && actionlint_files.any?)
     end
-    private_class_method :actionlint_required?
 
     sig { params(files: T::Array[Pathname]).returns([T::Array[Pathname], T::Array[Pathname], T::Array[Pathname]]) }
-    def self.style_files(files)
+    private_class_method def self.style_files(files)
       ruby_files = T.let([], T::Array[Pathname])
       shell_files = T.let([], T::Array[Pathname])
       actionlint_files = T.let([], T::Array[Pathname])
@@ -141,6 +140,5 @@ module Homebrew
 
       [ruby_files, shell_files, actionlint_files]
     end
-    private_class_method :style_files
   end
 end

@@ -88,21 +88,20 @@ class Tab
     tab
   end
 
+  sig { params(formula: Formula, deps: T::Array[Dependency]).returns(T::Array[T::Hash[String, T.untyped]]) }
+  def self.runtime_deps_hash(formula, deps)
+    deps.map do |dep|
+      formula_to_dep_hash(dep.to_formula, formula.deps.map(&:name))
+    end
+  end
+
   sig { returns(T::Hash[String, T.untyped]) }
-  def self.empty_source_versions
+  private_class_method def self.empty_source_versions
     {
       "stable"                => nil,
       "head"                  => nil,
       "version_scheme"        => 0,
       "compatibility_version" => nil,
     }
-  end
-  private_class_method :empty_source_versions
-
-  sig { params(formula: Formula, deps: T::Array[Dependency]).returns(T::Array[T::Hash[String, T.untyped]]) }
-  def self.runtime_deps_hash(formula, deps)
-    deps.map do |dep|
-      formula_to_dep_hash(dep.to_formula, formula.deps.map(&:name))
-    end
   end
 end
