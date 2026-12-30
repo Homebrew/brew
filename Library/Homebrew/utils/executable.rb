@@ -5,10 +5,8 @@ require "utils/shell"
 
 module Utils
   module Executable
-    module_function
-
     sig { params(name: String, formula_name: T.nilable(String), reason: String, latest: T::Boolean).returns(Pathname) }
-    def ensure!(name, formula_name = nil, reason: "", latest: false)
+    def self.ensure!(name, formula_name = nil, reason: "", latest: false)
       formula_name ||= name
 
       executable = [

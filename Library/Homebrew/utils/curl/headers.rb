@@ -3,8 +3,6 @@
 
 module Utils
   module Curl
-    module_function
-
     sig {
       overridable.params(
         args:              String,
@@ -26,7 +24,7 @@ module Utils
         user_agent:        T.nilable(T.any(String, Symbol)),
       ).returns(SystemCommand::Result)
     }
-    def curl(
+    module_function def curl(
       *args, secrets: [], print_stdout: true, print_stderr: false, debug: nil, verbose: nil, timeout: nil,
       use_homebrew_curl: false, connect_timeout: nil, max_time: nil, retries: Homebrew::EnvConfig.curl_retries.to_i,
       retry_max_time: nil, show_error: true, cookies: nil, header: nil, referer: nil, user_agent: nil
@@ -41,7 +39,7 @@ module Utils
 
     # Run after `Tty.collapse_carriage_returns`; a bar-only line becomes empty.
     sig { params(string: String).returns(String) }
-    def strip_progress_bar(string)
+    module_function def strip_progress_bar(string)
       string.split("\n", -1).map { |line| line.sub(PROGRESS_BAR_REGEX, "") }.join("\n")
     end
 
@@ -66,7 +64,7 @@ module Utils
         user_agent:        T.nilable(T.any(String, Symbol)),
       ).returns(SystemCommand::Result)
     }
-    def curl_output(
+    module_function def curl_output(
       *args,
       secrets: [], print_stdout: false, print_stderr: false, debug: nil, verbose: nil, timeout: nil,
       use_homebrew_curl: false, connect_timeout: nil, max_time: nil, retries: Homebrew::EnvConfig.curl_retries.to_i,
@@ -104,7 +102,7 @@ module Utils
         user_agent:        T.nilable(T.any(String, Symbol)),
       ).returns(T::Hash[Symbol, T.untyped])
     }
-    def curl_headers(
+    module_function def curl_headers(
       *args, wanted_headers: [], timeout: nil, deadline: nil, secrets: [], print_stdout: false, print_stderr: false,
       debug: nil, verbose: nil, use_homebrew_curl: false, connect_timeout: nil, max_time: nil,
       retries: Homebrew::EnvConfig.curl_retries.to_i, retry_max_time: nil, show_error: true, cookies: nil,

@@ -3,15 +3,13 @@
 
 module Utils
   module Curl
-    module_function
-
     sig {
       params(url: String, url_type: String, specs: T::Hash[Symbol, String],
              user_agents: T::Array[T.any(String, Symbol)], referer: T.nilable(String),
              check_content: T::Boolean, strict: T::Boolean, use_homebrew_curl: T::Boolean).returns(T.nilable(String))
     }
-    def curl_check_http_content(url, url_type, specs: {}, user_agents: [:default], referer: nil,
-                                check_content: false, strict: false, use_homebrew_curl: false)
+    module_function def curl_check_http_content(url, url_type, specs: {}, user_agents: [:default], referer: nil,
+                                                check_content: false, strict: false, use_homebrew_curl: false)
       return unless url.start_with? "http"
 
       secure_url = url.sub(/\Ahttp:/, "https:")
@@ -86,7 +84,7 @@ module Utils
       params(url: String, url_type: String, details: T::Hash[Symbol, Object], secure_details: T::Hash[Symbol, Object],
              strict: T::Boolean, check_content: T::Boolean).returns(T.nilable(String))
     }
-    def check_https_alternative(url, url_type, details, secure_details, strict:, check_content:)
+    module_function def check_https_alternative(url, url_type, details, secure_details, strict:, check_content:)
       metadata_match = [:etag, :content_length].any? do |key|
         details[key] && details[key] == secure_details[key]
       end
@@ -109,7 +107,7 @@ module Utils
     private_class_method :check_https_alternative
 
     sig { params(url: String, url_type: String, status_code: String).returns(T.nilable(String)) }
-    def http_status_error(url, url_type, status_code)
+    module_function def http_status_error(url, url_type, status_code)
       # TODO: `utils/shared_audits` requires this file in turn.
       require "utils/shared_audits"
 
@@ -138,7 +136,8 @@ module Utils
              http_with_https_available: T::Boolean, strict: T::Boolean)
         .returns(T.nilable(String))
     }
-    def compare_http_content(http_file, https_file, url, url_type, http_with_https_available:, strict:)
+    module_function def compare_http_content(http_file, https_file, url, url_type, http_with_https_available:,
+                                             strict:)
       http_content = normalized_http_content(http_file)
       https_content = normalized_http_content(https_file)
       return if !http_content || !https_content
@@ -154,7 +153,7 @@ module Utils
 
     # Generated IDs and timestamps can change the content without changing its size.
     sig { params(http: String, https: String).returns(T::Boolean) }
-    def similar_content_length?(http, https)
+    module_function def similar_content_length?(http, https)
       return true if http.length == https.length
       return false if http.empty?
 
@@ -165,7 +164,7 @@ module Utils
     # Some servers reject HEAD but serve GET. DNS and connection failures
     # happen before the request is sent.
     sig { params(status_code: T.nilable(String), exit_status: T.nilable(Integer)).returns(T::Boolean) }
-    def head_rejected?(status_code, exit_status)
+    module_function def head_rejected?(status_code, exit_status)
       return !http_status_ok?(status_code) if status_code
 
       CURL_REQUEST_SENT_EXIT_CODES.include?(exit_status)
@@ -173,7 +172,7 @@ module Utils
     private_class_method :head_rejected?
 
     sig { params(file: T.nilable(String)).returns(T.nilable(String)) }
-    def normalized_http_content(file)
+    module_function def normalized_http_content(file)
       return unless file
 
       no_protocol_file_contents = %r{https?:\\?/\\?/}

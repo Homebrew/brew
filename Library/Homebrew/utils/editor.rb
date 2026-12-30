@@ -7,10 +7,8 @@ require "utils/shell"
 
 module Utils
   module Editor
-    module_function
-
     sig { params(silent: T::Boolean).returns(String) }
-    def command(silent: false)
+    def self.command(silent: false)
       editor = Homebrew::EnvConfig.editor
       return editor if editor
 
@@ -31,7 +29,7 @@ module Utils
     end
 
     sig { params(filenames: T.any(String, Pathname)).void }
-    def open(*filenames)
+    def self.open(*filenames)
       $stdout.puts "Editing #{filenames.join "\n"}"
       executable, *args = command.shellsplit
       Utils::Shell.with_homebrew_path { SystemCommand.safe_system(executable, args: [*args, *filenames]) }

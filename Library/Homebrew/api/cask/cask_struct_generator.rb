@@ -14,12 +14,11 @@ module Homebrew
         include ::Utils::Output::Mixin
         extend ::Utils::Output::Mixin
 
-        module_function
-
         # NOTE: this will be used to load installed cask JSON files,
         # so it must never fail with older JSON API versions
         sig { params(hash: T::Hash[String, T.untyped], bottle_tag: Utils::Bottles::Tag, ignore_types: T::Boolean).returns(CaskStruct) }
-        def generate_cask_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag, ignore_types: false)
+        def self.generate_cask_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag,
+                                           ignore_types: false)
           hash = Homebrew::API.merge_variations(hash, bottle_tag:).deep_symbolize_keys.transform_keys(&:to_s)
           language_variations = T.cast(
             hash.delete("language_variations"),
@@ -39,7 +38,7 @@ module Homebrew
           end
 
           if (depends_on = hash["depends_on"])
-            hash["depends_on_args"] = process_depends_on(depends_on)
+            hash["depends_on_args"] = process_depends_on(depends_on.to_h)
           end
 
           %w[deprecate_args disable_args].each do |key|
@@ -106,8 +105,8 @@ module Homebrew
           CaskStruct.deserialize(serialised_cask.merge("language_variations" => processed_language_variations))
         end
 
-        sig { params(hash: T::Hash[String, Object]).void }
-        def process_predicates(hash)
+        sig { params(hash: T::Hash[String, T.untyped]).void }
+        def self.process_predicates(hash)
           CaskStruct::PREDICATES.each do |name|
             key = case name
             when :conflicts then "conflicts_with"
@@ -119,7 +118,7 @@ module Homebrew
         end
 
         sig { params(depends_on: T::Hash[Symbol, T.untyped]).returns(CaskStruct::DependsOnArgs) }
-        def process_depends_on(depends_on)
+        def self.process_depends_on(depends_on)
           depends_on.to_h do |key, value|
             # Arch dependencies are encoded like `{ type: :intel, bits: 64 }`
             # but `depends_on arch:` only accepts `:intel` or `:arm64`
@@ -155,7 +154,7 @@ module Homebrew
         end
 
         sig { params(artifacts: T::Array[T::Hash[Symbol, T.untyped]]).returns(T::Array[CaskStruct::ArtifactArgs]) }
-        def process_artifacts(artifacts)
+        def self.process_artifacts(artifacts)
           artifacts.filter_map do |artifact|
             key = artifact.keys.find { |artifact_key| artifact_key != :target }
             if key.nil?
@@ -182,7 +181,7 @@ module Homebrew
         end
 
         sig { params(url_specs: T::Hash[Symbol, T.untyped]).returns(T::Hash[Symbol, T.anything]) }
-        def process_url_specs(url_specs)
+        def self.process_url_specs(url_specs)
           url_specs.except(*::Cask::URL::DEPRECATED_URL_SPECS).to_h do |key, value|
             value = case key
             when :user_agent

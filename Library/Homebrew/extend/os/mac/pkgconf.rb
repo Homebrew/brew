@@ -3,10 +3,8 @@
 
 module Homebrew
   module Pkgconf
-    module_function
-
     sig { returns(T.nilable([String, String])) }
-    def macos_sdk_mismatch
+    def self.macos_sdk_mismatch
       # We don't provide suitable bottles for these versions.
       return if OS::Mac.version.prerelease? || OS::Mac.version.outdated_release?
 
@@ -37,7 +35,7 @@ module Homebrew
     end
 
     sig { params(mismatch: [String, String]).returns(String) }
-    def mismatch_warning_message(mismatch)
+    def self.mismatch_warning_message(mismatch)
       <<~EOS
         You have pkgconf installed that was built on macOS #{mismatch[0]},
                 but you are running macOS #{mismatch[1]}.

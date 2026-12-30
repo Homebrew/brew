@@ -8,6 +8,15 @@ RSpec.describe RuboCop::Cop::AttachedSigs do
     sig { returns(T::Hash[String, T::Boolean]) }
     let(:cop_config) { { "AllowModifiersOnSymbols" => false } }
 
+    it "accepts `module_function` with a method" do
+      expect_no_offenses(<<~RUBY)
+        module Foo
+          sig { void }
+          module_function def foo; end
+        end
+      RUBY
+    end
+
     it "moves signatures and comments to an existing section" do
       expect_offense(<<~RUBY)
         class Foo

@@ -341,6 +341,11 @@ Style/Documentation:
     - version.rb
     - tap.rb
 
+# `module_function` without arguments copies methods before Sorbet wraps them, so calls on the module are not checked.
+# Use `def self.` or, if the module is also included, `module_function def` instead.
+Style/ModuleFunction:
+  EnforcedStyle: forbidden
+
 Style/OneClassPerFile:
   Enabled: true
 

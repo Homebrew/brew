@@ -23,7 +23,12 @@ RSpec.describe Homebrew::Cmd::Env do
   end
 
   describe "#run" do
-    before { stub_const("ENV", ENV.to_hash.extend(EnvActivation)) }
+    before do
+      env = ENV.to_hash.extend(EnvActivation)
+      # `ENV` deletes a variable that is set to `nil`, unlike a `Hash`.
+      allow(env).to receive(:to_h) { env.compact }
+      stub_const("ENV", env)
+    end
 
     it "prints Bash exports when stdout is not a TTY" do
       expect { described_class.new([]).run }.to output(/^export MAKEFLAGS=-j\d+$/).to_stdout

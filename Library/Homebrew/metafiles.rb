@@ -13,17 +13,15 @@ module Metafiles
     about authors changelog changes history news notes notice readme todo
   ]).freeze, T::Set[String])
 
-  module_function
-
   sig { params(file: String).returns(T::Boolean) }
-  def list?(file)
+  def self.list?(file)
     return false if %w[.DS_Store INSTALL_RECEIPT.json].include?(file)
 
     !copy?(file)
   end
 
   sig { params(file: String).returns(T::Boolean) }
-  def copy?(file)
+  def self.copy?(file)
     file = file.downcase
     license = file.split(/\.|-/).first
     return false unless license
