@@ -84,16 +84,13 @@ module Homebrew
       end
 
       installers = installers.filter_map do |fi|
-        # The upgrade plan has already reported these.
-        next if FormulaInstaller.blocked_by_pinned_dependencies.include?(fi.formula)
-
         fi.determine_bottle_tab_attributes
 
         if dry_run
           begin
             fi.check_install_sanity
           rescue CannotInstallFormulaError => e
-            ofail e.message
+            ofail e.message if Utils::Output.claim_warning(e.message)
             next
           end
         end

@@ -125,7 +125,7 @@ module Homebrew
         end
         true
       rescue CannotInstallFormulaError => e
-        ofail e.message
+        ofail e.message if Utils::Output.claim_warning(e.message)
         false
       rescue => e
         ofail "#{fi.formula}: #{e}"

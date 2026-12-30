@@ -708,6 +708,27 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         .and output(a_string_matching(warning)).to_stderr
       expect(Homebrew).to have_failed
     end
+
+    it "keeps the pinned sections after upgrading only a cask" do
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(upgrade_download_queue)
+      stub_cask_prefetch
+      stub_cask_upgrade_plan
+      allow(Cask::Upgrade).to receive(:upgrade_casks!).with(any_args,
+                                                            hash_including(skip_prefetch: true)).and_return(true)
+      allow(Homebrew::Install).to receive(:ask)
+      stub_upgrade_cleanup
+
+      expect { described_class.new([]).run }
+        .to output(/\A(?!.*You must.*You must).*You must `brew unpin pinned-dep`/m).to_stderr
+        .and output(<<~EOS).to_stdout
+          ==> Would upgrade 1 outdated package
+          codex 0.117.0 -> 0.118.0
+          ==> 1 Pinned package not upgraded
+          pinned-dep        1.0
+          ==> 1 Package not upgraded because of pinned dependencies
+          needs-pinned-dep  1.0
+        EOS
+    end
   end
 
   it "requires one named argument with --minimum-version" do
