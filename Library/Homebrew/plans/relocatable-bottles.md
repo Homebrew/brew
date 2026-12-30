@@ -22,6 +22,9 @@ platform-independent software, produce a single reproducible `:all` bottle.
 - Keep production builds at today's prefixes. Test and fix bottles locally
   with agents before adding CI checks or changing build prefixes. Use CI
   for regression prevention once the local results are reliable.
+- Retire [Homebrew/glibc-bootstrap](https://github.com/Homebrew/glibc-bootstrap)
+  by making `glibc` and its build and runtime dependencies fully relocatable
+  on both Linux architectures.
 
 This is a living document: edit or remove steps as they are implemented so
 it always describes the remaining work.
@@ -113,9 +116,9 @@ For published bottles the formula's cellar remains authoritative.
   characters other than whitespace and up to 16 KiB. This empirical bound
   accommodates PHP's configure line but skips `node`'s embedded
   `config.gypi` JSON, which exceeds 21 KiB and is read by length.
-  In static libraries, the first literal of a Mach-O C string section
-  may follow instructions without a NUL. Use the section boundary and
-  apply the same checks to that literal.
+  In static libraries, Mach-O C strings and ELF byte strings can follow
+  instructions without a NUL. Apply the same checks from the section
+  boundary. For ELF interpreters use the start of the `PT_INTERP` segment.
 - Bottling and pouring both detect complete prefixes split across `movabs`
   operands in executable x86-64 ELF sections. The patcher also checks
   files omitted by older metadata ([#24080](https://github.com/Homebrew/brew/pull/24080)).
@@ -167,10 +170,13 @@ Bottling now cleans up node-gyp artefacts and reads raw load-command names.
    still need room for in-place replacement after other fixes. Longer
    build prefixes risk hitting Unix socket path limits
    (`sun_path` is 104 bytes on macOS) and shebang limits.
-5. Only pinned bottles need binary prefix patching. Relocatable bottles
-   keep their existing pour path. Re-signing preserves
-   entitlements, requirements, flags and runtime metadata
-   (`codesign_patched_binary` passes `--preserve-metadata`).
+5. Only pinned bottles need binary prefix patching. Both pinned and
+   relocatable bottles can need Mach-O linkage changes. On Apple Silicon
+   use ruby-macho to sign individual binaries. Sign sealed frameworks
+   in place with `codesign --preserve-metadata` after signing their
+   contents, innermost framework first. If this fails on Apple Silicon,
+   report the error and use ruby-macho to sign the executable. This
+   fallback cannot restore the resource seal.
 6. Non-default builds record `built_prefix` in the tab. Only pinned bottles
    built at the canonical padded prefix set `padded_prefix: true` and keep
    the tag's default cellar in the formula. When loading a manifest tab,
@@ -202,11 +208,12 @@ date range and core revision for retests. Include formulae without events
 and new additions. Account separately for disabled formulae, unsupported
 platforms, missing stable releases and missing bottles.
 
-The 29 December 2026 [snapshot](https://github.com/Homebrew/homebrew-core/tree/b2981573d191ccba0e01877448531f97c68335de)
-contains 8,814 formulae. Of 8,641 enabled stable formulae, 67 were absent
-from the 90-day ranking. Start with widely used dependencies. `openssl@4`
-blocks 2,096 published runtime closures on `arm64_golden_gate`, 3,265 on
-`x86_64_linux` and 3,263 on `arm64_linux`.
+The 30 December 2026 [snapshot](https://github.com/Homebrew/homebrew-core/tree/98bafe2fee56b1eb68f146cbdefa5bee4a959656)
+contains 8,817 formulae. On Golden Gate, 69 of 8,644 enabled stable
+formulae were absent from the 90-day ranking. Start with widely used
+dependencies. At 64 bytes `openssl@4` blocks 2,097 published runtime
+closures on `arm64_golden_gate`, 3,259 on `x86_64_linux` and 3,256 on
+`arm64_linux`.
 
 1. Use a brew checkout outside the build prefix so that hiding the prefix
    leaves the checkout accessible. On each target platform, manually create
@@ -244,20 +251,19 @@ blocks 2,096 published runtime closures on `arm64_golden_gate`, 3,265 on
 
 #### Catalogue checks at 64 bytes
 
-The 30 September to 29 December 2026 ranking covers 8,698 of the 8,814
-formulae in each of the [macOS](https://github.com/Homebrew/homebrew-core/tree/1ac2f3157e4968ff6360b051a1d8b24844113a06)
-and [Linux](https://github.com/Homebrew/homebrew-core/tree/497f828851efeca127043fe07c122d4ea6e79ad2)
-snapshots. Both have stable releases for all enabled formulae.
+The 1 October to 30 December 2026 ranking covers 8,698 of the 8,817
+formulae in the snapshot above. All enabled formulae have stable releases.
 
 | Target | Disabled | Unsupported | Missing bottle | Pour restricted | Too long | Eligible | Eligible with dependencies |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `arm64_golden_gate` | 173 | 166 | 5 | 4 | 996 | 7,470 | 4,832 |
-| `arm64_linux` | 166 | 194 | 5 | 9 | 1,090 | 7,350 | 4,013 |
-| `x86_64_linux` | 166 | 182 | 5 | 9 | 1,045 | 7,407 | 4,031 |
+| `arm64_golden_gate` | 173 | 157 | 5 | 4 | 998 | 7,480 | 4,838 |
+| `arm64_linux` | 166 | 194 | 5 | 9 | 1,091 | 7,352 | 4,014 |
+| `x86_64_linux` | 166 | 182 | 5 | 9 | 1,046 | 7,409 | 4,032 |
 
 These are bottle selection checks with fallback tags. The last column
-also checks recursive runtime dependencies. Linux was simulated on
-macOS. Repeat on native hosts before counting any successful pours.
+also checks recursive runtime dependencies, resolving aliases such as
+`python` and `openssl`. Linux was simulated on macOS. Repeat on native
+hosts before counting any successful pours.
 
 #### Local results on arm64 macOS
 
@@ -288,6 +294,24 @@ The default prefix was still visible. A further 12 passed with local
 |---:|---:|---:|---:|---:|---:|
 | 50 | 982 | 43 | 3 | 20 | 2 |
 | 64 | 979 | 43 | 3 | 20 | 5 |
+
+A third sweep used the 30 December snapshot. It covered the next 1,000
+ranked candidates without a keg in the earlier trials and the remaining
+unranked candidate, `eventpp`. At both lengths 946 passed the receipt,
+linkage and formula checks after retries. The default prefix was still
+visible, so these results are provisional. A separate repeat of `ack`
+also ran under the system Perl at both lengths.
+
+| Prefix bytes | Passed | Missing test dependencies | No test | Failed tests | Failed installs |
+|---:|---:|---:|---:|---:|---:|
+| 50 | 947 | 37 | 1 | 15 | 1 |
+| 64 | 946 | 37 | 1 | 15 | 2 |
+
+Run `fzf-make` with a terminal, use a short temporary directory for
+`stripe-mock`'s socket and include `Abstract` in the core checkout for
+`portable-ruby`. All three then passed. A failed test alone does not
+establish a relocation failure. For example, `libsepol` could not
+download its test resource even on a serial retry.
 
 #### Follow-ups from the local trials
 
@@ -320,13 +344,31 @@ The default prefix was still visible. A further 12 passed with local
   both lengths with the build prefix hidden. `xmllint` resolved a document
   through the new XML catalogue and `glocate` found a new file without
   `-d`. Check `pcsc-lite` socket paths with a running service.
-- Rebuild `fish` and retest `fisher`. The published shell missed a new
-  vendor completion at both lengths. `topgrade` only looked for default
-  macOS prefixes when upgrading formulae, even with the new brew first
-  in `PATH`. Its cask step found both installations.
-- `makensis` stores UTF-32 paths. Setting `NSISDIR` to the new `share/nsis`
-  fixed its example. Recheck `bazelisk`, `miniupnpc`, `minio` and `tgenv` on an
-  isolated host before attributing their failures to relocation.
+- Rebottle `chisel` 2.0.1. The published framework's install name could
+  not grow to 64 bytes. At 50 bytes the Python test passed but
+  `codesign --verify` failed. Rebuilding with the Xcode linker change
+  and preserving the resource seal fixed both cases with the 50-byte
+  build prefix hidden. Check signatures as well as linkage.
+- Retest the following homebrew/core changes on published bottles after
+  rebuilding. Local bottles worked at both lengths with the build prefix
+  hidden.
+  - `fish` 4.10.0 now resolves its vendor directories from the running
+    shell. `fisher` worked and `complete -C` found a completion added
+    after the pour. Start with a clean build prefix. If `etc/fish`
+    already exists, the bottle can omit the directory and the shell
+    falls back to its compiled paths.
+  - `makensis` 3.13 found its stubs relative to the native executable
+    without `NSISDIR`. The published binary embeds UTF-32 paths.
+  - `idris2` 0.8.0 missed the Prelude. Set `IDRIS2_PREFIX` in the launcher
+    and keep the build path out of the serialised `IdrisPaths` module.
+    Check a compiler API consumer as well as the formula test.
+  - `lemon` 3.55.0 looked for `lempar.c` in the build cellar. Installing
+    the template beside the executable let it generate a parser without
+    patching the source. Explicit and grammar-specific templates worked too.
+- `topgrade` only looked for default macOS prefixes when upgrading
+  formulae, even with the new brew first in `PATH`. Its cask step found
+  both installations. Recheck `bazelisk`, `miniupnpc`, `minio` and `tgenv`
+  on an isolated host before attributing their failures to relocation.
 
 ### Phase 1: maximise relocatable and `:all` bottles
 
@@ -398,7 +440,7 @@ The default prefix was still visible. A further 12 passed with local
 
 1. Work through the failures above and the cases in
    [Completeness](#completeness-making-every-pinned-bottle-relocatable).
-   Fix scanner and patcher gaps, decide the glibc strategy and retire or
+   Fix scanner and patcher gaps, relocate the glibc toolchain and retire or
    justify default-prefix restrictions. Test fresh default-prefix bottles
    at different install prefixes with the build prefix unavailable.
 2. Prioritise the widely used dependencies identified above. Prefer
@@ -475,11 +517,29 @@ Track each remaining case to resolution or a named exception.
    Rebottle `libxml2`, `findutils` and `pcsc-lite` for paths created after
    installation. Keep `babl`, `gitg` and `glade` pinned on x86-64 Linux
    until their split instruction operands no longer need patching.
-   Rebottle `fish` in a clean prefix and install a vendor completion only
-   after the pour. Verify that `complete -C` loads it at the new prefix.
-3. **glibc.** Homebrew skips patchelf because it breaks the dynamic linker.
-   Test in-place prefix patching on hosts that need brewed glibc. Keep a
-   named exception if the linker cannot be relocated reliably.
+3. **glibc.** Keep skipping patchelf because it breaks the dynamic linker.
+   - Replayed both published `glibc` 2.39_3 bottles in isolated QEMU Linux
+     guests at 15 and 26 bytes with the build prefix absent. On x86-64,
+     `libc.so.6` could not start and a static consumer missed `ld.so.cache`.
+     Both now work on both architectures. The x86-64 loader still reports
+     the build directory in `--list-diagnostics`. Keep both bottles pinned.
+   - The static probe also passed with the published `linux-headers@6.8`
+     headers on both architectures. Repeat with native pours of both
+     bottles on hosts with an older system glibc. Check the loader,
+     cache, locales and static consumers through 64 bytes.
+   - At 64 bytes the Linux `binutils` and `gcc@12` closures are eligible.
+     Resolve the pins in `gawk`, `gnu-sed`, `make` and `python@3.11` and
+     their dependencies, including `m4` for `bison`.
+   - Check host ABI compatibility separately. On both Linux tags the
+     published assembler, `gawk` and `libpython3.11.so` require
+     `GLIBC_2.38` symbols. The GCC 12 driver and `cc1` require
+     `GLIBC_2.35`. Even `make`, `sed` and `m4` require `GLIBC_2.34`.
+     Verify the tools and their libraries run on the oldest supported
+     host before using them to build glibc there.
+   - Build and test `glibc` from source and in bottle CI without the
+     `bootstrap-*` resources or `/tmp/homebrew` on either architecture.
+     Remove those resources from homebrew/core before retiring the
+     bootstrap repository.
 4. **`pour_bottle? only_if: :default_prefix`**. Re-test these gates even for
    relocatable bottles. `screenfetch` already has an `:all` bottle.
    - Both systems use the gate for `ocaml`, `ocaml@4` and `screenfetch`.
