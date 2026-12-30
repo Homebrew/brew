@@ -44,19 +44,15 @@ module Homebrew
       DependsOnArgs = T.type_alias do
         T.any(
           # Dependencies
-          T.any(
-            # Formula name: "foo"
-            String,
-            # Formula name and dependency types: { "foo" => :build } or { "foo" => [:test, :no_linkage] }
-            T::Hash[String, T.any(Symbol, T::Array[Symbol])],
-          ),
+          # Formula name: "foo"
+          String,
+          # Formula name and dependency types: { "foo" => :build } or { "foo" => [:test, :no_linkage] }
+          T::Hash[String, T.any(Symbol, T::Array[Symbol])],
           # Requirements
-          T.any(
-            # Requirement name: :macos
-            Symbol,
-            # Requirement name and other info: { macos: :build }
-            T::Hash[Symbol, T::Array[T.anything]],
-          ),
+          # Requirement name: :macos
+          Symbol,
+          # Requirement name and other info: { macos: :build }
+          T::Hash[Symbol, T::Array[T.anything]],
         )
       end
 
