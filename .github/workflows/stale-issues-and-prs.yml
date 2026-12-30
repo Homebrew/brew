@@ -10,7 +10,7 @@ on:
   schedule:
     # Once every day at midnight UTC
     - cron: "0 0 * * *"
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] Required to unmark stale items on comment; only runs `actions/stale`.
 
 permissions: {}
 
@@ -26,10 +26,8 @@ jobs:
   stale:
     if: >
       github.repository_owner == 'Homebrew' && (
-        github.event_name != 'issue_comment' || (
-          contains(github.event.issue.labels.*.name, 'stale') ||
-          contains(github.event.pull_request.labels.*.name, 'stale')
-        )
+        github.event_name != 'issue_comment' ||
+        contains(github.event.issue.labels.*.name, 'stale')
       )
     runs-on: ubuntu-slim
     permissions:
@@ -56,10 +54,8 @@ jobs:
   bump-pr-stale:
     if: >
       github.repository_owner == 'Homebrew' && (
-        github.event_name != 'issue_comment' || (
-          contains(github.event.issue.labels.*.name, 'stale') ||
-          contains(github.event.pull_request.labels.*.name, 'stale')
-        )
+        github.event_name != 'issue_comment' ||
+        contains(github.event.issue.labels.*.name, 'stale')
       )
     runs-on: ubuntu-slim
     permissions:
