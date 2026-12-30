@@ -20,6 +20,41 @@ RSpec.describe Homebrew::DevCmd::Linkage do
       .and not_to_output.to_stderr
   end
 
+  context "with a file that links to an @rpath library", :needs_macos do
+    sig { returns(Pathname) }
+    let(:file) { HOMEBREW_CELLAR/"testball/0.1/bin/tool" }
+
+    before do
+      require "macho"
+
+      file.dirname.mkpath
+      FileUtils.cp TEST_FIXTURE_DIR/"mach/x86_64.dylib", file
+      MachO::Tools.change_install_name(file.to_s, "/usr/lib/libSystem.B.dylib", "@rpath/libmissing.dylib")
+    end
+
+    sig { void }
+    def run_linkage = described_class.new(%w[--test --strict testball]).run
+
+    it "does not report an existing rpath as missing when using the cache" do
+      MachO::Tools.add_rpath(file.to_s, "/usr/lib/swift")
+      run_linkage
+
+      expect { run_linkage }.not_to output.to_stdout
+    end
+
+    it "reports a missing rpath with and without the cache" do
+      expect { 2.times { run_linkage } }.to output("Files with missing rpath:\n  #{file}\n" * 2).to_stdout
+    end
+
+    it "ignores a cached file that has been removed" do
+      MachO::Tools.add_rpath(file.to_s, "/usr/lib/swift")
+      run_linkage
+      file.unlink
+
+      expect { run_linkage }.not_to output.to_stdout
+    end
+  end
+
   it "accepts no_linkage dependency tag" do
     expect(formula("testball") do
       T.bind(self, T.class_of(Formula))
