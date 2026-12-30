@@ -15,7 +15,6 @@ module Homebrew
         prop :dependent_version_changes, T::Array[VersionChange], default: []
         prop :dependencies, T::Hash[Symbol, T::Array[VersionChange]], default: { install: [], upgrade: [] }
         prop :pinned_formulae, T::Array[VersionChange], default: []
-        prop :pin_blocked_formulae, T::Array[VersionChange], default: []
         prop :pinned_casks, T::Array[VersionChange], default: []
         prop :deprecated, T::Array[String], default: []
         prop :disabled, T::Array[String], default: []

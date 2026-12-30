@@ -665,22 +665,6 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     after { Formula["pinned-dep"].unpin if Formula["pinned-dep"].pinned? }
 
-    it "lists the blocked formula in the dry-run summary" do
-      expect { described_class.new(["--dry-run", "--formula"]).run }
-        .to output(/You must `brew unpin pinned-dep` as installing needs-pinned-dep requires the latest version/)
-        .to_stderr
-        .and output(<<~EOS).to_stdout
-          ==> Would upgrade 1 outdated package
-          unblocked         1.0 -> 2.0
-          ==> 1 Pinned package not upgraded
-          pinned-dep        1.0
-          ==> 1 Package not upgraded because of pinned dependencies
-          needs-pinned-dep  1.0
-          ==> 1 homebrew/core formula that would build from source
-          unblocked
-        EOS
-    end
-
     it "requires the unpin once when upgrading" do
       download_queue = instance_double(Homebrew::DownloadQueue, enqueue: nil, fetch: nil, failed_downloads: [],
                                                                 print_heading: nil, shutdown: nil)
@@ -724,9 +708,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
           ==> Would upgrade 1 outdated package
           codex 0.117.0 -> 0.118.0
           ==> 1 Pinned package not upgraded
-          pinned-dep        1.0
-          ==> 1 Package not upgraded because of pinned dependencies
-          needs-pinned-dep  1.0
+          pinned-dep 1.0
         EOS
     end
   end
@@ -1791,7 +1773,6 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     summary = Homebrew::Cmd::UpgradeCmd::FinalUpgradeSummary.new(
       version_changes:       [version_change("testball", "0.1", "0.2")],
       pinned_formulae:       [version_change("pinnedball", "1.0")],
-      pin_blocked_formulae:  [version_change("blockedball", "1.0")],
       pinned_casks:          [version_change("pinned-cask", "2.0")],
       deprecated:            ["oldball"],
       disabled:              ["disabledball"],
@@ -1807,8 +1788,6 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       ==> 2 Pinned packages not upgraded
       pinnedball   1.0
       pinned-cask  2.0
-      ==> 1 Package not upgraded because of pinned dependencies
-      blockedball  1.0
       ==> 2 Deprecated or disabled packages
       oldball (deprecated)
       disabledball (disabled)
