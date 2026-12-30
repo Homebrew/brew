@@ -76,7 +76,7 @@ module Homebrew
             summary.dependent_version_changes.uniq,
           ]
         end
-        pinned = (summary.pinned_formulae + summary.pinned_casks).uniq
+        pinned = pinned_version_changes(summary)
         if pinned.present?
           pinned_count = pinned.count
           sections << [
@@ -120,6 +120,17 @@ module Homebrew
         version_change = Upgrade.formula_version_change(formula)
         VersionChange.new(name:        version_change.name,
                           new_version: version_change.old_version || version_change.new_version)
+      end
+
+      sig { params(summary: FinalUpgradeSummary).returns(T::Array[VersionChange]) }
+      def pinned_version_changes(summary)
+        formula_names = summary.pinned_formulae.map(&:name)
+        casks = summary.pinned_casks.uniq.map do |change|
+          next change if formula_names.exclude?(change.name)
+
+          VersionChange.new(name: "#{change.name} (cask)", new_version: change.new_version)
+        end
+        summary.pinned_formulae.uniq + casks
       end
 
       sig { params(title: String, items: T::Array[String]).void }

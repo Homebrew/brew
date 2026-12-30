@@ -1796,6 +1796,22 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     EOS
   end
 
+  it "marks a pinned cask that shares a name with a pinned formula" do
+    cmd = described_class.new([])
+    summary = Homebrew::Cmd::UpgradeCmd::FinalUpgradeSummary.new(
+      pinned_formulae: [version_change("samename", "1.0")],
+      pinned_casks:    [version_change("samename", "1.0")],
+    )
+
+    allow(cmd).to receive(:final_upgrade_summary).and_return(summary)
+
+    expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
+      ==> 2 Pinned packages not upgraded
+      samename         1.0
+      samename (cask)  1.0
+    EOS
+  end
+
   describe "the final formula upgrade summary" do
     before do
       formula = outdated_formula("testball")
