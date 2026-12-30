@@ -3,8 +3,9 @@ coverage:
   status:
     project:
       default:
-        informational: true
-        threshold: 0.05%
+        target: 100%
+        # The status is updated as each report arrives and the first one covers about 65%.
+        threshold: 40%
     patch:
       default:
         informational: true
