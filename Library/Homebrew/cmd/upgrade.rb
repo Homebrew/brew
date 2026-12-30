@@ -15,6 +15,7 @@ module Homebrew
         prop :dependent_version_changes, T::Array[VersionChange], default: []
         prop :dependencies, T::Hash[Symbol, T::Array[VersionChange]], default: { install: [], upgrade: [] }
         prop :pinned_formulae, T::Array[VersionChange], default: []
+        prop :pinned_formulae_if_upgrading, T::Array[VersionChange], default: []
         prop :pinned_casks, T::Array[VersionChange], default: []
         prop :deprecated, T::Array[String], default: []
         prop :disabled, T::Array[String], default: []
@@ -28,6 +29,13 @@ module Homebrew
           version_changes.empty? && dependent_version_changes.empty? &&
             pinned_formulae.empty? && pinned_casks.empty? &&
             deprecated.empty? && disabled.empty? && source_build_formulae.empty?
+        end
+
+        sig { returns(T::Array[VersionChange]) }
+        def shown_pinned_formulae
+          return pinned_formulae if all_version_changes.empty?
+
+          pinned_formulae | pinned_formulae_if_upgrading
         end
       end
 

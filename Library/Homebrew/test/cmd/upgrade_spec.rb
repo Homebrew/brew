@@ -693,7 +693,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       expect(Homebrew).to have_failed
     end
 
-    it "keeps the pinned sections after upgrading only a cask" do
+    it "lists pinned formulae in the plan of a cask upgrade" do
       allow(Homebrew::DownloadQueue).to receive(:new).and_return(upgrade_download_queue)
       stub_cask_prefetch
       stub_cask_upgrade_plan
@@ -706,9 +706,9 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         .to output(/\A(?!.*You must.*You must).*You must `brew unpin pinned-dep`/m).to_stderr
         .and output(<<~EOS).to_stdout
           ==> Would upgrade 1 outdated package
-          codex 0.117.0 -> 0.118.0
+          codex       0.117.0 -> 0.118.0
           ==> 1 Pinned package not upgraded
-          pinned-dep 1.0
+          pinned-dep  1.0
         EOS
     end
   end
