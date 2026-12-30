@@ -74,6 +74,15 @@ RSpec.describe Utils::Backtrace do
     expect(described_class.tap_for_error(error)).to eq(tap)
   end
 
+  it "is ready to report an error raised before anything has loaded taps" do
+    _, stderr, status = Open3.capture3(
+      *HOMEBREW_RUBY_EXEC_ARGS, "-I", $LOAD_PATH.join(File::PATH_SEPARATOR), "-rglobal", "-rutils/backtrace",
+      "-e", "Utils::Output.issue_reporting_message(Utils::Backtrace.tap_for_error(RuntimeError.new), tier: 1)"
+    )
+
+    expect([stderr, status.exitstatus]).to eq(["", 0])
+  end
+
   it "handles empty array backtrace" do
     exception = exception_with backtrace: []
     expect(described_class.clean(exception)).to eq []

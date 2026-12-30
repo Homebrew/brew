@@ -38,7 +38,7 @@ module Formulary
 
   # @api private
   # Resolve the installed spec of a parent-selected source file.
-  T::Sig::WithoutRuntime.sig {
+  sig {
     params(path: T.any(String, Pathname), spec: T.nilable(Symbol), flags: T::Array[String]).returns(Formula)
   }
   def self.resolve_from_path(path, spec: nil, flags: [])

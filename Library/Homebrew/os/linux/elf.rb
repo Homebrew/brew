@@ -3,6 +3,8 @@
 
 require "os/linux/ld"
 
+autoload :PatchELF, "patchelf"
+
 # {Pathname} extension for dealing with ELF files.
 # @see https://en.wikipedia.org/wiki/Executable_and_Linkable_Format#File_header
 module ELFShim
@@ -481,11 +483,8 @@ module ELFShim
   # Don't cache the patcher; it keeps the ELF file open so long as it is alive.
   # Instead, for read-only access to the ELF file's metadata, fetch it and cache
   # it with {Metadata}.
-  # PatchELF is loaded lazily inside this method, so avoid evaluating its return
-  # type at runtime before the constant is defined.
-  T::Sig::WithoutRuntime.sig { returns(::PatchELF::Patcher) }
+  sig { returns(::PatchELF::Patcher) }
   def patchelf_patcher
-    require "patchelf"
     ::PatchELF::Patcher.new to_s, on_error: :silent
   end
 

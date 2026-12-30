@@ -40,8 +40,7 @@ module Cask
       T::Hash[Symbol, String],
     )
 
-    # runtime recursive evaluation forces the LazyObject to be evaluated
-    T::Sig::WithoutRuntime.sig { returns(ConfigHash) }
+    sig { returns(ConfigHash) }
     def self.defaults
       {
         languages: T.let([], T::Array[String]),
@@ -80,8 +79,7 @@ module Cask
       config.reject { |key, _| key.to_s.include?("-") && valid_keys.key?(key.to_s.tr("-", "_").to_sym) }
     end
 
-    # runtime recursive evaluation forces the LazyObject to be evaluated
-    T::Sig::WithoutRuntime.sig { params(config: ConfigHash).returns(ConfigHash) }
+    sig { params(config: ConfigHash).returns(ConfigHash) }
     def self.canonicalize(config)
       config.to_h do |k, v|
         if DEFAULT_DIRS.key?(k)
@@ -139,8 +137,7 @@ module Cask
       ::Utils::Data.assert_valid_keys(@explicit, self.class.defaults.keys)
     end
 
-    # runtime recursive evaluation forces the LazyObject to be evaluated
-    T::Sig::WithoutRuntime.sig { returns(ConfigHash) }
+    sig { returns(ConfigHash) }
     def default
       @default ||= self.class.canonicalize(self.class.defaults)
     end

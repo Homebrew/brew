@@ -2851,7 +2851,7 @@ class Formula # rubocop:disable Metrics/ClassLength
     @alias_full_names ||= core_aliases + tap_aliases
   end
 
-  T::Sig::WithoutRuntime.sig { params(name: String).returns(Formula) }
+  # Its `sig` is in `formula.rbi` so that a name that is not a string is unavailable, not a `TypeError`.
   def self.[](name)
     Formulary.factory(name)
   end
@@ -2923,8 +2923,7 @@ class Formula # rubocop:disable Metrics/ClassLength
   # means if `a` depends on `b` then `b` will be ordered before `a` in this list.
   #
   # @api internal
-  T::Sig::WithoutRuntime.sig {
-    # CaskDependent may not be initialized yet, so we don't use a runtime sig
+  sig {
     params(
       block: T.nilable(
         T.proc.params(
@@ -2948,8 +2947,7 @@ class Formula # rubocop:disable Metrics/ClassLength
   # The full set of {Requirements} for this formula's dependency tree.
   #
   # @api internal
-  T::Sig::WithoutRuntime.sig {
-    # CaskDependent may not be initialized yet, so we don't use a runtime sig
+  sig {
     params(
       block: T.nilable(
         T.proc.params(

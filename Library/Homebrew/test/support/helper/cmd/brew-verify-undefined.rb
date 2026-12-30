@@ -103,6 +103,8 @@ end
 parser.parse
 
 UNDEFINED_CONSTANTS.each do |constant_name|
+  next if constant_name.exclude?("::") && Object.autoload?(constant_name)
+
   # The constant name is iterated from the list above.
   # rubocop:disable Sorbet/ConstantsFromStrings
   Object.const_get(constant_name)

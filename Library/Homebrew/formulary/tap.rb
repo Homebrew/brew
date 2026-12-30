@@ -4,7 +4,7 @@
 module Formulary
   # @api private
   # Load a registered tap source file for auditing or CI.
-  T::Sig::WithoutRuntime.sig { params(path: T.any(Pathname, String)).returns(Formula) }
+  sig { params(path: T.any(Pathname, String)).returns(Formula) }
   def self.from_tap_path(path)
     tap_path = Utils::Path.tap_package_path(Pathname(path), :formula)
     raise FormulaUnavailableError, path.to_s unless tap_path

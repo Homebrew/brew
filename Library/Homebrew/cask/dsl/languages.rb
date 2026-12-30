@@ -3,9 +3,7 @@
 
 module Cask
   class DSL
-    # NOTE: Using `WithoutRuntime` to avoid Sorbet wrapping this method,
-    # which would interfere with `caller_locations` in methods like `url`.
-    T::Sig::WithoutRuntime.sig {
+    sig {
       type_parameters(:U).params(
         stanza:        Symbol,
         should_return: T::Boolean,

@@ -10,6 +10,7 @@ require "json"
 require "zlib"
 require "extend/hash/keys"
 require "system_command"
+require "uri"
 
 # GitHub Packages client.
 class GitHubPackages

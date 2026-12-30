@@ -4,7 +4,7 @@
 module Homebrew
   module CLI
     class Parser
-      T::Sig::WithoutRuntime.sig { params(argv: T::Array[String], ignore_invalid_options: T::Boolean, formula: T.nilable(Formula)).returns(Args) }
+      sig { params(argv: T::Array[String], ignore_invalid_options: T::Boolean, formula: T.nilable(Formula)).returns(Args) }
       def parse(argv = ARGV.freeze, ignore_invalid_options: false, formula: nil)
         raise "Arguments were already parsed!" if @args_parsed
 
@@ -73,7 +73,7 @@ module Homebrew
 
       private
 
-      T::Sig::WithoutRuntime.sig { params(option_formulae: T::Array[Formula]).void }
+      sig { params(option_formulae: T::Array[Formula]).void }
       def add_formula_options(option_formulae)
         option_formulae.each do |f|
           f.options.each do |o|
@@ -90,7 +90,7 @@ module Homebrew
         end
       end
 
-      T::Sig::WithoutRuntime.sig { params(named_args: T::Array[String]).returns(T::Array[String]) }
+      sig { params(named_args: T::Array[String]).returns(T::Array[String]) }
       def parse_subcommand(named_args)
         parsed_subcommand = subcommand_name(named_args)
         # This odeprecated should stick around indefinitely.
@@ -105,7 +105,7 @@ module Homebrew
         named_args.drop(1)
       end
 
-      T::Sig::WithoutRuntime.sig { params(named_args: T::Array[String]).void }
+      sig { params(named_args: T::Array[String]).void }
       def check_constraints(named_args)
         @conflicts.each do |mutually_exclusive_options_group|
           @constraints.each do |p, s, _subcommands|
