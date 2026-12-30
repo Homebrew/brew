@@ -38,17 +38,25 @@ module Homebrew
     sig { params(path: Pathname, _block: T.proc.void).void }
     def cleanup_path(path, &_block)
       return if !path.exist? && !path.symlink?
-      return unless @cleaned_up_paths.add?(path)
+      return if @cleaned_up_paths.include?(path)
 
-      disk_usage = path.disk_usage
+      # A download may have several cache links. Count it when the file itself is removed.
+      symlink = path.symlink?
+      disk_usage = symlink ? 0 : path.disk_usage
 
-      if dry_run?
-        @output.puts "Would remove: #{path} (#{path.abv})"
-      else
-        @output.puts "Removing: #{path}... (#{path.abv})"
-        yield
+      # The download pass reports the file once its last cache link is gone.
+      download_link = symlink && path.exist? && resolved_path(path).dirname == cache/"downloads"
+      unless download_link
+        description = symlink ? "symlink" : path.abv
+        if dry_run?
+          @output.puts "Would remove: #{path} (#{description})"
+        else
+          @output.puts "Removing: #{path}... (#{description})"
+        end
       end
 
+      yield unless dry_run?
+      @cleaned_up_paths.add(path)
       @disk_cleanup_size += disk_usage
     end
 
