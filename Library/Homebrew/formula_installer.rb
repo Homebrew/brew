@@ -1760,6 +1760,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     build_prefix = Pathname(build_cellar).parent.to_s
     cellar = bottle_specification.tag_to_cellar
     relocatable = BottleSpecification::RELOCATABLE_CELLARS.include?(cellar)
+    relocatable ||= formula.local_bottle_path && tab.bottle_relocatable
 
     # Share the worker only when no build-prefix rewrites need to run before linkage repair.
     fix_linkage = needs_linkage_fix && build_prefix == HOMEBREW_PREFIX.to_s &&

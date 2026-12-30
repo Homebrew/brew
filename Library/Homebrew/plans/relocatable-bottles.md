@@ -92,12 +92,17 @@ files, libtool files, Mach-O load commands and ELF RPATHs/interpreters
 `brew bottle` makes symlinks into the prefix relative, then scans the keg
 for remaining runtime references (`dev-cmd/bottle/keg.rb`). These pin the
 bottle to its build cellar. The tab lists files needing text, linkage or
-binary relocation so pours can skip unnecessary work.
+binary relocation so pours can skip unnecessary work. The formula inside a
+local bottle has no bottle stanza. For these pours, read relocatability
+from the embedded receipt or the cellar in the separate bottle JSON.
+For published bottles the formula's cellar remains authoritative.
 
 - Text files are rewritten wholesale, so replacements can grow.
+  Preserve signed PHP archives even when a shebang makes them look like
+  text. Restore placeholders in older bottles when pouring.
 - Mach-O load commands can grow when the linker reserves enough space.
-  Superenv passes `-headerpad_max_install_names` (`shims/super/cc`), but
-  some builds bypass it. Install-name edits happen in-process via ruby-macho.
+  Superenv and `Formula#xcodebuild` pass `-headerpad_max_install_names`,
+  but some builds bypass both. Install-name edits happen in-process via ruby-macho.
 - ELF RPATHs and interpreters can grow because patchelf.rb rewrites them into
   a new segment.
 - Raw binary paths cannot grow. Shorter prefixes are padded with `/` to
@@ -108,11 +113,15 @@ binary relocation so pours can skip unnecessary work.
   characters other than whitespace and up to 16 KiB. This empirical bound
   accommodates PHP's configure line but skips `node`'s embedded
   `config.gypi` JSON, which exceeds 21 KiB and is read by length.
+  In static libraries, the first literal of a Mach-O C string section
+  may follow instructions without a NUL. Use the section boundary and
+  apply the same checks to that literal.
 - Bottling and pouring both detect complete prefixes split across `movabs`
   operands in executable x86-64 ELF sections. The patcher also checks
   files omitted by older metadata ([#24080](https://github.com/Homebrew/brew/pull/24080)).
-- Bottling now detects paths in embedded `NAME=path` and `set NAME path`
-  assignments. Pouring warns when the enclosing string exceeds 16 KiB
+- Bottling detects paths in embedded `NAME=path` and `set NAME path`
+  assignments, including CLISP's `%MAGIC%` marker. Pouring warns when
+  the enclosing string exceeds 16 KiB
   ([#25166](https://github.com/Homebrew/brew/pull/25166)). Existing bottles
   with incomplete file lists may need rebottling.
 
@@ -233,9 +242,26 @@ blocks 2,096 published runtime closures on `arm64_golden_gate`, 3,265 on
    manifest checksums. Keep a pin if in-place patching still requires
    an equal or shorter prefix. Rebottle if the archive itself must change.
 
-#### Initial local results on arm64 macOS
+#### Catalogue checks at 64 bytes
 
-Checking all 8,641 enabled stable formulae with brew on Golden Gate in a
+The 30 September to 29 December 2026 ranking covers 8,698 of the 8,814
+formulae in each of the [macOS](https://github.com/Homebrew/homebrew-core/tree/1ac2f3157e4968ff6360b051a1d8b24844113a06)
+and [Linux](https://github.com/Homebrew/homebrew-core/tree/497f828851efeca127043fe07c122d4ea6e79ad2)
+snapshots. Both have stable releases for all enabled formulae.
+
+| Target | Disabled | Unsupported | Missing bottle | Pour restricted | Too long | Eligible | Eligible with dependencies |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `arm64_golden_gate` | 173 | 166 | 5 | 4 | 996 | 7,470 | 4,832 |
+| `arm64_linux` | 166 | 194 | 5 | 9 | 1,090 | 7,350 | 4,013 |
+| `x86_64_linux` | 166 | 182 | 5 | 9 | 1,045 | 7,407 | 4,031 |
+
+These are bottle selection checks with fallback tags. The last column
+also checks recursive runtime dependencies. Linux was simulated on
+macOS. Repeat on native hosts before counting any successful pours.
+
+#### Local results on arm64 macOS
+
+The initial check of 8,641 enabled stable formulae on Golden Gate in a
 64-byte prefix found 4,834 eligible to pour. Another 3,652 had a runtime
 closure that would require a source build and 155 had no matching bottle.
 These checks use brew's bottle selection, including fallbacks to older
@@ -251,16 +277,54 @@ prefixes at both lengths. The default build prefix was visible, so the
 | 50 | 645 | 590 | 44 | 11 | 1 |
 | 64 | 641 | 587 | 44 | 10 | 5 |
 
-- Relink `unar` and `molten-vk` with sufficient Mach-O header space.
-  The latter also blocked `libkrun`, `krunkit` and `podman` at 64 bytes.
-- Exercise lookups after installation. With the build prefix hidden, local
-  rebuilds of `lua`, `luajit`, `libxml2` and `findutils` worked at both
-  lengths. Verify that `xmllint` resolves a document through the new XML
-  catalogue and `glocate` finds a newly indexed file without `-d`. Exit
-  status alone missed a failed catalogue lookup. Check `pcsc-lite` socket
-  paths with a running service.
-- Investigate `unibilium`'s terminfo path and `topgrade`'s choice of brew.
-  `makensis` stores UTF-32 paths. Setting `NSISDIR` to the new `share/nsis`
+A second sweep tried the first 1,000 eligible formulae without a keg in the
+earlier trial directories and all 50 eligible formulae without install
+events. Failed installs can appear in both sweeps. At both lengths, 979
+passed receipt, linkage and formula checks using published bottles.
+The default prefix was still visible. A further 12 passed with local
+`pkgconf` or `openssl@4` bottles for test dependencies.
+
+| Prefix bytes | Passed | Missing test dependencies | No test | Failed tests | Failed installs |
+|---:|---:|---:|---:|---:|---:|
+| 50 | 982 | 43 | 3 | 20 | 2 |
+| 64 | 979 | 43 | 3 | 20 | 5 |
+
+#### Follow-ups from the local trials
+
+- Rebottle `unar` and `molten-vk` with the Xcode linker change. Local
+  bottles with the relinked frameworks and dylib poured from a hidden
+  50-byte build prefix into 64 bytes with both embedded and separate
+  receipts. The latter dependency also unblocked `libkrun@1`, `krunkit`,
+  `podman`, `astro` and `ncnn`. The current `libkrun` no longer needs it.
+- Relink `v8` 16.0.141.27 with more Mach-O header space. At both lengths
+  its GN build left too little room for dylib IDs under `libexec`.
+- Rebottle `clisp` 2.49.92_1 and `fpc` 3.2.4. The published launcher
+  used the original CLISP library and Free Pascal could not find the
+  system unit. A local CLISP build from 64 bytes and a bottle with
+  `fpc.cfg` regenerated at 50 bytes ran their test programs at both
+  lengths with the build prefixes hidden.
+- Test static consumers too. A local `openssl@4` 4.1.1 bottle from a
+  hidden 64-byte prefix passed linkage and formula tests at both lengths
+  even before the fix. Only a program linked to `libcrypto.a` exposed the
+  stale private directory. It now finds the installed directory.
+- With the 64-byte build prefix hidden, `fc-match` selected a font using
+  the new configuration after pouring local `gettext` and `fontconfig`
+  bottles at both lengths. `pkgconf` found a newly installed `.pc` file.
+  Keep test home directories short. Long socket paths broke `pueue` and
+  `plakar` even though both worked with shorter homes at the same prefixes.
+- Rebottle `unibilium` 2.1.4 with the optional terminfo path recorded.
+  Static and shared consumers found a new entry at both lengths with the
+  build prefix hidden. Update the formula test to allow repeated slashes
+  when the destination is shorter.
+- Local rebuilds of `lua`, `luajit`, `libxml2` and `findutils` worked at
+  both lengths with the build prefix hidden. `xmllint` resolved a document
+  through the new XML catalogue and `glocate` found a new file without
+  `-d`. Check `pcsc-lite` socket paths with a running service.
+- Rebuild `fish` and retest `fisher`. The published shell missed a new
+  vendor completion at both lengths. `topgrade` only looked for default
+  macOS prefixes when upgrading formulae, even with the new brew first
+  in `PATH`. Its cask step found both installations.
+- `makensis` stores UTF-32 paths. Setting `NSISDIR` to the new `share/nsis`
   fixed its example. Recheck `bazelisk`, `miniupnpc`, `minio` and `tgenv` on an
   isolated host before attributing their failures to relocation.
 
@@ -306,15 +370,20 @@ prefixes at both lengths. The default build prefix was visible, so the
    Compare current macOS and Linux builds and distinguish Homebrew paths
    from intentional system paths or fallbacks. Fix recurring differences in
    `brew bottle` and isolated ones in the formula or upstream.
-   - Start with `composer` 2.11.4. The `arm64_linux` PHAR matches the source
-     checksum. The `arm64_tahoe` PHAR differs only where two `/opt/homebrew`
-     certificate paths became placeholders. Preserve the signed archive
-     intact and test the signature and certificate lookup at a custom
-     prefix before removing the macOS pour restriction.
-   - Look for matching cellars and checksums on all but one tag across
-     homebrew/core. Both `phpbrew` and `contentful-cli` have four matching
-     tags. Only the formula source and SBOM differ between the `phpbrew`
-     Tahoe and Golden Gate archives. Try a fresh rebuild first.
+   - Comparing both archives for 91 relocatable formulae with two distinct
+     checksums across five tags found three where only a signed PHAR
+     differed. Replaying bottling with the original PHARs for `composer`,
+     `easyengine` and `pie` reproduced the Linux digests on Golden Gate.
+     `brew bottle --merge` produced local `:all` bottles. PHP verified their
+     signatures at 50 and 64 bytes and Composer used the new certificate
+     file. Rebuild together on native hosts and check the full dependency
+     closures before lifting Composer's macOS pour restriction.
+   - Rebuild `docbook`, `docbook-xsl` and `phpbrew` together across tags.
+     Only the SBOM or bundled formula differed. Fresh Golden Gate builds
+     of all six candidates matched across 50 and 64 bytes.
+   - Recheck `abi3audit`, `mpremote`, `telegram-send`, `yamlfix` and `yapf`
+     when updating `platformdirs`. Only the example prefix in a regular
+     expression comment differed. Check the wheel's SBOM too.
    - Check generated files separately. The `git-number` bottles differ in
      three man pages. Keep genuine platform differences such as
      `xorgproto`'s `Xpoll.h` definitions platform-specific.

@@ -120,4 +120,13 @@ class Keg
       end
     end
   end
+
+  private
+
+  # PHAR executables can lack an extension. The signature trailer covers
+  # the PHP stub and archive, including any literal default search paths.
+  sig { params(contents: String).returns(T::Boolean) }
+  def signed_phar?(contents)
+    contents.end_with?("GBMB") && contents.match?(/__halt_compiler\s*\(\s*\)\s*;/in)
+  end
 end

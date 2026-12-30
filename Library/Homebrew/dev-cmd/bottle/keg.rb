@@ -79,6 +79,7 @@ module Homebrew
           tab.changed_files&.delete(Pathname.new(AbstractTab::FILENAME))
           tab.tabfile&.unlink
         else
+          tab.bottle_relocatable = relocatable
           tab.write
         end
 

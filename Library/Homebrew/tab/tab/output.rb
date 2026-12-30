@@ -38,6 +38,7 @@ class Tab
     attributes.delete("relocated_build_prefix") if attributes["relocated_build_prefix"].nil?
     attributes.delete("relocated_files") if attributes["relocated_files"].nil?
 
+    attributes["bottle_relocatable"] = true if bottle_relocatable
     JSON.pretty_generate(attributes, options)
   end
 

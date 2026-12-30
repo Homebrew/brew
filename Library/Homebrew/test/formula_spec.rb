@@ -5009,6 +5009,32 @@ RSpec.describe Formula do
     end
   end
 
+  describe "#xcodebuild", :build_environment do
+    let(:f) { formula(url: "foo-1.0") }
+
+    it "reserves space for longer install names without replacing project flags" do
+      expect(f).to receive(:system).with("xcodebuild", "LD_FLAGS=$(inherited) -Wl,-headerpad_max_install_names",
+                                         "-target", "foo")
+
+      f.xcodebuild "-target", "foo"
+    end
+
+    it "keeps the formula's linker flags when adding header padding" do
+      expect(f).to receive(:system).with("xcodebuild", "LD_FLAGS=$(inherited) -Wl,-headerpad_max_install_names",
+                                         "OTHER_LDFLAGS=-all_load")
+
+      f.xcodebuild "OTHER_LDFLAGS=-all_load"
+    end
+
+    test_each(["-create-xcframework", :"-create-xcframework", Pathname("-create-xcframework")]) do |flag|
+      it "omits build settings when packaging an XCFramework with a #{flag.class} flag" do
+        expect(f).to receive(:system).with("xcodebuild", flag, "-framework", "foo.framework")
+
+        f.xcodebuild flag, "-framework", "foo.framework"
+      end
+    end
+  end
+
   describe "#system" do
     let(:f) { formula(url: "foo-1.0") }
 

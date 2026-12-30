@@ -3806,10 +3806,17 @@ class Formula # rubocop:disable Metrics/ClassLength
   end
 
   # Runs `xcodebuild` without Homebrew's compiler environment variables set.
+  # Reserve space for longer install names, as the compiler shims normally do.
   #
   # @api public
   sig { params(args: T.any(String, Integer, Pathname, Symbol)).void }
   def xcodebuild(*args)
+    # Xcode combines LD_FLAGS with the project's and formula's OTHER_LDFLAGS.
+    # Packaging an XCFramework does not accept build settings.
+    if args.none? { |arg| arg.to_s == "-create-xcframework" }
+      args.unshift "LD_FLAGS=$(inherited) -Wl,-headerpad_max_install_names"
+    end
+
     removed = ENV.remove_cc_etc
 
     begin

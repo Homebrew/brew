@@ -16,7 +16,8 @@ class Keg
   NULL_BYTE = "\x00"
 
   class Relocation
-    RELOCATABLE_PATH_REGEX_PREFIX = /(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))/
+    # Free Pascal also embeds paths directly after -FD, -Fl, -Fr and -Fu.
+    RELOCATABLE_PATH_REGEX_PREFIX = /(?:(?<=-F|-F[Dlru]|-I|-L|-isystem)|(?<![a-zA-Z0-9]))/
 
     sig { void }
     def initialize

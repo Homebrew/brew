@@ -540,6 +540,14 @@ RSpec.describe Formulary do
           .to match([Tap.fetch("user/repo"), have_attributes(built_prefix: "/custom")])
       end
 
+      test_each(%w[any any_skip_relocation]) do |cellar|
+        it "recognises a relocatable local bottle with cellar #{cellar} and a separate receipt" do
+          entry.fetch("bottle")["cellar"] = cellar
+
+          expect(load_bottle_json(formula_name => entry)).to match([nil, have_attributes(bottle_relocatable: true)])
+        end
+      end
+
       it "ignores bottle JSON entries for other formulae" do
         expect(load_bottle_json("user/repo/other" => entry))
           .to match([nil, have_attributes(tap: nil, built_prefix: nil)])

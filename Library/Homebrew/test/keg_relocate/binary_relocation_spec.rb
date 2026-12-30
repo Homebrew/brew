@@ -145,6 +145,52 @@ RSpec.describe Keg do
       keg.relocate_build_prefix(keg, dir, newdir)
     end
 
+    context "with a static library containing Mach-O objects" do
+      # A single section immediately after a non-UTF-8 instruction byte.
+      def object(contents, type: :S_CSTRING_LITERALS)
+        require "macho"
+
+        command = MachO::LoadCommands::LOAD_COMMAND_CONSTANTS.fetch(:LC_SEGMENT_64)
+        size = MachO::LoadCommands::SegmentCommand64.bytesize + MachO::Sections::Section64.bytesize
+        header = [MachO::Headers::MH_MAGIC_64, MachO::Headers::CPU_TYPE_ARM64, 0, MachO::Headers::MH_OBJECT,
+                  1, size, 0, 0].pack("V*")
+        offset = header.bytesize + size
+        segment = [command, size, offset, contents.bytesize + 1, 1].pack("V2x32Q<2x8Vx4")
+        section = ["__cstring", "__TEXT", contents.bytesize, offset + 1, MachO::Sections::SECTION_TYPES.fetch(type)]
+                  .pack("a16a16x8Q<Vx12Vx12")
+        header + segment + section + "\x94".b + contents
+      end
+
+      def member(name, data)
+        header = [name, data.bytesize.to_s].pack("A16x32A10")
+        padding = "\n" if data.bytesize.odd?
+        "#{header}`\n#{data}#{padding}".b
+      end
+
+      it "patches the first literal after instructions with short and extended member names" do
+        first = member("foo.o", object("#{dir}/etc\0"))
+        second = member("#1/8", ["second.o", object("#{dir}/lib\0")].join)
+        archive = "!<arch>\n#{member("/", "index")}#{first}#{second}"
+        binary_file.binwrite(archive)
+
+        keg.relocate_build_prefix(keg, dir, newdir)
+
+        expect(binary_file.binread).to eq archive.gsub(dir.to_s, padded_prefix)
+      end
+
+      it "ignores untyped data, unterminated literals and invalid members" do
+        data = member("data.o", object("#{dir}/lib\0", type: :S_REGULAR))
+        unterminated = member("bad.o", object("#{dir}/lib"))
+        invalid = member("#1/9999", "\x94#{dir}/lib\0".b)
+        archive = "!<arch>\n#{data}#{unterminated}#{invalid}"
+        binary_file.binwrite(archive)
+
+        keg.relocate_build_prefix(keg, dir, newdir)
+
+        expect(binary_file.binread).to eq archive
+      end
+    end
+
     context "with an ELF executable" do
       let(:elf) { dir/"program" }
 

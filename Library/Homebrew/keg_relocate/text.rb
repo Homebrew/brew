@@ -2,8 +2,10 @@
 # frozen_string_literal: true
 
 class Keg
-  sig { params(relocation: Relocation, files: T.nilable(T::Array[Pathname])).returns(T::Array[Pathname]) }
-  def replace_text_in_files(relocation, files: nil)
+  sig {
+    params(relocation: Relocation, files: T.nilable(T::Array[Pathname]), bottling: T::Boolean).returns(T::Array[Pathname])
+  }
+  def replace_text_in_files(relocation, files: nil, bottling: false)
     files ||= text_files | libtool_files
 
     changed_files = T.let([], T::Array[Pathname])
@@ -11,6 +13,8 @@ class Keg
       first = hardlinks.fetch(0)
       rest = hardlinks.drop(1)
       s = first.open("rb", &:read)
+      # Older bottles still need their placeholders restored on pour.
+      next if bottling && signed_phar?(s)
 
       # Use full prefix replacement for Homebrew-created files when using selective relocation
       file_relocation = if new_usr_local_relocation? && homebrew_created_file?(first)
@@ -81,7 +85,8 @@ class Keg
   sig { params(prefix: String).returns(Regexp) }
   def self.prefix_assignment_regex(prefix)
     variable = /[a-zA-Z_]\w*/
-    %r{^[ \t]*(?:set[ \t]+#{variable}[ \t]+|#{variable}=)(?=#{Regexp.escape(prefix)}(?:[/:]|\r?$))}
+    # CLISP marks embedded library and locale directory assignments with %MAGIC%.
+    %r{^[ \t]*(?:set[ \t]+#{variable}[ \t]+|(?:%MAGIC%)?#{variable}=)(?=#{Regexp.escape(prefix)}(?:[/:]|\r?$))}
   end
 
   sig {
@@ -107,11 +112,13 @@ class Keg
         # Lua's versioned search directories may only be created when the first module is installed.
         sub_match.sub!(%r{/lua(?:/|jit-)\d+\.\d+/\?(?:\.lua|/init\.lua|\.so)\z}, "")
 
+        # Programs can search the brewed terminfo database without depending on ncurses.
+        optional_terminfo = sub_match == "#{string}/opt/ncurses/share/terminfo"
         if !File.exist?(sub_match)
           # Vendor directories, catalogues, databases and sockets may only be created after the pour.
           vendor_path = match.match?(assignment) && must_be_writable_directories.include?(Pathname.new(sub_match))
-          next if !vendor_path && !match.match?(runtime_path)
-        elsif formula_and_runtime_deps_names.present?
+          next if !optional_terminfo && !vendor_path && !match.match?(runtime_path)
+        elsif !optional_terminfo && formula_and_runtime_deps_names.present?
           # Do not report matches to build dependencies.
           begin
             keg_name = Keg.for(Pathname.new(sub_match)).name

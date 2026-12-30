@@ -718,6 +718,40 @@ RSpec.describe FormulaInstaller do
       end).to_stderr
     end
 
+    context "when the formula has no bottle stanza" do
+      let(:f) { formula("local", url: "https://brew.sh/local-1.0.tar.gz") }
+      let(:tab) do
+        Tab.new(built_prefix: "/short", source: { "versions" => {} }, binary_relocation_files: [],
+                bottle_relocatable: true)
+      end
+
+      before do
+        allow(tab).to receive(:write)
+        allow(f).to receive(:local_bottle_path).and_return(Pathname("local.bottle.tar.gz"))
+      end
+
+      it "replaces placeholders without patching a relocatable local bottle", :aggregate_failures do
+        expect(keg).to receive(:replace_placeholders_with_locations)
+        expect(keg).not_to receive(:relocate_build_prefix)
+
+        installer.pour
+      end
+
+      it "keeps the length check for older local bottles with an empty file list" do
+        allow(tab).to receive(:bottle_relocatable).and_return(nil)
+        expect(keg).to receive(:relocate_build_prefix).with(keg, "/short", HOMEBREW_PREFIX, files: []).and_return([])
+
+        installer.pour
+      end
+
+      it "does not allow a manifest to override a pinned cellar" do
+        allow(f).to receive(:local_bottle_path).and_return(nil)
+        expect(keg).to receive(:relocate_build_prefix).with(keg, "/short", HOMEBREW_PREFIX, files: []).and_return([])
+
+        installer.pour
+      end
+    end
+
     context "with a padded bottle" do
       def bottle_cellar = Utils::Bottles.tag.default_cellar
       def built_prefix = "/#{"p" * 63}"
