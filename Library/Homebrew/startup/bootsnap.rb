@@ -75,7 +75,13 @@ module Homebrew
       readonly = ENV.key?("HOMEBREW_BOOTSNAP_READONLY")
       installed_gem_directories = gem_directories.join(",")
       gem_directories_cache = File.join(cache_dir, "bootsnap/gem-directories")
-      if !File.exist?(gem_directories_cache) || File.read(gem_directories_cache) != installed_gem_directories
+      cached_gem_directories = begin
+        File.read(gem_directories_cache)
+      # Landlock denies reading a file but not checking that it exists.
+      rescue Errno::EACCES, Errno::ENOENT, Errno::EPERM
+        nil
+      end
+      if cached_gem_directories != installed_gem_directories
         return if readonly
 
         # Bootsnap treats gem load paths as immutable, so invalidate their index
