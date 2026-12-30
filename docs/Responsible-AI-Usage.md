@@ -11,6 +11,19 @@ AI tools can make you faster.
 They can also produce confidently plausible but wrong output.
 These guidelines exist to make Homebrew better rather than shifting work and risk onto other maintainers.
 
+## Choosing a bug to fix
+
+Don't ask an AI tool to "find a bug and fix it" in `Homebrew/brew`.
+Use it to help fix a bug you encountered or that another user reported.
+Do not use `brew ruby` in your reproduction steps.
+We close pull requests for hypothetical edge cases because reviewing and maintaining those changes takes time away from fixing bugs that affect users.
+
+We take a closer look at credible security concerns even if no user has encountered the problem.
+Read [Homebrew's security policy](https://github.com/Homebrew/brew/security/policy) before submitting a report.
+Use only [GitHub's private security advisory form](https://github.com/Homebrew/brew/security/advisories/new) for `brew` vulnerabilities.
+Do not open a public issue or submit the report to a third party, even privately.
+Homebrew pays no bug bounties and has not authorised any bug bounty platforms.
+
 ## Human in the loop
 
 AI is not responsible for its output: you are responsible for the output of the AI tools you use.

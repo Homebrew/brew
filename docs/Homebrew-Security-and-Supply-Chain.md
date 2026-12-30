@@ -11,8 +11,10 @@ Homebrew installs software from across the open source ecosystem.
 That makes the security of the software supply chain, the humans involved, repositories, build systems and download servers that turn source code into something you run, a core concern for us.
 This Homebrew security guide explains the recent supply-chain security incidents affecting other package managers, how Homebrew's trust model differs and the steps we have taken to protect our users.
 
-See Homebrew's [security policy](https://github.com/Homebrew/.github/blob/HEAD/SECURITY.md) for what counts as a security vulnerability.
-[Report suspected vulnerabilities in `brew` privately on GitHub](https://github.com/Homebrew/brew/security/advisories/new).
+Read Homebrew's [security policy](https://github.com/Homebrew/.github/blob/HEAD/SECURITY.md) before reporting a suspected vulnerability.
+Use only [GitHub's private security advisory form](https://github.com/Homebrew/brew/security/advisories/new) for vulnerabilities in `brew`.
+Do not submit reports anywhere else, including HackerOne, which Homebrew previously used.
+Homebrew pays no bug bounties and has not authorised any third party to offer rewards on its behalf.
 
 * Table of Contents
 {:toc}

@@ -75,13 +75,15 @@ Alternatively, for something more substantial, check out one of the open issues 
 [Homebrew/homebrew-core](https://github.com/homebrew/homebrew-core/issues) or
 [Homebrew/homebrew-cask](https://github.com/homebrew/homebrew-cask/issues).
 
-If you've had inspiration for a new feature or bug fix: we don't need you to open an issue first, just [open a pull request](https://docs.brew.sh/How-To-Open-a-Homebrew-Pull-Request) with your implementation and we'll review it.
+If you've implemented a new feature or fixed a bug you encountered while using Homebrew, you can [open a pull request](https://docs.brew.sh/How-To-Open-a-Homebrew-Pull-Request) without opening an issue first.
 
 Good luck!
 
 ## 🔐 Security
 
-Please see [our security policy](https://github.com/Homebrew/.github/blob/HEAD/SECURITY.md) for how to report security issues and what is in scope.
+Read [our security policy](https://github.com/Homebrew/.github/blob/HEAD/SECURITY.md) before reporting a vulnerability.
+Report vulnerabilities in `brew` only through [GitHub's private security advisory form](https://github.com/Homebrew/brew/security/advisories/new).
+We pay no bug bounties and have not authorised any third party to offer them on our behalf.
 
 ## 👥 Who We Are
 
