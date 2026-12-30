@@ -284,7 +284,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
       let(:dry_run) { false }
 
-      it "uninstalls the build dependency before installing the bottle" do
+      it "uninstalls the build dependency before installing the bottle", :every_os do
         run_formulae
 
         expect(formulae.steps.map(&:command).each_cons(2)).to include([
@@ -746,7 +746,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
       def validate_portable_ruby = run_formulae(name: "portable-ruby")
 
-      it "points the vendored Portable Ruby at the built bottle", :aggregate_failures do
+      it "points the vendored Portable Ruby at the built bottle", :aggregate_failures, :every_os do
         bottle = portable_ruby_bottle
         validate_portable_ruby
 

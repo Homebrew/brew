@@ -81,7 +81,7 @@ RSpec.describe Readall do
   end
 
   describe "::valid_tap?" do
-    it "reads formulae only for the current system with `no_simulate`", :aggregate_failures do
+    it "reads formulae only for the current system with `no_simulate`", :aggregate_failures, :every_os do
       file = write_formula('raise "broken formula"')
 
       expect do

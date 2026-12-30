@@ -222,7 +222,7 @@ RSpec.describe CcShim::Cmd do
       expect(deployment_target).to be_nil
     end
 
-    it "passes the deployment target to the compiler", :needs_macos do
+    it "passes the deployment target to the compiler", :needs_mac_tools, :needs_macos do
       ENV["HOMEBREW_RUBY_PATH"] = RbConfig.ruby
       output = Utils.popen_read(HOMEBREW_SHIMS_PATH/"mac/super/bin/clang",
                                 "-###", "-c", "-x", "c", File::NULL, err: :out)

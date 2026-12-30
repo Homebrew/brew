@@ -53,8 +53,9 @@ SimpleCov.configure do
   skip %r{^yard/}
 
   require "rbconfig"
-  host_os = RbConfig::CONFIG["host_os"]
-  skip %r{/os/mac} unless host_os.include?("darwin")
+  # A run that simulates other operating systems loads their files as well.
+  host_os = "#{RbConfig::CONFIG["host_os"]} #{ENV.fetch("HOMEBREW_TEST_SIMULATED_OSES", nil)}"
+  skip %r{/os/mac} unless host_os.match?(/darwin|macos/)
   skip %r{/os/linux} unless host_os.include?("linux")
 end
 

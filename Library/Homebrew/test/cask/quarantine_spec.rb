@@ -337,7 +337,7 @@ RSpec.describe Cask::Quarantine do
         klass.copy_xattrs(source, destination, command: SystemCommand)
       end
 
-      it "copies extended attributes" do
+      it "copies extended attributes", :needs_mac_tools do
         expect(MacOS::FFI.get_xattr(destination.to_s, "com.homebrew.test.source")).to eq("source")
       end
     end
@@ -475,7 +475,7 @@ RSpec.describe Cask::Quarantine do
   end
 
   describe ".signing_identity_match" do
-    it "does not match an app that does not exist" do
+    it "does not match an app that does not exist", :every_os do
       identity = Cask::Quarantine::SigningIdentity.new(requirement: 'identifier "sh.brew.test-app" and anchor apple')
 
       expect(klass.signing_identity_match(mktmpdir/"Missing.app", identity)).to be_nil

@@ -62,6 +62,16 @@ RSpec.describe OS::Mac::CLTSDKLocator do
       expect(sdk.source).to eq(:clt)
     end
 
+    it "finds a versioned SDK in the Command Line Tools and ignores an unversioned one that matches it" do
+      stub_const("OS::Mac::CLT::PKG_PATH", mktmpdir.to_s)
+      sdks = Pathname(OS::Mac::CLT::PKG_PATH)/"SDKs"
+      ["MacOSX.sdk", "MacOSX15.sdk"].each do |name|
+        write_test_file(sdks/name/"SDKSettings.json", { "Version" => "15.2" }.to_json)
+      end
+
+      expect(locator.all_sdks.map(&:path)).to eq([sdks/"MacOSX15.sdk"])
+    end
+
     it "rejects malformed sdks" do
       allow(locator).to receive(:sdk_prefix).and_return(malformed_sdk_prefix.to_s)
 

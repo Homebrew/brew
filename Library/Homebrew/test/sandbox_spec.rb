@@ -24,12 +24,21 @@ RSpec.describe Sandbox, :needs_macos do
     sandbox.protect_homebrew_state
   end
 
+  # Linux may not have a group with this name.
+  sig { params(name: String).void }
+  def join_group(name)
+    gid = 123_456
+    allow(Etc).to receive(:getgrnam).and_call_original
+    allow(Etc).to receive(:getgrnam).with(name).and_return(instance_double(Etc::Group, gid:))
+    allow(Process).to receive(:groups).and_return([gid])
+  end
+
   define_negated_matcher :not_matching, :matching
 
   before do
-    skip "Sandbox not implemented." unless described_class.available?
-    if described_class.nested_sandbox? && !RSpec.current_example&.metadata&.key?(:no_sandbox_run)
-      skip "Nested sandboxing is not supported."
+    unless RSpec.current_example&.metadata&.key?(:no_sandbox_run)
+      skip "Sandbox not implemented." unless described_class.available?
+      skip "Nested sandboxing is not supported." if described_class.nested_sandbox?
     end
   end
 
@@ -216,7 +225,7 @@ RSpec.describe Sandbox, :needs_macos do
 
   describe ".privileged_group", :no_sandbox_run do
     it "identifies the group that prevents relying on an outer sandbox" do
-      allow(Process).to receive(:groups).and_return([Etc.getgrnam("admin")&.gid].compact)
+      join_group("admin")
       expect(described_class.privileged_group).to eq("admin")
     end
   end
@@ -240,6 +249,14 @@ RSpec.describe Sandbox, :needs_macos do
       allow(described_class).to receive(:ruby_command) do |_file, _sandbox_exec, _flag, _profile, *command|
         command
       end
+
+      # A simulated macOS still runs on the kernel of the real operating system.
+      terminal_ioctl_request = if OS.kernel_name == "Linux"
+        0x540E
+      else
+        0x20007461
+      end
+      allow(described_class).to receive_messages(terminal_ioctl_request:)
     end
 
     it "complains on failure", :fork_coverage do
@@ -295,12 +312,12 @@ RSpec.describe Sandbox, :needs_macos do
     end
 
     it "errors out for a user in a privileged group" do
-      allow(Process).to receive(:groups).and_return([Etc.getgrnam("admin")&.gid].compact)
+      join_group("admin")
       expect { described_class.avoid_nested_sandboxing? }.to raise_error(SystemExit)
     end
 
     it "skips the sandbox for a user in the `staff` group that every macOS user is in" do
-      allow(Process).to receive(:groups).and_return([Etc.getgrnam("staff")&.gid].compact)
+      join_group("staff")
       expect(described_class.avoid_nested_sandboxing?).to be(true)
     end
   end
@@ -705,7 +722,7 @@ RSpec.describe Sandbox, :needs_macos do
       expect { sandbox.run "/usr/bin/open", "-W", "-n", app }.to raise_error(ErrorDuringExecution)
     end
 
-    context "with a Launch Services registration tool" do
+    context "with a Launch Services registration tool", :needs_mac_tools do
       let(:lsregister) do
         "/System/Library/Frameworks/CoreServices.framework/Frameworks/" \
           "LaunchServices.framework/Support/lsregister"

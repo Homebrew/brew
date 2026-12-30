@@ -318,7 +318,7 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
         expect(commands("--dry-run")).to be_empty
       end
 
-      it "skips the dependent when its requirements are not satisfied" do
+      it "skips the dependent when its requirements are not satisfied", :needs_mac_tools do
         requirement = stub_const("MainframeRequirement", Class.new(Requirement) do
           fatal true
           satisfy { false }

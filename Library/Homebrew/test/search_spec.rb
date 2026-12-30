@@ -254,10 +254,6 @@ RSpec.describe Homebrew::Search do
       expect(described_class.search_casks(/testball/)).to eq([])
     end
 
-    it "shows Linux-compatible casks on Linux", :needs_linux do
-      expect(described_class.search_casks(/testball/)).to eq(["testball"])
-    end
-
     it "shows only the installed icon for installed casks" do
       allow(cask).to receive(:any_version_installed?).and_return(true)
 

@@ -149,7 +149,7 @@ RSpec.describe Keg do
     expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).count).to eq 1
   end
 
-  specify "::text_matches_in_file reports paths outside the Cellar when filtering by dependency" do
+  specify "::text_matches_in_file reports paths outside the Cellar when filtering by dependency", :every_os do
     outside = mktmpdir/"outside.txt"
     FileUtils.touch outside
     file.binwrite("\0#{outside}\0")
@@ -281,7 +281,7 @@ RSpec.describe Keg do
     let(:stub) { "#!/usr/bin/env php\n<?php __HALT_COMPILER(); ?>\n" }
     let(:trailer) { "\x04\0\0\0GBMB" }
 
-    it "preserves the signed bytes when bottling an executable without an extension" do
+    it "preserves the signed bytes when bottling an executable without an extension", :every_os do
       archive = dir/"composer"
       contents = "#{stub}\0'#{HOMEBREW_PREFIX}/etc/openssl/cert.pem'\0#{trailer}"
       archive.binwrite(contents)

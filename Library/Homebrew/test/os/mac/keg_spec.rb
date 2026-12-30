@@ -64,6 +64,12 @@ RSpec.describe Keg do
       expect(described_class.file_linked_libraries(file, HOMEBREW_PREFIX.to_s))
         .to eq(["#{HOMEBREW_PREFIX}/lib/libb.dylib"])
     end
+
+    it "finds none in a Mach-O file that is not linked, such as an object file" do
+      allow(file).to receive(:dylib?).and_return(false)
+
+      expect(described_class.file_linked_libraries(file, HOMEBREW_PREFIX.to_s)).to be_empty
+    end
   end
 
   describe "#codesign_patched_binary" do
@@ -82,6 +88,14 @@ RSpec.describe Keg do
       expect(MachO).to receive(:codesign!).with(file)
 
       keg.codesign_patched_binary(file)
+    end
+
+    it "reports that ruby-macho failed to sign a binary" do
+      allow(Hardware::CPU).to receive(:arm?).and_return(true)
+      allow(MachO).to receive(:codesign!).and_raise(MachO::CodeSigningError, "signing failed")
+
+      expect { keg.codesign_patched_binary(file) }
+        .to output(/Failed applying an ad-hoc signature to #{Regexp.escape(file)}:\nsigning failed/).to_stderr
     end
 
     context "when codesign cannot seal a framework" do
@@ -366,7 +380,8 @@ RSpec.describe Keg do
 
     after { keg.unlink }
 
-    it "preserves a framework's read-only resource seal when signing a library inside it", :aggregate_failures do
+    it "preserves a framework's read-only resource seal when signing a library inside it",
+       :aggregate_failures, :needs_mac_tools do
       allow(Hardware::CPU).to receive_messages(arm?: true, cores: 1)
       write_test_file(framework/"Info.plist", <<~PLIST)
         <plist version="1.0"><dict>

@@ -105,7 +105,7 @@ RSpec.describe Utils::Disclaim do
     expect { described_class.exec(["/bin/echo", "hello\0world"]) }.to raise_error(ArgumentError, /null byte/)
   end
 
-  it "changes native responsibility or warns without changing the PID", :needs_macos do
+  it "changes native responsibility or warns without changing the PID", :needs_mac_tools, :needs_macos do
     result = SystemCommand.run!(
       RbConfig.ruby,
       args: ["-r", HOMEBREW_LIBRARY_PATH/"utils/disclaim", "-e",

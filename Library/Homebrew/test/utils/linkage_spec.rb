@@ -5,10 +5,26 @@ require "utils/linkage"
 
 RSpec.describe Utils do
   test_each(%w[macos linux]) do |platform|
-    describe "::binary_linked_to_library?", needs_linux: platform == "linux", needs_macos: platform == "macos" do
+    describe "::binary_linked_to_library?",
+             needs_linux:     platform == "linux",
+             needs_mac_tools: platform == "macos",
+             needs_macos:     platform == "macos" do
       let(:suffix) { OS.mac? ? ".dylib" : ".so" }
 
       before do
+        if ENV["HOMEBREW_TEST_SIMULATED_OS"]
+          # macOS cannot link ELF files, so patch fixtures into what `cc` links on Linux.
+          [HOMEBREW_PREFIX/"bin", HOMEBREW_PREFIX/"lib"].each(&:mkpath)
+          %w[foo bar].each do |name|
+            FileUtils.cp TEST_FIXTURE_DIR/"elf/libhello.so.0", HOMEBREW_PREFIX/"lib/libbrew#{name}.so"
+          end
+          patcher = PatchELF::Patcher.new((TEST_FIXTURE_DIR/"elf/hello").to_s)
+          patcher.replace_needed("libc.so.6", "libbrewfoo.so")
+          patcher.runpath = "#{HOMEBREW_PREFIX}/lib"
+          patcher.save((HOMEBREW_PREFIX/"bin/brewtest").to_s)
+          next
+        end
+
         mktmpdir do |dir|
           (dir/"foo.h").write "void foo();"
           (dir/"foo.c").write <<~C

@@ -206,7 +206,7 @@ RSpec.describe Patch do
       end
     end
 
-    it "rejects an Index header that escapes via `..`", :needs_macos do
+    it "rejects an Index header that escapes via `..`", :needs_mac_tools, :needs_macos do
       skip "Requires BSD `patch`." if MacOS.version < :ventura
 
       mktmpdir do |base|
@@ -308,7 +308,7 @@ RSpec.describe Patch do
       end
     end
 
-    it "rejects an escaping target that `patch` only names as a reject file", :needs_macos do
+    it "rejects an escaping target that `patch` only names as a reject file", :needs_mac_tools, :needs_macos do
       skip "Requires BSD `patch`." if MacOS.version < :ventura
 
       base = mktmpdir
@@ -346,7 +346,7 @@ RSpec.describe Patch do
         FileUtils.ln_s(outside.to_s, (base/"src/lnk").to_s)
       end
 
-      it "rejects a target reaching outside through a symlinked directory", :needs_macos do
+      it "rejects a target reaching outside through a symlinked directory", :needs_mac_tools, :needs_macos do
         expect { described_class.ensure_targets_within!(patch, strip: :p1, base:) }
           .to raise_error(/escapes the staged source tree/)
       end

@@ -37,6 +37,12 @@ RSpec.describe SystemConfig do
     end
   end
 
+  describe ".config_sections" do
+    it "ends with the section for macOS", :needs_macos do
+      expect(described_class.config_sections).to end_with(:macos_config)
+    end
+  end
+
   describe ".describe_curl" do
     it "is N/A when curl does not report its version" do
       allow(Utils::Curl).to receive(:curl_executable).and_return("fake-curl")
@@ -47,7 +53,7 @@ RSpec.describe SystemConfig do
     end
   end
 
-  describe ".describe_clang" do
+  describe ".describe_clang", :every_os do
     it "includes the build of clang" do
       allow(described_class).to receive_messages(clang:       Version.new("17.0.0"),
                                                  clang_build: Version.new("1700.6.3.2"))

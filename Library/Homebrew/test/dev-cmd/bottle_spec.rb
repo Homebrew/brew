@@ -1348,7 +1348,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
         bottle_testball("--no-rebuild", "--json", "--only-json-tab")
       end
 
-      it "archives the keg reproducibly with GNU tar when its formula is available" do
+      it "archives the keg reproducibly with GNU tar when its formula is available", :every_os do
         stub_gnu_tar
 
         expect(SystemCommand).to receive(:safe_system).with(

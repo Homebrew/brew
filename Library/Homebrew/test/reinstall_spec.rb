@@ -33,7 +33,7 @@ RSpec.describe Homebrew::Reinstall do
   end
 
   describe ".reinstall_pkgconf_if_needed!" do
-    it "reinstalls nothing without a `pkgconf` that was built for another macOS SDK" do
+    it "reinstalls nothing without a `pkgconf` that was built for another macOS SDK", :every_os do
       expect(described_class).not_to receive(:reinstall_formula)
 
       described_class.reinstall_pkgconf_if_needed!

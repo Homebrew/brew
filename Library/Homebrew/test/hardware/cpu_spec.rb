@@ -33,6 +33,7 @@ RSpec.describe Hardware::CPU do
       test_each_hash({
         "x86_64-linux"      => :intel,
         "i686-linux"        => :intel,
+        "aarch64-linux"     => :arm,
         "powerpc64le-linux" => :ppc,
         "riscv64-linux"     => :dunno,
       }) do |platform, type|
@@ -98,13 +99,13 @@ RSpec.describe Hardware::CPU do
   end
 
   describe "::features" do
-    it "lists the CPU's features as symbols" do
+    it "lists the CPU's features as symbols", :every_os do
       expect(described_class.features).to all(be_a(Symbol))
     end
   end
 
   describe "::sse4?" do
-    it "reports whether the CPU supports SSE4" do
+    it "reports whether the CPU supports SSE4", :every_os do
       expect(described_class.sse4?).to be(true).or be(false)
     end
   end

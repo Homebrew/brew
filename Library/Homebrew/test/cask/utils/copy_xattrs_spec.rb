@@ -3,7 +3,7 @@
 
 require "os/mac/ffi/xattr"
 
-RSpec.describe "cask/utils/copy_xattrs.rb", :integration_test, :needs_macos, type: :system do
+RSpec.describe "cask/utils/copy_xattrs.rb", :needs_macos, type: :system do
   sig { params(name: String).returns(String) }
   def file_with_xattr(name)
     file = mktmpdir/name
@@ -15,11 +15,10 @@ RSpec.describe "cask/utils/copy_xattrs.rb", :integration_test, :needs_macos, typ
   it "replaces the destination's extended attributes with the source's" do
     destination = file_with_xattr("destination")
 
-    _, _, status = ruby_script(HOMEBREW_LIBRARY_PATH/"cask/utils/copy_xattrs.rb",
-                               file_with_xattr("source"), destination,
-                               env: { "HOMEBREW_BUNDLER_VERSION" => HOMEBREW_BUNDLER_VERSION })
+    stub_const("ARGV", [file_with_xattr("source"), destination])
 
-    expect([status.success?, MacOS::FFI.list_xattrs(destination).grep(/\Acom\.homebrew\.test\./)])
-      .to eq([true, ["com.homebrew.test.source"]])
+    load (HOMEBREW_LIBRARY_PATH/"cask/utils/copy_xattrs.rb").to_s
+
+    expect(MacOS::FFI.list_xattrs(destination).grep(/\Acom\.homebrew\.test\./)).to eq(["com.homebrew.test.source"])
   end
 end

@@ -36,7 +36,9 @@ RSpec.describe Cask::Caskroom do
         path = Pathname(dir)/"Caskroom"
         allow(described_class).to receive(:path).and_return(path)
         allow(described_class).to receive(:caskroom_group_correct?).with(path).and_return(false)
-        expect(described_class).to receive(:chgrp_path).with(path, nil)
+        allow(SystemCommand).to receive(:run).and_call_original
+        expect(SystemCommand).to receive(:run)
+          .with("chgrp", args: [described_class.expected_caskroom_group, path], sudo: nil)
 
         described_class.ensure_caskroom_exists
       end
@@ -128,12 +130,14 @@ RSpec.describe Cask::Caskroom do
       expect(described_class.expected_caskroom_group).to eq("brewer")
     end
 
-    test_each([false, true]) do |raises|
-      it "uses a safe fallback for an unsuccessful group lookup (raises: #{raises})" do
-        ENV["HOMEBREW_NO_SUDO"] = "1"
-        allow(Etc).to receive(:getgrgid).with(Process.egid) { raise ArgumentError if raises }
+    context "when the group lookup is unsuccessful", :every_os do
+      test_each([false, true]) do |raises|
+        it "uses a safe fallback (raises: #{raises})" do
+          ENV["HOMEBREW_NO_SUDO"] = "1"
+          allow(Etc).to receive(:getgrgid).with(Process.egid) { raise ArgumentError if raises }
 
-        expect(described_class.expected_caskroom_group).to eq(OS.linux? ? "root" : Process.egid.to_s)
+          expect(described_class.expected_caskroom_group).to eq(OS.linux? ? "root" : Process.egid.to_s)
+        end
       end
     end
 

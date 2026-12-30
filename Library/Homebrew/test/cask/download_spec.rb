@@ -198,15 +198,12 @@ RSpec.describe Cask::Download, :cask do
 
   describe "#stage_from_download_queue", :needs_macos do
     let(:download) { described_class.new(Cask::CaskLoader.from_path(cask_path("local-caffeine"))) }
+    let(:unix_host) { 3 }
     let(:installer_zip) do
-      source = mktmpdir
-      source.chmod(0711)
-      (source/"__MACOSX").mkdir
-      (source/"Installer.pkg").write("package")
-      (source/"settings.xml").write("settings")
       archive = mktmpdir/"installer.zip"
-      system "/usr/bin/tar", "--format", "zip", "--no-recursion", "-cf", archive.to_s, "-C", source.to_s,
-             ".", "__MACOSX", "Installer.pkg", "settings.xml", exception: true
+      write_zip(archive, [["./", "", unix_host, 040711 << 16], ["__MACOSX/", "", unix_host, 040755 << 16],
+                          ["Installer.pkg", "package", unix_host, 0100644 << 16],
+                          ["settings.xml", "settings", unix_host, 0100644 << 16]])
       archive
     end
 
@@ -223,7 +220,8 @@ RSpec.describe Cask::Download, :cask do
 
     it "unpacks a lone nested archive from a queued ZIP" do
       archive = mktmpdir/"nested.zip"
-      system "ditto", "-c", "-k", (TEST_FIXTURE_DIR/"cask/container.tar.gz").to_s, archive.to_s, exception: true
+      write_zip(archive, [["container.tar.gz", (TEST_FIXTURE_DIR/"cask/container.tar.gz").binread, unix_host,
+                           0100644 << 16]])
 
       download.stage_from_download_queue(archive, pour: true)
 

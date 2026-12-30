@@ -1,8 +1,6 @@
 # typed: true
 # frozen_string_literal: true
 
-require "zlib"
-
 require_relative "shared_examples"
 
 RSpec.describe UnpackStrategy::Zip do
@@ -109,22 +107,6 @@ RSpec.describe UnpackStrategy::Zip do
     # set the label bit (0x08). `unzip` skips it and names it on stderr, which is what gets
     # scraped. Same-named symlinks are planted in `unpack_dir` rather than archived because
     # newer `unzip` versions refuse symlink members with absolute or escaping targets.
-    def write_zip(path, members)
-      local = +""
-      central = +""
-      members.each do |name, data, host, external_attrs|
-        crc = Zlib.crc32(data)
-        offset = local.bytesize
-        local << ["PK\x03\x04", 10, 0, 0, 0, 0, crc, data.bytesize, data.bytesize,
-                  name.bytesize, 0].pack("a4v5V3v2") << name << data
-        central << ["PK\x01\x02", (host << 8) | 20, 10, 0, 0, 0, 0, crc, data.bytesize, data.bytesize,
-                    name.bytesize, 0, 0, 0, 0, external_attrs, offset].pack("a4v6V3v5V2") << name
-      end
-      path.binwrite(local + central +
-                    ["PK\x05\x06", 0, 0, members.size, members.size,
-                     central.bytesize, local.bytesize, 0].pack("a4v4V2v"))
-    end
-
     it "does not move the label member through a planted symlink of the same name" do
       outside = (root/"outside").tap(&:mkpath)
       name = "A" * 24

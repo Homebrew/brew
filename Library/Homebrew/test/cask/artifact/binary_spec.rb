@@ -119,7 +119,7 @@ RSpec.describe Cask::Artifact::Binary, :cask do
       .to raise_error(Cask::CaskError, /already a Binary/)
   end
 
-  it "creates parent directory if it doesn't exist" do
+  it "creates parent directory if it doesn't exist", :every_os do
     FileUtils.rmdir binarydir
 
     artifacts.each do |artifact|
