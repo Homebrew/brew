@@ -22,6 +22,55 @@ RSpec.describe UnpackStrategy::Dmg do
     end
   end
 
+  describe UnpackStrategy::Dmg::Mount, :needs_macos do
+    subject(:mount) { described_class.new(path) }
+
+    let(:path) { mktmpdir }
+    let(:plist) { { "DeviceNode" => "/dev/disk4s1" } }
+
+    before do
+      disk_info = instance_double(SystemCommand::Result, plist:)
+      allow(mount).to receive(:system_command!)
+        .with("diskutil", hash_including(args: ["info", "-plist", path]))
+        .and_return(disk_info)
+      allow(mount).to receive(:sleep)
+    end
+
+    it "unmounts the volume before ejecting its device", :aggregate_failures do
+      expect(mount).to receive(:system_command).with("umount", hash_including(args: [path])).ordered
+      expect(mount).to receive(:system_command!)
+        .with("diskutil", hash_including(args: ["eject", "/dev/disk4s1"]))
+        .ordered
+
+      mount.eject
+    end
+
+    it "retries ejecting the same device once the volume is unmounted", :aggregate_failures do
+      error = ErrorDuringExecution.new(["diskutil", "eject"], status: 1)
+      allow(mount).to receive(:system_command)
+      expect(mount).to receive(:system_command!)
+        .with("diskutil", hash_including(args: ["eject", "/dev/disk4s1"]))
+        .twice
+        .and_raise(error)
+
+      expect { mount.eject }.not_to raise_error
+    end
+
+    context "with an APFS volume" do
+      let(:plist) do
+        { "DeviceNode" => "/dev/disk5s1", "APFSPhysicalStores" => [{ "APFSPhysicalStore" => "disk4s1" }] }
+      end
+
+      it "ejects the physical store" do
+        allow(mount).to receive(:system_command)
+        expect(mount).to receive(:system_command!)
+          .with("diskutil", hash_including(args: ["eject", "disk4s1"]))
+
+        mount.eject
+      end
+    end
+  end
+
   describe "#mount", :needs_macos do
     subject(:path) { TEST_FIXTURE_DIR/"cask/container.dmg" }
 
