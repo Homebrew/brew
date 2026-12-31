@@ -12,7 +12,7 @@ module Homebrew
         return if formula.livecheck.skip?
 
         livecheck_step = test "brew", "livecheck", "--autobump", "--formula",
-                              "--json", "--full-name", formula.full_name
+                              "--json", "--full-name", formula.full_name, stdout_only: true
 
         return if livecheck_step.failed?
 

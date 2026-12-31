@@ -7,9 +7,9 @@ require "test_bot/test"
 module Homebrew
   module TestBot
     class PackagesDetect < Test
-      # Formulae must have GitHub homepages and stable URLs, no dependencies,
-      # one executable and one library between them.
-      DEFAULT_TEST_FORMULAE = %w[termbox bats-core].freeze
+      # Use dependency-free formulae hosted on GitHub to cover a library, an
+      # `:all` bottle and a pinned bottle with a test that loads installed modules.
+      DEFAULT_TEST_FORMULAE = %w[termbox bats-core chibi-scheme].freeze
 
       sig { returns(T::Array[String]) }
       attr_reader :testing_formulae, :added_formulae, :deleted_formulae, :testing_casks, :added_casks, :deleted_casks

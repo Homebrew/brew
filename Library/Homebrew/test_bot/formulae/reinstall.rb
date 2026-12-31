@@ -1,6 +1,8 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "test_bot/shorter_prefix"
+
 module Homebrew
   module TestBot
     class Formulae
@@ -50,6 +52,12 @@ module Homebrew
 
         @bottle_checksums[@bottle_filename.realpath] = @bottle_filename.sha256
         @bottle_checksums[@bottle_json_filename.realpath] = @bottle_json_filename.sha256
+
+        if verify_shorter_prefix?(args)
+          # Keep published bottles compatible with clients predating Homebrew/brew#25276.
+          trial = ShorterPrefix.new(formula, @bottle_filename, @bottle_json_filename)
+          trial.verify(@bottle_checksums, mark_bottle: args.test_default_formula?)
+        end
 
         @bottle_output_path.write(bottle_step.output, mode: "a")
 

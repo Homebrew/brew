@@ -212,8 +212,11 @@ module Homebrew
         end
       end
 
-      sig { params(dry_run: T::Boolean, fail_fast: T::Boolean, block: T.nilable(T.proc.void)).void }
-      def run(dry_run: false, fail_fast: false, &block)
+      sig {
+        params(dry_run: T::Boolean, fail_fast: T::Boolean, stdout_only: T::Boolean,
+               block: T.nilable(T.proc.void)).void
+      }
+      def run(dry_run: false, fail_fast: false, stdout_only: false, &block)
         @start_time = T.let(Time.now, T.nilable(Time))
 
         puts_command
@@ -237,12 +240,7 @@ module Homebrew
             puts output if @verbose
           end
         else
-          result = system_command command.fetch(0), args:         command.drop(1),
-                                                    print_stdout: @verbose,
-                                                    print_stderr: @verbose,
-                                                    env:          @env
-          success = result.success?
-          output = result.merged_output
+          success, output = run_command(stdout_only:)
         end
 
         @end_time = T.let(Time.now, T.nilable(Time))
@@ -291,6 +289,18 @@ module Homebrew
 
         output.encode!(Encoding::UTF_16, invalid: :replace)
         output.encode!(Encoding::UTF_8)
+      end
+
+      sig { params(stdout_only: T::Boolean).returns([T::Boolean, String]) }
+      def run_command(stdout_only:)
+        result = system_command command.fetch(0), args:         command.drop(1),
+                                                  print_stdout: @verbose,
+                                                  print_stderr: @verbose,
+                                                  env:          @env
+        success = result.success?
+        return [true, result.stdout] if success && stdout_only
+
+        [success, result.merged_output]
       end
 
       sig { params(output: String).void }

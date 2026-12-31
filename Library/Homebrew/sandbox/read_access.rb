@@ -16,6 +16,10 @@ class Sandbox
     add_rule allow: true, operation: "file-read*", filter: path_filter(path, type)
   end
 
+  # Landlock already permits stat(2) on paths whose contents are hidden.
+  sig { params(_path: String).void }
+  def allow_read_metadata(_path); end
+
   sig { params(path: T.any(String, Pathname), no_sandbox: T::Boolean).void }
   def allow_process_exec(path, no_sandbox: false)
     modifier = "no-sandbox" if no_sandbox

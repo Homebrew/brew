@@ -70,6 +70,11 @@ module OS
 
       private_constant :SANDBOX_EXEC, :TIOCSCTTY, :SEATBELT_ERB
 
+      sig { params(path: String).void }
+      def allow_read_metadata(path)
+        add_rule allow: true, operation: "file-read-metadata", filter: path_filter(path, :literal)
+      end
+
       sig { void }
       def allow_write_system_temp
         allow_write_path "/private/tmp"

@@ -43,13 +43,6 @@ module Homebrew
         event_json
       end
 
-      sig { returns(T.nilable(T::Hash[String, T.untyped])) }
-      def github_event_payload
-        return if (github_event_path = ENV.fetch("GITHUB_EVENT_PATH", nil)).blank?
-
-        JSON.parse(File.read(github_event_path))
-      end
-
       sig { returns(T.nilable(String)) }
       def previous_github_sha
         return if tap.blank?
