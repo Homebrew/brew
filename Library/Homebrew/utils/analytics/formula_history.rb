@@ -224,11 +224,12 @@ module Utils
       # Fetch missing promisor objects together, avoiding one network fetch per old formula.
       sig { params(objects: T::Array[String]).returns(T::Hash[String, String]) }
       def sources(objects)
-        missing = SystemCommand.run!(
-          "git", args: ["-C", @path.to_s, "cat-file", "--batch-check"],
+        # Some Git versions, e.g. 2.43, exit at the first missing object instead of reporting it.
+        present = SystemCommand.run(
+          "git", args: ["-C", @path.to_s, "cat-file", "--batch-check"], print_stderr: false,
           input: objects.map { |object| "#{object}\n" }, env: { "GIT_NO_LAZY_FETCH" => "1" }
-        ).stdout.lines.filter_map { |line| line.split.first if line.end_with?(" missing\n") }
-        missing.each_slice(500) do |batch|
+        ).stdout.lines.filter_map { |line| line.split.first unless line.end_with?(" missing\n") }
+        (objects - present).each_slice(500) do |batch|
           Utils.safe_popen_write("git", "-C", @path.to_s, "-c", "fetch.negotiationAlgorithm=noop",
                                  "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none",
                                  "--stdin", "origin") { |pipe| pipe.puts(batch) }
