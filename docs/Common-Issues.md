@@ -152,11 +152,11 @@ Include `ls -ld` output for the failing path when requesting help.
 ### The declared application or artifact is missing
 
 The vendor may have renamed or moved files inside its archive.
-Fetch the cask, inspect the archive and compare its layout with `brew cat <cask>`:
+Fetch the cask, inspect the archive and compare its layout with the cask definition, which `brew info --github <cask>` opens on GitHub:
 
 ```sh
 brew fetch CASK
-brew cat CASK
+brew info --github CASK
 ```
 
 Update the relevant artifact stanza to use the current path.

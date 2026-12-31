@@ -53,10 +53,10 @@ brew exec --formulae=jq,yq -- ./script.sh
 
 Pass a comma-separated formula list with `--formulae`, then put the command and its arguments after `--`. Homebrew installs missing formulae, prepends their `bin` and `sbin` paths and the corresponding dependency paths, then replaces itself with the command. The command may be a path, which is useful for portable scripts, demos and CI bootstrap code that need Homebrew tools without writing a `Brewfile`.
 
-On systems with `env -S`, a script can declare this in its shebang:
+On systems with `env -S`, a script can declare this in its shebang, ending with the interpreter that runs the script:
 
 ```sh
-#!/usr/bin/env -S brew exec --formulae=jq,yq --
+#!/usr/bin/env -S brew exec --formulae=jq,yq -- bash
 ```
 
 ## Use the interactive Homebrew shell
@@ -273,6 +273,6 @@ Use this to detect the likely Homebrew installation directory and load Homebrew 
 You may need to adapt this to your particular shell or other particulars of your environment.
 
 ```sh
-command -v brew || export PATH="/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin"
+command -v brew || export PATH="/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:${PATH}"
 command -v brew && eval "$(brew shellenv)"
 ```

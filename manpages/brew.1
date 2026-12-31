@@ -774,7 +774,7 @@ If \fB\-\-formulae\fP is omitted, Homebrew finds a formula that provides \fIcomm
 .P
 Example: \fBbrew exec \-\-formulae=jq,yq \-\- \./script\.sh\fP
 .P
-Scripts can also use a shebang on systems with \fBenv \-S\fP: \fB#!/usr/bin/env \-S brew exec \-\-formulae=jq,yq \-\-\fP
+Scripts can also use a shebang on systems with \fBenv \-S\fP: \fB#!/usr/bin/env \-S brew exec \-\-formulae=jq,yq \-\- bash\fP
 .TP
 \fB\-\-formulae\fP
 Comma\-separated formulae to install and add to \fBPATH\fP before running \fIcommand\fP\&\.
