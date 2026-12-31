@@ -16,6 +16,13 @@ module UnpackStrategy
       path.magic_number.match?(/\APK(\003\004|\005\006)/n)
     end
 
+    sig { override.returns(T::Array[Formula]) }
+    def dependencies
+      return [] if which("unzip")
+
+      [Formula["unzip"]]
+    end
+
     private
 
     sig {
@@ -24,20 +31,14 @@ module UnpackStrategy
     }
     def extract_to_dir(unpack_dir, basename:, verbose:)
       odebug "in unpack_strategy, zip, extract_to_dir, verbose: #{verbose.inspect}"
-      unzip = if which("unzip").blank?
-        begin
-          Formula["unzip"]
-        rescue FormulaUnavailableError
-          nil
-        end
-      end
 
       with_env(TZ: "UTC") do
         quiet_flags = verbose ? [] : ["-qq"]
         result = path.with_literal_name(temporary_directory:) do |archive|
           system_command! "unzip",
                           args:         [*quiet_flags, "-o", archive, "-d", unpack_dir],
-                          env:          { "PATH" => PATH.new(unzip&.opt_bin, ENV.fetch("PATH")).to_s },
+                          env:          { "PATH" => PATH.new(ENV.fetch("PATH"),
+                                                             Utils::Path.formula_opt_bin("unzip")) },
                           verbose:,
                           print_stderr: false
         end

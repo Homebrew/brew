@@ -9,6 +9,10 @@ RSpec.describe UnpackStrategy::Zip do
   include_examples "UnpackStrategy::detect"
 
   context "when unzip is available", :needs_unzip do
+    it "does not need the unzip formula" do
+      expect(described_class.new(path).dependencies).to be_empty
+    end
+
     include_examples "#extract", children: ["MyFancyApp"]
   end
 
@@ -49,27 +53,20 @@ RSpec.describe UnpackStrategy::Zip do
   end
 
   context "when unzip is not in the PATH" do
-    let(:path_without_unzip) { mktmpdir.to_s }
+    before { ENV["PATH"] = mktmpdir.to_s }
 
-    before { ENV["PATH"] = path_without_unzip }
-
-    def expect_unzip_with_path(path)
-      status = instance_double(Process::Status, success?: true, exitstatus: 0)
-      expect(SystemCommand).to receive(:run).with("unzip", hash_including(env: { "PATH" => path }))
-                                            .and_return(SystemCommand::Result.new(["unzip"], [], status, secrets: []))
-    end
-
-    it "runs unzip from its formula" do
+    it "needs the unzip formula" do
       unzip = formula("unzip", url: "https://brew.sh/unzip-1.0.tar.gz")
       allow(Formula).to receive(:[]).with("unzip").and_return(unzip)
-      expect_unzip_with_path("#{unzip.opt_bin}:#{path_without_unzip}")
 
-      described_class.new(path).extract(to: mktmpdir)
+      expect(described_class.new(path).dependencies).to eq([unzip])
     end
 
-    it "keeps the PATH when the unzip formula is unavailable" do
-      allow(Formula).to receive(:[]).with("unzip").and_raise(FormulaUnavailableError.new("unzip"))
-      expect_unzip_with_path(path_without_unzip)
+    it "falls back to Homebrew's unzip without loading the formula", :aggregate_failures, :every_os do
+      expect(Formula).not_to receive(:[])
+      env = { "PATH" => "#{ENV.fetch("PATH")}:#{HOMEBREW_PREFIX}/opt/unzip/bin" }
+      expect(SystemCommand).to receive(:run).with("unzip", hash_including(env:))
+                                            .and_return(instance_double(SystemCommand::Result, stderr: ""))
 
       described_class.new(path).extract(to: mktmpdir)
     end
