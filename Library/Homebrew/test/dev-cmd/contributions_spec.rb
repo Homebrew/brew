@@ -853,8 +853,6 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     end
 
     context "with a Markdown summary" do
-      # Keep each Sorbet signature with its let declaration.
-      # rubocop:disable RSpec/ScatteredLet
       sig { returns(Homebrew::DevCmd::Contributions) }
       let(:command) do
         described_class.new(["--maintainer-report-csv", "--from=2026-10-01", "--to=2026-11-01"])
@@ -879,7 +877,6 @@ RSpec.describe Homebrew::DevCmd::Contributions do
           File.read(Dir["brew-contributions-*.md"].fetch(0))
         end
       end
-      # rubocop:enable RSpec/ScatteredLet
 
       before do
         allow(command).to receive(:previous_maintainer_reports).with("2026-06-01").and_return([])
@@ -1625,8 +1622,6 @@ RSpec.describe Homebrew::DevCmd::Contributions do
   end
 
   context "when scanning maintainer activity" do
-    # Keep each Sorbet signature with its let declaration.
-    # rubocop:disable RSpec/ScatteredLet
     sig { returns(Homebrew::DevCmd::Contributions) }
     let(:command) { described_class.new(["--maintainer-report-csv=2026-1"]) }
 
@@ -1635,7 +1630,6 @@ RSpec.describe Homebrew::DevCmd::Contributions do
 
     sig { returns(T::Hash[Symbol, Integer]) }
     let(:counts) { { merged_pr_merger: 25, approved_pr_review: 0, closed_issue: 0 } }
-    # rubocop:enable RSpec/ScatteredLet
 
     before do
       allow(Utils).to receive(:safe_popen_read).and_return("")

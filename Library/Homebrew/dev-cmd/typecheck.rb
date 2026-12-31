@@ -126,7 +126,9 @@ module Homebrew
           RuboCop::Cop::IgnoredNode
           RuboCop::Cop::IgnoredPattern
           RuboCop::Cop::Layout::ClassStructure
+          RuboCop::Cop::Layout::EmptyLineBetweenDefs
           RuboCop::Cop::LazyLoader
+          RuboCop::Cop::Lint::UselessMethodDefinition
           RuboCop::Cop::MethodComplexity
           RuboCop::Cop::MethodPreference
           RuboCop::Cop::Metrics::BlockNesting
@@ -138,6 +140,9 @@ module Homebrew
           RuboCop::Cop::RangeHelp
           RuboCop::Cop::Registry
           RuboCop::Cop::Style::AccessModifierDeclarations
+          RuboCop::Cop::Style::BisectedAttrAccessor
+          RuboCop::Cop::Style::ClassMethodsDefinitions
+          RuboCop::Cop::Style::RedundantInitialize
           RuboCop::Cop::Util
           RuboCop::DirectiveComment
           RuboCop::Error

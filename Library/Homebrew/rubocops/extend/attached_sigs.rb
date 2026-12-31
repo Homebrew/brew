@@ -1,15 +1,23 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "rubocop-rspec"
+
 module RuboCop
   module Cop
-    # Makes RuboCop's own cops move a method's `sig` with it when autocorrecting.
+    # Makes RuboCop's own cops keep a method's `sig` with it.
     module AttachedSigs
       sig { params(node: RuboCop::AST::Node).returns(T.nilable(RuboCop::AST::Node)) }
       def attached_sig(node)
+        parent = node.parent
+        # The `sig` is above the modifier in e.g. `private def foo`.
+        node = parent if parent.is_a?(RuboCop::AST::SendNode) && parent.non_bare_access_modifier?
         sibling = node.left_sibling
-        sibling if sibling.is_a?(RuboCop::AST::BlockNode) && sibling.method?(:sig)
+        sibling if sibling.is_a?(RuboCop::AST::Node) && sig?(sibling)
       end
+
+      sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
+      def sig?(node) = node.is_a?(RuboCop::AST::BlockNode) && node.method?(:sig)
 
       # These override private methods of the cops that they are prepended to.
       # rubocop:disable Lint/UnusedPrivateMethod
@@ -29,8 +37,7 @@ module RuboCop
         def def_source(node, def_nodes)
           indentation = " " * node.loc.column
           definitions = def_nodes.map do |def_node|
-            # The `sig` is above the modifier in e.g. `private def foo`.
-            [attached_sig(def_node) || attached_sig(node), def_node].compact.map do |statement|
+            [attached_sig(def_node), def_node].compact.map do |statement|
               source = range_with_comments(statement).source
               "#{indentation}#{source}"
             end.join("\n")
@@ -53,13 +60,11 @@ module RuboCop
         sig { params(node: RuboCop::AST::Node).returns(Parser::Source::Range) }
         def range_with_comments(node)
           # The comments on e.g. `private :foo` are not copied so must not be removed.
-          return super if node.is_a?(RuboCop::AST::SendNode) && !node.first_argument&.any_def_type?
+          return super if node.is_a?(RuboCop::AST::SendNode) && !node.def_modifier?
 
-          node.each_node.reduce(super) do |range, child|
-            ranges = processed_source.ast_with_comments[child].map(&:source_range)
-            ranges << child.loc.heredoc_end if child.any_str_type? && child.heredoc?
-            ranges.reduce(range) { |result, other| add_range(result, other) }
-          end
+          comments = processed_source.each_comment_in_lines(node.first_line..node.last_line).map(&:source_range)
+          heredoc_ends = node.each_node(:any_str).select(&:heredoc?).map { |heredoc| heredoc.loc.heredoc_end }
+          [*comments, *heredoc_ends].reduce(super) { |result, range| add_range(result, range) }
         end
       end
 
@@ -76,7 +81,7 @@ module RuboCop
         }
         def autocorrect(corrector, node, collapsing_nodes)
           if moved_group(node).any?
-            # `Layout/EmptyLineBetweenDefs` does not add this if there is a `sig` between the methods.
+            # `Layout/EmptyLineBetweenDefs` does not add this between one-line methods.
             corrector.insert_before(source_range_with_comment(insertion_anchor(node)), "\n")
           end
           super
@@ -96,10 +101,137 @@ module RuboCop
         sig { params(node: RuboCop::AST::Node).returns(Integer) }
         def begin_pos_with_comment(node) = super(attached_sig(node) || node)
       end
+
+      module ClassMethodsDefinitions
+        extend T::Helpers
+        include AttachedSigs
+
+        requires_ancestor { Style::ClassMethodsDefinitions }
+
+        private
+
+        sig { params(node: RuboCop::AST::Node).returns(Integer) }
+        def begin_pos_with_comment(node) = super(attached_sig(node) || node)
+
+        sig { params(node: RuboCop::AST::SelfClassNode).returns(T::Boolean) }
+        def sclass_only_has_methods?(node)
+          super || node.body.each_child_node.all? { |child| child.def_type? || sig?(child) }
+        end
+      end
+
+      module EmptyLineBetweenDefs
+        extend T::Helpers
+        include AttachedSigs
+
+        requires_ancestor { Layout::EmptyLineBetweenDefs }
+
+        sig { params(node: RuboCop::AST::Node).void }
+        def on_begin(node)
+          super
+          node.children.each_cons(3) do |previous, sig, definition|
+            next if !sig?(sig) || !candidate?(previous) || !candidate?(definition)
+
+            check_defs([previous, definition])
+          end
+        end
+      end
+
+      module RemovedSig
+        extend T::Helpers
+        include AttachedSigs
+        include RangeHelp
+
+        requires_ancestor { Base }
+
+        sig { params(corrector: Corrector, node: RuboCop::AST::Node).void }
+        def remove_attached_sig(corrector, node)
+          return if (sig = attached_sig(node)).nil? || (range = node.source_range).nil?
+
+          sig_range = range_with_surrounding_space(sig.source_range, side: :left, newlines: false)
+          corrector.remove(sig_range.join(range.begin))
+        end
+      end
+
+      module RemovedMethod
+        include RemovedSig
+
+        sig {
+          params(node: RuboCop::AST::Node, options: T.nilable(T.any(String, Symbol)),
+                 _block: T.proc.params(corrector: Corrector).void).void
+        }
+        def add_offense(node, **options, &_block)
+          super do |corrector|
+            yield corrector
+            remove_attached_sig(corrector, node)
+          end
+        end
+      end
+
+      module BisectedAttrAccessor
+        include RemovedSig
+
+        private
+
+        sig {
+          params(corrector: Corrector, macro: Style::BisectedAttrAccessor::Macro, node: RuboCop::AST::Node,
+                 range: Parser::Source::Range).void
+        }
+        def correct_writer(corrector, macro, node, range)
+          super
+          remove_attached_sig(corrector, node) if macro.all_bisected?
+        end
+      end
+
+      module ScatteredLet
+        extend T::Helpers
+        include AttachedSigs
+
+        requires_ancestor { RSpec::ScatteredLet }
+
+        private
+
+        # Overridden as the original only allows a `let` directly after another.
+        sig { params(body: RuboCop::AST::Node).void }
+        def check_let_declarations(body)
+          nodes = body.each_child_node.reject { |node| sig?(node) }.drop_while { |node| !let?(node) }
+          grouped = nodes.take_while { |node| let?(node) }
+          nodes.drop(grouped.size).each do |node|
+            next unless let?(node)
+
+            add_offense(node) { |corrector| autocorrect(corrector, node, grouped.last) }
+          end
+        end
+      end
+
+      # Used by `RSpec/LeadingSubject`, `RSpec/LetBeforeExamples` and `RSpec/ScatteredLet`.
+      module MoveNode
+        extend T::Helpers
+        include AttachedSigs
+
+        requires_ancestor { ::RuboCop::RSpec::Corrector::MoveNode }
+
+        sig { params(other: RuboCop::AST::Node).void }
+        def move_before(other) = super(attached_sig(other) || other)
+
+        sig { params(node: RuboCop::AST::Node).returns(Parser::Source::Range) }
+        def begin_pos_with_comment(node) = super(attached_sig(node) || node)
+
+        private
+
+        sig { params(node: RuboCop::AST::Node).returns(String) }
+        def source(node) = attached_sig(node) ? "\n#{super}" : super
+      end
       # rubocop:enable Lint/UnusedPrivateMethod
     end
   end
 end
 
-RuboCop::Cop::Style::AccessModifierDeclarations.prepend(RuboCop::Cop::AttachedSigs::AccessModifierDeclarations)
 RuboCop::Cop::Layout::ClassStructure.prepend(RuboCop::Cop::AttachedSigs::ClassStructure)
+RuboCop::Cop::Layout::EmptyLineBetweenDefs.prepend(RuboCop::Cop::AttachedSigs::EmptyLineBetweenDefs)
+RuboCop::Cop::Lint::UselessMethodDefinition.prepend(RuboCop::Cop::AttachedSigs::RemovedMethod)
+RuboCop::Cop::RSpec::ScatteredLet.prepend(RuboCop::Cop::AttachedSigs::ScatteredLet)
+RuboCop::Cop::Style::AccessModifierDeclarations.prepend(RuboCop::Cop::AttachedSigs::AccessModifierDeclarations)
+RuboCop::Cop::Style::BisectedAttrAccessor.prepend(RuboCop::Cop::AttachedSigs::BisectedAttrAccessor)
+RuboCop::Cop::Style::ClassMethodsDefinitions.prepend(RuboCop::Cop::AttachedSigs::ClassMethodsDefinitions)
+RuboCop::Cop::Style::RedundantInitialize.prepend(RuboCop::Cop::AttachedSigs::RemovedMethod)
+RuboCop::RSpec::Corrector::MoveNode.prepend(RuboCop::Cop::AttachedSigs::MoveNode)

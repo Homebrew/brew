@@ -31,8 +31,6 @@ RSpec.describe Cask::Installer, :cask do
     end
   end
 
-  # Keep each memoised helper with its type signature.
-  # rubocop:disable RSpec/ScatteredLet
   sig { returns(Cask::Cask) }
   let(:old_cask) { preserving_cask("1") }
 
@@ -47,7 +45,6 @@ RSpec.describe Cask::Installer, :cask do
 
   sig { returns(T::Array[Integer]) }
   let(:temporary_modes) { [] }
-  # rubocop:enable RSpec/ScatteredLet
 
   sig { params(operation: Symbol).void }
   def run_operation(operation)

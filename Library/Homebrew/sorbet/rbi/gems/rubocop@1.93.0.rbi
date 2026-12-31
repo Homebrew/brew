@@ -1299,6 +1299,45 @@ RuboCop::Cop::Layout::EmptyLineAfterMagicComment::MSG = T.let(T.unsafe(nil), Str
 
 RuboCop::Cop::Layout::EmptyLineAfterMultilineCondition::MSG = T.let(T.unsafe(nil), String)
 
+class RuboCop::Cop::Layout::EmptyLineBetweenDefs < ::RuboCop::Cop::Base
+  include ::RuboCop::Cop::RangeHelp
+  extend ::RuboCop::Cop::AutoCorrector
+
+  def autocorrect(corrector, prev_def, node, count); end
+  def check_defs(nodes); end
+  def on_begin(node); end
+
+  private
+
+  def allowance_range?; end
+  def autocorrect_insert_lines(corrector, newline_pos, count); end
+  def autocorrect_remove_lines(corrector, newline_pos, count); end
+  def blank_lines_count_between(first_def_node, second_def_node); end
+  def candidate?(node); end
+  def class_candidate?(node); end
+  def def_end(node); end
+  def def_location(correction_node); end
+  def def_start(node); end
+  def empty_line_between_macros; end
+  def end_loc(node); end
+  def expected_lines; end
+  def line_count_allowed?(count); end
+  def lines_between_defs(first_def_node, second_def_node); end
+  def macro_candidate?(node); end
+  def maximum_empty_lines; end
+  def message(node, count: T.unsafe(nil)); end
+  def method_candidate?(node); end
+  def minimum_empty_lines; end
+  def module_candidate?(node); end
+  def multiple_blank_lines_groups?(first_def_node, second_def_node); end
+  def node_type(node); end
+  def trailing_heredoc_end(node, end_location); end
+
+  class << self
+    def autocorrect_incompatible_with; end
+  end
+end
+
 RuboCop::Cop::Layout::EmptyLineBetweenDefs::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Layout::EmptyLines::LINE_OFFSET = T.let(T.unsafe(nil), Integer)
@@ -2237,6 +2276,19 @@ RuboCop::Cop::Lint::UselessDefined::TYPES = T.let(T.unsafe(nil), Hash)
 
 RuboCop::Cop::Lint::UselessElseWithoutRescue::MSG = T.let(T.unsafe(nil), String)
 
+class RuboCop::Cop::Lint::UselessMethodDefinition < ::RuboCop::Cop::Base
+  extend ::RuboCop::Cop::AutoCorrector
+
+  def on_def(node); end
+  def on_defs(node); end
+
+  private
+
+  def delegating?(node, def_node); end
+  def method_definition_with_modifier?(node); end
+  def use_rest_or_optional_args?(node); end
+end
+
 RuboCop::Cop::Lint::UselessMethodDefinition::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Lint::UselessNumericOperation::MSG = T.let(T.unsafe(nil), String)
@@ -2982,7 +3034,50 @@ RuboCop::Cop::Style::BarePercentLiterals::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Style::BeginBlock::MSG = T.let(T.unsafe(nil), String)
 
+class RuboCop::Cop::Style::BisectedAttrAccessor < ::RuboCop::Cop::Base
+  include ::RuboCop::Cop::RangeHelp
+  extend ::RuboCop::Cop::AutoCorrector
+
+  def after_class(class_node); end
+  def after_module(class_node); end
+  def after_sclass(class_node); end
+  def on_class(class_node); end
+  def on_module(class_node); end
+  def on_new_investigation; end
+  def on_sclass(class_node); end
+
+  private
+
+  def correct_reader(corrector, macro, node, range); end
+  def correct_writer(corrector, macro, node, range); end
+  def find_bisection(macros); end
+  def find_macros(class_def); end
+  def register_offense(attr); end
+end
+
 RuboCop::Cop::Style::BisectedAttrAccessor::MSG = T.let(T.unsafe(nil), String)
+
+class RuboCop::Cop::Style::BisectedAttrAccessor::Macro
+  include ::RuboCop::Cop::VisibilityHelp
+
+  def initialize(node); end
+
+  def all_bisected?; end
+  def attr_names; end
+  def attrs; end
+  def bisect(*names); end
+  def bisected_names; end
+  def bisection; end
+  def node; end
+  def reader?; end
+  def rest; end
+  def visibility; end
+  def writer?; end
+
+  class << self
+    def macro?(node); end
+  end
+end
 
 RuboCop::Cop::Style::BitwisePredicate::MSG = T.let(T.unsafe(nil), String)
 
@@ -3021,6 +3116,32 @@ RuboCop::Cop::Style::ClassEqualityComparison::MSG = T.let(T.unsafe(nil), String)
 RuboCop::Cop::Style::ClassEqualityComparison::RESTRICT_ON_SEND = T.let(T.unsafe(nil), Array)
 
 RuboCop::Cop::Style::ClassMethods::MSG = T.let(T.unsafe(nil), String)
+
+class RuboCop::Cop::Style::ClassMethodsDefinitions < ::RuboCop::Cop::Base
+  include ::RuboCop::Cop::ConfigurableEnforcedStyle
+  include ::RuboCop::Cop::CommentsHelp
+  include ::RuboCop::Cop::VisibilityHelp
+  include ::RuboCop::Cop::RangeHelp
+  extend ::RuboCop::Cop::AutoCorrector
+
+  def on_defs(node); end
+  def on_sclass(node); end
+
+  private
+
+  def all_methods_public?(sclass_node); end
+  def autocorrect_sclass(node, corrector); end
+  def def_nodes(sclass_node); end
+  def def_self_style?; end
+  def extract_def_from_sclass(def_node, sclass_node); end
+  def indentation_diff(node1, node2); end
+  def inside_corrected_sclass?(node); end
+  def no_code_after?(range); end
+  def no_code_before?(range); end
+  def on_own_lines?(range); end
+  def prefix_def_with_self(range, def_node); end
+  def sclass_only_has_methods?(node); end
+end
 
 RuboCop::Cop::Style::ClassMethodsDefinitions::MSG = T.let(T.unsafe(nil), String)
 
@@ -3865,6 +3986,37 @@ RuboCop::Cop::Style::RedundantFreeze::RESTRICT_ON_SEND = T.let(T.unsafe(nil), Ar
 RuboCop::Cop::Style::RedundantHeredocDelimiterQuotes::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Style::RedundantHeredocDelimiterQuotes::STRING_INTERPOLATION_OR_ESCAPED_CHARACTER_PATTERN = T.let(T.unsafe(nil), Regexp)
+
+class RuboCop::Cop::Style::RedundantInitialize < ::RuboCop::Cop::Base
+  include ::RuboCop::Cop::CommentsHelp
+  include ::RuboCop::Cop::RangeHelp
+  extend ::RuboCop::Cop::AutoCorrector
+
+  def initialize_forwards?(param0 = T.unsafe(nil)); end
+  def on_def(node); end
+  def private_definition?(param0 = T.unsafe(nil)); end
+
+  private
+
+  def acceptable?(node); end
+  def allow_comments?(node); end
+  def code_on_lines_of(node); end
+  def discards_value_of?(parent, node); end
+  def foreign_heredoc_body_in?(range, node); end
+  def forwards?(node); end
+  def heredoc_body_after?(node); end
+  def own_lines?(node); end
+  def passes_on_value_of?(parent, node); end
+  def register_offense(node, message); end
+  def removable?(node); end
+  def removal_range(node); end
+  def same_args?(super_node, args); end
+  def shared_line_range(node); end
+  def sibling_separator_range(node); end
+  def statement?(node); end
+  def statement_of(node); end
+  def trailing_comment(node); end
+end
 
 RuboCop::Cop::Style::RedundantInitialize::MSG = T.let(T.unsafe(nil), String)
 

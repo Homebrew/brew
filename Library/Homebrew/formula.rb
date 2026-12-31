@@ -807,6 +807,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       end
     end
   end
+
   # Whether this {Formula} is version-synced with other formulae.
   sig { returns(T::Boolean) }
   def synced_with_other_formulae?

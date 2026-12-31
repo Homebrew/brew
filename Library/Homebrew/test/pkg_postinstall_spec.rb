@@ -5,8 +5,6 @@ require "open3"
 require "socket"
 
 RSpec.describe "package postinstall", type: :system do
-  # Keep each Sorbet signature with its let declaration.
-  # rubocop:disable RSpec/ScatteredLet
   sig { returns(Pathname) }
   let(:test_root) { mktmpdir }
 
@@ -23,7 +21,6 @@ RSpec.describe "package postinstall", type: :system do
 
   sig { returns(Integer) }
   let(:git_exit_status) { 0 }
-  # rubocop:enable RSpec/ScatteredLet
 
   sig { returns(Pathname) }
   def prefix = test_root/"prefix"

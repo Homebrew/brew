@@ -12,11 +12,8 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     sig { returns(Pathname) }
     let(:home) { mktmpdir }
 
-    # Keep each memoised helper with its type signature.
-    # rubocop:disable RSpec/ScatteredLet
     sig { returns(T::Array[Pathname]) }
     let(:restricted_paths) { [] }
-    # rubocop:enable RSpec/ScatteredLet
 
     before do
       allow(Utils::Git).to receive(:available?).and_return(true)
