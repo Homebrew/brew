@@ -91,7 +91,8 @@ RSpec.describe Sandbox do
 
       expect(described_class.for_operation(write_paths: [HOMEBREW_PREFIX]).profile.rules.filter_map do |rule|
         rule.filter&.path if !rule.allow && rule.operation == "file-write*"
-      end).to contain_exactly((repository/"Library").to_s, (repository/".git").to_s, (repository/"bin/brew").to_s)
+      end).to contain_exactly((repository/"Library").to_s, (repository/".git").to_s,
+                              (repository/"bin/brew").to_s, (HOMEBREW_PREFIX/"bin/brew").to_s)
     end
   end
 
@@ -523,7 +524,6 @@ RSpec.describe Sandbox do
         brew_file.make_relative_symlink original_brew_file
         original_target
         original_directory_mode
-        allow(described_class).to receive(:full_write_isolation?).and_return(false)
 
         described_class.with_preserved_brew_file do
           FileUtils.rm_f brew_file
@@ -547,18 +547,16 @@ RSpec.describe Sandbox do
       sandbox.allow_write_path HOMEBREW_PREFIX/"var"
       sandbox.protect_homebrew_state
 
-      expect(sandbox.profile.rules.select { |rule| rule.filter&.path == HOMEBREW_LOCKS.realpath.to_s })
-        .to contain_exactly(
-          have_attributes(allow: false, operation: "file-write*"),
-          have_attributes(allow: false, operation: "file-read*"),
-        )
+      expect(sandbox.profile.rules.filter_map do |rule|
+        [rule.allow, rule.operation] if rule.filter&.path == HOMEBREW_LOCKS.realpath.to_s
+      end).to contain_exactly([false, "file-write*"], [false, "file-write-setugid"], [false, "file-write-mode"],
+                              [false, "file-read*"])
     end
   end
 
   describe "#add_install_hook_rules" do
     it "applies common install hook restrictions", :aggregate_failures do
       expect(sandbox).to receive(:allow_write_temp_and_cache).ordered
-      expect(sandbox).to receive(:deny_write_homebrew_repository).ordered
       expect(sandbox).to receive(:deny_read_home).ordered
       expect(sandbox).to receive(:deny_all_network).ordered
 
@@ -566,11 +564,7 @@ RSpec.describe Sandbox do
     end
 
     it "allows network access when requested" do
-      allow(sandbox).to receive_messages(
-        allow_write_temp_and_cache:     nil,
-        deny_write_homebrew_repository: nil,
-        deny_read_home:                 nil,
-      )
+      allow(sandbox).to receive_messages(allow_write_temp_and_cache: nil, deny_read_home: nil)
       expect(sandbox).not_to receive(:deny_all_network)
 
       sandbox.add_install_hook_rules(network_access_allowed: true)
