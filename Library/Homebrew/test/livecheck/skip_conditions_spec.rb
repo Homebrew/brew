@@ -5,6 +5,7 @@ require "livecheck/livecheck"
 require "livecheck/skip_conditions"
 
 RSpec.describe Homebrew::Livecheck::SkipConditions do
+  sig { returns(T.class_of(Homebrew::Livecheck::SkipConditions)) }
   subject(:skip_conditions) { described_class }
 
   let(:formulae) do
@@ -254,6 +255,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
       end,
     }
   end
+  sig { returns(T::Hash[Symbol, T::Hash[Symbol, T::Hash[Symbol, T.untyped]]]) }
   let(:status_hashes) do
     {
       formula: {
@@ -487,14 +489,14 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     context "when a formula without a `livecheck` block is deprecated" do
       it "skips" do
         expect(skip_conditions.skip_information(formulae[:deprecated]))
-          .to eq(status_hashes[:formula][:deprecated])
+          .to eq(status_hashes.fetch(:formula).fetch(:deprecated))
       end
     end
 
     context "when a formula without a `livecheck` block is disabled" do
       it "skips" do
         expect(skip_conditions.skip_information(formulae[:disabled]))
-          .to eq(status_hashes[:formula][:disabled])
+          .to eq(status_hashes.fetch(:formula).fetch(:disabled))
       end
     end
 
@@ -513,59 +515,59 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     context "when a formula without a `livecheck` block is versioned" do
       it "skips" do
         expect(skip_conditions.skip_information(formulae[:versioned]))
-          .to eq(status_hashes[:formula][:versioned])
+          .to eq(status_hashes.fetch(:formula).fetch(:versioned))
       end
     end
 
     context "when a formula is HEAD-only and not installed" do
       it "skips" do
         expect(skip_conditions.skip_information(formulae[:head_only]))
-          .to eq(status_hashes[:formula][:head_only])
+          .to eq(status_hashes.fetch(:formula).fetch(:head_only))
       end
     end
 
     context "when a formula without a `livecheck` block has a GitHub Gist stable URL" do
       it "skips" do
         expect(skip_conditions.skip_information(formulae[:gist]))
-          .to eq(status_hashes[:formula][:gist])
+          .to eq(status_hashes.fetch(:formula).fetch(:gist))
       end
     end
 
     context "when a formula without a `livecheck` block has a Google Code Archive stable URL" do
       it "skips" do
         expect(skip_conditions.skip_information(formulae[:google_code_archive]))
-          .to eq(status_hashes[:formula][:google_code_archive])
+          .to eq(status_hashes.fetch(:formula).fetch(:google_code_archive))
       end
     end
 
     context "when a formula without a `livecheck` block has an Internet Archive stable URL" do
       it "skips" do
         expect(skip_conditions.skip_information(formulae[:internet_archive]))
-          .to eq(status_hashes[:formula][:internet_archive])
+          .to eq(status_hashes.fetch(:formula).fetch(:internet_archive))
       end
     end
 
     context "when a formula has a `livecheck` block containing `skip`" do
       it "skips", :aggregate_failures do
         expect(skip_conditions.skip_information(formulae[:skip]))
-          .to eq(status_hashes[:formula][:skip])
+          .to eq(status_hashes.fetch(:formula).fetch(:skip))
 
         expect(skip_conditions.skip_information(formulae[:skip_with_message]))
-          .to eq(status_hashes[:formula][:skip_with_message])
+          .to eq(status_hashes.fetch(:formula).fetch(:skip_with_message))
       end
     end
 
     context "when a cask without a `livecheck` block is deprecated" do
       it "skips" do
         expect(skip_conditions.skip_information(casks[:deprecated]))
-          .to eq(status_hashes[:cask][:deprecated])
+          .to eq(status_hashes.fetch(:cask).fetch(:deprecated))
       end
     end
 
     context "when a cask without a `livecheck` block is disabled" do
       it "skips" do
         expect(skip_conditions.skip_information(casks[:disabled]))
-          .to eq(status_hashes[:cask][:disabled])
+          .to eq(status_hashes.fetch(:cask).fetch(:disabled))
       end
     end
 
@@ -591,31 +593,31 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     context "when a cask has a `livecheck` block using `ExtractPlist` and `--extract-plist` is not used" do
       it "skips" do
         expect(skip_conditions.skip_information(casks[:extract_plist], extract_plist: false))
-          .to eq(status_hashes[:cask][:extract_plist])
+          .to eq(status_hashes.fetch(:cask).fetch(:extract_plist))
       end
     end
 
     context "when a cask without a `livecheck` block has `version :latest`" do
       it "skips" do
         expect(skip_conditions.skip_information(casks[:latest]))
-          .to eq(status_hashes[:cask][:latest])
+          .to eq(status_hashes.fetch(:cask).fetch(:latest))
       end
     end
 
     context "when a cask without a `livecheck` block has an unversioned URL" do
       it "skips" do
         expect(skip_conditions.skip_information(casks[:unversioned]))
-          .to eq(status_hashes[:cask][:unversioned])
+          .to eq(status_hashes.fetch(:cask).fetch(:unversioned))
       end
     end
 
     context "when a cask has a `livecheck` block containing `skip`" do
       it "skips", :aggregate_failures do
         expect(skip_conditions.skip_information(casks[:skip]))
-          .to eq(status_hashes[:cask][:skip])
+          .to eq(status_hashes.fetch(:cask).fetch(:skip))
 
         expect(skip_conditions.skip_information(casks[:skip_with_message]))
-          .to eq(status_hashes[:cask][:skip_with_message])
+          .to eq(status_hashes.fetch(:cask).fetch(:skip_with_message))
       end
     end
 
@@ -655,7 +657,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     context "when a formula is HEAD-only and not installed" do
       it "skips" do
         expect(skip_conditions.referenced_skip_information(formulae[:head_only], original_name))
-          .to eq(status_hashes[:formula][:head_only].merge({ formula: original_name }))
+          .to eq(status_hashes.fetch(:formula).fetch(:head_only).merge({ formula: original_name }))
       end
     end
 
@@ -683,10 +685,10 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     context "when a formula has a `livecheck` block containing `skip`" do
       it "skips", :aggregate_failures do
         expect(skip_conditions.referenced_skip_information(formulae[:skip], original_name))
-          .to eq(status_hashes[:formula][:skip].merge({ formula: original_name }))
+          .to eq(status_hashes.fetch(:formula).fetch(:skip).merge({ formula: original_name }))
 
         expect(skip_conditions.referenced_skip_information(formulae[:skip_with_message], original_name))
-          .to eq(status_hashes[:formula][:skip_with_message].merge({ formula: original_name }))
+          .to eq(status_hashes.fetch(:formula).fetch(:skip_with_message).merge({ formula: original_name }))
       end
     end
 
@@ -730,10 +732,10 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     context "when a cask has a `livecheck` block containing `skip`" do
       it "skips", :aggregate_failures do
         expect(skip_conditions.referenced_skip_information(casks[:skip], original_name))
-          .to eq(status_hashes[:cask][:skip].merge({ cask: original_name }))
+          .to eq(status_hashes.fetch(:cask).fetch(:skip).merge({ cask: original_name }))
 
         expect(skip_conditions.referenced_skip_information(casks[:skip_with_message], original_name))
-          .to eq(status_hashes[:cask][:skip_with_message].merge({ cask: original_name }))
+          .to eq(status_hashes.fetch(:cask).fetch(:skip_with_message).merge({ cask: original_name }))
       end
     end
 
@@ -767,7 +769,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
   describe "::print_skip_information" do
     context "when a formula without a `livecheck` block is deprecated" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:formula][:deprecated]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:deprecated)) }
           .to output("test_deprecated: deprecated\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -775,7 +777,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when a formula without a `livecheck` block is disabled" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:formula][:disabled]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:disabled)) }
           .to output("test_disabled: disabled\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -783,7 +785,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when a formula without a `livecheck` block is versioned" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:formula][:versioned]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:versioned)) }
           .to output("test@0.0.1: versioned\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -791,7 +793,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when a formula is HEAD-only and not installed" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:formula][:head_only]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:head_only)) }
           .to output("test_head_only: HEAD only formula must be installed to be checkable\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -799,7 +801,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when a formula has a GitHub Gist stable URL" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:formula][:gist]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:gist)) }
           .to output("test_gist: skipped - Stable URL is a GitHub Gist\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -807,7 +809,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when a formula has a Google Code Archive stable URL" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:formula][:google_code_archive]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:google_code_archive)) }
           .to output("test_google_code_archive: skipped - Stable URL is from Google Code Archive\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -815,7 +817,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when a formula has an Internet Archive stable URL" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:formula][:internet_archive]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:internet_archive)) }
           .to output("test_internet_archive: skipped - Stable URL is from Internet Archive\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -823,11 +825,11 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when a formula has a `livecheck` block containing `skip`" do
       it "prints skip information", :aggregate_failures do
-        expect { skip_conditions.print_skip_information(status_hashes[:formula][:skip]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:skip)) }
           .to output("test_skip: skipped\n").to_stdout
           .and not_to_output.to_stderr
 
-        expect { skip_conditions.print_skip_information(status_hashes[:formula][:skip_with_message]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:skip_with_message)) }
           .to output("test_skip_with_message: skipped - Not maintained\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -836,13 +838,13 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     context "when a formula produces multiple messages" do
       it "prints skip information", :aggregate_failures do
         expect do
-          skip_conditions.print_skip_information(status_hashes[:formula][:skip_with_messages])
+          skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:skip_with_messages))
         end.to output(
           "test_skip_with_messages: skipped - First message; Second message\n",
         ).to_stdout.and not_to_output.to_stderr
 
         expect do
-          skip_conditions.print_skip_information(status_hashes[:formula][:error_with_messages])
+          skip_conditions.print_skip_information(status_hashes.fetch(:formula).fetch(:error_with_messages))
         end.to output(
           "test_error_with_messages: First error; Second error\n",
         ).to_stdout.and not_to_output.to_stderr
@@ -851,7 +853,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when the cask is deprecated without a `livecheck` block" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:cask][:deprecated]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:cask).fetch(:deprecated)) }
           .to output("test_deprecated: deprecated\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -859,7 +861,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when the cask is disabled without a `livecheck` block" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:cask][:disabled]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:cask).fetch(:disabled)) }
           .to output("test_disabled: disabled\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -867,7 +869,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when the cask has `version :latest` without a `livecheck` block" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:cask][:latest]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:cask).fetch(:latest)) }
           .to output("test_latest: latest\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -875,7 +877,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when the cask has an unversioned URL without a `livecheck` block" do
       it "prints skip information" do
-        expect { skip_conditions.print_skip_information(status_hashes[:cask][:unversioned]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:cask).fetch(:unversioned)) }
           .to output("test_unversioned: unversioned\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -883,11 +885,11 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when the cask has a `livecheck` block containing `skip`" do
       it "prints skip information", :aggregate_failures do
-        expect { skip_conditions.print_skip_information(status_hashes[:cask][:skip]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:cask).fetch(:skip)) }
           .to output("test_skip: skipped\n").to_stdout
           .and not_to_output.to_stderr
 
-        expect { skip_conditions.print_skip_information(status_hashes[:cask][:skip_with_message]) }
+        expect { skip_conditions.print_skip_information(status_hashes.fetch(:cask).fetch(:skip_with_message)) }
           .to output("test_skip_with_message: skipped - Not maintained\n").to_stdout
           .and not_to_output.to_stderr
       end
@@ -896,13 +898,13 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     context "when a cask produces multiple messages" do
       it "prints skip information", :aggregate_failures do
         expect do
-          skip_conditions.print_skip_information(status_hashes[:cask][:skip_with_messages])
+          skip_conditions.print_skip_information(status_hashes.fetch(:cask).fetch(:skip_with_messages))
         end.to output(
           "test_skip_with_messages: skipped - First message; Second message\n",
         ).to_stdout.and not_to_output.to_stderr
 
         expect do
-          skip_conditions.print_skip_information(status_hashes[:cask][:error_with_messages])
+          skip_conditions.print_skip_information(status_hashes.fetch(:cask).fetch(:error_with_messages))
         end.to output(
           "test_error_with_messages: First error; Second error\n",
         ).to_stdout.and not_to_output.to_stderr

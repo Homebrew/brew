@@ -6,6 +6,7 @@ require "livecheck"
 require "livecheck/livecheck"
 
 RSpec.describe Livecheck do
+  sig { returns(Livecheck) }
   subject(:livecheck_f) { described_class.new(f.class) }
 
   let(:f) do

@@ -5,10 +5,13 @@ require "cask/upgrade"
 
 RSpec.describe Cask::Upgrade, :cask do
   def auto_updates_path = Pathname(auto_updates.config.appdir).join("MyFancyApp.app")
+  sig { returns(Cask::Cask) }
   subject(:auto_updates) { Cask::CaskLoader.load("auto-updates") }
 
   let(:local_transmission) { Cask::CaskLoader.load("local-transmission-zip") }
+  sig { returns(Cask::Cask) }
   let(:local_caffeine) { Cask::CaskLoader.load("local-caffeine") }
+  sig { returns(Homebrew::CLI::Args) }
   let(:args) do
     parser = Homebrew::CLI::Parser.new(Homebrew::Cmd::Brew)
     parser.cask_options
@@ -159,16 +162,17 @@ RSpec.describe Cask::Upgrade, :cask do
       before { described_class.upgrade_casks!(args:) }
 
       it "updates the installed artifacts" do
-        installed = Cask::CaskLoader.load_from_installed_caskfile(auto_updates.installed_caskfile,
-                                                                  api_fallback: false)
-        expect(installed.artifacts.grep(Cask::Artifact::Zap).map(&:to_args))
-          .to eq([[{ trash: "~/Library/Caches/fancy" }]])
+        installed = auto_updates.installed_caskfile&.then do |path|
+          Cask::CaskLoader.load_from_installed_caskfile(path, api_fallback: false)
+        end
+        expect(installed&.artifacts&.grep(Cask::Artifact::Zap))
+          .to contain_exactly(have_attributes(to_args: [{ trash: "~/Library/Caches/fancy" }]))
       end
 
       it "updates the receipt without reinstalling or changing its tap", :aggregate_failures do
         receipt.fetch("source").merge!("version" => "2.61", "path" => auto_updates.sourcefile_path.to_s)
         receipt["uninstall_artifacts"] = JSON.parse(auto_updates.artifacts_list(uninstall_only: true).to_json)
-        expect(JSON.parse(auto_updates.tab.tabfile.read)).to eq(receipt)
+        expect(auto_updates.tab.tabfile&.then { |tabfile| JSON.parse(tabfile.read) }).to eq(receipt)
         expect(auto_updates.install_time).to eq(install_time)
         expect(auto_updates.installed_version).to eq("2.61")
       end
@@ -1154,8 +1158,10 @@ RSpec.describe Cask::Upgrade, :cask do
       end
 
       def expect_installed_app
-        expect(Cask::CaskLoader.load_from_installed_caskfile(local_caffeine.installed_caskfile).artifacts)
-          .to include(an_instance_of(Cask::Artifact::App))
+        installed = local_caffeine.installed_caskfile&.then do |path|
+          Cask::CaskLoader.load_from_installed_caskfile(path)
+        end
+        expect(installed&.artifacts).to include(an_instance_of(Cask::Artifact::App))
       end
 
       it "writes a receipt for a forced upgrade", :aggregate_failures do

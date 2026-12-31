@@ -14,6 +14,7 @@ CcShim::Cmd.include(CcShim)
 
 RSpec.describe CcShim::Cmd do
   let(:root) { mktmpdir }
+  sig { returns(String) }
   let(:real_prefix) { "#{root}/real/brew" }
   let(:cellar) { "Cellar" }
   let(:opt) { "opt" }

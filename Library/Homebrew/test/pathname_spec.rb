@@ -8,7 +8,9 @@ require "install_renamed"
 
 RSpec.describe Pathname do
   let(:src) { mktmpdir }
+  sig { returns(Pathname) }
   let(:dst) { mktmpdir }
+  sig { returns(Pathname) }
   let(:file) { src/"foo" }
   let(:dir) { src/"bar" }
 

@@ -374,6 +374,7 @@ RSpec.describe "Utils::Curl" do
   describe "::curl_args" do
     include Context
 
+    sig { returns(T::Array[String]) }
     let(:args) { ["foo"] }
 
     before { allow(self).to receive(:curl_version).and_return(Version.new("8.15.0")) }

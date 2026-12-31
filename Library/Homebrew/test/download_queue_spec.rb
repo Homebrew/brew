@@ -7,10 +7,12 @@ require "concurrent/promises"
 require "download_queue"
 
 RSpec.describe Homebrew::DownloadQueue do
+  sig { returns(Homebrew::DownloadQueue) }
   subject(:download_queue) { described_class.new }
 
   def cached_download = HOMEBREW_CACHE/"downloads/testball--0.1.tar.gz"
 
+  sig { returns(Downloadable) }
   let(:downloadable) do
     instance_double(
       Downloadable,
@@ -25,6 +27,7 @@ RSpec.describe Homebrew::DownloadQueue do
       staged_path_from_download_queue: nil,
     )
   end
+  sig { returns(Homebrew::RetryableDownload) }
   let(:retryable_download) { instance_double(Homebrew::RetryableDownload) }
 
   def checksum_mismatch

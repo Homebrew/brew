@@ -5,6 +5,7 @@ require "cask/audit"
 require "utils/ast"
 
 RSpec.describe Cask::Audit, :cask do
+  sig { returns(Cask::Audit) }
   subject(:run) { audit.run! }
 
   def tmp_cask(name, text)
@@ -20,6 +21,7 @@ RSpec.describe Cask::Audit, :cask do
   let(:cask) { Cask::CaskLoader.load(cask_token) }
 
   let(:audit_options) { {} }
+  sig { returns(Cask::Audit) }
   let(:audit) { described_class.new(cask, **audit_options) }
 
   # Autobumps with corrections that `valid_bump?` doesn't accept are never published.

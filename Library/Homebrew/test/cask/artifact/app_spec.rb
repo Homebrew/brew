@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::Artifact::App, :cask do
+  sig { returns(Cask::Artifact::App) }
   subject(:app) { cask.artifacts.find { |a| a.is_a?(described_class) } }
 
   def install_options = { adopt: false, force: false, auto_updates: false }
@@ -13,6 +14,7 @@ RSpec.describe Cask::Artifact::App, :cask do
   def command = NeverSudoSystemCommand
 
   def source_path = cask.staged_path.join("Caffeine.app")
+  sig { returns(Pathname) }
   def target_path = Pathname(cask.config.appdir).join("Caffeine.app")
 
   before do

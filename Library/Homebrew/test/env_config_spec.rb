@@ -4,6 +4,7 @@
 require "diagnostic"
 
 RSpec.describe Homebrew::EnvConfig do
+  sig { returns(T.class_of(Homebrew::EnvConfig)) }
   subject(:env_config) { described_class }
 
   describe "ENVS" do

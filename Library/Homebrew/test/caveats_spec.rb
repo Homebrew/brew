@@ -397,6 +397,7 @@ RSpec.describe Caveats do
   end
 
   describe "#caveats PATH shadowing" do
+    sig { returns(Formula) }
     let(:f) do
       formula(url: "foo-1.0")
     end

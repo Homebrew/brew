@@ -9,6 +9,7 @@ require "cmd/shared_examples/reinstall_pkgconf_if_needed"
 RSpec.describe Homebrew::Cmd::UpgradeCmd do
   subject(:dependent) { formula("python@3.14", url: "https://brew.sh/python@3.14-3.14.5.tar.gz") }
 
+  sig { returns(Homebrew::Cmd::UpgradeCmd) }
   let(:cmd) { described_class.new([]) }
 
   include FileUtils

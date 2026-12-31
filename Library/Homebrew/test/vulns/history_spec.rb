@@ -5,14 +5,17 @@ require "vulns/history"
 require "vulns/match"
 
 RSpec.describe Homebrew::Vulns::History do
+  sig { returns(Homebrew::Vulns::History) }
   subject(:history) { described_class.new }
 
+  sig { returns(Formula) }
   let(:requests) do
     formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz")
   end
   let(:other) do
     formula("other", url: "https://example.test/other-1.0.tar.gz")
   end
+  sig { returns(FormulaVersions) }
   let(:formula_versions) { instance_double(FormulaVersions) }
 
   before do

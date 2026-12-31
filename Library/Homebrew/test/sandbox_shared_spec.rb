@@ -5,6 +5,7 @@ require "sandbox"
 require "unpack_strategy"
 
 RSpec.describe Sandbox do
+  sig { returns(Sandbox) }
   subject(:sandbox) { described_class.new }
 
   describe "::isolate_operation?" do
@@ -825,6 +826,7 @@ RSpec.describe Sandbox do
   describe "#deny_read_home" do
     subject(:repository) { mktmpdir/"repository" }
 
+    sig { returns(Pathname) }
     let(:home) { mktmpdir/"home" }
 
     before do
@@ -993,7 +995,7 @@ RSpec.describe Sandbox do
 
     test_each(%w[.gitconfig .git-credentials .netrc]) do |path|
       context "with a Git credential symlink at #{path}" do
-        let(:target) { home/"Dropbox/dotfiles"/path }
+        let(:target) { home/"Dropbox/dotfiles/#{path}" }
 
         before do
           (home/"Dropbox/dotfiles").mkpath

@@ -5,6 +5,7 @@ require "cmd/shared_examples/args_parse"
 require "dev-cmd/generate-zap"
 
 RSpec.describe Homebrew::DevCmd::GenerateZap do
+  sig { returns(Homebrew::DevCmd::GenerateZap) }
   subject(:generate_zap) { described_class.new(["test"]) }
 
   it_behaves_like "parseable arguments"

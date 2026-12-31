@@ -6,8 +6,10 @@ require "bump_version_parser"
 require "dev-cmd/bump"
 
 RSpec.describe Homebrew::DevCmd::Bump do
+  sig { returns(Homebrew::DevCmd::Bump) }
   subject(:bump) { described_class.new(["test"]) }
 
+  sig { returns(Formula) }
   let(:f_basic) do
     formula("basic_formula") do
       T.bind(self, T.class_of(Formula))

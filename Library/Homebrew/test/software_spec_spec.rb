@@ -4,6 +4,7 @@
 require "software_spec"
 
 RSpec.describe SoftwareSpec do
+  sig { returns(SoftwareSpec) }
   subject(:spec) { described_class.new }
 
   let(:owner) { instance_double(Formula, name: "some_name", full_name: "some_name", tap: "homebrew/core") }
@@ -66,7 +67,7 @@ RSpec.describe SoftwareSpec do
       end
       spec.owner = owner
 
-      expect(spec.resource("bar").version).to eq("42")
+      expect(spec.resource("bar")&.version).to eq("42")
     end
 
     it "raises an error when duplicate resources are defined" do
@@ -122,12 +123,12 @@ RSpec.describe SoftwareSpec do
 
     it "supports options with descriptions" do
       spec.option("bar", "description")
-      expect(spec.options.first.description).to eq("description")
+      expect(spec.options.first&.description).to eq("description")
     end
 
     it "defaults to an empty string when no description is given" do
       spec.option("foo")
-      expect(spec.options.first.description).to eq("")
+      expect(spec.options.first&.description).to eq("")
     end
   end
 
@@ -135,8 +136,8 @@ RSpec.describe SoftwareSpec do
     it "allows specifying deprecated options", :aggregate_failures do
       spec.deprecated_option("foo" => "bar")
       expect(spec.deprecated_options).not_to be_empty
-      expect(spec.deprecated_options.first.old).to eq("foo")
-      expect(spec.deprecated_options.first.current).to eq("bar")
+      expect(spec.deprecated_options.first&.old).to eq("foo")
+      expect(spec.deprecated_options.first&.current).to eq("bar")
     end
 
     it "allows specifying deprecated options as a Hash from an Array/String to an Array/String" do
@@ -168,7 +169,7 @@ RSpec.describe SoftwareSpec do
   describe "#depends_on" do
     it "allows specifying dependencies" do
       spec.depends_on("foo")
-      expect(spec.deps.first.name).to eq("foo")
+      expect(spec.deps.first&.name).to eq("foo")
     end
 
     it "allows specifying requirements with keyword syntax" do
@@ -225,7 +226,7 @@ RSpec.describe SoftwareSpec do
       it "allows specifying dependencies", :aggregate_failures do
         expect(spec.declared_deps).not_to be_empty
         expect(spec.deps).not_to be_empty
-        expect(spec.deps.first.name).to eq("foo")
+        expect(spec.deps.first&.name).to eq("foo")
         expect(spec.deps.first).to be_uses_from_macos
         expect(spec.deps.first).not_to be_use_macos_install
       end
@@ -264,7 +265,7 @@ RSpec.describe SoftwareSpec do
       spec.uses_from_macos("bar" => :build, :since => :sequoia)
       expect([spec.deps.count, spec.declared_deps.count]).to eq([2, 2])
       expect(spec.deps.first).to have_attributes(name: "foo", uses_from_macos?: true, use_macos_install?: false)
-      expect(spec.deps.last).to have_attributes({
+      expect(spec.deps.to_a.last).to have_attributes({
         name: "bar", tags: include(:build), uses_from_macos?: true, use_macos_install?: false
       })
     end
@@ -292,7 +293,7 @@ RSpec.describe SoftwareSpec do
       it "adds a macOS dependency", :aggregate_failures do
         expect(spec.declared_deps).not_to be_empty
         expect(spec.deps).not_to be_empty
-        expect(spec.deps.first.name).to eq("foo")
+        expect(spec.deps.first&.name).to eq("foo")
         expect(spec.deps.first).to be_uses_from_macos
         expect(spec.deps.first).not_to be_use_macos_install
       end
@@ -319,7 +320,7 @@ RSpec.describe SoftwareSpec do
         expect(spec.declared_deps.first).to have_attributes({
           name: "foo", uses_from_macos?: true, use_macos_install?: true
         })
-        expect(spec.declared_deps.last).to have_attributes({
+        expect(spec.declared_deps.to_a.last).to have_attributes({
           name: "bar", tags: include(:build), uses_from_macos?: true, use_macos_install?: true
         })
       end
@@ -335,13 +336,13 @@ RSpec.describe SoftwareSpec do
   specify "explicit options override defaupt depends_on option description" do
     spec.option("with-foo", "blah")
     spec.depends_on("foo" => :optional)
-    expect(spec.options.first.description).to eq("blah")
+    expect(spec.options.first&.description).to eq("blah")
   end
 
   describe "#patch" do
     it "adds a patch" do
       spec.patch(:p1, :DATA)
-      expect([spec.patches.count, spec.patches.first.strip]).to eq([1, :p1])
+      expect([spec.patches.count, spec.patches.first&.strip]).to eq([1, :p1])
     end
 
     it "doesn't add a patch with no url" do

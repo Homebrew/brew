@@ -7,6 +7,7 @@ require "tab"
 require "keg"
 
 RSpec.describe Migrator do
+  sig { returns(Migrator) }
   subject(:migrator) { described_class.new(new_formula, old_formula.name) }
 
   let(:new_formula) { Testball.new("newname") }
@@ -15,6 +16,7 @@ RSpec.describe Migrator do
   let(:old_tab) { Tab.empty }
   let(:keg) { Keg.new(old_keg_record) }
 
+  sig { returns(Pathname) }
   def new_keg_record = HOMEBREW_CELLAR/"newname/0.1"
 
   before do

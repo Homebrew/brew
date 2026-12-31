@@ -7,7 +7,15 @@ require "github_packages"
 require "livecheck"
 
 RSpec.describe Resource do
+  sig { returns(Resource) }
   subject(:resource) { described_class.new("test") }
+
+  def temporary_path
+    downloader = resource.downloader
+    raise "Expected a curl download strategy" unless downloader.is_a?(CurlDownloadStrategy)
+
+    downloader.temporary_path
+  end
 
   let(:livecheck_resource) do
     described_class.new do
@@ -277,8 +285,8 @@ RSpec.describe Resource do
         strategy = resource.downloader
         allow(strategy).to receive(:resolve_url_basename_time_file_size)
           .and_return(["https://example.com/file.tar.gz", "file.tar.gz", nil, 0, nil, true])
-        strategy.temporary_path.dirname.mkpath
-        allow(strategy).to receive(:_fetch) { strategy.temporary_path.write("archive") }
+        temporary_path.dirname.mkpath
+        allow(strategy).to receive(:_fetch) { temporary_path.write("archive") }
       end
 
       it "keeps the queued resource reachable" do
@@ -305,8 +313,8 @@ RSpec.describe Resource do
         expect(url).to include(EnvSensitive::DEFERRED_PLACEHOLDER_PREFIX)
         expect(resource.downloader).to command_call
 
-        resource.downloader.temporary_path.dirname.mkpath
-        FileUtils.touch resource.downloader.temporary_path
+        temporary_path.dirname.mkpath
+        FileUtils.touch temporary_path
         resource.fetch(verify_download_integrity: false)
       end
     end
@@ -316,8 +324,8 @@ RSpec.describe Resource do
         resource.url(url, using: Class.new(CurlDownloadStrategy))
         allow(resource.downloader).to receive(:curl_version).and_return(Version.new("8.15.0"))
         allow(resource.downloader).to receive(:curl_headers).with(any_args).and_return({ responses: [{ headers: }] })
-        resource.downloader.temporary_path.dirname.mkpath
-        FileUtils.touch resource.downloader.temporary_path
+        temporary_path.dirname.mkpath
+        FileUtils.touch temporary_path
       end
 
       let(:request) { hash_including(args: array_including(url)) }
@@ -344,9 +352,9 @@ RSpec.describe Resource do
       allow(resource.downloader).to receive(:resolve_url_basename_time_file_size)
         .and_return([url, tarball.basename.to_s, last_modified, tarball.size, "application/x-bzip2", false])
       allow(resource.downloader).to receive(:_fetch) do
-        resource.downloader.temporary_path.dirname.mkpath
-        FileUtils.cp tarball, resource.downloader.temporary_path
-        FileUtils.touch resource.downloader.temporary_path, mtime: last_modified
+        temporary_path.dirname.mkpath
+        FileUtils.cp tarball, temporary_path
+        FileUtils.touch temporary_path, mtime: last_modified
       end
     end
 
@@ -436,16 +444,14 @@ RSpec.describe Resource do
         url "file:///my.patch"
       end
       resource.owner = owner
-      resource.patches.each do |p|
-        expect(p.resource.owner).to eq(owner)
-      end
+      expect(resource.patches).to all(have_attributes(resource: have_attributes(owner:)))
     end
   end
 
   describe "#patch" do
     it "adds a patch" do
       resource.patch(:p1, :DATA)
-      expect([resource.patches.count, resource.patches.first.strip]).to eq([1, :p1])
+      expect([resource.patches.count, resource.patches.first&.strip]).to eq([1, :p1])
     end
   end
 

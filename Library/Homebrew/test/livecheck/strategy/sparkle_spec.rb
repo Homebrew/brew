@@ -10,6 +10,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
   def appcast_url = "https://www.example.com/example/appcast.xml"
   # The `item_hashes` data is used to create test appcast XML and expected
   # `Sparkle::Item` objects.
+  sig { returns(T::Hash[Symbol, T::Hash[Symbol, String]]) }
   let(:item_hashes) do
     {
       # The 1.2.4 version is only used in tests as the basis for an item that
@@ -64,7 +65,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
     }
   end
   let(:xml) do
-    v123 = item_hashes[:v123]
+    v123 = item_hashes.fetch(:v123)
     v123_item = <<~XML
       <item>
         <title>#{v123[:title]}</title>
@@ -75,7 +76,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       </item>
     XML
 
-    v122 = item_hashes[:v122]
+    v122 = item_hashes.fetch(:v122)
     v122_item = <<~XML
       <item>
         <title>#{v122[:title]}</title>
@@ -88,7 +89,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       </item>
     XML
 
-    v121 = item_hashes[:v121]
+    v121 = item_hashes.fetch(:v121)
     v121_item_with_osx_os = <<~XML
       <item>
         <title>#{v121[:title]}</title>
@@ -99,7 +100,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       </item>
     XML
 
-    v120 = item_hashes[:v120]
+    v120 = item_hashes.fetch(:v120)
     v120_item_with_macos_os = <<~XML
       <item>
         <title>#{v120[:title]}</title>
@@ -148,7 +149,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       ),
     )
 
-    v123 = item_hashes[:v123]
+    v123 = item_hashes.fetch(:v123)
     no_versions_item = create_appcast_xml <<~XML
       <item>
         <title>Version</title>
@@ -176,64 +177,64 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
   let(:items) do
     {
       v124: Homebrew::Livecheck::Strategy::Sparkle::Item.new(
-        title:                  item_hashes[:v124][:title],
-        release_notes_link:     item_hashes[:v124][:release_notes_link],
-        pub_date:               Time.parse(item_hashes[:v124][:pub_date]),
-        url:                    item_hashes[:v124][:url],
+        title:                  item_hashes.fetch(:v124).fetch(:title),
+        release_notes_link:     item_hashes.fetch(:v124).fetch(:release_notes_link),
+        pub_date:               Time.parse(item_hashes.fetch(:v124).fetch(:pub_date)),
+        url:                    item_hashes.fetch(:v124).fetch(:url),
         bundle_version:         Homebrew::BundleVersion.new(
-          item_hashes[:v124][:short_version],
-          item_hashes[:v124][:version],
+          item_hashes.fetch(:v124).fetch(:short_version),
+          item_hashes.fetch(:v124).fetch(:version),
         ),
-        minimum_system_version: MacOSVersion.new(item_hashes[:v124][:minimum_system_version]),
+        minimum_system_version: MacOSVersion.new(item_hashes.fetch(:v124).fetch(:minimum_system_version)),
       ),
       v123: Homebrew::Livecheck::Strategy::Sparkle::Item.new(
-        title:                  item_hashes[:v123][:title],
-        release_notes_link:     item_hashes[:v123][:release_notes_link],
-        pub_date:               Time.parse(item_hashes[:v123][:pub_date]),
-        url:                    item_hashes[:v123][:url],
+        title:                  item_hashes.fetch(:v123).fetch(:title),
+        release_notes_link:     item_hashes.fetch(:v123).fetch(:release_notes_link),
+        pub_date:               Time.parse(item_hashes.fetch(:v123).fetch(:pub_date)),
+        url:                    item_hashes.fetch(:v123).fetch(:url),
         bundle_version:         Homebrew::BundleVersion.new(
-          item_hashes[:v123][:short_version],
-          item_hashes[:v123][:version],
+          item_hashes.fetch(:v123).fetch(:short_version),
+          item_hashes.fetch(:v123).fetch(:version),
         ),
-        minimum_system_version: MacOSVersion.new(item_hashes[:v123][:minimum_system_version]),
+        minimum_system_version: MacOSVersion.new(item_hashes.fetch(:v123).fetch(:minimum_system_version)),
       ),
       v122: Homebrew::Livecheck::Strategy::Sparkle::Item.new(
-        title:                  item_hashes[:v122][:title],
-        link:                   item_hashes[:v122][:link],
-        release_notes_link:     item_hashes[:v122][:release_notes_link],
+        title:                  item_hashes.fetch(:v122).fetch(:title),
+        link:                   item_hashes.fetch(:v122).fetch(:link),
+        release_notes_link:     item_hashes.fetch(:v122).fetch(:release_notes_link),
         # `#items_from_content` falls back to a default `pub_date` when
         # one isn't provided or can't be successfully parsed.
         pub_date:               Time.new(0),
-        url:                    item_hashes[:v122][:link],
+        url:                    item_hashes.fetch(:v122).fetch(:link),
         bundle_version:         Homebrew::BundleVersion.new(
-          item_hashes[:v122][:short_version],
-          item_hashes[:v122][:version],
+          item_hashes.fetch(:v122).fetch(:short_version),
+          item_hashes.fetch(:v122).fetch(:version),
         ),
-        minimum_system_version: MacOSVersion.new(item_hashes[:v122][:minimum_system_version]),
+        minimum_system_version: MacOSVersion.new(item_hashes.fetch(:v122).fetch(:minimum_system_version)),
       ),
       v121: Homebrew::Livecheck::Strategy::Sparkle::Item.new(
-        title:                  item_hashes[:v121][:title],
-        release_notes_link:     item_hashes[:v121][:release_notes_link],
-        pub_date:               Time.parse(item_hashes[:v121][:pub_date]),
-        os:                     item_hashes[:v121][:os],
-        url:                    item_hashes[:v121][:url],
+        title:                  item_hashes.fetch(:v121).fetch(:title),
+        release_notes_link:     item_hashes.fetch(:v121).fetch(:release_notes_link),
+        pub_date:               Time.parse(item_hashes.fetch(:v121).fetch(:pub_date)),
+        os:                     item_hashes.fetch(:v121).fetch(:os),
+        url:                    item_hashes.fetch(:v121).fetch(:url),
         bundle_version:         Homebrew::BundleVersion.new(
-          item_hashes[:v121][:short_version],
-          item_hashes[:v121][:version],
+          item_hashes.fetch(:v121).fetch(:short_version),
+          item_hashes.fetch(:v121).fetch(:version),
         ),
-        minimum_system_version: MacOSVersion.new(item_hashes[:v121][:minimum_system_version]),
+        minimum_system_version: MacOSVersion.new(item_hashes.fetch(:v121).fetch(:minimum_system_version)),
       ),
       v120: Homebrew::Livecheck::Strategy::Sparkle::Item.new(
-        title:                  item_hashes[:v120][:title],
-        release_notes_link:     item_hashes[:v120][:release_notes_link],
-        pub_date:               Time.parse(item_hashes[:v120][:pub_date]),
-        os:                     item_hashes[:v120][:os],
-        url:                    item_hashes[:v120][:url],
+        title:                  item_hashes.fetch(:v120).fetch(:title),
+        release_notes_link:     item_hashes.fetch(:v120).fetch(:release_notes_link),
+        pub_date:               Time.parse(item_hashes.fetch(:v120).fetch(:pub_date)),
+        os:                     item_hashes.fetch(:v120).fetch(:os),
+        url:                    item_hashes.fetch(:v120).fetch(:url),
         bundle_version:         Homebrew::BundleVersion.new(
-          item_hashes[:v120][:short_version],
-          item_hashes[:v120][:version],
+          item_hashes.fetch(:v120).fetch(:short_version),
+          item_hashes.fetch(:v120).fetch(:version),
         ),
-        minimum_system_version: MacOSVersion.new(item_hashes[:v120][:minimum_system_version]),
+        minimum_system_version: MacOSVersion.new(item_hashes.fetch(:v120).fetch(:minimum_system_version)),
       ),
     }
   end
@@ -312,11 +313,11 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
     it "returns an array of Items when given XML data", :aggregate_failures do
       items_from_appcast = sparkle.items_from_content(xml[:appcast])
       expect(items_from_appcast).to eq(item_arrays[:appcast])
-      expect(items_from_appcast[0].title).to eq(item_hashes[:v123][:title])
-      expect(items_from_appcast[0].pub_date).to eq(Time.parse(item_hashes[:v123][:pub_date]))
-      expect(items_from_appcast[0].url).to eq(item_hashes[:v123][:url])
-      expect(items_from_appcast[0].short_version).to eq(item_hashes[:v123][:short_version])
-      expect(items_from_appcast[0].version).to eq(item_hashes[:v123][:version])
+      expect(items_from_appcast[0].title).to eq(item_hashes.fetch(:v123).fetch(:title))
+      expect(items_from_appcast[0].pub_date).to eq(Time.parse(item_hashes.fetch(:v123).fetch(:pub_date)))
+      expect(items_from_appcast[0].url).to eq(item_hashes.fetch(:v123).fetch(:url))
+      expect(items_from_appcast[0].short_version).to eq(item_hashes.fetch(:v123).fetch(:short_version))
+      expect(items_from_appcast[0].version).to eq(item_hashes.fetch(:v123).fetch(:version))
 
       expect(sparkle.items_from_content(xml[:bad_macos_version])).to eq(item_arrays[:bad_macos_version])
       expect(sparkle.items_from_content(xml[:beta_channel_item])).to eq(item_arrays[:beta_channel_item])
@@ -391,11 +392,11 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
 
     it "extracts a version from the item title" do
       expect(sparkle.versions_from_content(xml[:appcast], title_regex) { |item, regex| item.title[regex, 1] })
-        .to eq([item_hashes[:v123][:short_version]])
+        .to eq([item_hashes.fetch(:v123).fetch(:short_version)])
     end
 
     it "combines the first item's title and version" do
-      v123 = item_hashes[:v123]
+      v123 = item_hashes.fetch(:v123)
       expect(
         sparkle.versions_from_content(xml[:appcast], title_regex) do |items, regex|
           next if (item = items[0]).blank?
@@ -410,12 +411,12 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
 
     it "accepts a single version returned in an array" do
       expect(sparkle.versions_from_content(xml[:appcast], title_regex) { |item, regex| [item.title[regex, 1]] })
-        .to eq([item_hashes[:v123][:short_version]])
+        .to eq([item_hashes.fetch(:v123).fetch(:short_version)])
     end
 
     it "accepts the short version method as a block" do
       expect(sparkle.versions_from_content(xml[:appcast],
-                                           &:short_version)).to eq([item_hashes[:v123][:short_version]])
+                                           &:short_version)).to eq([item_hashes.fetch(:v123).fetch(:short_version)])
     end
 
     it "extracts all versions from item titles" do

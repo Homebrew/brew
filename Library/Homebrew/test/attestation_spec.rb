@@ -251,8 +251,10 @@ RSpec.describe Homebrew::Attestation do
 
   describe "::verify_bundle" do
     def digest = "6647e78fa0031ae48458496a4c46dee645fa8f8dda44d35f3a095627590e77b1"
+    sig { returns(T::Hash[String, T.untyped]) }
     subject(:bundle) { JSON.parse((TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read) }
 
+    sig { returns(OpenSSL::X509::Certificate) }
     let(:leaf) do
       OpenSSL::X509::Certificate.new(
         bundle.fetch("verificationMaterial").fetch("certificate").fetch("rawBytes").unpack1("m0"),

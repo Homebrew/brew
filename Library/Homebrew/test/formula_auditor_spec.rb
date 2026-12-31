@@ -2956,6 +2956,7 @@ RSpec.describe Homebrew::FormulaAuditor do
         compatibility_version: 2,
       )
     end
+    sig { returns(Homebrew::FormulaAuditor) }
     let(:auditor) { described_class.new(target_formula, git: true) }
 
     before do

@@ -5,8 +5,10 @@ require "sandbox"
 require "securerandom"
 
 RSpec.describe Sandbox, :needs_macos do
+  sig { returns(Sandbox) }
   subject(:sandbox) { described_class.new }
 
+  sig { returns(Pathname) }
   let(:dir) { mktmpdir }
 
   def file = dir/"foo"
@@ -367,7 +369,7 @@ RSpec.describe Sandbox, :needs_macos do
       UNIXServer.open(file) do
         link = dir/"sockets/test.sock"
         yield link
-        UNIXSocket.open(link, &:close)
+        UNIXSocket.open(link.to_s, &:close)
         sandbox.allow_network path: dir/"sockets", type: :subpath
         expect { connect_to_socket(link) }.to raise_error(ErrorDuringExecution)
       end
@@ -427,7 +429,7 @@ RSpec.describe Sandbox, :needs_macos do
 
       it "allows Unix sockets in the directory" do
         socket = dir/"sockets/test.sock"
-        UNIXServer.open(socket) do
+        UNIXServer.open(socket.to_s) do
           expect { connect_to_socket(socket) }.not_to raise_error
         end
       end

@@ -4,6 +4,7 @@
 require "livecheck/strategy"
 
 RSpec.describe Homebrew::Livecheck::Strategy do
+  sig { returns(T.class_of(Homebrew::Livecheck::Strategy)) }
   subject(:strategy) { described_class }
 
   def url = "https://brew.sh/"

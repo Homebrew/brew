@@ -4,6 +4,7 @@
 require "options"
 
 RSpec.describe Options do
+  sig { returns(Options) }
   subject(:options) { described_class.new }
 
   let(:foo) { Option.new("foo") }
@@ -20,7 +21,7 @@ RSpec.describe Options do
     a = Option.new("foo", "bar")
     b = Option.new("foo", "qux")
     options << a << b
-    expect([options.count, options.first, options.first.description]).to match([1, be(a), eq(a.description)])
+    expect([options.count, options.first, options.first&.description]).to match([1, be(a), eq(a.description)])
   end
 
   specify "#include?" do

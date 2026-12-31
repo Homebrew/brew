@@ -6,6 +6,7 @@ require "services/formula_wrapper"
 require "tempfile"
 
 RSpec.describe Homebrew::Services::FormulaWrapper do
+  sig { returns(Homebrew::Services::FormulaWrapper) }
   subject(:service) { described_class.new(formula) }
 
   let(:source_dir) { mktmpdir }

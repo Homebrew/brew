@@ -601,6 +601,7 @@ RSpec.describe PyPI do
       Formulary.from_contents("foo", path, path.read)
     end
 
+    sig { returns(Pathname) }
     let(:path) { mktmpdir/"foo.rb" }
 
     before do

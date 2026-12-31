@@ -5,7 +5,7 @@ require "formula_cellar_checks"
 require "formula"
 require "macho"
 
-RSpec.describe FormulaCellarChecks, :needs_macos do
+RSpec.describe OS::Mac::FormulaCellarChecks, :needs_macos do
   subject(:checks) { checker_class.new(f) }
 
   let(:checker_class) do
@@ -145,6 +145,40 @@ RSpec.describe FormulaCellarChecks, :needs_macos do
 
       expect(problems).to include(start_with("Libraries were compiled with a flat namespace."))
     end
+  end
+
+  it "reports the tier guidance regardless of whether rebuilding fixes broken linkage" do
+    allow(Tty).to receive(:color?).and_return(false)
+    allow(f).to receive(:prefix).and_return(f.prefix)
+    allow(Keg).to receive(:new).and_return(instance_double(Keg, tab: instance_double(Tab, poured_from_bottle: true)))
+    allow(LinkageChecker).to receive(:new).and_return(
+      instance_double(LinkageChecker, broken_library_linkage?: true, display_test_output: "missing library"),
+    )
+    allow(Homebrew::Diagnostic).to receive(:support_tier).and_return(:unsupported)
+    allow(OS).to receive(:third_party_homebrew).and_return(nil)
+
+    expect(checks).to receive(:problem_if_output).with(<<~EOS)
+      #{f} has broken dynamic library links:
+        missing library
+      Rebuild this from source with:
+        brew reinstall --build-from-source #{f}
+      Do not file issues for this configuration.
+    EOS
+    checks.check_linkage
+  end
+
+  it "reports the broken links in the problem instead of printing them", :aggregate_failures do
+    missing_library = "/nonexistent/libmissing.dylib"
+    CacheStoreDatabase.use(:linkage) do |db|
+      db.set(f.prefix.to_s, { "keg_files_dylibs" => { "#{f.prefix}/bin/tool" => [missing_library] } })
+    end
+
+    expect(checks).to receive(:problem_if_output).with(<<~EOS)
+      #{f} has broken dynamic library links:
+        Missing libraries:
+          #{missing_library}
+    EOS
+    expect { checks.check_linkage }.not_to output.to_stdout
   end
 
   describe "#check_non_libraries" do

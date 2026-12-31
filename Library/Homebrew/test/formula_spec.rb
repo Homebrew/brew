@@ -3782,6 +3782,7 @@ RSpec.describe Formula do
     def head_prefix = HOMEBREW_CELLAR/"#{f.name}/HEAD"
     def old_alias_target_prefix = HOMEBREW_CELLAR/"#{old_formula.name}/1.0"
 
+    sig { returns(Formula) }
     let(:f) do
       formula do
         T.bind(self, T.class_of(Formula))
@@ -3804,7 +3805,7 @@ RSpec.describe Formula do
       end
     end
 
-    def alias_path = f.tap.alias_dir/alias_name
+    def alias_path = CoreTap.instance.alias_dir/alias_name
 
     def alias_name = "bar"
 

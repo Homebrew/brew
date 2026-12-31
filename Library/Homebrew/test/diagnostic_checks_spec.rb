@@ -4,6 +4,7 @@
 require "diagnostic"
 
 RSpec.describe Homebrew::Diagnostic::Checks do
+  sig { returns(Homebrew::Diagnostic::Checks) }
   subject(:checks) { described_class.new }
 
   specify "#append_indented_list" do

@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::Quarantine do
+  sig { returns(T.class_of(Cask::Quarantine)) }
   let(:klass) { described_class }
 
   it "identifies itself by name" do

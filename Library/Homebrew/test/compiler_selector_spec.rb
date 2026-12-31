@@ -8,6 +8,7 @@ RSpec.describe CompilerSelector do
   subject(:selector) { described_class.new(software_spec, versions, compilers) }
 
   let(:compilers) { [:clang, :gnu] }
+  sig { returns(SoftwareSpec) }
   let(:software_spec) { SoftwareSpec.new }
   let(:cc) { :clang }
   let(:versions) { class_double(DevelopmentTools, clang_build_version: Version.new("600")) }

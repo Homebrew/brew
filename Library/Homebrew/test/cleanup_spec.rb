@@ -9,6 +9,7 @@ require "uninstall"
 require "fileutils"
 
 RSpec.describe Homebrew::Cleanup do
+  sig { returns(Homebrew::Cleanup) }
   subject(:cleanup) { described_class.new }
 
   def ds_store = HOMEBREW_CELLAR/".DS_Store"

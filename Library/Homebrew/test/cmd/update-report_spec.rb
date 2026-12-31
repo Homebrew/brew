@@ -864,6 +864,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
   end
 
   describe Reporter do
+    sig { returns(Reporter) }
     subject(:reporter) { reporter_class.new(tap) }
 
     let(:tap) { CoreTap.instance }
@@ -1440,6 +1441,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
   end
 
   describe ReporterHub do
+    sig { returns(ReporterHub) }
     let(:hub) { described_class.new }
     let(:disabled_formula) do
       f = formula("disabled") do

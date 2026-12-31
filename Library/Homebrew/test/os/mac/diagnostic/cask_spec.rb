@@ -3,8 +3,8 @@
 
 require "diagnostic"
 
-RSpec.describe Homebrew::Diagnostic::Checks, :needs_macos do
-  subject(:checks) { described_class.new }
+RSpec.describe OS::Mac::Diagnostic::Checks, :needs_macos do
+  subject(:checks) { Homebrew::Diagnostic::Checks.new }
 
   describe "#check_cask_software_versions" do
     let(:csrutil) { "/usr/bin/csrutil" }

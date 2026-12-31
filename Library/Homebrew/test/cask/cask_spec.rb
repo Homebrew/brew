@@ -315,7 +315,9 @@ RSpec.describe Cask::Cask, :cask do
 
   describe "outdated auto-updating versioned casks with bundle metadata" do
     let(:dir) { Pathname(mktmpdir) }
+    sig { returns(Pathname) }
     let(:cask_file) { dir/"auto-updates-bundle-check.rb" }
+    sig { returns(T::Array[String]) }
     let(:artifacts) { ['app "MyFancyApp.app"'] }
 
     before do

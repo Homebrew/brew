@@ -14,6 +14,7 @@ RSpec.describe UnpackStrategy::Directory do
     end
   end
 
+  sig { returns(Pathname) }
   let(:unpack_dir) { mktmpdir }
 
   test_each([false, true]) do |move|
