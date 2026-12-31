@@ -165,7 +165,7 @@ module Utils
         ("Conflicts with:\n  #{conflicts.join("\n  ")}" if installed_conflicts.empty? && conflicts.any?),
         *installation_status,
         ("Tap: #{tap.name}" if tap && !tap.official?),
-        ("From: #{Formatter.url(source_url)}" if source_url),
+        ("From: #{Formatter.url(source_url)}" if verbose && source_url),
         ("License: #{SPDX.license_expression_to_string(license)}" if license.present?),
         *metadata_lines(formula_or_cask, installed: title.installed),
         installed_versions_section(installed_versions, title: installed_title, show_details: verbose),

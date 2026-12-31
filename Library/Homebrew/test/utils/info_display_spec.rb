@@ -81,7 +81,7 @@ RSpec.describe Utils::InfoDisplay do
                formula_or_cask: cask,
                title: Utils::InfoDisplay::Title.new(version: "2.0", installed: true),
                installation_status: ["Installed"],
-               source_url: "https://example.com/cask.rb", installed_versions: [], verbose: false
+               source_url: "https://example.com/cask.rb", installed_versions: [], verbose: true
              )).to eq("==> example: 2.0 (Cask)\nInstalled\nFrom: https://example.com/cask.rb\nPinned: 1.0")
     end
   end

@@ -74,7 +74,6 @@ RSpec.describe Cask::Info, :cask do
       BitTorrent client
       https://transmissionbt.com/
       Not installed
-      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-transmission.rb
       #{installed_macos_requirement}
       ==> Apps
       Transmission.app
@@ -90,7 +89,6 @@ RSpec.describe Cask::Info, :cask do
       #{uninstalled_title("with-depends-on-cask-multiple")}: 1.2.3 (Cask)
       #{Formatter.url("https://brew.sh/with-depends-on-cask-multiple")}
       Not installed
-      From: #{Formatter.url("https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-depends-on-cask-multiple.rb")}
       #{ohai_title "Dependencies"}
       Required (2): local-caffeine (cask), local-transmission-zip (cask)
       Recursive Runtime (2): 0 installed #{Formatter.success("✔")}, 2 missing #{Formatter.error("✘")}
@@ -150,7 +148,6 @@ RSpec.describe Cask::Info, :cask do
       Replacement:
         example
       Not installed
-      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-transmission.rb
       ==> Requirements
       Required: macOS >= 11
       ==> Apps
@@ -167,7 +164,6 @@ RSpec.describe Cask::Info, :cask do
       Conflicts with installed:
         local-caffeine
       Not installed
-      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-conflicts-with.rb
       ==> Apps
       Caffeine.app
     EOS
@@ -250,7 +246,6 @@ RSpec.describe Cask::Info, :cask do
         BitTorrent client
         https://transmissionbt.com/
         Installed (as dependency)
-        From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-transmission.rb
         ==> Installed Versions
         local-transmission #{Formatter.success("↑")} 2.60 → 2.61 (0B)
         #{installed_macos_requirement}
@@ -446,7 +441,6 @@ RSpec.describe Cask::Info, :cask do
           Cask with a binary stanza
           https://brew.sh/with-binary
           Installed (as dependency)
-          From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-binary.rb
           ==> Installed Versions
           with-binary 1.2.3 (0B)
           ==> Apps
@@ -562,7 +556,6 @@ RSpec.describe Cask::Info, :cask do
       #{uninstalled_title("with-depends-on-cask-multiple")}: 1.2.3 (Cask)
       #{Formatter.url("https://brew.sh/with-depends-on-cask-multiple")}
       Not installed
-      From: #{Formatter.url("https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-depends-on-cask-multiple.rb")}
       #{ohai_title "Dependencies"}
       Required (2): local-caffeine (cask), #{installed("local-transmission-zip (cask)")}
       Recursive Runtime (2): 1 installed #{Formatter.success("✔")}, 1 missing #{Formatter.error("✘")}
@@ -598,7 +591,6 @@ RSpec.describe Cask::Info, :cask do
         #{uninstalled_title("with-depends-on-everything")}: 1.2.3 (Cask)
         #{Formatter.url("https://brew.sh/with-depends-on-everything")}
         Not installed
-        From: #{Formatter.url("https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-depends-on-everything.rb")}
         #{ohai_title "Dependencies"}
         Required (3): unar, local-caffeine (cask), with-depends-on-cask (cask)
         Recursive Runtime (4): 0 installed #{Formatter.success("✔")}, 4 missing #{Formatter.error("✘")}
@@ -626,7 +618,6 @@ RSpec.describe Cask::Info, :cask do
       #{uninstalled_title("with-auto-updates")} (AutoUpdates): 1.0 (auto updates) (Cask)
       https://brew.sh/autoupdates
       Not installed
-      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-auto-updates.rb
       #{installed_macos_requirement}
       ==> Apps
       AutoUpdates.app
@@ -637,11 +628,11 @@ RSpec.describe Cask::Info, :cask do
     let(:cask) { Cask::CaskLoader.load("local-caffeine") }
 
     let(:pinned_output) do
-      %r{
-          From:\ https://github\.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-caffeine\.rb\n
+      /
+          Installed\ \(on\ request\)\n
           Pinned:\ 1\.2\.3\ on\ \d{4}-\d{2}-\d{2}\ at\ \d{2}:\d{2}:\d{2}\n
           ==>\ Installed\ Versions
-        }x
+        /x
     end
 
     before do
@@ -666,7 +657,6 @@ RSpec.describe Cask::Info, :cask do
       #{uninstalled_title("with-caveats")}: 1.2.3 (Cask)
       https://brew.sh/
       Not installed
-      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-caveats.rb
       #{installed_macos_requirement}
       ==> Apps
       Caffeine.app
@@ -692,7 +682,6 @@ RSpec.describe Cask::Info, :cask do
       #{uninstalled_title("with-conditional-caveats")}: 1.2.3 (Cask)
       https://brew.sh/
       Not installed
-      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-conditional-caveats.rb
       #{installed_macos_requirement}
       ==> Apps
       Caffeine.app
@@ -708,7 +697,6 @@ RSpec.describe Cask::Info, :cask do
       #{uninstalled_title("with-languages")} (Caffeine): 1.2.3 (Cask)
       https://brew.sh/
       Not installed
-      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-languages.rb
       #{installed_macos_requirement}
       ==> Languages
       zh, en-US
@@ -726,7 +714,6 @@ RSpec.describe Cask::Info, :cask do
       #{uninstalled_title("without-languages")}: 1.2.3 (Cask)
       https://brew.sh/
       Not installed
-      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/without-languages.rb
       #{installed_macos_requirement}
       ==> Apps
       Caffeine.app
@@ -826,7 +813,6 @@ RSpec.describe Cask::Info, :cask do
       #{uninstalled_title("with-non-executable-binary")}: 1.2.3 (Cask)
       https://brew.sh/with-binary
       Not installed
-      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-non-executable-binary.rb
     EOS
   end
 

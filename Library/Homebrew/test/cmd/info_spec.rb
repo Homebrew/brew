@@ -171,7 +171,7 @@ RSpec.describe Homebrew::Cmd::Info do
         source_url:          "https://github.com/user/repo/blob/HEAD/Formula/t/testball.rb",
         license:             test_formula.license,
         installed_versions:  [],
-        verbose:             false,
+        verbose:             true,
       )
     end
 
@@ -261,7 +261,6 @@ RSpec.describe Homebrew::Cmd::Info do
         https://brew.sh/
         Installed (on request)
         Tap: third-party/tap
-        From: https://github.com/third-party/homebrew-tap/blob/HEAD/Casks/pharo.rb
         ==> Installed Versions
         #{fork_name} 1.2.3 (0B)
         ==> Apps
@@ -270,7 +269,6 @@ RSpec.describe Homebrew::Cmd::Info do
         ==> homebrew/cask/pharo: 1.0 (Cask)
         Core cask
         Not installed
-        From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/p/pharo.rb
         ==> Installed Versions
         #{fork_name} 1.2.3 (0B)
         ==> Apps
@@ -570,7 +568,6 @@ RSpec.describe Homebrew::Cmd::Info do
           A test formula
           https://example.com/testball
           Installed (as dependency)
-          From: https://example.com/testball.rb
           License: MIT
           ==> Installed Versions
           testball 1.0 (2 files, 1.1KB)
@@ -659,7 +656,6 @@ RSpec.describe Homebrew::Cmd::Info do
         Conflicts with:
           other
         Not installed
-        From: https://example.com/testball.rb
       EOS
       expect { info.info_formula(test_formula) }.to output(expected_output).to_stdout
     end
@@ -745,7 +741,6 @@ RSpec.describe Homebrew::Cmd::Info do
         Conflicts with installed:
           coreutils (because both install `md5sum` and `sha1sum` binaries)
         Not installed
-        From: https://example.com/md5sha1sum.rb
       EOS
     end
   end
@@ -896,14 +891,12 @@ RSpec.describe Homebrew::Cmd::Info do
         Warning: `testball` shadows `homebrew/core/testball`.
         Installed (as dependency)
         Tap: ataraxy-labs/tap
-        From: https://example.com/testball.rb
         ==> Installed Versions
         ataraxy-labs/tap/testball 0.1 (1 file, 1KB)
 
         ==> homebrew/core/testball: stable 0.1 (Formula)
         Some test
         Not installed
-        From: https://example.com/testball.rb
         ==> Installed Versions
         ataraxy-labs/tap/testball 0.1 (1 file, 1KB)
       EOS
@@ -2269,7 +2262,6 @@ RSpec.describe Homebrew::Cmd::Info do
           .to output(<<~EOS).to_stdout
             ==> testball: stable 1.0 (Formula)
             Installed (as dependency)
-            From: https://example.com/testball.rb
             ==> Installed Versions
             testball     1.0 (1 file, 1KB) [Linked]
             testball@0.9 0.9 (1 file, 1KB)
@@ -2302,7 +2294,6 @@ RSpec.describe Homebrew::Cmd::Info do
           .to output(<<~EOS).to_stdout
             ==> testball: 1.0 → stable 2.0 (Formula)
             Installed (as dependency)
-            From: https://example.com/testball.rb
             ==> Installed Versions
             testball 1.0 → 2.0 (1 file, 1KB)
           EOS
