@@ -45,6 +45,7 @@ module Homebrew
                description: "Output `brew` commands run with options."
         switch "--brew-test-bot-test",
                description: "Output `brew test-bot` steps run."
+        # odeprecated: remove in a future release.
         switch "--json",
                description: "Output JSON. This is required: plain text support has been removed."
         switch "--all-core-formulae-json",

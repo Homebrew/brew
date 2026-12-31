@@ -93,7 +93,7 @@ module Homebrew
         if linkage_passed && !build_from_source
           # Check for opportunistic linkage. Ignore failures because
           # they can be unavoidable but we still want to know about them.
-          test "brew", "linkage", "--cached", "--test", "--strict",
+          test "brew", "linkage", "--test", "--strict",
                named_args:      dependent.full_name,
                ignore_failures: !args.test_default_formula?
         end
