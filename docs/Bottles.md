@@ -75,9 +75,13 @@ By default this is omitted and Homebrew's default bottle URL root is used. This 
 
 ### Cellar (`cellar`)
 
-Optionally contains the value of `HOMEBREW_CELLAR` in which the bottles were built.
+The `cellar` parameter describes how Homebrew can relocate each bottle.
 
-Most compiled software contains references to its compiled location, preventing it from being simply relocated anywhere on disk. A value of `:any` or `:any_skip_relocation` means that the bottle can be safely installed in any Cellar as it did not contain any references to the Cellar in which it was originally built. This can be omitted if the bottle was compiled for the given OS/architecture's default `HOMEBREW_CELLAR`, as is done for all bottles built by BrewTestBot.
+- `:any_skip_relocation` and `:any` allow any Cellar. Both can require text substitutions. `:any` also allows Homebrew to rewrite binary linkage.
+- `:any_shorter` records a successful installation and test of this bottle at a shorter prefix on the specified platform. Embedded paths still need to fit in the space reserved at build time.
+- A path specifies the build Cellar. Omitting `cellar` defaults to the platform's standard Cellar. Neither records a successful shorter-prefix test.
+
+For `:any_shorter` and bottles with an explicit or implicit build Cellar, Homebrew attempts in-place patching by default when both `HOMEBREW_PREFIX` and `HOMEBREW_CELLAR` fit within their respective build-time byte lengths. A padded bottle records its longer build prefix in the manifest. Set `HOMEBREW_NO_RELOCATE_BUILD_PREFIX=1` to require matching paths for these bottles.
 
 ### Rebuild version (`rebuild`)
 

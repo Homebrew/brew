@@ -1438,6 +1438,15 @@ RSpec.describe Homebrew::TestBot::Formulae do
         .to output(/title=foo%3A missing %3Aall bottle::.*sha256 `#{sha256}`/).to_stdout
     end
 
+    it "warns when identical shorter-prefix bottles still need platform tags" do
+      write_bottle_json(tap_path, tag, sha256, cellar: "any_shorter")
+      write_bottle_json(tap_path, alternative_tag(tag), sha256, cellar: "any_shorter")
+      old_formula = all_bottle_formula(formula_path)
+
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
+        .to output(/title=foo%3A missing %3Aall bottle::.*sha256 `#{sha256}`/).to_stdout
+    end
+
     it "does not write a warning annotation when platform bottles can become an all bottle" do
       write_bottle_json(tap_path, alternative_tag(tag), sha256)
       old_formula = all_bottle_formula(formula_path)

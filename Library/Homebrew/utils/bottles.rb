@@ -57,6 +57,21 @@ module Utils
       HOMEBREW_BOTTLES_EXTNAME_REGEX.match(filename).to_a.map(&:to_s)
     end
 
+    # A platform tag identifies the build prefix for in-place patching.
+    sig { params(tags: T::Array[T::Hash[String, Object]]).returns(T::Boolean) }
+    def self.mergeable_as_all?(tags)
+      return false if tags.size < 2
+
+      tags.each do |tag|
+        return false if tag["cellar"] == BottleSpecification::ANY_SHORTER_CELLAR.to_s
+
+        tab = tag["tab"]
+        return false if tab.is_a?(Hash) && tab["padded_prefix"] == true
+      end
+
+      tags.uniq { |tag| [tag["cellar"], tag["sha256"]] }.one?
+    end
+
     sig { returns(String) }
     def self.missing_all_bottle_publish_note
       "publishing without one anyway"
