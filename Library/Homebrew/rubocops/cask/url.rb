@@ -53,7 +53,9 @@ module RuboCop
 
           return unless hash_node.is_a?(RuboCop::AST::HashNode)
 
-          hash_node.each_child_node.each_cons(2) do |previous_parameter, parameter|
+          hash_node.each_child_node.each_cons(2) do |parameters|
+            previous_parameter = parameters.fetch(0)
+            parameter = parameters.fetch(1)
             next if parameter.first_line > previous_parameter.last_line
 
             add_offense(
@@ -62,7 +64,7 @@ module RuboCop
             ) do |corrector|
               indentation = " " * url_stanza.loc.column
               corrector.replace(
-                range_between(previous_parameter.source_range.end_pos, parameter.source_range.begin_pos),
+                range_between(previous_parameter.source_range&.end_pos, parameter.source_range&.begin_pos),
                 ",\n#{indentation}",
               )
             end

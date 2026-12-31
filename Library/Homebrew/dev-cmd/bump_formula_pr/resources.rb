@@ -9,12 +9,12 @@ module Homebrew
       def patch_source_ambiguous?(formula_ast)
         formula_ast.scoped_nodes.any? do |node|
           if node.is_a?(Utils::AST::SendNode)
-            node.method_name == :url && node.each_ancestor(:block).any? do |parent|
+            node.method_name == :url && node.each_ancestor(:block).grep(Utils::AST::BlockNode).any? do |parent|
               OnSystem::BLOCK_NAMES.include?(parent.method_name)
             end
           elsif !node.is_a?(Utils::AST::BlockNode) && !node.def_type? && !node.defs_type?
-            node.each_descendant(:send).any? do |call|
-              call.method_name == :url && call.each_ancestor(:block).all? do |parent|
+            node.each_descendant(:send).grep(Utils::AST::SendNode).any? do |call|
+              call.method_name == :url && call.each_ancestor(:block).grep(Utils::AST::BlockNode).all? do |parent|
                 [:stable, *OnSystem::BLOCK_NAMES].include?(parent.method_name)
               end
             end

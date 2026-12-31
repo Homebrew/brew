@@ -93,7 +93,10 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::SendNode).returns(T::Array[Symbol]) }
         def enclosing_block_methods(node)
-          node.each_ancestor(:any_block).take_while { |ancestor| !ancestor.cask_block? }.map(&:method_name)
+          node.each_ancestor(:any_block)
+              .take_while { |ancestor| !ancestor.cask_block? }
+              .grep(RuboCop::AST::BlockNode)
+              .map(&:method_name)
         end
 
         def_node_search :depends_on_calls, "(send nil? :depends_on ...)"

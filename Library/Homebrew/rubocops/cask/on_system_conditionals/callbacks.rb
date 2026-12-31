@@ -17,7 +17,7 @@ module RuboCop
             audit_on_system_blocks(stanza.stanza_node, stanza.stanza_name)
           end
 
-          cask_body.each_node(:block) do |block_node|
+          cask_body.each_node(:block).grep(RuboCop::AST::BlockNode).each do |block_node|
             next unless cask_on_system_conditional_block?(block_node)
 
             method_node = block_node.method_node

@@ -6,6 +6,9 @@ class Parser::Source::Buffer
   sig { returns(String) }
   def name; end
 
+  sig { returns(String) }
+  def source; end
+
   sig { returns(::Parser::Source::Range) }
   def source_range; end
 end
@@ -46,6 +49,9 @@ class Parser::Source::Range
   def begin_pos; end
 
   sig { returns(Integer) }
+  def column; end
+
+  sig { returns(Integer) }
   def end_pos; end
 
   sig { returns(Integer) }
@@ -68,4 +74,7 @@ class Parser::Source::Range
 
   sig { returns(::Parser::Source::Buffer) }
   def source_buffer; end
+
+  sig { params(begin_pos: Integer, end_pos: Integer).returns(::Parser::Source::Range) }
+  def with(begin_pos: self.begin_pos, end_pos: self.end_pos); end
 end

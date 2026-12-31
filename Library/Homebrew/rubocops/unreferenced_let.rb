@@ -201,7 +201,7 @@ module RuboCop
           return @dynamic_dispatch unless @dynamic_dispatch.nil?
 
           ast = processed_source.ast
-          @dynamic_dispatch = !ast.nil? && ast.each_node(:call).any? do |send_node|
+          @dynamic_dispatch = !ast.nil? && ast.each_node(:call).grep(RuboCop::AST::SendNode).any? do |send_node|
             target = send_node.first_argument
             DYNAMIC_DISPATCH_METHODS.include?(send_node.method_name) && !target.nil? && !target.type?(:sym, :str)
           end
@@ -213,17 +213,19 @@ module RuboCop
 
           by_name = Hash.new { |hash, name| hash[name] = [] }
           processed_source.ast&.each_node(:sym, :str, :call) do |node|
-            if node.sym_type?
+            case node
+            when RuboCop::AST::SymbolNode
               by_name[node.value] << node unless lazy_definition_argument?(node)
-            elsif node.str_type?
+            when RuboCop::AST::StrNode
               # `scan` raises on invalid encoding, e.g. a deliberate bad-UTF-8 test fixture.
               if node.value.valid_encoding?
                 node.value.scan(IDENTIFIER_IN_STRING) do |token|
                   by_name[token.to_sym] << node
                 end
               end
-            elsif (!node.receiver || node.receiver.self_type?) && !node.arguments?
-              by_name[node.method_name] << node
+            when RuboCop::AST::SendNode
+              receiver = node.receiver
+              by_name[node.method_name] << node if (!receiver || receiver.self_type?) && !node.arguments?
             end
           end
           @references = T.let(by_name, T.nilable(T::Hash[Symbol, T::Array[RuboCop::AST::Node]]))

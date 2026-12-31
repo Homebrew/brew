@@ -67,7 +67,7 @@ module RuboCop
             sha256_hash = sha256_node.last_argument
             sha256_hash.pairs.last if sha256_hash.is_a?(RuboCop::AST::HashNode)
           end
-          max_tag_column = tag_pairs.map { |pair| node_range(pair).column }.max
+          max_tag_column = tag_pairs.map { |pair| node_range(pair).column }.max.to_i
 
           tag_pairs.each do |hash|
             tag_column = node_range(hash).column
@@ -95,7 +95,7 @@ module RuboCop
             sha256_hash = sha256_node.last_argument
             sha256_hash.pairs.last&.value if sha256_hash.is_a?(RuboCop::AST::HashNode)
           end
-          max_digest_column = digests.map { |digest| node_range(digest).column }.max
+          max_digest_column = digests.map { |digest| node_range(digest).column }.max.to_i
 
           digests.each do |hash|
             digest_column = node_range(hash).column
@@ -176,8 +176,7 @@ module RuboCop
           hash = node.last_argument
           return unless hash.is_a?(RuboCop::AST::HashNode)
 
-          tag = hash.pairs.last&.each_child_node(:sym)&.first
-          tag&.value
+          hash.pairs.last&.child_nodes.to_a.grep(RuboCop::AST::SymbolNode).first&.value
         end
       end
     end

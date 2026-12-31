@@ -9,7 +9,7 @@ module Utils
       _processed_source, root_node = Utils::AST.process_source(contents)
       return blocks if root_node.nil?
 
-      root_node.each_node(:block) do |node|
+      root_node.each_node(:block).grep(BlockNode).each do |node|
         next unless Utils::AST.call_node_match?(node, name: :resource, type: :block_call)
 
         send_node = node.send_node
@@ -130,7 +130,7 @@ module Utils
                 line.strip.empty?
               end
 
-              first_range = T.cast(first_range.with(begin_pos: comment_range.begin_pos), Parser::Source::Range)
+              first_range = first_range.with(begin_pos: comment_range.begin_pos)
             end
             last_range = whole_line_range(node_range(resource_nodes.fetch(-1)), include_following_blank_lines: true)
             group_range = first_range.with(

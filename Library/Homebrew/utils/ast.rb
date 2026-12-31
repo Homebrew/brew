@@ -142,7 +142,7 @@ module Utils
           body = test.body
           next [] unless body
 
-          body.each_node(:send).filter_map do |call|
+          body.each_node(:send).grep(SendNode).filter_map do |call|
             next if call.receiver || [:system, :shell_output, :pipe_output].exclude?(call.method_name)
             next unless (argument = call.first_argument)
 
@@ -150,7 +150,7 @@ module Utils
               next if part.dstr_type?
               break unless part.str_type?
 
-              word, whitespace, = part.str_content.partition(/\s/)
+              word, whitespace, = part.str_content.to_s.partition(/\s/)
               prefix << word
               break prefix unless whitespace.empty?
             end
@@ -188,7 +188,7 @@ module Utils
       sig { params(name: Symbol).returns(T::Boolean) }
       def contains_call?(name)
         children.any? do |node|
-          node.each_node(:send).any? do |call|
+          node.each_node(:send).grep(SendNode).any? do |call|
             call.method_name == name && call.receiver.nil?
           end
         end

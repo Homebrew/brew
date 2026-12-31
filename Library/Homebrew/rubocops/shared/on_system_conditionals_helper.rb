@@ -292,14 +292,12 @@ module RuboCop
         ).returns(T::Boolean)
       }
       def node_is_allowed?(node, allowed_methods: [], allowed_blocks: [])
-        node.each_ancestor.any? do |ancestor|
-          case ancestor.type
-          when :def
+        node.each_ancestor(:def, :block).any? do |ancestor|
+          case ancestor
+          when RuboCop::AST::DefNode
             allowed_methods.include?(ancestor.method_name)
-          when :block
+          when RuboCop::AST::BlockNode
             allowed_blocks.include?(ancestor.method_name)
-          else
-            false
           end
         end
       end

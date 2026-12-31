@@ -138,14 +138,14 @@ module RuboCop
           method_names = relevant_methods.keys.to_set
 
           processed_source.ast&.each_descendant(:any_def, :send) do |node|
-            method_name = case node.type
-            when :def, :defs
+            method_name = case node
+            when RuboCop::AST::DefNode
               node.method_name.to_s
-            when :send
+            when RuboCop::AST::SendNode
               next unless [:attr_reader, :attr_accessor].include?(node.method_name)
 
               node.arguments.each do |arg|
-                next unless arg.sym_type?
+                next unless arg.is_a?(RuboCop::AST::SymbolNode)
 
                 attr_name = arg.value.to_s
                 next unless method_names.include?(attr_name)
@@ -198,7 +198,7 @@ module RuboCop
           return if relative_path != "service.rb" && !relative_path.start_with?("service/")
 
           documented = ApiAnnotationHelper::SERVICE_COOKBOOK_METHODS
-          processed_source.ast&.each_descendant(:any_def) do |node|
+          processed_source.ast&.each_descendant(:any_def)&.grep(RuboCop::AST::DefNode) do |node|
             method_name = node.method_name.to_s
             annotated = api_public_targets.include?(node.loc.line)
 

@@ -16,7 +16,7 @@ module RuboCop
           full_source_content = source_buffer(node).source
 
           if (match = full_source_content.match(/^require ['"]formula['"]$/))
-            range = source_range(source_buffer(node), match.pre_match.count("\n") + 1, 0, match[0].length)
+            range = source_range(source_buffer(node), match.pre_match.count("\n") + 1, 0, match[0].to_s.length)
             add_offense(range, message: "`#{match}` is now unnecessary") do |corrector|
               corrector.remove(range_with_surrounding_space(range:))
             end
@@ -112,7 +112,7 @@ module RuboCop
 
           body_node.each_descendant(:dstr) do |dstr_node|
             dstr_node.each_descendant(:begin) do |interpolation_node|
-              next unless interpolation_node.source.match?(/#\{\w+\s*\+\s*['"][^}]+\}/)
+              next unless interpolation_node.source&.match?(/#\{\w+\s*\+\s*['"][^}]+\}/)
 
               offending_node(interpolation_node)
               problem "Do not concatenate paths in string interpolation"

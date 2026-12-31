@@ -129,7 +129,7 @@ module RuboCop
             last_range = range_by_whole_lines(nodes.fetch(-1).source_range, include_final_newline: true)
             range = ::Parser::Source::Range.new(processed_source.buffer, first_range.begin_pos,
                                                 last_range.end_pos)
-            prefix = processed_source.buffer.source[...range.begin_pos]
+            prefix = processed_source.buffer.source[...range.begin_pos].to_s
             preceding_blank_lines = prefix[/\n(?:[ \t]*\n)+\z/].to_s.length
             preceding_blank_lines -= 1 if preceding_blank_lines.positive?
             blank_lines = processed_source.buffer.source[range.end_pos..].to_s[/\A(?:[ \t]*\n)*/].to_s

@@ -29,6 +29,18 @@ module RuboCop::AST::Descendence
 
   sig { returns(T::Array[RuboCop::AST::Node]) }
   def descendants; end
+
+  sig { params(types: Symbol, block: T.proc.params(node: RuboCop::AST::Node).void).returns(T.self_type) }
+  sig { params(types: Symbol).returns(T::Enumerator[RuboCop::AST::Node]) }
+  def each_child_node(*types, &block); end
+
+  sig { params(types: Symbol, block: T.proc.params(node: RuboCop::AST::Node).void).returns(T.self_type) }
+  sig { params(types: Symbol).returns(T::Enumerator[RuboCop::AST::Node]) }
+  def each_descendant(*types, &block); end
+
+  sig { params(types: Symbol, block: T.proc.params(node: RuboCop::AST::Node).void).returns(T.self_type) }
+  sig { params(types: Symbol).returns(T::Enumerator[RuboCop::AST::Node]) }
+  def each_node(*types, &block); end
 end
 
 module RuboCop::AST::HashElementNode
@@ -189,6 +201,10 @@ class RuboCop::AST::Node
 
   sig { returns(T::Boolean) }
   def dsym_type?; end
+
+  sig { params(types: Symbol, block: T.proc.params(node: RuboCop::AST::Node).void).returns(T.self_type) }
+  sig { params(types: Symbol).returns(T::Enumerator[RuboCop::AST::Node]) }
+  def each_ancestor(*types, &block); end
 
   sig { returns(T::Boolean) }
   def eflipflop_type?; end

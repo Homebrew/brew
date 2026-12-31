@@ -20,9 +20,10 @@ module RuboCop
         # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
-          node.each_descendant(:pair) do |pair|
-            next unless pair.key.sym_type?
-            next unless WILDCARD_DIRECTIVES.include?(pair.key.value)
+          node.each_descendant(:pair).grep(RuboCop::AST::PairNode).each do |pair|
+            key = pair.key
+            next unless key.is_a?(RuboCop::AST::SymbolNode)
+            next unless WILDCARD_DIRECTIVES.include?(key.value)
 
             id_values(pair.value).each do |value|
               next unless too_broad_wildcard?(value.source.to_s)
