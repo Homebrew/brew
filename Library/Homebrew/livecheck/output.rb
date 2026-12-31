@@ -82,7 +82,7 @@ module Homebrew
 
       sig {
         params(data: T::Hash[Symbol, Object], strategy_name: T.nilable(String),
-               strategies: T::Array[T::Class[Strategic]],
+               strategies: T::Array[T::Class[T.anything]],
                original_url: String, url: String, url_symbol: T.nilable(Symbol),
                url_options: T::Hash[Symbol, T.anything], formula: T.nilable(String))
           .returns(T::Hash[Symbol, T.anything])
@@ -120,8 +120,8 @@ module Homebrew
 
       sig {
         params(original_url: String, url: String, url_spec: T.nilable(T.any(String, Symbol)),
-               url_options: T::Hash[Symbol, T.anything], strategies: T::Array[T::Class[Strategic]],
-               strategy: T.nilable(T::Class[Strategic]), regex: T.nilable(Regexp), verbose: T::Boolean).void
+               url_options: T::Hash[Symbol, T.anything], strategies: T::Array[T::Class[T.anything]],
+               strategy: T.nilable(T::Class[T.anything]), regex: T.nilable(Regexp), verbose: T::Boolean).void
       }
       def print_strategy_info(original_url:, url:, url_spec:, url_options:, strategies:, strategy:, regex:,
                               verbose:)
