@@ -11,6 +11,19 @@ RSpec.describe Sandbox, :needs_macos do
 
   def file = dir/"foo"
 
+  sig { params(repository: Pathname).void }
+  def configure_install_hook(repository)
+    target = write_test_file(repository/"bin/brew", "#!/bin/sh\n")
+    (dir/"bin/brew").make_relative_symlink target if repository != dir
+    stub_const("HOMEBREW_PREFIX", dir)
+    stub_const("HOMEBREW_REPOSITORY", repository)
+    stub_const("HOMEBREW_LIBRARY", repository/"Library")
+    stub_const("HOMEBREW_BREW_FILE", dir/"bin/brew")
+    sandbox.add_install_hook_rules(network_access_allowed: false)
+    sandbox.allow_write_path dir/"bin"
+    sandbox.protect_homebrew_state
+  end
+
   define_negated_matcher :not_matching, :matching
 
   before do
@@ -43,6 +56,19 @@ RSpec.describe Sandbox, :needs_macos do
           ["^/private/var/folders/[^/]+/[^/]+/[C,T]/", :regex],
           [HOMEBREW_TEMP.to_s, :subpath],
         )
+    end
+
+    it "applies the brew file rules after granting install hooks access to bin" do
+      configure_install_hook(dir/"Homebrew")
+
+      rules = seatbelt_profile.partition("(allow file-write-mode (subpath \"#{dir}/bin\"))").last
+      expect(rules).to include(
+        "(deny file-write-unlink (literal \"#{dir}/bin\"))",
+        "(deny file-write* (literal \"#{dir}/bin/brew\"))",
+        "(deny file-write* (literal \"#{dir}/Homebrew/bin/brew\"))",
+        "(deny file-write-mode (literal \"#{dir}/Homebrew/bin/brew\"))",
+        "(deny file-write-setugid (literal \"#{dir}/Homebrew/bin/brew\"))",
+      )
     end
 
     it "restricts macOS services even when network access is allowed" do
@@ -564,6 +590,22 @@ RSpec.describe Sandbox, :needs_macos do
         sandbox.run "/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "15",
                     "--output", file, "https://formulae.brew.sh/api/formula/hello.json"
       end.not_to raise_error
+    end
+
+    it "keeps bin/brew read-only while allowing install hooks to write other files in bin", :aggregate_failures do
+      configure_install_hook(dir)
+
+      expect { sandbox.run "touch", dir/"bin/other" }.not_to raise_error
+      expect { sandbox.run "/bin/sh", "-c", ': > "$1"', "--", dir/"bin/brew" }.to raise_error(ErrorDuringExecution)
+      expect { sandbox.run "chmod", "700", dir/"bin/brew" }.to raise_error(ErrorDuringExecution)
+      expect { sandbox.run "mv", dir/"bin", dir/"old-bin" }.to raise_error(ErrorDuringExecution)
+    end
+
+    it "keeps the bin/brew symlink and its target read-only for install hooks", :aggregate_failures do
+      configure_install_hook(dir/"Homebrew")
+
+      expect { sandbox.run "/bin/sh", "-c", ': > "$1"', "--", dir/"bin/brew" }.to raise_error(ErrorDuringExecution)
+      expect { sandbox.run "rm", "-f", dir/"bin/brew" }.to raise_error(ErrorDuringExecution)
     end
 
     it "allows extended attribute changes in offline install hooks" do

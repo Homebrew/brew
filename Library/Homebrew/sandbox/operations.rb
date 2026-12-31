@@ -83,13 +83,12 @@ class Sandbox
     end
   end
 
-  # Landlock cannot protect `bin/brew` while allowing writes to `bin`, so a
-  # sandboxed install hook could replace `brew` to persist into later commands.
+  # Preserve `bin/brew` even on platforms that can restrict writes within `bin`.
   sig { params(block: T.proc.void).void }
   def self.with_preserved_brew_file(&block)
-    return yield if full_write_isolation?
-
     brew_file = HOMEBREW_PREFIX/"bin/brew"
+    return yield if full_write_isolation? && !brew_file.exist? && !brew_file.symlink?
+
     File.open(brew_file.dirname) do |brew_directory|
       brew_directory_mode = brew_directory.stat.mode & 07777
       symlink = brew_file.symlink?
@@ -99,7 +98,7 @@ class Sandbox
       begin
         yield
       ensure
-        brew_directory.chmod brew_directory_mode
+        brew_directory.chmod brew_directory_mode if (brew_directory.stat.mode & 07777) != brew_directory_mode
         if symlink && (!brew_file.symlink? || brew_file.readlink.to_s != contents)
           FileUtils.rm_rf brew_file
           brew_file.make_symlink contents
