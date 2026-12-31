@@ -53,6 +53,10 @@ RSpec.describe BottleSpecification do
         .to raise_error(SystemExit)
     end
 
+    it "requires a platform tag for :any_shorter" do
+      expect { bottle_spec.sha256(cellar: :any_shorter, all: "deadbeef" * 8) }.to raise_error(SystemExit)
+    end
+
     it "rejects legacy syntax" do
       expect { bottle_spec.sha256(("deadbeef" * 8) => :big_sur) }.to raise_error(LegacyDSLError)
     end
@@ -89,6 +93,35 @@ RSpec.describe BottleSpecification do
   end
 
   describe "#compatible_locations?" do
+    context "with a verified shorter-prefix bottle" do
+      let(:tag) { Utils::Bottles::Tag.from_symbol(:x86_64_linux) }
+
+      before do
+        stub_const("Homebrew::DEFAULT_LINUX_CELLAR", "/home/linuxbrew/.linuxbrew/Cellar")
+        bottle_spec.sha256(cellar: :any_shorter, x86_64_linux: "deadbeef" * 8)
+        stub_const("HOMEBREW_PREFIX", Pathname("/short"))
+        stub_const("HOMEBREW_CELLAR", HOMEBREW_PREFIX/"Cellar")
+      end
+
+      it "accepts a shorter prefix" do
+        expect(bottle_spec.compatible_locations?(tag:)).to be true
+      end
+
+      it "still requires the build prefix when patching is disabled" do
+        expect { ENV["HOMEBREW_NO_RELOCATE_BUILD_PREFIX"] = "1" }
+          .to change { bottle_spec.compatible_locations?(tag:) }.from(true).to(false)
+      end
+
+      it "only accepts a longer prefix when the bottle was built with enough padding" do
+        stub_const("HOMEBREW_PREFIX", Pathname("/#{"p" * 26}"))
+        stub_const("HOMEBREW_CELLAR", HOMEBREW_PREFIX/"Cellar")
+
+        expect([bottle_spec.compatible_locations?(tag:),
+                bottle_spec.compatible_locations?(tag:, built_prefix: tag.padded_prefix, padded_prefix: true)])
+          .to eq([false, true])
+      end
+    end
+
     it "accepts a longer bottle cellar by default" do
       bottle_spec.sha256(cellar: "#{HOMEBREW_CELLAR}-longer", Utils::Bottles.tag.to_sym => "deadbeef" * 8)
 

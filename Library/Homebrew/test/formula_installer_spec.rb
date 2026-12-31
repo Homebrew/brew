@@ -769,6 +769,19 @@ RSpec.describe FormulaInstaller do
       end
     end
 
+    context "with an :any_shorter bottle" do
+      def bottle_cellar = :any_shorter
+
+      it "patches the default build prefix when the tab omits it" do
+        prefix = Pathname(Utils::Bottles.tag.default_cellar).parent.to_s
+        expect(keg).to receive(:relocate_build_prefix)
+          .with(keg, prefix, HOMEBREW_PREFIX, files: nil)
+          .and_return([])
+
+        installer.pour
+      end
+    end
+
     context "with a legacy bottle from a longer prefix" do
       def bottle_cellar = "#{HOMEBREW_PREFIX}-longer/Cellar"
 

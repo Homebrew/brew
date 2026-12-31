@@ -79,7 +79,7 @@ module Homebrew
         local_tag_hashes = local_bottle_tags(formula, bottle_dir)
         return if local_tag_hashes.key?("all")
         return if local_tag_hashes.count < 2
-        return if local_tag_hashes.values.uniq { |tag_hash| [tag_hash["cellar"], tag_hash["sha256"]] }.one?
+        return if Utils::Bottles.mergeable_as_all?(local_tag_hashes.values)
 
         tag_hash = local_tag_hashes[bottle_tag.to_s]
         line = sha256_nodes.find do |sha256_node|
@@ -122,9 +122,9 @@ module Homebrew
         end
       end
 
-      sig { params(formula: Formula, bottle_dir: Pathname).returns(T::Hash[String, T::Hash[String, T.anything]]) }
+      sig { params(formula: Formula, bottle_dir: Pathname).returns(T::Hash[String, T::Hash[String, Object]]) }
       def local_bottle_tags(formula, bottle_dir)
-        local_tag_hashes = T.let({}, T::Hash[String, T::Hash[String, T.anything]])
+        local_tag_hashes = T.let({}, T::Hash[String, T::Hash[String, Object]])
         bottle_glob(formula.name, bottle_dir, ".json", bottle_tag: "*").each do |local_bottle_json|
           bottle_hash = JSON.parse(local_bottle_json.read).dig(formula.name, "bottle")
           next unless bottle_hash.is_a?(Hash)
