@@ -504,6 +504,18 @@ jobs:
           # The `codecov/project` check would otherwise only use the reports that arrived.
           fail_ci_if_error: true
 
+  coverage:
+    needs: tests
+    # Without a status function this would be skipped along with the syntax job for another event.
+    if: ${{ !cancelled() && needs.tests.result == 'success' }}
+    runs-on: ubuntu-slim
+    steps:
+      - name: Report the combined coverage of every test job
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          run_command: send-notifications
+          fail_ci_if_error: true
+
   test-bot:
     name: ${{ matrix.name }}
     needs: syntax-gate
