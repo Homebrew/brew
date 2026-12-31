@@ -16,6 +16,7 @@ brew command-not-found-init
 ```
 
 For Bash or zsh, add the printed handler-loading block to the startup file identified by the command.
+Bash needs version 4 or later: the `/bin/bash` 3.2 that macOS provides never calls the handler.
 For fish, add its block to `~/.config/fish/config.fish`.
 
 The setup loads the handler from the current Homebrew repository, so it remains in sync when Homebrew updates.

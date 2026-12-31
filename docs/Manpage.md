@@ -1201,7 +1201,7 @@ installs it if needed and runs that executable.
 Example: `brew exec --formulae=jq,yq -- ./script.sh`
 
 Scripts can also use a shebang on systems with `env -S`: `#!/usr/bin/env -S brew
-exec --formulae=jq,yq --`
+exec --formulae=jq,yq -- bash`
 
 `--formulae`
 
