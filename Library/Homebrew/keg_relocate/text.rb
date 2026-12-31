@@ -17,7 +17,7 @@ class Keg
       next if bottling && signed_phar?(s)
 
       # Use full prefix replacement for Homebrew-created files when using selective relocation
-      file_relocation = if new_usr_local_relocation? && homebrew_created_file?(first)
+      file_relocation = if bottling && new_usr_local_relocation? && homebrew_created_file?(first)
         prepare_relocation_to_placeholders(new_usr_local_relocation: false)
       else
         relocation
