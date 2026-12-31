@@ -5011,16 +5011,14 @@ RSpec.describe Formula do
       expect(f.std_cabal_v2_args(installdir: false)).not_to include(a_string_starting_with("--install"))
     end
 
-    context "when running on Linux", :needs_linux do
-      it "includes flag for PIE on arm" do
-        allow(Hardware::CPU).to receive(:arm?).and_return(true)
-        expect(f.std_cabal_v2_args).to include("--ghc-option=-pie")
-      end
+    it "includes flag for PIE on arm on Linux", :needs_linux do
+      allow(Hardware::CPU).to receive(:arm?).and_return(true)
+      expect(f.std_cabal_v2_args).to include("--ghc-option=-pie")
+    end
 
-      it "excludes flag for PIE on non-arm" do
-        allow(Hardware::CPU).to receive(:arm?).and_return(false)
-        expect(f.std_cabal_v2_args).not_to include("--ghc-option=-pie")
-      end
+    it "excludes flag for PIE on non-arm", :every_os do
+      allow(Hardware::CPU).to receive(:arm?).and_return(false)
+      expect(f.std_cabal_v2_args).not_to include("--ghc-option=-pie")
     end
   end
 
@@ -5336,7 +5334,7 @@ RSpec.describe Formula do
       expect(f.std_zig_args).to include("-Dcpu=apple_m1")
     end
 
-    it "allows overriding Zig CPU" do
+    it "allows overriding Zig CPU", :every_os do
       expect(f.std_zig_args(cpu: :generic)).to include("-Dcpu=generic")
     end
   end
@@ -5622,7 +5620,7 @@ RSpec.describe Formula do
   end
 
   describe "#valid_platform?" do
-    it "is only true on Linux for a formula that depends on it" do
+    it "is only true on Linux for a formula that depends on it", :every_os do
       f = formula do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"

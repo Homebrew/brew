@@ -3364,7 +3364,7 @@ RSpec.describe Homebrew::FormulaAuditor do
         .to match("Versioned formulae in homebrew/core should use `keg_only :versioned_formula`")
     end
 
-    specify "it warns when a versioned formula has an incorrect `keg_only` reason" do
+    specify "it warns when a versioned formula has an incorrect `keg_only` reason", :every_os do
       fa = formula_auditor "foo@1.1", <<~RUBY, core_tap: true
         class FooAT11 < Formula
           url "https://brew.sh/foo-1.1.tgz"

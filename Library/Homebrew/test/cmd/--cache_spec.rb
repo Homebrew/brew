@@ -14,7 +14,7 @@ RSpec.describe Homebrew::Cmd::Cache, :cask do
       FileUtils.cp TEST_FIXTURE_DIR/"testball.rb", path
     end
 
-    it "prints all cache files" do
+    it "prints all cache files", :every_os do
       expect { described_class.new(["--formula", "testball"]).run }
         .to output(%r{#{HOMEBREW_CACHE}/downloads/[\da-f]{64}--testball-}o).to_stdout
         .and not_to_output.to_stderr

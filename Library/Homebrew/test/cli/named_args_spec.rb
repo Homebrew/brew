@@ -699,6 +699,15 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       expect(described_class.new("foo", "baz").to_paths(only: :cask)).to eq [cask_path, Cask::CaskLoader.path("baz")]
     end
 
+    it "returns the files in a tap when `recurse_tap: true` is specified" do
+      tap = Tap.fetch("user/repo")
+      allow(tap).to receive_messages(formula_files: [formula_path], cask_files: [cask_path])
+      paths = { formula: [formula_path], cask: [cask_path], nil => [tap.path] }
+
+      expect(paths.to_h { |only, _| [only, described_class.new("user/repo").to_paths(only:, recurse_tap: true)] })
+        .to eq(paths)
+    end
+
     context "when without_api: true" do
       it "returns a bare path for an API-known formula when the tap is not installed" do
         allow(CoreTap.instance).to receive(:installed?).and_return(false)

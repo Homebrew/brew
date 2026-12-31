@@ -21,7 +21,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     EOS
   end
 
-  specify "#fatal_setup_build_environment_checks only has checks on macOS" do
+  specify "#fatal_setup_build_environment_checks only has checks on macOS", :every_os do
     expect(checks.fatal_setup_build_environment_checks.empty?).to be(!OS.mac?)
   end
 

@@ -69,7 +69,7 @@ RSpec.describe Language::Perl::Shebang do
       EOS
     end
 
-    it "can be used to replace Perl shebangs when uses_from_macos \"perl\" is used" do
+    it "can be used to replace Perl shebangs when uses_from_macos \"perl\" is used", :every_os do
       allow(Formulary).to receive(:factory).with(f[:perl].name).and_return(f[:perl])
       Utils::Shebang.rewrite_shebang described_class.detected_perl_shebang(f[:uses_from_macos]), file.path
 

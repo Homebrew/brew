@@ -89,7 +89,7 @@ RSpec.describe CompilerSelector do
       expect(selector.compiler).to eq("gcc-11")
     end
 
-    it "raises an error when gcc or llvm is missing (hash syntax)" do
+    it "raises an error when gcc or llvm is missing (hash syntax)", :every_os do
       software_spec.fails_with(:clang)
       software_spec.fails_with(gcc: "12")
       software_spec.fails_with(gcc: "11")

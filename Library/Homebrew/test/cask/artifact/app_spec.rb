@@ -144,7 +144,7 @@ RSpec.describe Cask::Artifact::App, :cask do
 
       let(:install_options) { super().merge(force: true) }
 
-      it "overwrites the existing app", :aggregate_failures do
+      it "overwrites the existing app", :aggregate_failures, :every_os do
         stdout = <<~EOS
           ==> Removing App '#{target_path}'
           ==> Moving App 'Caffeine.app' to '#{target_path}'
@@ -798,6 +798,16 @@ RSpec.describe Cask::Artifact::App, :cask do
         allow(Cask::Utils).to receive(:gain_permissions_remove).with(plist.dirname, command:).and_call_original
         app.uninstall_phase(command:, successor: cask)
         expect((source_path/"Contents/Info.plist").read).to eq(original)
+      end
+
+      it "warns when it cannot restore the installed app" do
+        allow(command).to receive(:run!).and_call_original
+        allow(command).to receive(:run!).with("/bin/cp", hash_including(args: array_including("-n")))
+                                        .and_raise(Errno::ENOSPC)
+
+        expect { app.uninstall_phase(command:, successor: cask) }
+          .to raise_error(Errno::EACCES)
+          .and output(/Could not roll back the backup at .*: No space left on device/).to_stderr
       end
     end
 

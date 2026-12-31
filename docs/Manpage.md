@@ -4073,7 +4073,8 @@ and Linux workers.
 
 ### `tests` \[*`options`*\]
 
-Run Homebrew's unit and integration tests.
+Run Homebrew's unit and integration tests. This also runs most of the tests for
+other operating systems by simulating them.
 
 `--coverage`
 

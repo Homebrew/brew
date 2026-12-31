@@ -15,7 +15,7 @@ RSpec.describe Pathname do
   let(:dst) { mktmpdir }
   # rubocop:enable RSpec/ScatteredLet
 
-  describe "::activate_extensions!", :integration_test do
+  describe "::activate_extensions!", :every_os, :integration_test do
     it "makes `write` create missing parent directories" do
       file = dst/"missing/parent/file"
 

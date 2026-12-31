@@ -38,6 +38,13 @@ RSpec.describe Readall, :needs_macos do
       expect(described_class.valid_casks?(tap, files: [cask_file])).to be(true)
     end
 
+    it "rejects a cask without a URL for the given macOS version" do
+      cask_file = write_cask("depends_on macos: :sequoia")
+
+      expect { described_class.valid_casks?(tap, os_name: :sequoia, files: [cask_file]) }
+        .to output(/Invalid cask \(macOS 15 on \w+\)/).to_stderr
+    end
+
     it "re-raises an interrupt" do
       cask_file = write_cask
       allow(Cask::CaskLoader).to receive(:from_tap_path).and_raise(Interrupt)

@@ -10,5 +10,11 @@ RSpec.describe Hardware, :needs_macos do
 
       expect(described_class.oldest_cpu(MacOSVersion.new("13"))).to eq(:westmere)
     end
+
+    it "is the first Apple silicon CPU on ARM" do
+      allow(Hardware::CPU).to receive(:arm64?).and_return(true)
+
+      expect(described_class.oldest_cpu).to eq(:arm_vortex_tempest)
+    end
   end
 end

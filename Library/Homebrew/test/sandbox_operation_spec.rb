@@ -98,7 +98,7 @@ RSpec.describe Sandbox do
       UnpackStrategy::Tar.new(archive).extract_nestedly(to: directory, prioritize_extension: true)
     end
 
-    it "mounts images in the parent and copies their contents in a worker", :needs_macos do
+    it "mounts images in the parent and copies their contents in a worker", :needs_mac_tools, :needs_macos do
       expect((directory/"container/file").read).to eq("contents")
     end
   end

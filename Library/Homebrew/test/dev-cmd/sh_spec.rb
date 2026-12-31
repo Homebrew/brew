@@ -29,7 +29,9 @@ RSpec.describe Homebrew::DevCmd::Sh do
     before do
       stub_const("ENV", ENV.to_hash.extend(EnvActivation))
       keg_only_unlinked_and_linked.values_at(0, 2).each { it.opt_prefix.mkpath }
+      allow(DevelopmentTools).to receive(:installed?).and_return(true)
       allow(Formula).to receive(:installed).and_return(keg_only_unlinked_and_linked)
+      allow(Homebrew::Diagnostic).to receive(:checks)
       allow(SystemCommand).to receive(:safe_system)
     end
 

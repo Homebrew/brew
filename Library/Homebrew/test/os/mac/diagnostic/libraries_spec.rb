@@ -68,6 +68,18 @@ RSpec.describe Homebrew::Diagnostic::Checks, :needs_macos do
         expect(checks.check_for_gettext).to be_nil
       end
 
+      it "accepts files from the gettext keg of the ARM default prefix on Apple silicon" do
+        arm_prefix = mktmpdir
+        stub_const("HOMEBREW_MACOS_ARM_DEFAULT_PREFIX", arm_prefix.to_s)
+        allow(Hardware::CPU).to receive(:physical_cpu_arm64?).and_return(true)
+        keg_libintl = arm_prefix/"Cellar/gettext/1.0/lib/libintl.dylib"
+        keg_libintl.dirname.mkpath
+        FileUtils.touch keg_libintl
+        libintl.make_symlink(keg_libintl)
+
+        expect(checks.check_for_gettext).to be_nil
+      end
+
       it "reports files from outside the gettext keg" do
         FileUtils.touch libintl
 

@@ -16,7 +16,8 @@ module Homebrew
 
       cmd_args do
         description <<~EOS
-          Run Homebrew's unit and integration tests.
+          Run Homebrew's unit and integration tests. This also runs most of the tests for
+          other operating systems by simulating them.
         EOS
         switch "--coverage",
                description: "Generate code coverage reports."
@@ -99,12 +100,15 @@ module Homebrew
         # seeds being output when running parallel tests.
         seed = args.seed || rand(0xFFFF).to_i
 
-        bundle_args = rspec_args(seed)
+        ENV["HOMEBREW_DEBUG"] = "1" if args.debug? # Used in spec_helper.rb to require the "debug" gem.
+
+        bundle_args = os_bundle_args(rspec_args(seed))
+        simulated_files = simulated_os_files(files)
         files = os_files(files)
         if (shard = args.shard)
           files, worker_log_path = shard_files(files, shard, parallel_rspec_log_path)
         end
-        if files.blank?
+        if files.blank? && simulated_files.blank?
           message = "No tests are available to run on this operating system."
           raise UsageError, message unless args.changed?
 
@@ -117,8 +121,6 @@ module Homebrew
 
         puts "Randomized with seed #{seed}"
 
-        ENV["HOMEBREW_DEBUG"] = "1" if args.debug? # Used in spec_helper.rb to require the "debug" gem.
-
         prof_input_filename, prof_filename = setup_profiler
 
         if args.load_only?
@@ -130,9 +132,8 @@ module Homebrew
           parallel = true
         end
 
-        command = parallel ? ["parallel_rspec", *parallel_args, "--"] : ["rspec"]
-        system("bundle", "exec", *command, *bundle_args, "--", *files)
-        Homebrew.failed = true unless $CHILD_STATUS.success?
+        run_parallel_specs(files, simulated_files, parallel_args:, bundle_args:, seed:) if parallel
+        run_serial_specs(files, simulated_files, bundle_args:, seed:) unless parallel
 
         if args.stackprof?
           SystemCommand.safe_system "/bin/sh", "-c",
@@ -325,8 +326,7 @@ module Homebrew
         bundle_args << "--profile" << profile if profile
         bundle_args << "--tag" << "~needs_network" unless args.online?
         bundle_args << "--tag" << "~needs_ci" unless ENV["CI"]
-
-        os_bundle_args(bundle_args)
+        bundle_args
       end
 
       sig {
@@ -429,5 +429,7 @@ module Homebrew
         end
       end
     end
+
+    require_relative "tests/simulated_os"
   end
 end

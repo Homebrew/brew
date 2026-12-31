@@ -555,7 +555,7 @@ RSpec.describe "package postinstall", type: :system do
       after { Utils.safe_popen_read("/usr/bin/chflags", "nouchg", *files) }
 
       it "reports permission failures and completes the upgrade", :aggregate_failures,
-         :needs_macos do
+         :needs_mac_tools, :needs_macos do
         _, stderr, status = result
         expect(stderr).to include("locked-prefix-file", "locked-cache-file")
         expect([status.exitstatus, git("-C", prefix, "describe", "--tags", "--exact-match"),

@@ -135,6 +135,8 @@ module Test
         env = {
           "HOMEBREW_INTEGRATION_COVERAGE_DIR" => ENV.fetch("HOMEBREW_INTEGRATION_COVERAGE_DIR", nil),
           "HOMEBREW_INTEGRATION_TEST"         => command_id,
+          "HOMEBREW_MACOS_VERSION"            => ENV.fetch("HOMEBREW_MACOS_VERSION", nil),
+          "HOMEBREW_TEST_SIMULATED_OS"        => ENV.fetch("HOMEBREW_TEST_SIMULATED_OS", nil),
         }.merge(env)
 
         Bundler.with_unbundled_env { Open3.capture3(env, *ruby_args, *args, stdin_data: stdin) }

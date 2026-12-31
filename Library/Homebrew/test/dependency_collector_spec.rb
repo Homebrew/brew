@@ -153,7 +153,7 @@ RSpec.describe DependencyCollector do
                         "DependencyCollector#add passed something that isn't a Dependency or Requirement!")
     end
 
-    it "depends on Git for a Git resource when Git is unavailable, unless macOS provides it" do
+    it "depends on Git for a Git resource when Git is unavailable, unless macOS provides it", :every_os do
       allow(Utils::Git).to receive(:available?).and_return(false)
       resource = Resource.new
       resource.url("git://brew.sh/foo/bar.git")
@@ -194,7 +194,7 @@ RSpec.describe DependencyCollector do
         end
       end
 
-      it "includes every dependency that a download can add" do
+      it "includes every dependency that a download can add", :every_os do
         expect(collector.implicit_dependency_names(downloads: true)).to include("breezy", "lzip", *names)
       end
     end

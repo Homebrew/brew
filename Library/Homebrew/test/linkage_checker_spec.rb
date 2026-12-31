@@ -72,8 +72,14 @@ RSpec.describe LinkageChecker do
       expect(checker_with(links).broken_deps).to eq({ "missingdep" => [dylib] })
     end
 
-    it "reports missing libraries that no formula provides as broken" do
+    it "reports missing libraries that no formula provides as broken", :every_os do
       expect(checker_with({ tool => [missing_dylib] }).broken_dylibs).to contain_exactly(missing_dylib)
+    end
+
+    it "treats missing libraries in macOS's shared cache as system libraries", :needs_macos do
+      allow(MacOS::FFI).to receive(:dyld_shared_cache_contains_path).with(missing_dylib).and_return(true)
+
+      expect(checker_with({ tool => [missing_dylib] }).system_dylibs).to contain_exactly(missing_dylib)
     end
 
     it "does not report missing system frameworks as broken" do

@@ -99,7 +99,7 @@ RSpec.describe Cleaner do
       expect(symlink).not_to be_a_symlink
     end
 
-    it "reports the permissions it fixes when debugging" do
+    it "reports the permissions it fixes when debugging", :every_os do
       file = f.bin/"foo"
       file.dirname.mkpath
       touch file

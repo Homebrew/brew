@@ -458,7 +458,7 @@ RSpec.describe FormulaCellarChecks do
       expect(checks.check_cpuid_instruction(f)).to be_nil
     end
 
-    it "reads the instruction column that GNU objdump prints" do
+    it "reads the instruction column that GNU objdump prints", :every_os do
       objdump_on_path(cpuid_in: "*", gnu: true)
 
       expect(checks.check_cpuid_instruction(f)).to be_nil

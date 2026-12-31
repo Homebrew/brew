@@ -19,7 +19,7 @@ RSpec.describe MacOSVersion do
       expect(described_class.kernel_major_version(big_sur_update)).to eq "20"
     end
 
-    it "matches the major version returned by OS.kernel_version", :needs_macos do
+    it "matches the major version returned by OS.kernel_version", :needs_mac_tools, :needs_macos do
       ENV["HOMEBREW_FAKE_MACOS"] = nil
       expect(described_class.kernel_major_version(OS::Mac.version)).to eq OS.kernel_version.major
     end

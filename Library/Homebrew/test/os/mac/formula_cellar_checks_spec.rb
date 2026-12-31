@@ -132,6 +132,21 @@ RSpec.describe FormulaCellarChecks, :needs_macos do
     end
   end
 
+  describe "#audit_installed" do
+    it "reports the problems that only macOS checks for" do
+      use_flat_namespace(install_mach_o("x86_64.dylib", f.lib/"libfoo.dylib"))
+      allow(f).to receive(:tap).and_return(nil)
+      allow(LinkageChecker).to receive(:new)
+        .and_return(instance_double(LinkageChecker, broken_library_linkage?: false))
+      problems = []
+      allow(checks).to receive(:problem_if_output) { |output| problems << output if output }
+
+      checks.audit_installed
+
+      expect(problems).to include(start_with("Libraries were compiled with a flat namespace."))
+    end
+  end
+
   describe "#check_non_libraries" do
     it "does not report dynamic libraries as non-libraries" do
       install_mach_o("x86_64.dylib", f.lib/"libfoo.dylib")

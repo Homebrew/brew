@@ -57,7 +57,7 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
         expect { run_env }.to output(/^export HOMEBREW_INSIDE_BUNDLE="1"$/).to_stdout
       end
 
-      it "does not export defaults for formula builds" do
+      it "does not export defaults for formula builds", :every_os do
         allow(ENV).to receive(:setup_build_environment).and_call_original
         allow(ENV).to receive(:homebrew_extra_paths).and_return([])
 

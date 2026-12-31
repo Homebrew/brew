@@ -17,7 +17,7 @@ RSpec.describe DevelopmentTools do
   end
 
   describe ".locate" do
-    it "finds a tool that is only installed in the Homebrew prefix" do
+    it "finds a tool that is only installed in the Homebrew prefix", :every_os do
       prefix = mktmpdir
       stub_const("HOMEBREW_PREFIX", prefix)
       tool = write_executable(prefix/"bin/homebrew-only-tool")
@@ -55,7 +55,7 @@ RSpec.describe DevelopmentTools do
   end
 
   describe ".ld64_version" do
-    it "is only known on macOS" do
+    it "is only known on macOS", :every_os do
       expect(development_tools.ld64_version.null?).to be(!OS.mac?)
     end
   end

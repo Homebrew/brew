@@ -4011,6 +4011,12 @@ RSpec.describe FormulaInstaller do
       )
     end
 
+    it "checks whether Git is available again after installing it" do
+      expect(Utils::Git).to receive(:clear_available_cache)
+
+      installer_for_built_keg("git", skip_post_install: true).finish
+    end
+
     it "uses a newly installed curl when the system curl is too old" do
       allow(DevelopmentTools).to receive(:curl_handles_most_https_certificates?).and_return(false)
       installer = installer_for_built_keg("curl", skip_post_install: true)

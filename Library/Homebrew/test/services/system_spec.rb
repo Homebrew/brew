@@ -227,6 +227,16 @@ RSpec.describe Homebrew::Services::System do
         expect(described_class.launchctl_find_service(label)).to eq(["state = running", true, :launchctl_print])
       end
 
+      it "falls back to listing a service that no domain knows" do
+        launchctl.write <<~SH
+          #!/bin/sh
+          [ "$*" = "list #{label}" ] && echo '"PID" = 123;'
+        SH
+        launchctl.chmod 0755
+
+        expect(described_class.launchctl_find_service(label)).to eq(['"PID" = 123;', true, :launchctl_list])
+      end
+
       it "probes with sudo as root when asked", :aggregate_failures do
         expect(SystemCommand).to receive(:run)
           .with(launchctl.to_s, args: ["print", "gui/#{Process.uid}/#{label}"], sudo: true, sudo_as_root: true,

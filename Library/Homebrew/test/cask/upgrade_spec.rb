@@ -24,6 +24,7 @@ RSpec.describe Cask::Upgrade, :cask do
 
   describe ".upgrade_cask" do
     let(:environment) { mktmpdir/"reopened-app-environment" }
+    let(:launch_services_commands) { [] }
 
     before do
       ENV["TMPDIR"] = ENV["HOMEBREW_TEMP"] = "/private/tmp"
@@ -34,7 +35,9 @@ RSpec.describe Cask::Upgrade, :cask do
       uninstall.bundle_ids_to_reopen << "my.fancy.package.app"
       old_cask.artifacts.add(uninstall)
 
-      allow(described_class).to receive(:system)
+      allow(FileTest).to receive(:executable?).and_call_original
+      allow(FileTest).to receive(:executable?).with(end_with("/lsregister")).and_return(true)
+      allow(described_class).to receive(:system) { |*command| launch_services_commands << command }
       allow(described_class).to receive(:system).with("open", "-b", "my.fancy.package.app", any_args)
                                                 .and_wrap_original do |system, *_, **options|
         system.call(RbConfig.ruby, "-e", 'puts ENV.values_at("TMPDIR", "HOMEBREW_TEMP").compact',
@@ -48,8 +51,9 @@ RSpec.describe Cask::Upgrade, :cask do
       )
     end
 
-    it "reopens apps without inheriting Homebrew's temporary directory" do
+    it "registers and reopens apps without inheriting Homebrew's temporary directory", :aggregate_failures do
       expect(environment.read).to be_empty
+      expect(launch_services_commands).to contain_exactly([end_with("/lsregister"), "-f", local_caffeine_path.to_s])
     end
   end
 
@@ -970,6 +974,13 @@ RSpec.describe Cask::Upgrade, :cask do
       expect do
         described_class.upgrade_casks!(local_caffeine, verbose: true, args:)
       end.to output(/local-caffeine wasn't quarantine approved/).to_stdout
+    end
+
+    it "only reports the skipped quarantine release in debug output without --verbose" do
+      allow(Cask::Quarantine).to receive_messages(user_approved?: false, inherit_user_approval!: nil)
+
+      expect { with_context(debug: true) { described_class.upgrade_casks!(local_caffeine, args:) } }
+        .to output(/local-caffeine wasn't quarantine approved/).to_stderr
     end
 
     it "reports a changed signer by default so the returning Gatekeeper prompt is explained" do
