@@ -330,7 +330,7 @@ jobs:
           done
 
   build-and-publish-long-runner:
-    name: Build runner Docker image (${{ matrix.platform }})
+    name: Build runner Docker image
     needs: [generate-tags, build, deploy]
     # The `main` push for the tagged commit already publishes this image.
     if: >-
