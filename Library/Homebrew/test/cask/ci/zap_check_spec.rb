@@ -5,6 +5,8 @@ require "cask/cask"
 require "cask/ci/zap_check"
 
 RSpec.describe Cask::CI::ZapCheck do
+  before { ENV.delete("GITHUB_STEP_SUMMARY") }
+
   it "keeps the selected tap source when generating zap directives" do
     path = CoreCaskTap.instance.new_cask_path("zap-source")
     path.dirname.mkpath
