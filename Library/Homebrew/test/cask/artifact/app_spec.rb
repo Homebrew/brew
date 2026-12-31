@@ -795,19 +795,37 @@ RSpec.describe Cask::Artifact::App, :cask do
       it "restores the installed app and link for a retry", :aggregate_failures do
         expect { app.uninstall_phase(command:, successor: cask) }.to raise_error(Errno::EACCES)
         expect([source_path.readlink, plist.read]).to eq([target_path, original])
+        expect(source_path.dirname.children).to contain_exactly(source_path)
         allow(Cask::Utils).to receive(:gain_permissions_remove).with(plist.dirname, command:).and_call_original
         app.uninstall_phase(command:, successor: cask)
         expect((source_path/"Contents/Info.plist").read).to eq(original)
       end
 
       it "warns when it cannot restore the installed app" do
-        allow(command).to receive(:run!).and_call_original
-        allow(command).to receive(:run!).with("/bin/cp", hash_including(args: array_including("-n")))
-                                        .and_raise(Errno::ENOSPC)
+        allow(command).to receive(:run).with("/bin/cp", hash_including(args: array_including("-n")))
+                                       .and_raise(Errno::ENOSPC)
 
         expect { app.uninstall_phase(command:, successor: cask) }
           .to raise_error(Errno::EACCES)
           .and output(/Could not roll back the backup at .*: No space left on device/).to_stderr
+      end
+
+      test_each_hash({
+        "reports an error"             => "echo error >&2; exit 1",
+        "exits silently with status 2" => "exit 2",
+        "is killed"                    => "kill -KILL $$",
+      }) do |failure, script|
+        it "warns and keeps the backup when cp -n #{failure}" do
+          allow(command).to receive(:run).with("/bin/cp", hash_including(args: array_including("-n"))) do
+            SystemCommand.run("/bin/sh", args: ["-c", script], print_stderr: false)
+          end
+
+          aggregate_failures do
+            expect { app.uninstall_phase(command:, successor: cask) }
+              .to raise_error(Errno::EACCES).and output(/Could not roll back the backup at/).to_stderr
+            expect(source_path.dirname.glob(".homebrew-backup-*/Contents/Info.plist").map(&:read)).to eq([original])
+          end
+        end
       end
     end
 

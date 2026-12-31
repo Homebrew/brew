@@ -240,7 +240,9 @@ module Cask
           begin
             # A recursive removal can fail after deleting some files. Restore just the missing ones.
             if copied && !target.symlink?
-              command.run!("/bin/cp", args: ["-n", *backup_copy_args(backup, target)], sudo: nil)
+              result = command.run("/bin/cp", args: ["-n", *backup_copy_args(backup, target)], sudo: nil)
+              # On macOS, `cp -n` silently exits with status 1 when it skips existing files.
+              result.assert_success! if result.exit_status != 1 || !result.stderr.empty?
             end
             File.symlink(target, source) if linked && !Utils.path_occupied?(source)
             Utils.gain_permissions_remove(backup_dir, command:)
