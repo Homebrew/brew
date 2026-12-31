@@ -147,7 +147,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         added    1.0
         ==> Would upgrade 1 formula:
         changed  1.0_1 -> 2.0
-        ==> 2 homebrew/core formulae that would build from source
+        ==> 2 formulae that would build from source
         changed
         added
       EOS
@@ -210,7 +210,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         changed     2.0
         ==> Would install 1 dependency for changed:
         dependency  1.0
-        ==> 2 homebrew/core formulae that would build from source
+        ==> 2 formulae that would build from source
         changed
         dependency
       EOS
@@ -232,7 +232,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
           changed             2.0
           ==> Would install 1 dependency for changed:
           dependency          1.0
-          ==> 2 homebrew/core formulae that would build from source
+          ==> 2 formulae that would build from source
           changed
           dependency
           ==> Would upgrade 1 dependent of upgraded formula:
@@ -268,7 +268,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         changed     2.0
         ==> Would upgrade 1 dependency for changed:
         dependency  1.0
-        ==> 2 homebrew/core formulae that would build from source
+        ==> 2 formulae that would build from source
         changed
         dependency
       EOS
@@ -478,7 +478,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       expect { described_class.new(["--formula", "--dry-run", "onlyball"]).run }.to output(<<~EOS).to_stdout
         ==> Would install 1 formula:
         onlyball 1.0
-        ==> 1 homebrew/core formula that would build from source
+        ==> 1 formula that would build from source
         onlyball
       EOS
     end
@@ -1002,7 +1002,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       expect { cmd.run }.to output(<<~EOS).to_stdout
         ==> Would install 1 formula:
         testball   0.1
-        ==> 1 homebrew/core formula that would build from source
+        ==> 1 formula that would build from source
         testball
         ==> Would upgrade 1 dependent of upgraded formula:
         dependant  0.1

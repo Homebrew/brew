@@ -416,7 +416,7 @@ RSpec.describe Homebrew::Install do
         end.to output(<<~EOS).to_stdout
           ==> Would upgrade 1 formula:
           keg-only 1.0 -> 2.0
-          ==> 1 homebrew/core formula that would build from source
+          ==> 1 formula that would build from source
           keg-only
         EOS
       end
@@ -440,7 +440,7 @@ RSpec.describe Homebrew::Install do
         end.to output(<<~EOS).to_stdout
           ==> Would reinstall 1 formula:
           installed 2.0
-          ==> 1 homebrew/core formula that would build from source
+          ==> 1 formula that would build from source
           installed
         EOS
       end
@@ -480,7 +480,7 @@ RSpec.describe Homebrew::Install do
           end.to output(<<~EOS).to_stdout
             ==> Would install 1 dependency for requested:
             dependency 1.0
-            ==> 1 homebrew/core formula that would build from source
+            ==> 1 formula that would build from source
             dependency
           EOS
         end
@@ -517,7 +517,7 @@ RSpec.describe Homebrew::Install do
           ==> Would install 2 dependencies for testball:
           bottled-dependency  1.0
           source-dependency   1.0
-          ==> 1 homebrew/core formula that would build from source
+          ==> 1 formula that would build from source
           source-dependency
         EOS
       end
@@ -540,7 +540,7 @@ RSpec.describe Homebrew::Install do
         end.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
           current 2.0
-          ==> 1 homebrew/core formula that would build from source
+          ==> 1 formula that would build from source
           current
         EOS
       end
@@ -559,7 +559,7 @@ RSpec.describe Homebrew::Install do
           expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
             ==> Would upgrade 1 formula:
             multiple #{expected_version} -> 2.0
-            ==> 1 homebrew/core formula that would build from source
+            ==> 1 formula that would build from source
             multiple
           EOS
         end
@@ -581,7 +581,7 @@ RSpec.describe Homebrew::Install do
         end.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
           stale 2.0
-          ==> 1 homebrew/core formula that would build from source
+          ==> 1 formula that would build from source
           stale
         EOS
       end
@@ -604,7 +604,7 @@ RSpec.describe Homebrew::Install do
           expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
             ==> Would install 1 formula:
             incomplete 2.0
-            ==> 1 homebrew/core formula that would build from source
+            ==> 1 formula that would build from source
             incomplete
           EOS
         end
@@ -629,10 +629,24 @@ RSpec.describe Homebrew::Install do
           expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
             ==> Would upgrade 1 formula:
             mixed 1.0 -> 2.0
-            ==> 1 homebrew/core formula that would build from source
+            ==> 1 formula that would build from source
             mixed
           EOS
         end
+      end
+    end
+
+    context "with a formula from another tap" do
+      sig { returns(Formula) }
+      let(:test_formula) { formula("tapped", tap: Tap.fetch("other", "tap"), url: "https://brew.sh/tapped-2.0") }
+
+      it "lists its source build" do
+        expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
+          ==> Would install 1 formula:
+          other/tap/tapped 2.0
+          ==> 1 formula that would build from source
+          other/tap/tapped
+        EOS
       end
     end
 

@@ -139,6 +139,37 @@ RSpec.describe Homebrew::Upgrade do
           installed-dependency  1.0 -> 2.0
         EOS
       end
+
+      it "records the dependencies as they were before the first upgrade" do
+        allow(Homebrew::Install).to receive(:install_formula)
+        allow(Homebrew::Install).to receive(:install_formula).with(formula_installers.first, upgrade: true) do
+          dependency_rack = HOMEBREW_CELLAR/"installed-dependency"
+          FileUtils.mv(dependency_rack/"1.0", dependency_rack/"2.0")
+          Keg.new(dependency_rack/"2.0").optlink
+        end
+        dependency_summary = { install: [], upgrade: [] }
+        described_class.upgrade_formulae(formula_installers, fetch: false, cleanup: false, dependency_summary:)
+
+        expect(dependency_summary.transform_values(&:uniq)).to eq(
+          install: [VersionChange.new(name: "fresh-dependency", new_version: "2.0")],
+          upgrade: [VersionChange.new(name: "installed-dependency", old_version: "1.0", new_version: "2.0")],
+        )
+      end
+
+      it "omits the dependencies of a failed upgrade", :aggregate_failures do
+        allow(Homebrew::Install).to receive(:install_formula)
+        allow(Homebrew::Install).to receive(:install_formula).with(formula_installers.first, upgrade: true)
+                                                             .and_raise("build failed")
+        dependency_summary = { install: [], upgrade: [] }
+
+        expect do
+          described_class.upgrade_formulae(formula_installers, fetch: false, cleanup: false, dependency_summary:)
+        end.to output("Error: testball: build failed\n").to_stderr
+        expect(dependency_summary).to eq(
+          install: [],
+          upgrade: [VersionChange.new(name: "installed-dependency", old_version: "1.0", new_version: "2.0")],
+        )
+      end
     end
 
     context "with a dependency whose opt link is left over from an alias" do

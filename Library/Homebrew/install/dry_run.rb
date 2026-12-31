@@ -55,7 +55,7 @@ module Homebrew
       nil
     end
 
-    # The `homebrew/core` formulae, dependencies included, that would be
+    # The formulae, dependencies included, that would be
     # built from source rather than poured from a bottle.
     sig { params(formula_installers: T::Array[FormulaInstaller]).returns(T::Array[String]) }
     def self.source_build_formulae(formula_installers)
@@ -67,7 +67,6 @@ module Homebrew
           installer.only_deps? ? dependencies : [installer.formula, *dependencies]
         end
         formulae.filter_map do |formula|
-          next unless formula.core_formula?
           next if installer.install_bottle_for?(formula, installer.effective_build_options_for(formula))
 
           formula.full_specified_name
@@ -78,7 +77,7 @@ module Homebrew
     sig { params(count: Integer, dry_run: T::Boolean).returns(String) }
     def self.source_build_heading(count, dry_run: true)
       build_status = dry_run ? "that would build" : "built"
-      "#{count} homebrew/core #{Utils.pluralize("formula", count)} #{build_status} from source"
+      "#{count} #{Utils.pluralize("formula", count)} #{build_status} from source"
     end
 
     sig {

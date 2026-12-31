@@ -1157,8 +1157,50 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         source-dependency   1.0
         ==> Would upgrade 1 outdated package
         testball            0.1 -> 0.2  (500B)
-        ==> 1 homebrew/core formula that would build from source
+        ==> 1 formula that would build from source
         source-dependency
+      EOS
+    end
+  end
+
+  context "with dependencies of the upgraded formulae" do
+    let!(:test_cmd) { described_class.new([]) }
+
+    before do
+      upgraded_with_testball = outdated_formula("otherball")
+      fresh_dependency = formula("fresh-dependency", url: "https://brew.sh/fresh-dependency-1.0")
+      installed_dependency = formula("installed-dependency", url: "https://brew.sh/installed-dependency-2.0")
+      install_formula_version "installed-dependency", "1.0", optlinked: true
+      installer = FormulaInstaller.new(outdated_formula("testball"))
+      allow(installer).to receive(:compute_dependencies)
+        .and_return([fresh_dependency, installed_dependency, upgraded_with_testball].map do |dependency|
+          instance_double(Dependency, to_formula: dependency)
+        end)
+      stub_upgrade_context(test_cmd, installer, FormulaInstaller.new(upgraded_with_testball))
+      allow(Homebrew::Install).to receive(:fetch_formulae) { |installers| installers }
+      allow(Homebrew::Install).to receive(:install_formula) do |formula_installer, **|
+        Homebrew.messages.package_installed(formula_installer.formula.name, 0.0)
+      end
+      allow(Homebrew::Upgrade).to receive(:upgrade_dependents).and_return([])
+    end
+
+    it "lists them in the summary after the upgrade" do
+      expect do
+        test_cmd.upgrade_outdated_formulae!([])
+        test_cmd.show_final_upgrade_summary
+      end.to output(<<~EOS).to_stdout
+        ==> Installed 1 dependency
+        fresh-dependency      1.0
+        ==> Upgraded 1 dependency
+        installed-dependency  1.0 -> 2.0
+        ==> Upgraded 2 outdated packages
+        testball              0.1 -> 0.2
+        otherball             0.1 -> 0.2
+        ==> 4 formulae built from source
+        testball
+        fresh-dependency
+        installed-dependency
+        otherball
       EOS
     end
   end
@@ -1805,7 +1847,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       ==> 2 Deprecated or disabled packages
       oldball (deprecated)
       disabledball (disabled)
-      ==> 1 homebrew/core formula built from source
+      ==> 1 formula built from source
       sourceball
     EOS
   end
