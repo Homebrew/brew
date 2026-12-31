@@ -29,9 +29,7 @@ module Homebrew
         summary.dependent_version_changes.concat(
           dependent_version_changes || formula_version_changes(dependent_formulae, include_sizes:),
         )
-        summary.pinned_formulae.concat((context.pinned_formulae + context.dependants.pinned).map do |formula|
-          unchanged_version(formula)
-        end)
+        summary.pinned_formulae.concat(unchanged_versions(context.pinned_formulae + context.dependants.pinned))
 
         formulae = context.formulae_to_install + context.pinned_formulae +
                    context.dependants.upgradeable + context.dependants.pinned
@@ -73,7 +71,7 @@ module Homebrew
             summary.dependent_version_changes.uniq,
           ]
         end
-        pinned = pinned_version_changes(summary)
+        pinned = summary.pinned_version_changes
         if pinned.present?
           pinned_count = pinned.count
           sections << [
@@ -104,23 +102,13 @@ module Homebrew
 
       private
 
-      sig { params(summary: FinalUpgradeSummary).returns(T::Array[VersionChange]) }
-      def pinned_version_changes(summary)
-        formulae = summary.shown_pinned_formulae.uniq
-        formula_names = formulae.map(&:name)
-        casks = summary.pinned_casks.uniq.map do |change|
-          next change if formula_names.exclude?(change.name)
-
-          VersionChange.new(name: "#{change.name} (cask)", new_version: change.new_version)
+      sig { params(formulae: T::Array[Formula]).returns(T::Array[VersionChange]) }
+      def unchanged_versions(formulae)
+        formulae.map do |formula|
+          version_change = Upgrade.formula_version_change(formula)
+          VersionChange.new(name:        version_change.name,
+                            new_version: version_change.old_version || version_change.new_version)
         end
-        formulae + casks
-      end
-
-      sig { params(formula: Formula).returns(VersionChange) }
-      def unchanged_version(formula)
-        version_change = Upgrade.formula_version_change(formula)
-        VersionChange.new(name:        version_change.name,
-                          new_version: version_change.old_version || version_change.new_version)
       end
 
       sig { params(title: String, items: T::Array[String]).void }

@@ -32,10 +32,16 @@ module Homebrew
         end
 
         sig { returns(T::Array[VersionChange]) }
-        def shown_pinned_formulae
-          return pinned_formulae if all_version_changes.empty? && pinned_casks.empty?
+        def pinned_version_changes
+          formulae = pinned_formulae.uniq
+          formulae |= pinned_formulae_if_upgrading if all_version_changes.any? || pinned_casks.any?
+          formula_names = formulae.map(&:name)
+          casks = pinned_casks.uniq.map do |change|
+            next change if formula_names.exclude?(change.name)
 
-          pinned_formulae | pinned_formulae_if_upgrading
+            VersionChange.new(name: "#{change.name} (cask)", new_version: change.new_version)
+          end
+          formulae + casks
         end
       end
 

@@ -47,8 +47,7 @@ module Homebrew
 
         if formulae_installer.blank?
           if formulae_to_install.present?
-            pinned_versions = pinned.map { |formula| unchanged_version(formula) }
-            final_upgrade_summary.pinned_formulae_if_upgrading.concat(pinned_versions)
+            final_upgrade_summary.pinned_formulae_if_upgrading.concat(unchanged_versions(pinned))
             return
           end
           return if pinned.blank?
