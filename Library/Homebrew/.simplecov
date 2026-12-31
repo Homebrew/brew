@@ -16,9 +16,12 @@ SimpleCov.configure do
   # ensure that we always default to line coverage
   primary_coverage :line
 
-  # Lower than the target in `.github/codecov.yml`, which applies to the
-  # coverage of every platform combined rather than to a single run.
-  minimum_coverage line: 96 if ENV["HOMEBREW_TESTS_COVERAGE"] == "full"
+  if ENV["HOMEBREW_TESTS_COVERAGE"] == "full"
+    # Only parallel workers simulate other operating systems before this is checked.
+    # Without that, no single run covers the code of every platform.
+    simulated = ENV.key?("TEST_ENV_NUMBER") && !ENV.fetch("HOMEBREW_TEST_SIMULATED_OSES", "").empty?
+    minimum_coverage line: simulated ? 100 : 96
+  end
 
   # We manage the result cache ourselves and the default of 10 minutes can be
   # too low causing results from some integration tests to be dropped. This
