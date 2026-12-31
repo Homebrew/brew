@@ -85,7 +85,7 @@ module Homebrew
       return if uninstalled_kegs.blank? || Homebrew::EnvConfig.no_env_hints?
 
       puts "Software built outside Homebrew may have used these formulae."
-      puts "To restore one, run `brew install <formula>`."
+      puts "To restore one and protect it from autoremoval, run `brew install <formula>`."
       puts "Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`)."
     end
   end
