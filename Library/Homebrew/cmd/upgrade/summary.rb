@@ -29,9 +29,7 @@ module Homebrew
         summary.dependent_version_changes.concat(
           dependent_version_changes || formula_version_changes(dependent_formulae, include_sizes:),
         )
-        summary.pinned_formulae.concat((context.pinned_formulae + context.dependants.pinned).map do |formula|
-          Upgrade.formula_version_change(formula)
-        end)
+        summary.pinned_formulae.concat(unchanged_versions(context.pinned_formulae + context.dependants.pinned))
 
         formulae = context.formulae_to_install + context.pinned_formulae +
                    context.dependants.upgradeable + context.dependants.pinned
@@ -73,11 +71,13 @@ module Homebrew
             summary.dependent_version_changes.uniq,
           ]
         end
-        { "formula" => summary.pinned_formulae, "cask" => summary.pinned_casks }.each do |type, pinned|
-          next if pinned.empty?
-
-          changes = pinned.uniq
-          sections << ["#{changes.size} Pinned #{Utils.pluralize(type, changes.size)}", changes]
+        pinned = summary.pinned_version_changes
+        if pinned.present?
+          pinned_count = pinned.count
+          sections << [
+            "#{pinned_count} Pinned #{Utils.pluralize("package", pinned_count)} not upgraded",
+            pinned,
+          ]
         end
         sections.reject! { |title, changes| @displayed_upgrade_summary_sections[title] == changes }
         aligned_with = summary.dependencies.values.flatten + sections.flat_map(&:last)
@@ -101,6 +101,15 @@ module Homebrew
       end
 
       private
+
+      sig { params(formulae: T::Array[Formula]).returns(T::Array[VersionChange]) }
+      def unchanged_versions(formulae)
+        formulae.map do |formula|
+          version_change = Upgrade.formula_version_change(formula)
+          VersionChange.new(name:        version_change.name,
+                            new_version: version_change.old_version || version_change.new_version)
+        end
+      end
 
       sig { params(title: String, items: T::Array[String]).void }
       def show_final_upgrade_summary_section(title, items)

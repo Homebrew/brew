@@ -494,7 +494,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     test_each([[], ["--yes"], ["--dry-run"]]) do |flags|
       it "lists pinned formula versions once with flags #{flags.inspect}" do
         expect { described_class.new(["--formula", *flags]).run }
-          .to output("==> 1 Pinned formula\npinnedball 1.0 -> 2.0\n").to_stdout
+          .to output("==> 1 Pinned package not upgraded\npinnedball 1.0\n").to_stdout
           .and not_to_output(/Not upgrading.*pinned/).to_stderr
       end
     end
@@ -523,9 +523,9 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         it "lists pinned versions once" do
           expect { described_class.new(["--cask", *flags]).run }
             .to output(<<~EOS).to_stdout.and not_to_output(/Not upgrading.*pinned/).to_stderr
-              ==> 2 Pinned casks
-              local-caffeine          1.2.2 -> 1.2.3
-              local-transmission-zip  2.60  -> 2.61
+              ==> 2 Pinned packages not upgraded
+              local-caffeine          1.2.2
+              local-transmission-zip  2.60
             EOS
         end
       end
@@ -542,8 +542,8 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
           expect { described_class.new(["--cask", "local-caffeine", *flags]).run }
             .to output("Error: Not upgrading 1 pinned package:\n").to_stderr
             .and output(<<~EOS).to_stdout
-              ==> 1 Pinned cask
-              local-caffeine 1.2.2 -> 1.2.3
+              ==> 1 Pinned package not upgraded
+              local-caffeine 1.2.2
             EOS
         end
       end
@@ -568,7 +568,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     it "lists them only in the final summary" do
       expect { test_cmd.run }
-        .to output("==> 1 Pinned formula\npinnedball 1.0 -> 2.0\n").to_stdout
+        .to output("==> 1 Pinned package not upgraded\npinnedball 1.0\n").to_stdout
         .and not_to_output(/Not upgrading.*pinned/).to_stderr
     end
   end
@@ -582,7 +582,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
   context "with a short upgrade" do
     before do
-      cmd.final_upgrade_summary.pinned_formulae << version_change("pinnedball", "1.0", "2.0")
+      cmd.final_upgrade_summary.pinned_formulae << version_change("pinnedball", "1.0")
       cmd.final_upgrade_summary.deprecated << "pinnedball"
     end
 
@@ -592,8 +592,8 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
           cmd.final_upgrade_summary.version_changes << version_change("testball", "0.1", "0.2")
         end
       end.to output(<<~EOS).to_stdout
-        ==> 1 Pinned formula
-        pinnedball 1.0 -> 2.0
+        ==> 1 Pinned package not upgraded
+        pinnedball 1.0
         ==> 1 Deprecated or disabled package
         pinnedball (deprecated)
       EOS
@@ -602,8 +602,8 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
   context "with two package changes" do
     before do
-      cmd.final_upgrade_summary.pinned_formulae << version_change("pinnedball", "1.0", "2.0")
-      cmd.final_upgrade_summary.pinned_casks << version_change("pinned-cask", "2.0", "3.0")
+      cmd.final_upgrade_summary.pinned_formulae << version_change("pinnedball", "1.0")
+      cmd.final_upgrade_summary.pinned_casks << version_change("pinned-cask", "2.0")
       cmd.final_upgrade_summary.deprecated << "pinnedball"
     end
 
@@ -611,10 +611,9 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       expect do
         show_upgrade_summaries("installed-dependency", "reinstalled-dependent")
       end.to output(<<~EOS * 2).to_stdout
-        ==> 1 Pinned formula
-        pinnedball   1.0 -> 2.0
-        ==> 1 Pinned cask
-        pinned-cask  2.0 -> 3.0
+        ==> 2 Pinned packages not upgraded
+        pinnedball   1.0
+        pinned-cask  2.0
         ==> 1 Deprecated or disabled package
         pinnedball (deprecated)
       EOS
@@ -647,11 +646,49 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     it "omits blocked formula upgrades from the dry-run summary", :aggregate_failures do
       expect { described_class.new(["--dry-run", "--yes", "--formula"]).run }
-        .to not_to_output(/Pinned formula|needs-pinned-dep/).to_stdout
+        .to not_to_output(/Pinned package|needs-pinned-dep/).to_stdout
         .and output(/You must `brew unpin pinned-dep` as installing needs-pinned-dep requires the latest version/)
         .to_stderr
 
       expect(Homebrew).to have_failed
+    end
+
+    it "lists the pinned formula next to a pinned cask", :cask do
+      InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
+      Cask::CaskLoader.load("local-caffeine").pin
+
+      expect { described_class.new(["--dry-run"]).run }
+        .to output(/You must `brew unpin pinned-dep`/).to_stderr
+        .and output(<<~EOS).to_stdout
+          ==> 2 Pinned packages not upgraded
+          pinned-dep      1.0
+          local-caffeine  1.2.2
+        EOS
+    end
+  end
+
+  context "with a pinned dependency and an unblocked formula" do
+    before do
+      setup_pinned_dependency_upgrade
+      write_formula "unblocked", <<~RUBY
+        url "https://brew.sh/unblocked-2.0"
+      RUBY
+      install_formula_version "unblocked", "1.0", optlinked: true
+    end
+
+    after { Formula["pinned-dep"].unpin if Formula["pinned-dep"].pinned? }
+
+    it "requires the unpin once when upgrading" do
+      download_queue = instance_double(Homebrew::DownloadQueue, enqueue: nil, fetch: nil, failed_downloads: [],
+                                                                print_heading: nil, shutdown: nil)
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+      allow(Homebrew::Install).to receive(:ask)
+      allow(Homebrew::Upgrade).to receive_messages(upgrade_formulae: [], upgrade_dependents: [])
+      stub_upgrade_cleanup
+
+      expect { described_class.new(["--formula"]).run }
+        .to output(/\A(?!.*You must.*You must).*You must `brew unpin pinned-dep`/m).to_stderr
+        .and output.to_stdout
     end
   end
 
@@ -664,9 +701,28 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     it "only warns about the required unpin", :aggregate_failures do
       expect { described_class.new(["--formula"]).run }
-        .to not_to_output(/Pinned formula|needs-pinned-dep/).to_stdout
+        .to not_to_output(/Pinned package|needs-pinned-dep/).to_stdout
         .and output(a_string_matching(warning)).to_stderr
       expect(Homebrew).to have_failed
+    end
+
+    it "lists pinned formulae in the plan of a cask upgrade" do
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(upgrade_download_queue)
+      stub_cask_prefetch
+      stub_cask_upgrade_plan
+      allow(Cask::Upgrade).to receive(:upgrade_casks!).with(any_args,
+                                                            hash_including(skip_prefetch: true)).and_return(true)
+      allow(Homebrew::Install).to receive(:ask)
+      stub_upgrade_cleanup
+
+      expect { described_class.new([]).run }
+        .to output(/\A(?!.*You must.*You must).*You must `brew unpin pinned-dep`/m).to_stderr
+        .and output(<<~EOS).to_stdout
+          ==> Would upgrade 1 outdated package
+          codex       0.117.0 -> 0.118.0
+          ==> 1 Pinned package not upgraded
+          pinned-dep  1.0
+        EOS
     end
   end
 
@@ -1742,15 +1798,30 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
       ==> Upgraded 1 outdated package
       testball     0.1 -> 0.2
-      ==> 1 Pinned formula
+      ==> 2 Pinned packages not upgraded
       pinnedball   1.0
-      ==> 1 Pinned cask
       pinned-cask  2.0
       ==> 2 Deprecated or disabled packages
       oldball (deprecated)
       disabledball (disabled)
       ==> 1 homebrew/core formula built from source
       sourceball
+    EOS
+  end
+
+  it "marks a pinned cask that shares a name with a pinned formula" do
+    cmd = described_class.new([])
+    summary = Homebrew::Cmd::UpgradeCmd::FinalUpgradeSummary.new(
+      pinned_formulae: [version_change("samename", "1.0")],
+      pinned_casks:    [version_change("samename", "1.0")],
+    )
+
+    allow(cmd).to receive(:final_upgrade_summary).and_return(summary)
+
+    expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
+      ==> 2 Pinned packages not upgraded
+      samename         1.0
+      samename (cask)  1.0
     EOS
   end
 

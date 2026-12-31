@@ -90,7 +90,7 @@ module Homebrew
           begin
             fi.check_install_sanity
           rescue CannotInstallFormulaError => e
-            ofail e.message
+            ofail e.message if Utils::Output.claim_warning(e.message)
             next
           end
         end

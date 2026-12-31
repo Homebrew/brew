@@ -46,7 +46,10 @@ module Homebrew
         )
 
         if formulae_installer.blank?
-          return if formulae_to_install.present?
+          if formulae_to_install.present?
+            final_upgrade_summary.pinned_formulae_if_upgrading.concat(unchanged_versions(pinned))
+            return
+          end
           return if pinned.blank?
         end
 
