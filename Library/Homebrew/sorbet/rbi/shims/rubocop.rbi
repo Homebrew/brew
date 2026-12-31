@@ -1,5 +1,27 @@
 # typed: strict
 
+# https://github.com/Shopify/rbi-central/pull/458
+
+class RuboCop::Cop::Base
+  sig {
+    params(
+      node_or_range: T.any(::Parser::Source::Comment, ::Parser::Source::Range, RuboCop::AST::Node),
+      message:       T.nilable(String),
+      severity:      T.nilable(T.any(String, Symbol)),
+      block:         T.nilable(T.proc.params(corrector: RuboCop::Cop::Corrector).void),
+    ).void
+  }
+  def add_offense(node_or_range, message: nil, severity: nil, &block); end
+
+  sig { returns(RuboCop::AST::ProcessedSource) }
+  def processed_source; end
+end
+
+module RuboCop::Ext::Comment
+  sig { returns(::Parser::Source::Range) }
+  def source_range; end
+end
+
 module RuboCop::RSpec::ExpectOffense
   sig { params(correction: String, loop: T::Boolean, source: T.nilable(String)).void }
   def expect_correction(correction, loop: true, source: nil); end
