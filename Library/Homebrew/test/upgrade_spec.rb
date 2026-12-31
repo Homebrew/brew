@@ -140,6 +140,34 @@ RSpec.describe Homebrew::Upgrade do
         EOS
       end
     end
+
+    context "with a dependency whose opt link is left over from an alias" do
+      sig { returns(FormulaInstaller) }
+      let(:formula_installer) do
+        former_alias = formula("tool@1", url: "https://brew.sh/tool-1.1")
+        aliased_keg = formula("tool", url: "https://brew.sh/tool-2.0").rack/"1.0"
+        aliased_keg.mkpath
+        tab = Tab.empty
+        tab.tabfile = aliased_keg/AbstractTab::FILENAME
+        tab.write
+        former_alias.opt_prefix.make_relative_symlink(aliased_keg)
+        former_alias_dependency = instance_double(Dependency, to_formula: former_alias)
+        instance_double(FormulaInstaller, formula: Testball.new, compute_dependencies: [former_alias_dependency])
+      end
+
+      it "installs it without a version transition" do
+        allow(Homebrew::Cleanup).to receive(:install_cleanup_formulae).and_return([])
+        dependency_summary = { install: [], upgrade: [] }
+        described_class.upgrade_formulae([formula_installer], dry_run: true, dependency_summary:)
+
+        expect do
+          Homebrew::Install.print_dry_run_dependency_summary(dependency_summary)
+        end.to output(<<~EOS).to_stdout
+          ==> Would install 1 dependency:
+          tool@1 1.1
+        EOS
+      end
+    end
   end
 
   describe "::formula_installers" do

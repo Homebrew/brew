@@ -32,6 +32,8 @@ module Homebrew
     # The installed version used in upgrade summaries, preferring the active opt link.
     sig { params(formula: Formula).returns(T.nilable(PkgVersion)) }
     def self.installed_version(formula)
+      return unless formula.any_version_installed?
+
       if formula.optlinked? && (formula.opt_prefix/AbstractTab::FILENAME).file?
         Keg.new(formula.opt_prefix).version
       else
