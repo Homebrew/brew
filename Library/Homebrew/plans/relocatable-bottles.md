@@ -348,7 +348,9 @@ download its test resource even on a serial retry.
   not grow to 64 bytes. At 50 bytes the Python test passed but
   `codesign --verify` failed. Rebuilding with the Xcode linker change
   and preserving the resource seal fixed both cases with the 50-byte
-  build prefix hidden. Check signatures as well as linkage.
+  build prefix hidden. Check signatures as well as linkage with a
+  read-only `_CodeSignature/CodeResources`. Inherited write access can
+  hide signing failures during bottling and pouring.
 - Retest the following homebrew/core changes on published bottles after
   rebuilding. Local bottles worked at both lengths with the build prefix
   hidden.

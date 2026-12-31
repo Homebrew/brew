@@ -357,6 +357,7 @@ RSpec.describe Keg do
   describe "#codesign_patched_binaries" do
     let(:keg_path) { HOMEBREW_CELLAR/"a/1.0" }
     let(:files) { [keg_path/"bin/a", keg_path/"bin/b"] }
+    let(:framework) { keg_path/"lib/Foo.framework" }
 
     before do
       (keg_path/"bin").mkpath
@@ -365,28 +366,29 @@ RSpec.describe Keg do
 
     after { keg.unlink }
 
-    it "preserves a framework's resource seal when signing a library inside it" do
+    it "preserves a framework's read-only resource seal when signing a library inside it", :aggregate_failures do
       allow(Hardware::CPU).to receive_messages(arm?: true, cores: 1)
-      framework = keg_path/"lib/Foo.framework"
-      framework.mkpath
-      cp dylib_path("x86_64"), framework/"Foo"
-      (framework/"Info.plist").write <<~PLIST
+      write_test_file(framework/"Info.plist", <<~PLIST)
         <plist version="1.0"><dict>
           <key>CFBundleIdentifier</key><string>test.Foo</string>
           <key>CFBundleExecutable</key><string>Foo</string>
           <key>CFBundlePackageType</key><string>FMWK</string>
         </dict></plist>
       PLIST
+      cp dylib_path("x86_64"), framework/"Foo"
       cp dylib_path("x86_64"), framework/"helper.dylib"
       SystemCommand.safe_system "codesign", "--sign", "-", framework
+      resources = framework/"_CodeSignature/CodeResources"
+      resources.chmod 0444
 
       keg.codesign_patched_binaries([framework/"Foo", framework/"helper.dylib"])
 
       expect(SystemCommand.quiet_system("codesign", "--verify", framework)).to be true
+      expect(resources.stat.mode & 0777).to eq(0444)
     end
 
     it "seals nested frameworks before their parents", :aggregate_failures do
-      outer = keg_path/"lib/Foo.framework/Versions/A/Foo"
+      outer = framework/"Versions/A/Foo"
       inner = outer.dirname/"Frameworks/Bar.framework/Bar"
       [outer, inner].each do |binary|
         (binary.dirname/"_CodeSignature").mkpath
