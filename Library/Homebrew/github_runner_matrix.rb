@@ -97,25 +97,17 @@ class GitHubRunnerMatrix
 
     # Portable Ruby logic
     if @testing_formulae.any? { |tf| tf.name.start_with?("portable-") }
-      x86_64_spec = MacOSRunnerSpec.new(
-        name:         "macOS 11-cross x86_64",
-        runner:       "macos-15-intel",
-        timeout:      GITHUB_ACTIONS_RUNNER_TIMEOUT,
-        cleanup:      true,
-        target_macos: "11.7.10",
-      )
-      x86_64_macos_version = MacOSVersion.new("11")
-      @runners << create_runner(:macos, :x86_64, x86_64_spec, x86_64_macos_version)
-
       # odisabled: remove support for Big Sur September (or later) 2027
-      arm64_spec = MacOSRunnerSpec.new(
-        name:    "macOS 11-cross arm64",
-        runner:  "11-arm64-cross-#{@github_run_id}",
-        timeout: GITHUB_ACTIONS_LONG_TIMEOUT,
-        cleanup: true,
-      )
-      arm64_macos_version = MacOSVersion.new("11")
-      @runners << create_runner(:macos, :arm64, arm64_spec, arm64_macos_version)
+      { x86_64: "macos-15-intel", arm64: "macos-15" }.each do |arch, runner|
+        spec = MacOSRunnerSpec.new(
+          name:         "macOS 11-cross #{arch}",
+          runner:,
+          timeout:      GITHUB_ACTIONS_RUNNER_TIMEOUT,
+          cleanup:      true,
+          target_macos: "11.7.10",
+        )
+        @runners << create_runner(:macos, arch, spec, MacOSVersion.new("11"))
+      end
       return
     end
 

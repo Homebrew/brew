@@ -44,8 +44,8 @@ module OS
     sig { returns(MacOSVersion) }
     def self.full_version
       @full_version ||= T.let(nil, T.nilable(MacOSVersion))
-      # HOMEBREW_FAKE_MACOS is set system-wide in the macOS 11-arm64-cross image
-      # for building a macOS 11 Portable Ruby on macOS 12
+      # HOMEBREW_FAKE_MACOS is set in Homebrew/homebrew-core's CI for building
+      # a macOS 11 Portable Ruby on a newer macOS
       # odisabled: remove support for Big Sur September (or later) 2027
       @full_version ||= if (fake_macos = ENV.fetch("HOMEBREW_FAKE_MACOS", nil))
         MacOSVersion.new(fake_macos)
