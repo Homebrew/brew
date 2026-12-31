@@ -65,6 +65,7 @@ module Homebrew
                description: "Fix style violations automatically using RuboCop's auto-correct feature. " \
                             "When passed with `--online` for casks, also correct the `depends_on macos:` " \
                             "stanza and the case of artifact stanzas."
+        # odeprecated: remove in a future release.
         switch "--display-cop-names",
                description: "Include the RuboCop cop name for each violation in the output. This is the default.",
                hidden:      true

@@ -126,7 +126,7 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
           %w[brew link foo],
           %w[brew install --only-dependencies foo],
           %w[brew linkage --test foo],
-          %w[brew linkage --cached --test --strict foo],
+          %w[brew linkage --test --strict foo],
           %w[brew install --only-dependencies --include-test foo],
           %w[brew link bar],
           %w[brew test --retry --verbose foo],

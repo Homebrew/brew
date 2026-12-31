@@ -169,7 +169,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "records linkage output even for formulae without tests" do
       run_formulae("--dry-run")
 
-      expect(formulae.steps.map(&:command)).to include(%w[brew linkage --cached foo])
+      expect(formulae.steps.map(&:command)).to include(%w[brew linkage foo])
     end
 
     context "with a head spec that downloads with Homebrew curl" do
