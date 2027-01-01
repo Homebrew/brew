@@ -4852,10 +4852,9 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 `HOMEBREW_DOWNLOAD_CONCURRENCY`
 
-: Homebrew will download in parallel using this many concurrent connections. The
-  default, `auto`, will use twice the number of available CPU cores (what our
-  benchmarks showed to produce the best performance). If set to `1`, Homebrew
-  will download in serial.
+: Use this many concurrent connections for downloads. The default, `auto`, uses
+  twice the number of available CPU cores, which gave the best performance in
+  Homebrew's benchmarks. Set to `1` to download one file at a time.
   
   *Default:* `auto`.
 
@@ -5329,7 +5328,7 @@ Coudert, Harald Nordgren, Issy Long, Klaus Hipp, Markus Reiter, Michka Popoff,
 
 ## BUGS
 
-See our issues on GitHub:
+See Homebrew's issue trackers on GitHub:
 
 **Homebrew/brew**
 

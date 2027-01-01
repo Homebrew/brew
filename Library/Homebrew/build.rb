@@ -191,7 +191,10 @@ class Build
     end
     Keg.new(path).optlink(verbose: args.verbose?)
   rescue
-    raise "Homebrew could not restore #{formula.opt_prefix}.\nTry `brew reinstall #{formula.full_name}`."
+    raise <<~EOS.chomp
+      Could not restore #{formula.opt_prefix}.
+      Try `brew reinstall #{formula.full_name}`.
+    EOS
   end
 
   sig { params(formula: Formula).void }

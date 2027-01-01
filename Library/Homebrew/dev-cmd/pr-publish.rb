@@ -15,7 +15,7 @@ module Homebrew
         EOS
         switch "--autosquash",
                description: "If supported on the target tap, automatically reformat and reword commits " \
-                            "to our preferred format."
+                            "to Homebrew's preferred format."
         switch "--warn-on-upload-failure",
                hidden:      true,
                description: "Warn instead of raising an error if the bottle upload fails. " \

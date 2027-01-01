@@ -70,7 +70,7 @@ module Homebrew
           brew install haskell-stack
       EOS
       when "mysqldump-secure" then <<~EOS
-        The creator of mysqldump-secure tried to game our popularity metrics.
+        The creator of mysqldump-secure tried to game Homebrew's popularity metrics.
       EOS
       when "ngrok" then <<~EOS
         Upstream sunsetted 1.x in March 2016 and 2.x is not open-source.

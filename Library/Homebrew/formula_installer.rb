@@ -1040,7 +1040,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     if build_bottle? || skip_post_install?
       unless quiet?
         if build_bottle?
-          ohai "Not running 'post_install' as we're building a bottle"
+          ohai "Skipping 'post_install' while building a bottle"
         else
           ohai "Skipping 'post_install' on request"
         end
@@ -1321,14 +1321,14 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
         link_overwrite_backup[conflict_file] = backup_file
         retry
       end
-      ofail "Homebrew could not link #{formula.full_name} into #{HOMEBREW_PREFIX}."
+      ofail "Could not link #{formula.full_name} into #{HOMEBREW_PREFIX}."
       puts e
       puts
       puts "Possible conflicting files are:"
       keg.link(dry_run: true, overwrite: true, verbose: verbose?)
       @show_summary_heading = true
     rescue Keg::LinkError => e
-      ofail "Homebrew could not link #{formula.full_name} into #{HOMEBREW_PREFIX}."
+      ofail "Could not link #{formula.full_name} into #{HOMEBREW_PREFIX}."
       puts e
       puts
       puts "You can try again using:"
@@ -1431,7 +1431,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   # Handle all possible exceptions when cleaning does not complete.
   rescue Exception => e # rubocop:disable Lint/RescueException
     opoo "The cleaning step did not complete successfully"
-    puts "Still, the installation was successful, so we will link it into your prefix."
+    puts "Installation succeeded. Linking #{formula.full_name} into your prefix."
 
     require "utils/backtrace"
     odebug e, Utils::Backtrace.clean(e)
@@ -1682,7 +1682,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     if Homebrew::EnvConfig.bottle_domain_custom? && tab.changed_files.nil?
       opoo_once <<~EOS
         No bottle relocation metadata was found for this `HOMEBREW_BOTTLE_DOMAIN`.
-        Homebrew will perform full relocation. Ask the mirror operator to provide
+        Performing full relocation. Ask the mirror operator to provide
         an OCI registry proxy of `ghcr.io` that includes manifests and their
         `sh.brew.tab` annotations, then use `HOMEBREW_ARTIFACT_DOMAIN` instead.
       EOS

@@ -103,7 +103,7 @@ RSpec.describe Homebrew::Attestation do
 
       expect { Utils::Attestation.check_attestation(fake_bottle, quiet: true) }
         .to raise_error(CannotInstallFormulaError) do |error|
-          expect(error.message).to include("cannot verify the build provenance attestation for gmp",
+          expect(error.message).to include("Cannot verify the build provenance attestation for gmp",
                                            "JSON 2.19.1", "`brew vendor-install ruby`")
           expect(error.message).not_to include("maliciously inserted")
         end

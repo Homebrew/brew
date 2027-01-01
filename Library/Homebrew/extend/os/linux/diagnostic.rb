@@ -106,12 +106,18 @@ module OS
 
           ::Homebrew::Diagnostic::Finding.new(
             <<~EOS,
-              Your CPU architecture (#{::Hardware::CPU.arch}) is not supported. We only support
-              x86_64 or ARM64/AArch64 CPU architectures. You will be unable to use binary packages (bottles).
+              Your CPU architecture (#{::Hardware::CPU.arch}) is not supported.
+              Homebrew supports only x86_64 and ARM64/AArch64 on Linux.
+              You will be unable to use binary packages (bottles).
             EOS
             tier: 2,
           )
         end
+
+        SYSTEM_UPDATE_ADVICE = <<~EOS
+          Update to a newer version using your distribution's package manager,
+          upgrade to the latest release of your distribution or switch distributions.
+        EOS
 
         sig { returns(T.nilable(::Homebrew::Diagnostic::Finding)) }
         def check_glibc_minimum_version
@@ -120,14 +126,10 @@ module OS
           ::Homebrew::Diagnostic::Finding.new(
             <<~EOS,
               Your system glibc #{OS::Linux::Glibc.system_version} is too old.
-              We only support glibc #{OS::Linux::Glibc.minimum_version} or later.
+              Homebrew supports glibc #{OS::Linux::Glibc.minimum_version} or later.
             EOS
             tier:        :unsupported,
-            remediation: <<~EOS,
-              We recommend updating to a newer version via your distribution's
-              package manager, upgrading your distribution to the latest version,
-              or changing distributions.
-            EOS
+            remediation: SYSTEM_UPDATE_ADVICE,
           )
         end
 
@@ -141,14 +143,10 @@ module OS
           ::Homebrew::Diagnostic::Finding.new(
             <<~EOS,
               Your system glibc #{OS::Linux::Glibc.system_version} is too old.
-              We will need to automatically install a newer version.
+              Homebrew will install a newer version automatically.
             EOS
             tier:        2,
-            remediation: <<~EOS,
-              We recommend updating to a newer version via your distribution's
-              package manager, upgrading your distribution to the latest version,
-              or changing distributions.
-            EOS
+            remediation: SYSTEM_UPDATE_ADVICE,
           )
         end
 
@@ -164,13 +162,9 @@ module OS
           ::Homebrew::Diagnostic::Finding.new(
             <<~EOS,
               Your system glibc #{OS::Linux::Glibc.system_version} is older than #{OS::LINUX_GLIBC_NEXT_CI_VERSION}.
-              An upcoming brew release will automatically install a newer version.
+              An upcoming Homebrew release will install a newer version automatically.
             EOS
-            remediation: <<~EOS,
-              We recommend updating to a newer version via your distribution's
-              package manager, upgrading your distribution to the latest version,
-              or changing distributions.
-            EOS
+            remediation: SYSTEM_UPDATE_ADVICE,
           )
         end
 
@@ -181,15 +175,11 @@ module OS
           ::Homebrew::Diagnostic::Finding.new(
             <<~EOS,
               Your Linux kernel #{OS.kernel_version} is too old.
-              We only support kernel #{OS::Linux::Kernel.minimum_version} or later.
+              Homebrew supports Linux kernel #{OS::Linux::Kernel.minimum_version} or later.
               You will be unable to use binary packages (bottles).
             EOS
             tier:        3,
-            remediation: <<~EOS,
-              We recommend updating to a newer version via your distribution's
-              package manager, upgrading your distribution to the latest version,
-              or changing distributions.
-            EOS
+            remediation: SYSTEM_UPDATE_ADVICE,
           )
         end
 
@@ -263,7 +253,7 @@ module OS
             remediation: <<~EOS,
               If you encounter linking issues, you may need to manually create conflicting
               directories or use `brew link --overwrite` as a workaround.
-              We'd welcome a PR to fix this functionality.
+              Pull requests to fix this are welcome.
             EOS
           )
         end

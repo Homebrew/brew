@@ -181,7 +181,7 @@ fetch()
     then
       vendor_locations="$(printf "  - %s\n" "${VENDOR_URLs[@]}")"
       odie <<EOS
-Homebrew could not download ${VENDOR_NAME} from the following locations:
+Could not download ${VENDOR_NAME} from the following locations:
 ${vendor_locations}
 
 Check your network connection and try again. Do not file an issue about local

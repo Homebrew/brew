@@ -24,7 +24,7 @@ RSpec.describe OS::Mac::Diagnostic::Checks do
 
       expect(checks.check_homebrew_prefix_in_sandbox&.to_s).to eq <<~EOS.rstrip
         Homebrew's files are not readable inside the macOS sandbox.
-        Homebrew cannot install formulae or casks in this configuration.
+        Cannot install formulae or casks in this configuration.
 
         macOS privacy restrictions can block access to external or network drives
         and protected folders, even when your terminal can access them.
@@ -60,7 +60,7 @@ RSpec.describe OS::Mac::Diagnostic::Checks do
         allow(sandbox).to receive(:capture).and_raise(error)
 
         expect(checks.check_homebrew_prefix_in_sandbox&.to_s).to eq <<~EOS.rstrip
-          Homebrew's files could not be checked inside the macOS sandbox.
+          Could not check Homebrew's files inside the macOS sandbox.
           Check Homebrew's sandbox setup and temporary directory permissions,
           then rerun `brew doctor`.
         EOS
@@ -82,7 +82,7 @@ RSpec.describe OS::Mac::Diagnostic::Checks do
       finding = checks.check_for_unsupported_macos
       expect(finding).to have_attributes(
         tier: 2,
-        text: match("We do not provide support for this pre-release version."),
+        text: match("Homebrew does not support this pre-release version."),
       )
     end
 
@@ -94,7 +94,7 @@ RSpec.describe OS::Mac::Diagnostic::Checks do
 
       expect(checks.check_for_unsupported_macos).to have_attributes(
         tier:        3,
-        text:        match("We do not provide support for this platform"),
+        text:        match("Homebrew does not support this platform"),
         remediation: have_attributes(text: <<~EOS),
           Homebrew no longer builds bottles for this configuration.
           Existing bottles may still work, but updated formulae may build from source.
@@ -111,7 +111,7 @@ RSpec.describe OS::Mac::Diagnostic::Checks do
       finding = checks.check_for_unsupported_macos
       expect(finding).to have_attributes(
         tier:        3,
-        text:        include("We (and Apple) do not provide support for this old version."),
+        text:        include("Homebrew and Apple no longer support this version."),
         remediation: have_attributes(text: include("MacPorts")),
       )
     end

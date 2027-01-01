@@ -336,10 +336,10 @@ module Homebrew
                      "Preferred over `$HOMEBREW_DOCKER_REGISTRY_BASIC_AUTH_TOKEN`.",
       },
       HOMEBREW_DOWNLOAD_CONCURRENCY:             {
-        description: "Homebrew will download in parallel using this many concurrent connections. " \
-                     "The default, `auto`, will use twice the number of available CPU cores " \
-                     "(what our benchmarks showed to produce the best performance). " \
-                     "If set to `1`, Homebrew will download in serial.",
+        description: "Use this many concurrent connections for downloads. " \
+                     "The default, `auto`, uses twice the number of available CPU cores, " \
+                     "which gave the best performance in Homebrew's benchmarks. " \
+                     "Set to `1` to download one file at a time.",
         default:     "auto",
       },
       HOMEBREW_EDITOR:                           {
