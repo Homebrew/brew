@@ -67,10 +67,7 @@ module Cask
 
       raise CaskSelfReferencingDependencyError, @cask.token if graph.fetch(@cask).include?(@cask)
 
-      pc = primary_container
-      raise "unexpected nil primary_container" unless pc
-
-      ::Utils::TopologicalHash.graph_package_dependencies(pc.dependencies, graph)
+      ::Utils::TopologicalHash.graph_package_dependencies(primary_container.dependencies, graph)
 
       @cask_and_formula_dependencies = graph.tsort_with_cycles do |cycles|
         cyclic_dependencies = cycles.sort_by(&:count).fetch(-1) - [@cask]

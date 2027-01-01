@@ -14,10 +14,15 @@ module Cask
     sig { returns(T.nilable(T::Array[T.untyped])) }
     attr_accessor :uninstall_artifacts
 
+    # Formulae needed to unpack the cask. Older receipts lack this information.
+    sig { returns(T.nilable(T::Array[String])) }
+    attr_accessor :unpack_dependencies
+
     sig {
       params(
         uninstall_flight_blocks:  T.nilable(T::Boolean),
         uninstall_artifacts:      T.nilable(T::Array[T.untyped]),
+        unpack_dependencies:      T.nilable(T::Array[String]),
         homebrew_version:         T.nilable(String),
         tabfile:                  T.nilable(T.any(Pathname, String)),
         loaded_from_api:          T.nilable(T::Boolean),
@@ -31,11 +36,13 @@ module Cask
         rest:                     T.anything,
       ).void
     }
-    def initialize(uninstall_flight_blocks: nil, uninstall_artifacts: nil, homebrew_version: nil, tabfile: nil,
+    def initialize(uninstall_flight_blocks: nil, uninstall_artifacts: nil, unpack_dependencies: nil,
+                   homebrew_version: nil, tabfile: nil,
                    loaded_from_api: nil, loaded_from_internal_api: nil, installed_on_request: nil, time: nil,
                    arch: nil, source: nil, built_on: nil, runtime_dependencies: nil, **rest)
       @uninstall_flight_blocks = uninstall_flight_blocks
       @uninstall_artifacts = uninstall_artifacts
+      @unpack_dependencies = unpack_dependencies
 
       super(homebrew_version:, tabfile:, loaded_from_api:, loaded_from_internal_api:, installed_on_request:, time:,
             arch:, source:, built_on:, runtime_dependencies:, **rest)
@@ -145,6 +152,7 @@ module Cask
         "installed_on_request"     => installed_on_request,
         "time"                     => time,
         "runtime_dependencies"     => runtime_dependencies,
+        "unpack_dependencies"      => unpack_dependencies,
         "source"                   => source,
         "arch"                     => arch,
         "uninstall_artifacts"      => uninstall_artifacts,

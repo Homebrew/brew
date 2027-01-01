@@ -114,9 +114,7 @@ module Cask
 
       # Wait until rollback is no longer possible so failures keep the old
       # receipt, while successful upgrades can load artifacts next time.
-      tab = Tab.create(new_cask)
-      tab.installed_on_request = old_tab.tabfile.nil? || old_tab.installed_on_request
-      tab.write
+      new_cask_installer.write_tab(installed_on_request: old_tab.tabfile.nil? || old_tab.installed_on_request)
 
       Homebrew.messages.package_installed(new_cask.token, Time.now - start_time)
       completed = true

@@ -162,7 +162,7 @@ RSpec.describe Utils::Autoremove do
     end
   end
 
-  describe "::unused_formulae_with_no_formula_dependents" do
+  describe "::removable_formulae" do
     include_context "with formulae for dependency testing"
 
     before do
@@ -172,30 +172,26 @@ RSpec.describe Utils::Autoremove do
     specify "installed on request" do
       allow(tab_from_keg).to receive_messages(installed_on_request: true, installed_on_request_present?: true)
 
-      expect(described_class.unused_formulae_with_no_formula_dependents(formulae))
-        .to eq([])
+      expect(described_class.removable_formulae(formulae, [])).to be_empty
     end
 
     specify "not installed on request" do
       allow(tab_from_keg).to receive_messages(installed_on_request: false, installed_on_request_present?: true)
 
-      expect(described_class.unused_formulae_with_no_formula_dependents(formulae))
-        .to match_array(formulae)
+      expect(described_class.removable_formulae(formulae, [])).to match_array(formulae)
     end
 
     specify "installed on request is null" do
       allow(tab_from_keg).to receive_messages(installed_on_request: false, installed_on_request_present?: false)
 
-      expect(described_class.unused_formulae_with_no_formula_dependents(formulae))
-        .to eq([])
+      expect(described_class.removable_formulae(formulae, [])).to be_empty
     end
 
     specify "without an install receipt" do
       formulae.each { |f| allow(f).to receive(:any_installed_keg).and_return(instance_double(Keg, tab: Tab.empty)) }
       allow(Formulary).to receive(:factory).with("three", { warn: false }).and_return(formula_is_build_dep)
 
-      expect(described_class.unused_formulae_with_no_formula_dependents(formulae))
-        .to eq([])
+      expect(described_class.removable_formulae(formulae, [])).to be_empty
     end
 
     specify "built from source and not installed on request" do
@@ -204,53 +200,31 @@ RSpec.describe Utils::Autoremove do
                                               installed_on_request:          false,
                                               installed_on_request_present?: true)
 
-      expect(described_class.unused_formulae_with_no_formula_dependents(formulae))
-        .to match_array(formulae)
+      expect(described_class.removable_formulae(formulae, [])).to match_array(formulae)
     end
   end
 
-  shared_context "with formulae and casks for dependency testing" do
+  describe "::removable_formulae with casks" do
     include_context "with formulae for dependency testing"
 
     require "cask/cask_loader"
 
-    let(:cask_one_dep) do
-      Cask::CaskLoader.from_content(+<<-RUBY)
-        cask "red" do
-          depends_on formula: "two"
-        end
-      RUBY
+    before do
+      allow(tab_from_keg).to receive_messages(poured_from_bottle: true, installed_as_dependency?: true)
     end
 
-    let(:cask_multiple_deps) do
-      Cask::CaskLoader.from_content(+<<-RUBY)
-        cask "blue" do
-          depends_on formula: "zero"
-        end
-      RUBY
+    it "removes unused formulae when casks have no dependencies" do
+      expect(described_class.removable_formulae(formulae, [Cask::Cask.new("green")])).to match_array(formulae)
     end
 
-    let(:casks_no_deps) do
-      %w[green purple].map { |token| Cask::CaskLoader.from_content(%Q(cask "#{token}" do\nend)) }
-    end
-  end
-
-  describe "::cask_dependent_formula_names" do
-    include_context "with formulae and casks for dependency testing"
-
-    specify "no dependents" do
-      expect(described_class.cask_dependent_formula_names(casks_no_deps, formulae))
-        .to eq(Set.new)
+    it "keeps a cask's direct formula dependency" do
+      cask = Cask::Cask.new("red") { depends_on formula: "two" }
+      expect(described_class.removable_formulae(formulae, [cask])).to match_array(formulae - [second_formula_dep])
     end
 
-    specify "one dependent" do
-      expect(described_class.cask_dependent_formula_names([*casks_no_deps, cask_one_dep], formulae))
-        .to contain_exactly("two")
-    end
-
-    specify "multiple dependents" do
-      expect(described_class.cask_dependent_formula_names([*casks_no_deps, cask_multiple_deps], formulae))
-        .to contain_exactly("zero", "one", "two")
+    it "keeps a cask's formula dependency and its runtime dependencies" do
+      cask = Cask::Cask.new("blue") { depends_on formula: "zero" }
+      expect(described_class.removable_formulae(formulae, [cask])).to eq([formula_is_build_dep])
     end
   end
 end

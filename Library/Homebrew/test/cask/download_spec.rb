@@ -183,6 +183,19 @@ RSpec.describe Cask::Download, :cask do
       expect(cask.download).to be_nil
     end
 
+    it "waits for the decompressor of a zstd-compressed tar archive" do
+      cask = Cask::Cask.new("tool") do
+        version "1"
+        url "https://example.org/tool.tar.zst"
+        container type: :tar
+      end
+      zstd = formula("zstd", url: "https://brew.sh/zstd-1.0.tar.gz")
+      allow(Formula).to receive(:[]).with("zstd").and_return(zstd)
+
+      expect(described_class.new(cask).stage_from_download_queue?(TEST_FIXTURE_DIR/"cask/container.tar.zst",
+                                                                  pour: true)).to be(false)
+    end
+
     it "waits for a cask that the container needs for extraction to be installed", :aggregate_failures do
       download = described_class.new(Cask::CaskLoader.from_path(cask_path("local-caffeine")))
       extractor = Cask::CaskLoader.from_path(cask_path("local-transmission-zip"))

@@ -16,12 +16,18 @@ module UnpackStrategy
       path.magic_number.match?(/\APK(\003\004|\005\006)/n)
     end
 
-    sig { override.returns(T::Array[Formula]) }
-    def dependencies
-      return [] if which("unzip")
+    sig { override.returns(String) }
+    def self.formula_dependency = "unzip"
 
-      [Formula["unzip"]]
+    sig { override.returns(T.any(T::Array[Cask::Cask], T::Array[Formula])) }
+    def dependencies
+      return [] if which(self.class.formula_dependency)
+
+      super
     end
+
+    sig { override.returns(T.nilable(String)) }
+    def retained_formula_dependency = formula_for_command(self.class.formula_dependency)
 
     private
 

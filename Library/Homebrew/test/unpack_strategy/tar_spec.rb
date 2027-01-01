@@ -9,6 +9,22 @@ RSpec.describe UnpackStrategy::Tar do
   include_examples "UnpackStrategy::detect"
   include_examples "#extract", children: ["container"]
 
+  it "only retains xz when tar needs an external decompressor", :every_os do
+    ENV["PATH"] = mktmpdir.to_s
+    strategy = described_class.new(TEST_FIXTURE_DIR/"cask/container.xz")
+
+    expect(strategy.retained_formula_dependency).to eq(OS.mac? ? nil : "xz")
+  end
+
+  it "retains Homebrew's xz when tar falls back to it for LZMA", :every_os do
+    bin = Utils::Path.formula_opt_bin("xz")
+    write_test_file(bin/"xz", "").chmod 0755
+    ENV["PATH"] = bin.to_s
+
+    expect(described_class.new(TEST_FIXTURE_DIR/"cask/container.lzma").retained_formula_dependency)
+      .to eq(OS.mac? ? nil : "xz")
+  end
+
   describe "#extract failures" do
     subject(:strategy) { described_class.new(path) }
 

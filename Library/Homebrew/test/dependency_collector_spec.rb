@@ -61,6 +61,26 @@ RSpec.describe DependencyCollector do
       expect(collector.add(resource)).to eq(Dependency.new("p7zip", [:build, :test, :implicit]))
     end
 
+    it "uses the archive extension from the URL path for both the dependency and its cache key" do
+      resource = Resource.new
+      resource.url("https://brew.sh/build.7z?file=other.rar")
+      other = Resource.new
+      other.url("https://brew.sh/other.rar")
+
+      expect([collector.fetch(resource)&.name, collector.fetch(other)&.name]).to eq(%w[p7zip libarchive])
+    end
+
+    it "distinguishes downloads named in the query of the same mirror URL", :every_os do
+      ENV["PATH"] = mktmpdir.to_s
+      dependencies = %w[httpd-2.4.72.tar.bz2 httpd-2.4.72.tar.gz README].map do |filename|
+        resource = Resource.new
+        resource.url("https://www.apache.org/dyn/closer.lua?path=httpd/#{filename}")
+        collector.fetch(resource)&.name
+      end
+
+      expect(dependencies).to eq([OS.mac? ? nil : "bzip2", nil, nil])
+    end
+
     it "keeps test-only resource dependencies separate from cached build dependencies" do
       resource = Resource.new
       resource.url("https://brew.sh/build.7z")
