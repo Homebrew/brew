@@ -95,7 +95,7 @@ module Homebrew
 
           relative_path = formula.path.relative_path_from(tap.path)
           if !formula.loaded_from_api? && tracked_files(tap).exclude?(relative_path.to_s)
-            installed_path = formula.opt_prefix/".brew/#{formula.name}.rb"
+            installed_path = Formulary.keg_formula_path(formula.opt_prefix, formula.name)
             return installed_path.to_s if installed_path.file? && Tab.for_keg(formula.opt_prefix).tap == tap
 
             return formula.path.to_s

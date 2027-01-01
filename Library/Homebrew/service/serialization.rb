@@ -34,7 +34,7 @@ module Homebrew
                 end
       end
 
-      {
+      hash = {
         name:                  name_params.presence,
         run:                   @run_params,
         run_type:              @run_type,
@@ -57,6 +57,8 @@ module Homebrew
         macos_legacy_timers:   @macos_legacy_timers,
         sockets:               sockets_var,
       }.compact_blank
+      hash[:run_at_load] = false unless @run_at_load
+      hash
     end
 
     # Turn the service API hash values back into what is expected by the formula DSL.
@@ -105,7 +107,7 @@ module Homebrew
         .returns(T::Hash[Symbol, T.untyped])
     }
     private_class_method def self.load_service_options(api_hash, hash)
-      %w[interval cron launch_only_once require_root restart_delay throttle_interval stop_timeout nice
+      %w[interval cron run_at_load launch_only_once require_root restart_delay throttle_interval stop_timeout nice
          macos_legacy_timers].each do |key|
         next if (value = api_hash[key]).nil?
 

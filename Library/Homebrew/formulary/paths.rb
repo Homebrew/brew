@@ -3,7 +3,7 @@
 
 module Formulary
   # @api private
-  # Load a parent-selected Ruby source file. Homebrew/brew callers only.
+  # Load a parent-selected formula source file. Homebrew/brew callers only.
   sig {
     params(path: T.any(Pathname, String), spec: Symbol, alias_path: T.nilable(T.any(Pathname, String)),
            force_bottle: T::Boolean, flags: T::Array[String], ignore_errors: T::Boolean)

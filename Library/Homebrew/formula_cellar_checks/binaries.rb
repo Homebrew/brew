@@ -8,10 +8,10 @@ module FormulaCellarChecks
     # https://en.wikipedia.org/wiki/CPUID
     return unless Hardware::CPU.intel?
 
-    dot_brew_formula = formula.prefix/".brew/#{formula.name}.rb"
-    return unless dot_brew_formula.exist?
-
-    return unless dot_brew_formula.read.include? "ENV.runtime_cpu_detection"
+    source = Formulary.keg_formula_path(formula.prefix, formula.name)
+    source = formula.path if source.extname == ".json"
+    return unless source.file?
+    return unless source.read.include?("ENV.runtime_cpu_detection")
     return if formula.tap&.audit_exception(:no_cpuid_allowlist, formula.name)
 
     objdump = preferred_objdump

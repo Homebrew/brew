@@ -100,7 +100,8 @@ class DependencyCollector
     when Resource
       resource_dep(spec, tags)
     when Symbol
-      parse_symbol_spec(spec, tags)
+      # Requirement constructors may consume a version from the tags used as a cache key.
+      parse_symbol_spec(spec, tags.dup)
     when Requirement, Dependency
       spec
     when Class

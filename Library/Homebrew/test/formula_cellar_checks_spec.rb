@@ -392,6 +392,16 @@ RSpec.describe FormulaCellarChecks do
       (f.lib/"libcpu.a").write("archive")
     end
 
+    it "checks the tap source for a keg with installed JSON" do
+      source = write_test_file(mktmpdir/"foo.rb", formula_source.read)
+      allow(f).to receive(:path).and_return(source)
+      formula_source.unlink
+      write_test_file(formula_source.sub_ext(".json"), "{}")
+      objdump_on_path(cpuid_in: "nothing")
+
+      expect(checks.check_cpuid_instruction(f)).to eq(no_cpuid_message)
+    end
+
     it "does nothing without the installed formula's source" do
       formula_source.delete
 

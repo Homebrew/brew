@@ -29,6 +29,7 @@ module Cask
 
       directory = metadata_subdir(timestamp:)
       if @cask.uninstall_flight_blocks?
+        # odeprecated "storing Ruby uninstall hooks in the Caskroom", "declarative uninstall steps"
         (directory/"#{@cask.token}.rb").write @cask.source.to_s
       else
         (directory/"#{@cask.token}.json").write JSON.pretty_generate(@cask.to_installed_json_hash)
