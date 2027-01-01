@@ -30,7 +30,7 @@ module Homebrew
         # When names were given, we must also prevent empty resolved lists
         # from triggering the "upgrade all" path (which happens when all
         # names failed resolution).
-        if named || formulae.present? || casks.present?
+        if named || args.vulnerable?
           formulae = formulae.presence
           casks = casks.presence
         end
@@ -63,24 +63,22 @@ module Homebrew
             show_upgrade_summary: false,
           )
         end
-        if casks
-          if prefetched_casks
-            upgrade_outdated_casks!(
-              prefetched_cask_upgrade_casks,
-              skip_prefetch:              true,
-              show_upgrade_summary:       false,
-              download_queue:             nil,
-              prefetched_cask_errors:     prefetched_cask_errors,
-              prefetched_cask_installers:,
-            )
-          else
-            upgrade_outdated_casks!(
-              casks,
-              skip_prefetch:        false,
-              show_upgrade_summary: false,
-              download_queue:       nil,
-            )
-          end
+        if prefetched_casks
+          upgrade_outdated_casks!(
+            prefetched_cask_upgrade_casks,
+            skip_prefetch:              true,
+            show_upgrade_summary:       false,
+            download_queue:             nil,
+            prefetched_cask_errors:     prefetched_cask_errors,
+            prefetched_cask_installers:,
+          )
+        elsif casks
+          upgrade_outdated_casks!(
+            casks,
+            skip_prefetch:        false,
+            show_upgrade_summary: false,
+            download_queue:       nil,
+          )
         end
 
         unavailable_errors.each { |e| ofail e }

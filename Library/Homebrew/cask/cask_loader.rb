@@ -839,16 +839,7 @@ module Cask
         new_token = tap.core_cask_tap? ? token : "#{tap}/#{token}"
         type = :rename
       elsif (new_tap_name = tap.tap_migrations[token].presence)
-        new_tap, new_token = Tap.with_cask_token(new_tap_name)
-        unless new_tap
-          if new_tap_name.include?("/")
-            new_tap = Tap.fetch(new_tap_name)
-            new_token = token
-          else
-            new_tap = tap
-            new_token = new_tap_name
-          end
-        end
+        new_tap, new_token = tap.migration_destination(token, new_tap_name, cask: true)
         new_tapped_token = "#{new_tap}/#{new_token}"
 
         if tapped_token != new_tapped_token

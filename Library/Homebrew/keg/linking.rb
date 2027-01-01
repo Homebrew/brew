@@ -84,15 +84,14 @@ class Keg
       dst = HOMEBREW_PREFIX + relative_src
       dst.extend ObserverPathnameExtension
 
-      if src.symlink? || src.file?
+      if (file = src.symlink? || src.file?)
         Find.prune if skip_link?(src, dst, relative_src)
 
         action = yield relative_path_from(src, root)
         Find.prune if [nil, :skip_file].include?(action)
         next if action == :info && File.basename(src) == "dir" # skip historical local 'dir' files
-      elsif (directory = src.directory?)
-        # if the dst dir already exists, keep walking the rest of the tree
-        next if dst.directory? && !dst.symlink?
+      else
+        next unless linkable_directory?(src, dst)
 
         # no need to put .app bundles in the path, the user can just use
         # spotlight, or the open command and actual mac apps use an equivalent
@@ -106,13 +105,19 @@ class Keg
           dst.mkpath unless dry_run
           next
         end
-      else
-        next
       end
 
       make_relative_symlink(dst, src, verbose:, dry_run:, overwrite:)
-      Find.prune if directory
+      Find.prune unless file
       Utils::Path.install_info(dst, verbose: ObserverPathnameExtension.verbose?) if action == :info && !dry_run
     end
+  end
+
+  private
+
+  sig { params(src: Pathname, dst: Pathname).returns(T::Boolean) }
+  def linkable_directory?(src, dst)
+    # Keep walking the tree if the destination is already a real directory.
+    src.directory? && (!dst.directory? || dst.symlink?)
   end
 end

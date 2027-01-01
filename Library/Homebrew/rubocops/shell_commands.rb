@@ -81,15 +81,7 @@ module RuboCop
           end
           return unless target_receivers.include?(node.receiver)
 
-          first_arg = node.first_argument
-          arg_count = node.arguments.count
-          if first_arg&.hash_type? # popen methods allow env hash
-            first_arg = node.arguments.second
-            arg_count -= 1
-          end
-          last_arg = node.last_argument
-          arg_count -= 1 if arg_count > 1 && last_arg.is_a?(RuboCop::AST::HashNode) && !last_arg.braces?
-          return if first_arg.nil? || arg_count >= 2
+          return unless (first_arg = single_command_argument(node))
 
           first_arg_str = string_content(first_arg)
           stripped_first_arg_str = string_content(first_arg, strip_dynamic: true)
@@ -112,6 +104,21 @@ module RuboCop
           add_offense(first_arg, message: format(MSG, method: method_string, good_args:)) do |corrector|
             corrector.replace(first_arg, good_args)
           end
+        end
+
+        private
+
+        sig { params(node: RuboCop::AST::SendNode).returns(T.nilable(RuboCop::AST::Node)) }
+        def single_command_argument(node)
+          first_arg = node.first_argument
+          arg_count = node.arguments.count
+          if first_arg&.hash_type? # popen methods allow env hash
+            first_arg = node.arguments.second
+            arg_count -= 1
+          end
+          last_arg = node.last_argument
+          arg_count -= 1 if arg_count > 1 && last_arg.is_a?(RuboCop::AST::HashNode) && !last_arg.braces?
+          first_arg if arg_count < 2
         end
       end
 

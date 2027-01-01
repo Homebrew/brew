@@ -13,7 +13,7 @@ module Homebrew
 
         next unless @core_tap
 
-        if spec.requirements.any?(&:recommended?) || spec.requirements.any?(&:optional?)
+        if spec.requirements.any? { |req| req.recommended? || req.optional? }
           problem "Formulae in homebrew/core should not have optional or recommended requirements"
         end
       end
@@ -29,7 +29,7 @@ module Homebrew
 
       staging_formula = staging_formula_name
 
-      version_hash = {}
+      version_hash = Hash.new { |versions, name| versions[name] = Set.new }
       version_conflicts = Set.new
       formula.runtime_formula_dependencies(undeclared: false).each do |f|
         name = f.name
@@ -39,7 +39,6 @@ module Homebrew
         next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, name
         next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, unversioned_name
 
-        version_hash[unversioned_name] ||= Set.new
         version_hash[unversioned_name] << name
         next if version_hash[unversioned_name].length < 2
 

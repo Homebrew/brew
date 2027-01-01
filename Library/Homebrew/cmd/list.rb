@@ -270,13 +270,7 @@ module Homebrew
         end
         formulae.reverse! if args.r?
         formulae.each do |formula|
-          tab = Tab.for_formula(formula)
-
-          statuses = []
-          statuses << "installed on request" if args.installed_on_request? && tab.installed_on_request
-          statuses << "installed as dependency" if args.no_installed_on_request? && !tab.installed_on_request
-          statuses << "poured from bottle" if args.poured_from_bottle? && tab.poured_from_bottle
-          statuses << "built from source" if args.built_from_source? && !tab.poured_from_bottle
+          statuses = matching_statuses(formula)
           next if statuses.empty?
 
           name = args.full_name? ? formula.full_name : formula.name
@@ -288,21 +282,24 @@ module Homebrew
         end
       end
 
+      sig { params(formula: Formula).returns(T::Array[String]) }
+      def matching_statuses(formula)
+        tab = Tab.for_formula(formula)
+
+        statuses = []
+        statuses << "installed on request" if args.installed_on_request? && tab.installed_on_request
+        statuses << "installed as dependency" if args.no_installed_on_request? && !tab.installed_on_request
+        statuses << "poured from bottle" if args.poured_from_bottle? && tab.poured_from_bottle
+        statuses << "built from source" if args.built_from_source? && !tab.poured_from_bottle
+        statuses
+      end
+
       sig { void }
       def list_formulae
         if args.full_name?
           names = if args.no_named?
             Formula.racks.map do |rack|
-              name = rack.basename.to_s
-              tap = begin
-                Keg.from_rack(rack)&.tab&.tap
-              rescue JSON::ParserError, SystemCallError, Tap::InvalidNameError
-                opoo "Could not identify the tap for #{name} from its installation receipt."
-                nil
-              end
-              next name if tap.nil? || tap.core_tap?
-
-              "#{tap}/#{name}"
+              installed_formula_full_name(rack)
             end
           else
             args.named.to_resolved_formulae.map(&:full_name)
@@ -326,6 +323,20 @@ module Homebrew
             puts "#{d.basename} #{versions.join(" ")}"
           end
         end
+      end
+
+      sig { params(rack: Pathname).returns(String) }
+      def installed_formula_full_name(rack)
+        name = rack.basename.to_s
+        tap = begin
+          Keg.from_rack(rack)&.tab&.tap
+        rescue JSON::ParserError, SystemCallError, Tap::InvalidNameError
+          opoo "Could not identify the tap for #{name} from its installation receipt."
+          nil
+        end
+        return name if tap.nil? || tap.core_tap?
+
+        "#{tap}/#{name}"
       end
 
       sig { void }

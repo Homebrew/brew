@@ -32,23 +32,7 @@ module RuboCop
             problem "Formulae should not depend on both OpenSSL and LibreSSL (even optionally)."
           end
 
-          if formula_tap == "homebrew-core"
-            if depends_on?("veclibfort") || depends_on?("lapack")
-              problem "Formulae in homebrew/core should use OpenBLAS as the default serial linear algebra library."
-            end
-
-            if find_node_method_by_name(body_node, :keg_only)&.source.to_s.include?("HOMEBREW_PREFIX")
-              problem "`keg_only` reason should not include `$HOMEBREW_PREFIX` " \
-                      "as it creates confusing `brew info` output."
-            end
-
-            find_every_method_call_by_name(node, :env).each do |env|
-              next if (receiver = env.receiver) && !receiver.self_type?
-              next if env.each_ancestor(:class, :module).first != node
-
-              add_offense(env, message: "Do not use `env` in homebrew/core formulae.")
-            end
-          end
+          audit_core_stanzas(node, body_node) if formula_tap == "homebrew-core"
 
           find_method_with_args(body_node, :revision, 0) do
             problem "`revision 0` is unnecessary"
@@ -85,6 +69,25 @@ module RuboCop
         end
 
         private
+
+        sig { params(node: RuboCop::AST::Node, body_node: RuboCop::AST::Node).void }
+        def audit_core_stanzas(node, body_node)
+          if depends_on?("veclibfort") || depends_on?("lapack")
+            problem "Formulae in homebrew/core should use OpenBLAS as the default serial linear algebra library."
+          end
+
+          if find_node_method_by_name(body_node, :keg_only)&.source.to_s.include?("HOMEBREW_PREFIX")
+            problem "`keg_only` reason should not include `$HOMEBREW_PREFIX` " \
+                    "as it creates confusing `brew info` output."
+          end
+
+          find_every_method_call_by_name(node, :env).each do |env|
+            next if (receiver = env.receiver) && !receiver.self_type?
+            next if env.each_ancestor(:class, :module).first != node
+
+            add_offense(env, message: "Do not use `env` in homebrew/core formulae.")
+          end
+        end
 
         sig { params(body_node: RuboCop::AST::Node).void }
         def audit_path_concatenation(body_node)

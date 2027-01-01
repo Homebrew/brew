@@ -94,16 +94,7 @@ module Utils
         resource_section = resource_section.gsub(/^(?!$)/, "  ") unless resource_section.match?(/\A\n* +/)
 
         if replace_existing
-          test_node = stanza(:test, type: :block_call)
-          resource_nodes = stanzas(:resource, type: :block_call).filter_map do |node|
-            node = T.cast(node, BlockNode)
-            next if test_node.present? && node_range(node).begin_pos > node_range(test_node).begin_pos
-
-            next if preserve_livecheck &&
-                    matching_stanzas(body_children(node.body), :livecheck, type: :block_call).present?
-
-            node
-          end
+          resource_nodes = replaceable_resources(preserve_livecheck:)
 
           resource_nodes.each_cons(2) do |pair|
             previous_end = whole_line_range(node_range(pair.fetch(0))).end_pos
@@ -151,6 +142,19 @@ module Utils
       end
 
       private
+
+      sig { params(preserve_livecheck: T::Boolean).returns(T::Array[BlockNode]) }
+      def replaceable_resources(preserve_livecheck:)
+        test_node = stanza(:test, type: :block_call)
+        stanzas(:resource, type: :block_call).grep(BlockNode).filter_map do |node|
+          next if test_node.present? && node_range(node).begin_pos > node_range(test_node).begin_pos
+
+          next if preserve_livecheck &&
+                  matching_stanzas(body_children(node.body), :livecheck, type: :block_call).present?
+
+          node
+        end
+      end
 
       sig {
         params(

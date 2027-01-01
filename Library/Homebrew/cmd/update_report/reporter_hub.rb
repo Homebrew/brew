@@ -62,28 +62,12 @@ class ReporterHub
     end
     return if outdated_formulae.blank? && outdated_casks.blank?
 
-    outdated_formulae = outdated_formulae.count
-    outdated_casks = outdated_casks.count
+    counts = { "formula" => outdated_formulae.count, "cask" => outdated_casks.count }
+    msg = counts.filter_map do |type, count|
+      next if count.zero?
 
-    update_pronoun = if (outdated_formulae + outdated_casks) == 1
-      "it"
-    else
-      "them"
-    end
-
-    msg = ""
-
-    if outdated_formulae.positive?
-      noun = Utils.pluralize("formula", outdated_formulae)
-      msg += "#{Tty.bold}#{outdated_formulae}#{Tty.reset} outdated #{noun}"
-    end
-
-    if outdated_casks.positive?
-      msg += " and " if msg.present?
-      msg += "#{Tty.bold}#{outdated_casks}#{Tty.reset} outdated #{Utils.pluralize("cask", outdated_casks)}"
-    end
-
-    return if msg.blank?
+      "#{Tty.bold}#{count}#{Tty.reset} outdated #{Utils.pluralize(type, count)}"
+    end.join(" and ")
 
     # When auto-updating before a zero-argument `brew upgrade` or `brew outdated`,
     # that command lists the outdated packages itself so don't duplicate it here.
@@ -96,6 +80,11 @@ class ReporterHub
     # already running.
     return if auto_update
 
+    update_pronoun = if counts.values.sum == 1
+      "it"
+    else
+      "them"
+    end
     puts <<~EOS
       You can upgrade #{update_pronoun} with #{Tty.bold}brew upgrade#{Tty.reset}
       or list #{update_pronoun} with #{Tty.bold}brew outdated#{Tty.reset}.

@@ -38,12 +38,7 @@ module Homebrew
 
         can_bump = !message?(new_version.general) && !all_newer_than_upstream
         if can_bump && !args.no_pull_requests? && !versions_equal
-          duplicates = duplicate_pull_requests || "none"
-          puts "Duplicate pull requests:  #{duplicates}"
-          unless duplicate_pull_requests
-            open_bumps = open_bump_pull_requests || "none"
-            puts "Open bump pull requests:  #{open_bumps}"
-          end
+          display_pull_requests(version_info)
         end
 
         return if !can_bump || (!args.open_pr? && !args.write_pr_to)
@@ -67,6 +62,19 @@ module Homebrew
       end
 
       private
+
+      sig { params(version_info: VersionBumpInfo).void }
+      def display_pull_requests(version_info)
+        duplicate_pull_requests = version_info.duplicate_pull_requests
+        open_bump_pull_requests = version_info.open_bump_pull_requests
+
+        duplicates = duplicate_pull_requests || "none"
+        puts "Duplicate pull requests:  #{duplicates}"
+        return if duplicate_pull_requests
+
+        open_bumps = open_bump_pull_requests || "none"
+        puts "Open bump pull requests:  #{open_bumps}"
+      end
 
       sig {
         params(formula_or_cask: T.any(Formula, Cask::Cask), title_name: String, version_info: VersionBumpInfo)

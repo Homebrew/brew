@@ -112,13 +112,11 @@ module Homebrew
           result = install_result
 
           if cask_installed?(name)
-            pin_result = pin_change_state!(name:, full_name:, options:, verbose:)
-            result &&= pin_result
-
-            unless pin_only
-              postinstall_result = postinstall_change_state!(name:, options:, verbose:)
-              result &&= postinstall_result
-            end
+            result = [
+              install_result,
+              pin_change_state!(name:, full_name:, options:, verbose:),
+              pin_only || postinstall_change_state!(name:, options:, verbose:),
+            ].all?
           end
 
           if tap_changed && install_result

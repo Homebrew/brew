@@ -81,19 +81,7 @@ module Utils
     end
 
     data = T.let(+"", String)
-    reader = Thread.new do
-      Thread.current.report_on_exception = false
-      # Lines the handler answers are responded to on the response pipe;
-      # anything else (e.g. a child error report) stays error data.
-      error_read.each_line do |line|
-        if child_message_handler && response_write && (response = child_message_handler.call(line))
-          response_write.puts response
-          response_write.flush
-        else
-          data << line
-        end
-      end
-    end
+    reader = read_child_messages(error_read, response_write, data, child_message_handler)
 
     child_reaped = T.let(false, T::Boolean)
     begin
@@ -138,6 +126,30 @@ module Utils
     check_child_status(data)
   ensure
     server&.close
+  end
+
+  sig {
+    params(
+      error_read:            IO,
+      response_write:        T.nilable(IO),
+      data:                  String,
+      child_message_handler: T.nilable(T.proc.params(message: String).returns(T.nilable(String))),
+    ).returns(Thread)
+  }
+  private_class_method def self.read_child_messages(error_read, response_write, data, child_message_handler)
+    Thread.new do
+      Thread.current.report_on_exception = false
+      # Lines the handler answers are responded to on the response pipe;
+      # anything else (e.g. a child error report) stays error data.
+      error_read.each_line do |line|
+        if child_message_handler && response_write && (response = child_message_handler.call(line))
+          response_write.puts response
+          response_write.flush
+        else
+          data << line
+        end
+      end
+    end
   end
 
   sig { params(data: String).void }

@@ -76,8 +76,6 @@ module Cask
         failed = true if upgradable_casks.size < count
       end
 
-      return false if upgradable_casks.empty? && !failed
-
       cask_upgrades = upgrade_summary(upgradable_casks, summary_deprecated)
       show_upgrade_summary(cask_upgrades, dry_run:) if show_upgrade_summary
       if dry_run

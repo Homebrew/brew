@@ -199,23 +199,10 @@ module Homebrew
                "architecture variants. Set `HOMEBREW_NO_INSTALL_FROM_API=1` to fetch them all."
         end
 
-        # With `--all-platforms`, a cask without `on_system` blocks resolves
-        # identically everywhere, so one combination covers the whole matrix.
-        cask_combinations = args.os_arch_combinations
-
-        if args.all_platforms? && !cask.on_system_blocks_exist?
-          supports_all_platforms = cask_combinations.all? do |os, arch|
-            tag = Utils::Bottles::Tag.from_arg(nil, os:, arch:)
-            cask.platform_supported?(tag)
-          end
-
-          cask_combinations = cask_combinations.first(1) if supports_all_platforms
-        end
-
         downloads = T.let([], T::Array[Cask::Download])
         enqueued_urls = Set.new
 
-        cask_combinations.each do |os, arch|
+        cask_download_combinations(cask).each do |os, arch|
           SimulateSystem.with(os:, arch:) do
             loaded_cask = begin
               cask.refresh_copy
@@ -295,6 +282,23 @@ module Homebrew
       end
 
       private
+
+      sig { params(cask: Cask::Cask).returns(T::Array[[Symbol, Symbol]]) }
+      def cask_download_combinations(cask)
+        # With `--all-platforms`, a cask without `on_system` blocks resolves
+        # identically everywhere, so one combination covers the whole matrix.
+        cask_combinations = args.os_arch_combinations
+
+        if args.all_platforms? && !cask.on_system_blocks_exist?
+          supports_all_platforms = cask_combinations.all? do |os, arch|
+            tag = Utils::Bottles::Tag.from_arg(nil, os:, arch:)
+            cask.platform_supported?(tag)
+          end
+
+          cask_combinations = cask_combinations.first(1) if supports_all_platforms
+        end
+        cask_combinations
+      end
 
       sig { params(bottle: Bottle).void }
       def enqueue_bottle(bottle)

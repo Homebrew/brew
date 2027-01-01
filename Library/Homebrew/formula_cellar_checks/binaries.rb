@@ -14,16 +14,7 @@ module FormulaCellarChecks
     return unless dot_brew_formula.read.include? "ENV.runtime_cpu_detection"
     return if formula.tap&.audit_exception(:no_cpuid_allowlist, formula.name)
 
-    # macOS `objdump` is a bit slow, so we prioritise llvm's `llvm-objdump` (~5.7x faster)
-    # or binutils' `objdump` (~1.8x faster) if they are installed.
-    if Utils::Path.formula_any_version_installed?("llvm")
-      objdump = Utils::Path.formula_opt_bin("llvm")/"llvm-objdump"
-    end
-    if Utils::Path.formula_any_version_installed?("binutils")
-      objdump ||= Utils::Path.formula_opt_bin("binutils")/"objdump"
-    end
-    objdump ||= which("objdump")
-    objdump ||= which("objdump", ORIGINAL_PATHS)
+    objdump = preferred_objdump
 
     unless objdump
       return <<~EOS
@@ -70,12 +61,7 @@ module FormulaCellarChecks
     mismatches = mismatches.to_h
 
     formula_tap = formula.tap
-    universal_binaries_expected = true
-    if formula_tap&.core_tap?
-      # Apply audit exception to versioned formulae too from the unversioned name.
-      formula_name = formula.unversioned_formula_name || formula.name
-      universal_binaries_expected = formula_tap.audit_exception(:universal_binary_allowlist, formula_name)
-    end
+    universal_binaries_expected = universal_binaries_expected?(formula, formula_tap)
 
     mismatches_expected = formula_tap.nil? ||
                           formula_tap.audit_exception(:mismatched_binary_allowlist, formula.name)
@@ -111,6 +97,28 @@ module FormulaCellarChecks
   end
 
   private
+
+  sig { returns(T.nilable(Pathname)) }
+  def preferred_objdump
+    # macOS `objdump` is a bit slow, so we prioritise llvm's `llvm-objdump` (~5.7x faster)
+    # or binutils' `objdump` (~1.8x faster) if they are installed.
+    if Utils::Path.formula_any_version_installed?("llvm")
+      return Utils::Path.formula_opt_bin("llvm")/"llvm-objdump"
+    elsif Utils::Path.formula_any_version_installed?("binutils")
+      return Utils::Path.formula_opt_bin("binutils")/"objdump"
+    end
+
+    which("objdump") || which("objdump", ORIGINAL_PATHS)
+  end
+
+  sig { params(formula: Formula, formula_tap: T.nilable(Tap)).returns(T::Boolean) }
+  def universal_binaries_expected?(formula, formula_tap)
+    return true unless formula_tap&.core_tap?
+
+    # Apply audit exception to versioned formulae too from the unversioned name.
+    formula_name = formula.unversioned_formula_name || formula.name
+    !!formula_tap.audit_exception(:universal_binary_allowlist, formula_name)
+  end
 
   sig { params(file: T.any(Pathname, String), objdump: Pathname).returns(T::Boolean) }
   def cpuid_instruction?(file, objdump)

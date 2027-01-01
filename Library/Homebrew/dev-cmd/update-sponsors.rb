@@ -89,6 +89,13 @@ module Homebrew
           named_sponsors << "- #{Utils::Text.to_sentence([*names.values, other_sponsors])}."
         end
 
+        update_readme(named_sponsors, logo_sponsors)
+      end
+
+      private
+
+      sig { params(named_sponsors: T::Array[String], logo_sponsors: T::Array[String]).void }
+      def update_readme(named_sponsors, logo_sponsors)
         readme = HOMEBREW_REPOSITORY/"README.md"
         content = readme.read
         content.gsub!(/(Homebrew is generously supported by)[: ].*\Z/m) do
@@ -109,8 +116,6 @@ module Homebrew
           puts "List of sponsors updated in the README."
         end
       end
-
-      private
 
       sig { params(url: String).returns(T::Boolean) }
       def valid_link?(url)

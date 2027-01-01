@@ -88,7 +88,9 @@ module Homebrew
       def named_args(type = nil, number: nil, min: nil, max: nil, without_api: false)
         raise ArgumentError, "Do not specify both `number` and `min` or `max`" if number && (min || max)
 
-        if type == :none && (number || min || max)
+        min = max = number if number
+
+        if type == :none && (min || max)
           raise ArgumentError, "Do not specify both `number`, `min` or `max` with `named_args :none`"
         end
 
@@ -100,8 +102,6 @@ module Homebrew
             subcommand.named_args_type = type
             if type == :none
               subcommand.max_named_args = 0
-            elsif number
-              subcommand.min_named_args = subcommand.max_named_args = number
             elsif min || max
               subcommand.min_named_args = min
               subcommand.max_named_args = max
@@ -115,8 +115,6 @@ module Homebrew
 
         if type == :none
           @max_named_args = 0
-        elsif number
-          @min_named_args = @max_named_args = number
         elsif min || max
           @min_named_args = min
           @max_named_args = max

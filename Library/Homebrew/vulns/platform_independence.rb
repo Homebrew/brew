@@ -67,7 +67,7 @@ module Homebrew
           block = node.block
           if context == :formula && node.name == :include && block.nil?
             # This mixin defines installation helpers only, with no included hook.
-            next arguments.one? && arguments.first&.location&.slice == "Language::Python::Virtualenv"
+            next arguments.one? && arguments.fetch(0).location.slice == "Language::Python::Virtualenv"
           end
           next false unless arguments.all? { |argument| literal?(argument) }
 

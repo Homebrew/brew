@@ -23,12 +23,14 @@ module Homebrew
 
       sig { params(content: T.nilable(String)).returns(String) }
       def parse_content(content)
-        # Convert plain text to tags.
-        content = content&.gsub(/^\s*(?:TODO|FIXME):\s*/i, "@todo ")
-        content = content&.gsub(/^\s*NOTE:\s*/i, "@note ")
+        if content
+          # Convert plain text to tags.
+          content = content.gsub(/^\s*(?:TODO|FIXME):\s*/i, "@todo ")
+          content = content.gsub(/^\s*NOTE:\s*/i, "@note ")
 
-        # Ignore non-documentation comments.
-        content = content&.sub(/\A(?:typed|.*rubocop):.*/m, "")
+          # Ignore non-documentation comments.
+          content = content.sub(/\A(?:typed|.*rubocop):.*/m, "")
+        end
 
         content = super
 

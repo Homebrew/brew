@@ -52,6 +52,7 @@ module Homebrew
 
         linkage_passed = check_dependent_linkage?(dependent, ignore_dependent_failures:, build_from_source:, args:)
 
+        test_passed = true
         if testable
           test "brew", "install", "--only-dependencies", "--include-test", dependent.full_name
 
@@ -61,12 +62,12 @@ module Homebrew
                named_args:      dependent.full_name,
                env:             git_dependency_env(required_dependent_deps, testing: true),
                ignore_failures: ignore_dependent_failures
-          test_step = steps.fetch(-1)
+          test_passed = steps.fetch(-1).passed?
         end
 
         test "brew", "uninstall", "--force", "--ignore-dependencies", dependent.full_name
 
-        return if !linkage_passed || (testable && !test_step.passed?)
+        return if !linkage_passed || !test_passed
 
         @tested_dependents_list&.write("#{dependent.full_name}\n", mode: "a")
         return if !GitHub::Actions.env_set? || !build_from_source

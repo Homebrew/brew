@@ -210,7 +210,6 @@ module Homebrew
         args = self.args
         dry_run = args.dry_run?
         installed_on_request = !args.as_dependency?
-        cask_upgrade_summary = T.let([], T::Array[VersionChange])
 
         installed_casks, new_casks, upgrade_casks, fetch_casks = plan_cask_installation(casks)
         # Only a mixed invocation has formulae left to report. The formula
@@ -330,6 +329,7 @@ module Homebrew
           **upgrade_options
         )
 
+        cask_upgrade_summary = T.let([], T::Array[VersionChange])
         Install.finish_installation(
           formulae:      installed_or_upgraded_formulae,
           casks:         install_casks(new_casks, installed_casks, failed_casks,
@@ -337,9 +337,7 @@ module Homebrew
           dry_run:,
           display_times: args.display_times?,
         )
-        return if cask_upgrade_summary.blank? || Homebrew.messages.package_count - initial_package_count < 2
-
-        Cask::Upgrade.show_upgrade_summary(cask_upgrade_summary, verb: "Upgraded")
+        show_cask_upgrade_summary(cask_upgrade_summary, initial_package_count)
       end
 
       sig {
@@ -372,14 +370,7 @@ module Homebrew
         build_flags << "--HEAD" if args.HEAD?
         build_flags << "--build-bottle" if args.build_bottle?
         build_flags << "--build-from-source" if args.build_from_source?
-
-        return if build_flags.empty?
-
-        unless DevelopmentTools.installed?
-          raise BuildFlagsError.new(build_flags, bottled: formulae.all?(&:bottled?))
-        end
-
-        Install.warn_on_build_from_source
+        Install.check_build_flags(formulae, build_flags)
       end
 
       # Fetch the shared install plan and retain only formulae whose downloads succeeded.
@@ -611,6 +602,15 @@ module Homebrew
           To install #{first_name}, run:
             #{install_command} #{first_name}
         EOS
+      end
+
+      private
+
+      sig { params(cask_upgrade_summary: T::Array[VersionChange], initial_package_count: Integer).void }
+      def show_cask_upgrade_summary(cask_upgrade_summary, initial_package_count)
+        return if cask_upgrade_summary.blank? || Homebrew.messages.package_count - initial_package_count < 2
+
+        Cask::Upgrade.show_upgrade_summary(cask_upgrade_summary, verb: "Upgraded")
       end
     end
   end

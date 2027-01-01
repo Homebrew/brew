@@ -157,9 +157,8 @@ module Cask
       tab = CaskLoader.load_installed_tab(token)
 
       cask = load_cask_for_migration(caskfile)
-      if cask && current_installed_json?(source_json) && (!source_artifacts.nil? || tab.uninstall_artifacts.present?)
-        return
-      end
+      has_artifacts = !source_artifacts.nil? || tab.uninstall_artifacts.present?
+      return if cask && current_installed_json?(source_json) && has_artifacts
       return if cask&.uninstall_flight_blocks? || tab.uninstall_flight_blocks
 
       cask ||= CaskLoader.recover_from_installed_caskfile(caskfile, tab:)
@@ -169,7 +168,7 @@ module Cask
       version = cask.version.to_s
       uninstall_artifacts = cask.artifacts_list(uninstall_only: true)
       # Keep missing artifacts distinguishable from an intentional empty artifact list.
-      return if source_artifacts.nil? && tab.uninstall_artifacts.blank? && uninstall_artifacts.empty?
+      return if !has_artifacts && uninstall_artifacts.empty?
 
       installed_json = cask.to_installed_json_hash
       source_url_specs = source_json&.fetch("url_specs", nil)

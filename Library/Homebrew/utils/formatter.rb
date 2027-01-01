@@ -138,10 +138,10 @@ module Formatter
   def self.version_changes(changes, aligned_with: [])
     changes_count = changes.count
     changes += aligned_with - changes
-    name_width = changes.map { |change| change.name.length }.max || 0
+    name_width = changes.map { |change| change.name.length }.max.to_i
     separator = (changes.one? ? " " : "  ")
-    old_width = changes.map { |change| (change.old_version || change.new_version).length }.max || 0
-    new_width = changes.filter_map { |change| change.new_version.length if change.old_version }.max || 0
+    old_width = changes.map { |change| (change.old_version || change.new_version).length }.max.to_i
+    new_width = changes.filter_map { |change| change.new_version.length if change.old_version }.max.to_i
     # Keep full versions in redirected output or when the terminal width is unknown.
     if $stdout.tty? && Tty.width.positive?
       # Reserve space for names, separators, size parentheses and the upgrade arrow.
@@ -166,7 +166,7 @@ module Formatter
       previous_version = truncate(old_version, max: old_width).ljust(old_width)
       "#{previous_version} -> #{truncate(change.new_version, max: new_width)}"
     end
-    versions_width = versions.map(&:length).max || 0
+    versions_width = versions.map(&:length).max.to_i
 
     changes.each_with_index.map do |change, index|
       size = "(#{change.size})" if change.size

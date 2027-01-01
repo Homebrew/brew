@@ -45,34 +45,7 @@ class Reporter
     # For formulae migrated to cask: Auto-install cask or provide install instructions.
     # Check if the migration target is a cask (either in homebrew/cask or any other tap)
     if new_tap.core_cask_tap? || new_tap.cask_tokens.intersect?([new_full_name, new_name])
-      return unless ensure_trusted_migration_target!(:cask, new_full_name)
-
-      migration_message = if new_tap == tap
-        "#{full_name} has been migrated from a formula to a cask."
-      else
-        "#{name} has been moved to #{new_tap_name}."
-      end
-      if new_tap.installed? && (HOMEBREW_PREFIX/"Caskroom").directory?
-        ohai migration_message
-        ohai "brew unlink #{name}"
-        system HOMEBREW_BREW_FILE.to_s, "unlink", name
-        ohai "brew cleanup"
-        system HOMEBREW_BREW_FILE.to_s, "cleanup"
-        ohai "brew install --cask #{new_full_name}"
-        system HOMEBREW_BREW_FILE.to_s, "install", "--cask", new_full_name
-        ohai migration_message, <<~EOS
-          The existing keg has been unlinked.
-          Please uninstall the formula when convenient by running:
-            brew uninstall --formula --force #{name}
-        EOS
-      else
-        ohai migration_message, <<~EOS
-          To uninstall the formula and install the cask, run:
-            brew uninstall --formula --force #{name}
-            brew tap #{new_tap_name}
-            brew install --cask #{new_full_name}
-        EOS
-      end
+      migrate_formula_to_cask(name, full_name, new_tap, new_tap_name, new_full_name)
     else
       return unless ensure_trusted_tap_installed!(name, new_name, new_tap)
 
@@ -83,6 +56,38 @@ class Reporter
   end
 
   private
+
+  sig { params(name: String, full_name: String, new_tap: Tap, new_tap_name: String, new_full_name: String).void }
+  def migrate_formula_to_cask(name, full_name, new_tap, new_tap_name, new_full_name)
+    return unless ensure_trusted_migration_target!(:cask, new_full_name)
+
+    migration_message = if new_tap == tap
+      "#{full_name} has been migrated from a formula to a cask."
+    else
+      "#{name} has been moved to #{new_tap_name}."
+    end
+    if new_tap.installed? && (HOMEBREW_PREFIX/"Caskroom").directory?
+      ohai migration_message
+      ohai "brew unlink #{name}"
+      system HOMEBREW_BREW_FILE.to_s, "unlink", name
+      ohai "brew cleanup"
+      system HOMEBREW_BREW_FILE.to_s, "cleanup"
+      ohai "brew install --cask #{new_full_name}"
+      system HOMEBREW_BREW_FILE.to_s, "install", "--cask", new_full_name
+      ohai migration_message, <<~EOS
+        The existing keg has been unlinked.
+        Please uninstall the formula when convenient by running:
+          brew uninstall --formula --force #{name}
+      EOS
+    else
+      ohai migration_message, <<~EOS
+        To uninstall the formula and install the cask, run:
+          brew uninstall --formula --force #{name}
+          brew tap #{new_tap_name}
+          brew install --cask #{new_full_name}
+      EOS
+    end
+  end
 
   sig { params(name: String, new_name: String, new_tap_name: String, new_full_name: String).void }
   def migrate_cask_entry(name, new_name, new_tap_name, new_full_name)

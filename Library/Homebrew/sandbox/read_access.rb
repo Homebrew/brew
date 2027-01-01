@@ -44,7 +44,7 @@ class Sandbox
 
   sig { params(except: T.nilable(Symbol)).void }
   def deny_read_home(except: nil)
-    if !except.nil? && except != :git
+    if [nil, :git].exclude?(except)
       raise ArgumentError, "Unknown home credential exception: #{except.inspect}"
     end
 

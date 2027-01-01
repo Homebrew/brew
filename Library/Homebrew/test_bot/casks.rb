@@ -33,7 +33,7 @@ module Homebrew
         return unless cask
 
         fetched = fetch(:cask, name, args:)
-        new_cask = added_casks.include?("#{cask.tap}/#{cask.token}") || added_casks.include?(name)
+        new_cask = added_casks.intersect?(["#{cask.tap}/#{cask.token}", name])
         test(*audit_command(:cask, name, args:, new_package: new_cask), report_analytics: true)
         return if args.skip_install? || !fetched.passed?
 
@@ -54,7 +54,8 @@ module Homebrew
           installed = test(*install_args,
                            env:              { "HOMEBREW_NO_ASK" => "1", "HOMEBREW_NO_INSTALL_CLEANUP" => "1" },
                            report_analytics: true).passed?
-          if installed && snapshot
+          check_uninstall = installed && snapshot
+          if check_uninstall
             test("Check zap stanza", cask.full_name, ignore_failures: true) { Cask::CI::ZapCheck.run(path.to_s) }
           end
         ensure
@@ -64,7 +65,7 @@ module Homebrew
           end
           installed_dependencies = dependencies.select(&:installed?).map(&:full_name).reverse
           test "brew", "uninstall", "--cask", *installed_dependencies if installed_dependencies.present?
-          check_cask_uninstall(cask, path, snapshot) if installed && snapshot
+          check_cask_uninstall(cask, path, check_uninstall) if check_uninstall
         end
       end
 

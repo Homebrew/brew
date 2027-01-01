@@ -156,13 +156,7 @@ module Homebrew
 
         formulae, casks, unavailable_errors = args.named.to_resolved_packages
 
-        if args.build_from_source?
-          unless DevelopmentTools.installed?
-            raise BuildFlagsError.new(["--build-from-source"], bottled: formulae.all?(&:bottled?))
-          end
-
-          Install.warn_on_build_from_source
-        end
+        Install.check_build_flags(formulae) if args.build_from_source?
 
         casks.reject! do |cask|
           next false unless cask.pinned?

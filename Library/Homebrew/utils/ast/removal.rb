@@ -38,11 +38,7 @@ module Utils
         end
 
         branches = children.grep(BlockNode)
-        if branches.length > 1
-          # Only split disjoint OS or architecture pairs.
-          return [] unless branches.all? { |branch| branch.send_node.arguments.empty? }
-          return [] unless [[:on_linux, :on_macos], [:on_arm, :on_intel]].include?(branches.map(&:method_name).sort)
-        end
+        return [] unless independent_patch_branches?(branches)
 
         branches.flat_map { |branch| patches_for_removal(branch, &block) }
       end
@@ -85,6 +81,16 @@ module Utils
       end
 
       private
+
+      sig { params(branches: T::Array[BlockNode]).returns(T::Boolean) }
+      def independent_patch_branches?(branches)
+        return true if branches.length < 2
+
+        # Only split disjoint OS or architecture pairs.
+        return false unless branches.all? { |branch| branch.send_node.arguments.empty? }
+
+        [[:on_linux, :on_macos], [:on_arm, :on_intel]].include?(branches.map(&:method_name).sort)
+      end
 
       sig { params(call: Node).returns(T::Boolean) }
       def supported_patch_call?(call)

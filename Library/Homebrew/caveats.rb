@@ -105,31 +105,7 @@ class Caveats
 
       s << "  #{Utils::Shell.export_value("CPPFLAGS", "-I#{formula.opt_include}")}\n" if has_include
 
-      if which("pkgconf", ORIGINAL_PATHS) &&
-         ((formula.lib/"pkgconfig").directory? || (formula.share/"pkgconfig").directory?)
-        s << <<~EOS
-
-          If `pkgconf` cannot find #{formula.name}, set:
-        EOS
-
-        if (formula.lib/"pkgconfig").directory?
-          s << "  #{Utils::Shell.export_value("PKG_CONFIG_PATH", "#{formula.opt_lib}/pkgconfig")}\n"
-        end
-
-        if (formula.share/"pkgconfig").directory?
-          s << "  #{Utils::Shell.export_value("PKG_CONFIG_PATH", "#{formula.opt_share}/pkgconfig")}\n"
-        end
-      end
-
-      if which("cmake", ORIGINAL_PATHS) &&
-         ((formula.lib/"cmake").directory? || (formula.share/"cmake").directory?)
-        cmake_path = Utils::Shell.export_value("CMAKE_PREFIX_PATH", formula.opt_prefix.to_s)
-        s << <<~EOS
-
-          If `cmake` cannot find #{formula.name}, set:
-            #{cmake_path}
-        EOS
-      end
+      append_build_tool_caveats(s)
     end
     s << "\n" unless s.end_with?("\n")
     s
@@ -196,6 +172,35 @@ class Caveats
   end
 
   private
+
+  sig { params(text: String).void }
+  def append_build_tool_caveats(text)
+    if which("pkgconf", ORIGINAL_PATHS) &&
+       ((formula.lib/"pkgconfig").directory? || (formula.share/"pkgconfig").directory?)
+      text << <<~EOS
+
+        If `pkgconf` cannot find #{formula.name}, set:
+      EOS
+
+      if (formula.lib/"pkgconfig").directory?
+        text << "  #{Utils::Shell.export_value("PKG_CONFIG_PATH", "#{formula.opt_lib}/pkgconfig")}\n"
+      end
+
+      if (formula.share/"pkgconfig").directory?
+        text << "  #{Utils::Shell.export_value("PKG_CONFIG_PATH", "#{formula.opt_share}/pkgconfig")}\n"
+      end
+    end
+
+    if which("cmake", ORIGINAL_PATHS) &&
+       ((formula.lib/"cmake").directory? || (formula.share/"cmake").directory?)
+      cmake_path = Utils::Shell.export_value("CMAKE_PREFIX_PATH", formula.opt_prefix.to_s)
+      text << <<~EOS
+
+        If `cmake` cannot find #{formula.name}, set:
+          #{cmake_path}
+      EOS
+    end
+  end
 
   sig { params(shadowed: T::Array[[String, Pathname]]).returns(String) }
   def shadowed_columns(shadowed)

@@ -1614,6 +1614,22 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       EOS
     end
 
+    it "uses singular upgrade and list instructions for one outdated cask" do
+      allow(Formula).to receive(:installed).and_return([])
+      allow(Cask::Caskroom).to receive(:casks).and_return([
+        instance_double(Cask::Cask, token: "foo", outdated?: true),
+      ])
+
+      expect { hub.dump }.to output(<<~EOS).to_stdout
+        ==> Outdated Casks
+        foo
+
+        You have 1 outdated cask installed.
+        You can upgrade it with brew upgrade
+        or list it with brew outdated.
+      EOS
+    end
+
     test_each([false, true]) do |auto_update|
       it "prints nothing when only disabled packages are outdated with auto_update=#{auto_update}" do
         allow(Formula).to receive(:installed).and_return([disabled_formula])

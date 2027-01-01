@@ -59,11 +59,7 @@ module Homebrew
         end
 
         if args.maintainer_report_csv
-          results.each_value do |user_results|
-            user_results.transform_values! do |counts|
-              MAINTAINER_CONTRIBUTION_TYPES.to_h { |type| [type, counts.fetch(type, 0)] }
-            end
-          end
+          retain_maintainer_counts!(results)
           return scan_maintainer_contributions(repositories, results, github_users, git_merger_pull_requests,
                                                from:, to:, skip_reviews_if_lead_met:, progress:)
         end
@@ -99,6 +95,15 @@ module Homebrew
       end
 
       private
+
+      sig { params(results: T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]).void }
+      def retain_maintainer_counts!(results)
+        results.each_value do |user_results|
+          user_results.transform_values! do |counts|
+            MAINTAINER_CONTRIBUTION_TYPES.to_h { |type| [type, counts.fetch(type, 0)] }
+          end
+        end
+      end
 
       sig {
         params(

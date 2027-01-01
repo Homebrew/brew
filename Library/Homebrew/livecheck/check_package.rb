@@ -49,9 +49,9 @@ module Homebrew
         version_info&.fetch(:latest, nil)
       end
 
-      if check_resources && formula_or_cask.is_a?(Formula) && formula_or_cask.resources.present?
+      if check_resources && formula_or_cask.is_a?(Formula)
         resource_version_info = resource_versions(formula_or_cask, latest.to_s, json:, full_name:, debug:, quiet:,
-                                                  verbose:)
+                                                  verbose:).presence
       end
 
       if latest.blank?

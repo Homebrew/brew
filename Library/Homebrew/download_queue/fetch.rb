@@ -120,11 +120,7 @@ module Homebrew
                                                             newline:, finished: false, allow_failures:)
             end
 
-            if (previous_pending_line_count - 1).zero?
-              stdout_print_and_flush_if_tty Tty.move_cursor_beginning
-            elsif previous_pending_line_count.positive?
-              stdout_print_and_flush_if_tty Tty.move_cursor_up_beginning(previous_pending_line_count - 1)
-            end
+            rewind_pending_lines(previous_pending_line_count)
 
             stdout_print_and_flush_if_tty Tty.end_synchronized_update
 
@@ -151,6 +147,15 @@ module Homebrew
         stdout_print_and_flush_if_tty Tty.end_synchronized_update
         stdout_print_and_flush_if_tty "#{Tty.restore_line_wrap}#{Tty.show_cursor}"
         @deferred_failure_messages.each(&:call)
+      end
+    end
+
+    sig { params(line_count: Integer).void }
+    def rewind_pending_lines(line_count)
+      if line_count == 1
+        stdout_print_and_flush_if_tty Tty.move_cursor_beginning
+      elsif line_count.positive?
+        stdout_print_and_flush_if_tty Tty.move_cursor_up_beginning(line_count - 1)
       end
     end
   end

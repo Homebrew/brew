@@ -64,11 +64,13 @@ module Homebrew
             next
           end
 
-          report_to, path = Dir["brew-contributions-#{from}-to-*.csv"].filter_map do |file|
+          report = Dir["brew-contributions-#{from}-to-*.csv"].filter_map do |file|
             date = file[/\Abrew-contributions-\d{4}-\d{2}-\d{2}-to-(\d{4}-\d{2}-\d{2})\.csv\z/, 1]
             [date, file] if date && date > from && date <= to
           end.max
-          return if path.nil? || report_to.nil?
+          return unless report
+
+          report_to, path = report
 
           totals = T.let({}, T::Hash[String, T::Hash[String, Integer]])
           CSV.foreach(path, headers: true) do |row|

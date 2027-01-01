@@ -178,19 +178,22 @@ module InstalledDependents
         next if pours_bottle && built_from_source_names.exclude?(Utils.name_from_full_name(dep.name))
 
         # Many formulae share a build dependency, so look each one up once.
-        dependency_names = names_by_dependency[dep.name] ||= begin
-          [dep.to_formula.name]
-        rescue TapFormulaAmbiguityError => e
-          e.loaders.map(&:name)
-        rescue Homebrew::UntrustedTapError, FormulaSpecificationError, FormulaUnavailableError
-          dep.formula_name? ? dep.formula_loaders.map(&:name) : []
-        end
+        dependency_names = names_by_dependency[dep.name] ||= build_dependency_names(dep)
         dependency_names.each do |dependency_name|
           dependents[dependency_name] = dependents.fetch(dependency_name, []) + [formula.name]
         end
       end
     end
     dependents
+  end
+
+  sig { params(dep: Dependency).returns(T::Array[String]) }
+  private_class_method def self.build_dependency_names(dep)
+    [dep.to_formula.name]
+  rescue TapFormulaAmbiguityError => e
+    e.loaders.map(&:name)
+  rescue Homebrew::UntrustedTapError, FormulaSpecificationError, FormulaUnavailableError
+    dep.formula_name? ? dep.formula_loaders.map(&:name) : []
   end
 
   # Filters out the dependencies of everything that stays installed, including
@@ -296,8 +299,6 @@ module InstalledDependents
     CacheStoreDatabase.use(:linkage) do
       candidates.each do |dependent, keg, tab_dependencies, undeclared|
         stale_names = potentially_stale_names(dependent, keg, undeclared, declared_somewhere, possible_names)
-        next if stale_names.empty?
-
         stale_names.reject! do |name|
           rack = (HOMEBREW_PREFIX/"opt"/name).realpath.parent
           opt_links_by_rack ||= (HOMEBREW_PREFIX/"opt").children.select(&:directory?).group_by { it.realpath.parent }

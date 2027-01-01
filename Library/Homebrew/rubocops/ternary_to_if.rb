@@ -50,11 +50,7 @@ module RuboCop
           return if ternary.each_descendant(:lvasgn, :match_var, :match_with_lvasgn).any?
           return if repeated_assignment?(node)
 
-          parent = node.parent
-          if parent
-            return if parent.is_a?(RuboCop::AST::DefNode) && parent.endless?
-            return unless parent.type?(:begin, :kwbegin, :any_def, :any_block)
-          end
+          return unless standalone_assignment?(node)
 
           add_offense(node, message: format(MSG, keyword:)) do |corrector|
             branch = if keyword == "if"
@@ -68,6 +64,15 @@ module RuboCop
         end
 
         private
+
+        sig { params(node: RuboCop::AST::AsgnNode).returns(T::Boolean) }
+        def standalone_assignment?(node)
+          parent = node.parent
+          return true unless parent
+          return false if parent.is_a?(RuboCop::AST::DefNode) && parent.endless?
+
+          parent.type?(:begin, :kwbegin, :any_def, :any_block)
+        end
 
         sig { params(node: RuboCop::AST::AsgnNode).returns(T::Boolean) }
         def repeated_assignment?(node)

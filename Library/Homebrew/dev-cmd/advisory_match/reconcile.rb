@@ -14,12 +14,8 @@ module Homebrew
           path = alias_target_paths(id).fetch(0)
           updated = existing.deep_dup
           if result.state == :range
-            if result.intervals.empty? || result.intervals.any? { |interval| !interval.valid? }
-              skip_reconciliation(id, [:invalid_interval])
-              return
-            end
-            if result.intervals.any? { |interval| interval.fixed.nil? }
-              skip_reconciliation(id, [:reopened])
+            if (reason = invalid_interval_reason(result.intervals))
+              skip_reconciliation(id, [reason])
               return
             end
             reviewed = terminal_intervals(existing)
@@ -95,6 +91,14 @@ module Homebrew
         end
 
         private
+
+        sig { params(intervals: T::Array[Homebrew::Vulns::Match::Interval]).returns(T.nilable(Symbol)) }
+        def invalid_interval_reason(intervals)
+          return :invalid_interval if intervals.empty? || intervals.any? { |interval| !interval.valid? }
+          return :reopened if intervals.any? { |interval| interval.fixed.nil? }
+
+          nil
+        end
 
         sig {
           params(intervals: T::Array[Homebrew::Vulns::Match::Interval],

@@ -64,7 +64,7 @@ module Homebrew
 
           next if display_subcommands.blank?
 
-          @option_subcommands[option_name] = (@option_subcommands[option_name] || []) | display_subcommands
+          @option_subcommands[option_name] = @option_subcommands.fetch(option_name, []) | display_subcommands
         end
         if type == :switch
           disable_switch(names)

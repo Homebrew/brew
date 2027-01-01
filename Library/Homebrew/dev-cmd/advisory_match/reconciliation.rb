@@ -14,11 +14,7 @@ module Homebrew
         resource_records = unmatched_resources(matcher, formula, hits, emitter)
         resource_hits = matcher.resource_advisories_for(resource_records, formula_name: formula.name)
         hits = matcher.dedup_by_aliases(hits + resource_hits)
-        resource_records.each do |record|
-          next if hits.any? { |hit| record.upstream.intersect?(hit.identifiers) }
-
-          emitter.skip_reconciliation(record.id, [:resource_not_rediscovered])
-        end
+        report_missing_resources(resource_records, hits, emitter)
         return unless prepare_aliases?(matcher, formula, hits, emitter)
 
         candidates = hits.to_h { |hit| [matcher.record_id(formula, hit), matcher.to_brew_record(formula, hit)] }
@@ -98,6 +94,21 @@ resource_hits:) do |view, platform_hits, pending|
       end
 
       private
+
+      sig {
+        params(
+          resource_records: T::Array[Homebrew::Vulns::Match::ResourceRecord],
+          hits:             T::Array[Homebrew::Vulns::Match::Hit],
+          emitter:          DirEmitter,
+        ).void
+      }
+      def report_missing_resources(resource_records, hits, emitter)
+        resource_records.each do |record|
+          next if hits.any? { |hit| record.upstream.intersect?(hit.identifiers) }
+
+          emitter.skip_reconciliation(record.id, [:resource_not_rediscovered])
+        end
+      end
 
       sig {
         params(results: T::Array[Homebrew::Vulns::Match::ReconciledHistory], latest_macos: Symbol)

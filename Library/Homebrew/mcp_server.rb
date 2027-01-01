@@ -397,16 +397,8 @@ module Homebrew
         return respond_result(id, tool_result("Invalid package_type argument: expected formula or cask", error: true))
       end
 
-      if tool_name == :help
-        command = arguments["command"].to_s
-        command = Commands::HOMEBREW_INTERNAL_COMMAND_ALIASES.fetch(command, command)
-        if !command.empty? &&
-           (command.match?(%r{[/\0]}) ||
-            [Commands::HOMEBREW_CMD_PATH, Commands::HOMEBREW_DEV_CMD_PATH].none? do |path|
-              (path/"#{command}.rb").file?
-            end)
-          return respond_result(id, tool_result("Invalid command argument: expected a built-in command", error: true))
-        end
+      if tool_name == :help && !valid_help_command?(arguments["command"].to_s)
+        return respond_result(id, tool_result("Invalid command argument: expected a built-in command", error: true))
       end
 
       command_args = tool_command_arguments(tool_name, arguments)
@@ -498,6 +490,19 @@ module Homebrew
 
       # `--` stops names such as `--HEAD` or `--zap` being parsed as options.
       [*flags, "--", *names]
+    end
+
+    private
+
+    sig { params(command: String).returns(T::Boolean) }
+    def valid_help_command?(command)
+      command = Commands::HOMEBREW_INTERNAL_COMMAND_ALIASES.fetch(command, command)
+      return true if command.empty?
+      return false if command.match?(%r{[/\0]})
+
+      [Commands::HOMEBREW_CMD_PATH, Commands::HOMEBREW_DEV_CMD_PATH].any? do |path|
+        (path/"#{command}.rb").file?
+      end
     end
   end
 end

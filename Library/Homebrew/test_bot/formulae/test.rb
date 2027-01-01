@@ -59,12 +59,7 @@ module Homebrew
             return
           end
 
-          deps = formula.deps.to_a.reject(&:optional?).uniq
-          reqs = formula.requirements.to_a.reject(&:optional?).uniq
-
-          install_curl_if_needed(formula)
-          install_mercurial_if_needed(deps, reqs)
-          install_subversion_if_needed(deps, reqs)
+          deps = install_build_tools(formula)
           setup_formulae_deps_instances(formula, formula_name, args:)
 
           test "brew", "uninstall", "--formula", "--force", formula_name if formula.latest_version_installed?
@@ -115,6 +110,17 @@ module Homebrew
         ensure
           finish_formula_test(formula, args:)
         end
+      end
+
+      sig { params(formula: Formula).returns(T::Array[Dependency]) }
+      def install_build_tools(formula)
+        deps = formula.deps.to_a.reject(&:optional?).uniq
+        reqs = formula.requirements.to_a.reject(&:optional?).uniq
+
+        install_curl_if_needed(formula)
+        install_mercurial_if_needed(deps, reqs)
+        install_subversion_if_needed(deps, reqs)
+        deps
       end
 
       sig { params(formula: Formula).returns(T::Array[Formula]) }

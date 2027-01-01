@@ -70,17 +70,7 @@ module Homebrew
           path = Pathname(path_string)
           path.extend(ObserverPathnameExtension)
           if stat.symlink?
-            next if resolved_path_exists?(path)
-
-            if dry_run?
-              puts "Would remove (broken link): #{path}"
-              children_count[path.dirname] -= 1 if children_count.key?(path.dirname)
-            else
-              if path.to_s.match?(Keg::INFOFILE_RX)
-                Utils::Path.uninstall_info(path, verbose: ObserverPathnameExtension.verbose?)
-              end
-              path.unlink
-            end
+            prune_broken_link(path, children_count)
           elsif prefix_subdirectories.exclude?(path)
             dirs << path
             children_count[path] = Dir.children(path_string).length if dry_run?
@@ -110,6 +100,23 @@ module Homebrew
     end
 
     private
+
+    sig { params(path: Pathname, children_count: T::Hash[Pathname, Integer]).void }
+    def prune_broken_link(path, children_count)
+      return if resolved_path_exists?(path)
+
+      if dry_run?
+        puts "Would remove (broken link): #{path}"
+        if (count = children_count[path.dirname])
+          children_count[path.dirname] = count - 1
+        end
+      else
+        if path.to_s.match?(Keg::INFOFILE_RX)
+          Utils::Path.uninstall_info(path, verbose: ObserverPathnameExtension.verbose?)
+        end
+        path.unlink
+      end
+    end
 
     sig { void }
     def prune_caskroom_symlinks

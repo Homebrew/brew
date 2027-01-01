@@ -140,11 +140,8 @@ module PyPI
         return [resource_name, url, checksum, new_version.to_s]
       end
 
-      metadata_url = if new_version.present?
-        "https://pypi.org/pypi/#{name}/#{new_version}/json"
-      else
-        "https://pypi.org/pypi/#{name}/json"
-      end
+      version_path = "/#{new_version}" if new_version.present?
+      metadata_url = "https://pypi.org/pypi/#{name}#{version_path}/json"
       result = Utils::Curl.curl_output(metadata_url, "--location", "--fail")
 
       return unless result.status.success?

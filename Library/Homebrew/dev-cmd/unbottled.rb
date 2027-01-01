@@ -102,7 +102,7 @@ module Homebrew
         ohai "Populating dependency tree..."
 
         deps_hash = {}
-        uses_hash = {}
+        dependent_counts = Hash.new(0)
 
         all_formulae.each do |f|
           deps = Dependency.expand(f, cache_key: "unbottled") do |_, dep|
@@ -110,12 +110,12 @@ module Homebrew
           end.map(&:to_formula)
           deps_hash[f.name] = deps
 
-          deps.each { |dep| (uses_hash[dep.name] ||= []) << f }
+          deps.each { |dep| dependent_counts[dep.name] += 1 }
         end
 
         if args.dependents?
           formula_dependents = {}
-          formulae = formulae.sort_by { |f| formula_dependents[f.name] = uses_hash.fetch(f.name, []).length }.reverse
+          formulae = formulae.sort_by { |f| formula_dependents[f.name] = dependent_counts[f.name] }.reverse
         elsif use_all_formulae
           output_total(formulae)
           return

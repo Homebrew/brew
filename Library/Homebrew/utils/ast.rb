@@ -287,7 +287,7 @@ module Utils
 
             # A value for only this architecture is the same whether or not it is keyed by the architecture.
             [node.method_name, *release_arguments(node, arch).map do |key, value|
-              [(key if key && literal_value(key) != arch), value]
+              [(key if literal_value(key) != arch), value]
             end]
           end
           # The order of adjacent literal `version` and `sha256` stanzas has no effect.

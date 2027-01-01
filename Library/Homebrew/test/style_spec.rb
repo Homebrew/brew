@@ -656,6 +656,11 @@ RSpec.describe Homebrew::Style do
 
         described_class.run_rubocop([script], :json, except_cops: ["InternalAffairs"])
       end
+
+      it "rejects an --only filter when the tap configuration loads none of the requested cops" do
+        expect { described_class.run_rubocop([script], :json, only_cops: ["InternalAffairs"]) }
+          .to raise_error(SystemExit).and output(/RuboCops InternalAffairs were not found/).to_stderr
+      end
     end
 
     context "when files span multiple taps" do

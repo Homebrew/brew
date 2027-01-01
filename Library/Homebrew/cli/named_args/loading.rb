@@ -58,6 +58,11 @@ module Homebrew
 
         raise unreadable_error if unreadable_error
 
+        raise_package_unavailable(name)
+      end
+
+      sig { params(name: String).returns(T.noreturn) }
+      def raise_package_unavailable(name)
         downcased_name = name.downcase
         if (tap_name = Utils.tap_from_full_name(downcased_name))
           raise TapFormulaOrCaskUnavailableError.new(Tap.fetch(tap_name), Utils.name_from_full_name(downcased_name))
@@ -134,11 +139,7 @@ module Homebrew
         # file that was used for installation, if possible.
         if keg_like && !untrusted_cask && (candidate_tap = cask.tap) &&
            (cask.installed? || cask.installed_name_from_other_tap)
-          # Another tap's cask can be installed under this cask's new or old token.
-          installed_caskfile = [cask.token, *cask.old_tokens]
-                               .filter_map { |token| Cask::Caskroom.cask_installed_caskfile(token) }
-                               .find { |path| !cask.installed_name_from_other_tap(path) }
-          raise Cask::TapCaskUnavailableError.new(candidate_tap, cask.token) unless installed_caskfile
+          installed_caskfile = installed_caskfile_for_tap(cask, candidate_tap)
 
           cask = Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile)
           requested = Tap.with_cask_token(name)
@@ -158,6 +159,17 @@ module Homebrew
         installed_cask_placeholder(name, config:, installed_caskfile:)
       rescue Cask::CaskUnavailableError
         raise if required
+      end
+
+      sig { params(cask: Cask::Cask, candidate_tap: Tap).returns(Pathname) }
+      def installed_caskfile_for_tap(cask, candidate_tap)
+        # Another tap's cask can be installed under this cask's new or old token.
+        installed_caskfile = [cask.token, *cask.old_tokens]
+                             .filter_map { |token| Cask::Caskroom.cask_installed_caskfile(token) }
+                             .find { |path| !cask.installed_name_from_other_tap(path) }
+        raise Cask::TapCaskUnavailableError.new(candidate_tap, cask.token) unless installed_caskfile
+
+        installed_caskfile
       end
     end
   end

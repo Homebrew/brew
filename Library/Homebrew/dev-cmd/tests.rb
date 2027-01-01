@@ -78,6 +78,8 @@ module Homebrew
           require "extend/os/dev-cmd/tests"
 
           check_test_environment!
+          return opoo "No tests are directly associated with the changed files." if files && files.empty?
+
           run_specs(files)
         end
       end
@@ -85,8 +87,6 @@ module Homebrew
       sig { params(files: T.nilable(T::Array[String])).void }
       def run_specs(files)
         files, parallel = spec_files(files)
-
-        return opoo "No tests are directly associated with the changed files." if args.changed? && files.blank?
 
         log_dir, parallel_args = if ENV["CI"]
           ["tests", %w[--combine-stderr --serialize-stdout]]
@@ -154,10 +154,9 @@ module Homebrew
           HOMEBREW_TEMP
         ]
         allowed_test_env << "HOMEBREW_USE_RUBY_FROM_PATH" if Homebrew::EnvConfig.developer?
-        Homebrew::EnvConfig::ENVS.keys.map(&:to_s).each do |env|
-          next if allowed_test_env.include?(env)
-
-          ENV.delete(env)
+        Homebrew::EnvConfig::ENVS.each_key do |key|
+          env = key.to_s
+          ENV.delete(env) unless allowed_test_env.include?(env)
         end
 
         # Keep in sync with `Library/Homebrew/brew.sh`.

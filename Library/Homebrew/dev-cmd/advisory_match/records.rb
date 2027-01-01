@@ -37,9 +37,7 @@ module Homebrew
             next false unless status
 
             id = matcher.record_id(formula, hit)
-            next false unless rejected_candidates.include?(id)
-            next false unless new_record?(emitter, id)
-            next false if emitter.alias_target_paths(id).any? { |target| File.exist?(target) }
+            next false unless reject_new_record?(emitter, id, rejected_candidates)
 
             prefiltered << id
             true
@@ -105,6 +103,14 @@ module Homebrew
       end
 
       private
+
+      sig { params(emitter: DirEmitter, id: String, rejected_candidates: T::Set[String]).returns(T::Boolean) }
+      def reject_new_record?(emitter, id, rejected_candidates)
+        return false unless rejected_candidates.include?(id)
+        return false unless new_record?(emitter, id)
+
+        emitter.alias_target_paths(id).none? { |target| File.exist?(target) }
+      end
 
       sig { params(emitter: Emitter, id: String).returns(T::Boolean) }
       def new_record?(emitter, id)

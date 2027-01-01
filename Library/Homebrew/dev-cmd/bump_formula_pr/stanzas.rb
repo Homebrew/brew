@@ -32,18 +32,7 @@ module Homebrew
           formula_ast.replace_stable_stanza_hash_value(:url, :revision, revision)
         end
 
-        stanzas_to_add = []
-        mirrors&.each { |mirror| stanzas_to_add << [:mirror, "mirror #{mirror.inspect}"] } if url.present?
-        if version && version != "0"
-          if formula_ast.stable_stanza?(:version)
-            formula_ast.replace_stable_stanza_value(:version, version)
-          else
-            stanzas_to_add << [:version, "version #{version.inspect}"]
-          end
-        elsif version == "0"
-          formula_ast.remove_stable_stanza(:version) if formula_ast.stable_stanza?(:version)
-        end
-        formula_ast.add_stable_stanzas_after(:url, stanzas_to_add) if stanzas_to_add.present?
+        update_mirrors_and_version(formula_ast, url.present? ? mirrors : nil, version)
       end
 
       sig { params(old_formula_version: Version, new_formula_version: Version).void }
@@ -88,6 +77,27 @@ module Homebrew
           end
         end
         formula_pr_message
+      end
+
+      private
+
+      sig {
+        params(formula_ast: Utils::AST::FormulaAST, mirrors: T.nilable(T::Array[String]), version: T.nilable(String))
+          .void
+      }
+      def update_mirrors_and_version(formula_ast, mirrors, version)
+        stanzas_to_add = []
+        mirrors&.each { |mirror| stanzas_to_add << [:mirror, "mirror #{mirror.inspect}"] }
+        if version && version != "0"
+          if formula_ast.stable_stanza?(:version)
+            formula_ast.replace_stable_stanza_value(:version, version)
+          else
+            stanzas_to_add << [:version, "version #{version.inspect}"]
+          end
+        elsif version == "0"
+          formula_ast.remove_stable_stanza(:version) if formula_ast.stable_stanza?(:version)
+        end
+        formula_ast.add_stable_stanzas_after(:url, stanzas_to_add) if stanzas_to_add.present?
       end
     end
   end

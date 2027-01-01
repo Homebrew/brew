@@ -71,12 +71,7 @@ module Homebrew
         tap_path = formula.tap_path.to_s
         fv = @formula_versions["#{tap_path}:#{SimulateSystem.current_os}:#{SimulateSystem.current_arch}"] ||=
           FormulaVersions.new(formula, simulated_target: true)
-        begin
-          revs = @rev_lists["#{tap_path}:#{complete}"] ||=
-            [].tap { |a| fv.rev_list("HEAD", all_history: complete) { |rev, entry| a << [rev, entry] } }
-        rescue ErrorDuringExecution
-          return :history_unavailable
-        end
+        revs = revision_list(fv, tap_path, complete:)
         return :history_unavailable if revs.empty?
 
         return :history_unavailable if complete && !complete_history?(tap_path, tap_key, revs)
@@ -90,7 +85,7 @@ module Homebrew
             [yield(shared)]
           else
             source = @sources[key] if reuse_platforms
-            fv.formula_at_revision(rev, entry, **(source ? { source: } : {})) do |old|
+            fv.formula_at_revision(rev, entry, **{ source: }.compact) do |old|
               if independent
                 @shared_formulae[key] = old
                 @independent_formulae[old] = true
@@ -116,6 +111,14 @@ module Homebrew
       end
 
       private
+
+      sig { params(versions: FormulaVersions, tap_path: String, complete: T::Boolean).returns(T::Array[[String, String]]) }
+      def revision_list(versions, tap_path, complete:)
+        @rev_lists["#{tap_path}:#{complete}"] ||=
+          [].tap { |a| versions.rev_list("HEAD", all_history: complete) { |rev, entry| a << [rev, entry] } }
+      rescue ErrorDuringExecution
+        []
+      end
 
       sig { params(tap_path: String, tap_key: String, revs: T::Array[[String, String]]).returns(T::Boolean) }
       def complete_history?(tap_path, tap_key, revs)

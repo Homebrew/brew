@@ -53,11 +53,7 @@ module Homebrew
                                           .sub(/\D*(.+?)\D*$/, "\\1")
                                           .gsub(/\D+/, ".")
         versioned_name = "#{base_name}@#{normalized_version}"
-        versioned_ref ||= if tap
-          "#{tap}/#{versioned_name}"
-        else
-          versioned_name
-        end
+        versioned_ref ||= tap ? "#{tap}/#{versioned_name}" : versioned_name
 
         installed_formula_names = Formula.installed_formula_names
         if installed_formula_names.include?(versioned_name)

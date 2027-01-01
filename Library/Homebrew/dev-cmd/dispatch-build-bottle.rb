@@ -48,6 +48,34 @@ module Homebrew
         ref = "main"
         workflow = args.workflow || "dispatch-build-bottle.yml"
 
+        runners = bottle_runners
+
+        if runners.empty?
+          raise UsageError, "Must specify `--macos`, `--linux`, `--linux-arm64`, or `--linux-self-hosted` option."
+        end
+
+        args.named.to_resolved_formulae.each do |formula|
+          # Required inputs
+          inputs = {
+            runner:  runners.join(","),
+            formula: formula.name,
+          }
+
+          # Optional inputs
+          # These cannot be passed as nil to GitHub API
+          inputs[:timeout] = args.timeout if args.timeout
+          inputs[:issue] = args.issue if args.issue
+          inputs[:upload] = args.upload?
+
+          ohai "Dispatching #{tap} bottling request of formula \"#{formula.name}\" for #{runners.join(", ")}"
+          GitHub.workflow_dispatch_event(user, repo, workflow, ref, **inputs)
+        end
+      end
+
+      private
+
+      sig { returns(T::Array[String]) }
+      def bottle_runners
         runners = []
 
         if (macos = args.macos&.compact_blank) && macos.present?
@@ -76,27 +104,7 @@ module Homebrew
         end
 
         runners << OS::LINUX_CI_ARM_RUNNER if args.linux_arm64?
-
-        if runners.empty?
-          raise UsageError, "Must specify `--macos`, `--linux`, `--linux-arm64`, or `--linux-self-hosted` option."
-        end
-
-        args.named.to_resolved_formulae.each do |formula|
-          # Required inputs
-          inputs = {
-            runner:  runners.join(","),
-            formula: formula.name,
-          }
-
-          # Optional inputs
-          # These cannot be passed as nil to GitHub API
-          inputs[:timeout] = args.timeout if args.timeout
-          inputs[:issue] = args.issue if args.issue
-          inputs[:upload] = args.upload?
-
-          ohai "Dispatching #{tap} bottling request of formula \"#{formula.name}\" for #{runners.join(", ")}"
-          GitHub.workflow_dispatch_event(user, repo, workflow, ref, **inputs)
-        end
+        runners
       end
     end
   end

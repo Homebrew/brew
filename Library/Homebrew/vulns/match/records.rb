@@ -27,12 +27,13 @@ module Homebrew
         timestamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         status, status_evidence = range_status(hit, formula_name: formula.name)
 
-        if history && (history.state != :range || history.intervals.empty? ||
-                       history.intervals.any? { |interval| !interval.valid? })
-          raise ArgumentError, "Candidate history must contain valid affected intervals"
-        end
-
         events = if history
+          if history.state != :range || history.intervals.empty? || history.intervals.any? do |interval|
+            !interval.valid?
+          end
+            raise ArgumentError, "Candidate history must contain valid affected intervals"
+          end
+
           fixed = history.fixed
           history.events
         else

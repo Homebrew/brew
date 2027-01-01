@@ -60,12 +60,17 @@ module Homebrew
       end
       kegs_to_uninstall
     ensure
+      remove_broken_cellar_symlinks unless dry_run
+    end
+
+    sig { void }
+    private_class_method def self.remove_broken_cellar_symlinks
       # If we delete Cellar/newname, then Cellar/oldname symlink
       # can become broken and we have to remove it.
-      if !dry_run && HOMEBREW_CELLAR.directory?
-        HOMEBREW_CELLAR.children.each do |rack|
-          rack.unlink if rack.symlink? && !Utils::Path.resolved_path_exists?(rack)
-        end
+      return unless HOMEBREW_CELLAR.directory?
+
+      HOMEBREW_CELLAR.children.each do |rack|
+        rack.unlink if rack.symlink? && !Utils::Path.resolved_path_exists?(rack)
       end
     end
 

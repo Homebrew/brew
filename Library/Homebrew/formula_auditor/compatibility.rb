@@ -14,7 +14,7 @@ module Homebrew
       _, base_ref_version_info = committed_version_info
       return if base_ref_version_info.empty?
 
-      previous_compatibility_version = base_ref_version_info[:compatibility_version] || 0
+      previous_compatibility_version = base_ref_version_info[:compatibility_version].to_i
       current_compatibility_version = formula.compatibility_version || previous_compatibility_version
 
       if current_compatibility_version < previous_compatibility_version
@@ -34,7 +34,7 @@ module Homebrew
       return if first_compatibility_version && base_ref_version_info[:version] == formula.stable&.version
       return unless formula.valid_platform?
 
-      dependent_revision_bumps = changed_formulae_paths(tap).filter_map do |path|
+      return if changed_formulae_paths(tap).any? do |path|
         changed_formula = Formulary.from_tap_path(path)
         next if changed_formula.name == formula.name
 
@@ -43,13 +43,10 @@ module Homebrew
         next unless dependencies.include?(formula.name)
 
         _, base_ref_dependent_version_info = committed_version_info(formula: changed_formula)
-        previous_revision = base_ref_dependent_version_info[:revision] || 0
+        previous_revision = base_ref_dependent_version_info[:revision].to_i
         current_revision = changed_formula.revision
-        next if current_revision != previous_revision + 1
-
-        changed_formula.name
+        current_revision == previous_revision + 1
       end
-      return if dependent_revision_bumps.any?
 
       problem "`compatibility_version` increased from #{previous_compatibility_version} to " \
               "#{current_compatibility_version} but no recursive runtime dependent formulae increased " \

@@ -51,9 +51,10 @@ module Cask
 
         check_size!(cask_names.size)
         skip_install ||= labels.include?("ci-skip-install")
+        skip_livecheck = labels.include?("ci-skip-livecheck")
         test_args = []
         test_args << "--skip-install" if skip_install
-        test_args << "--skip-livecheck" if labels.include?("ci-skip-livecheck")
+        test_args << "--skip-livecheck" if skip_livecheck
         audit_exceptions = {
           "ci-skip-homepage"         => %w[homepage_https_availability homepage_domain_age],
           "ci-skip-livecheck"        => LIVECHECK_AUDITS,
@@ -83,15 +84,11 @@ module Cask
 
           skip_sequoia_signing = skip_sequoia_signing?(cask, runners)
           runners.map do |runner|
-            runner_audit_exceptions = audit_exceptions.dup
-            runner_audit_exceptions << "signing" if skip_sequoia_signing && runner.fetch(:symbol) == :sequoia
-            runner_audit_args = ["--online"]
-            runner_audit_args << "--new" if added
-            runner_audit_args << "--except" << runner_audit_exceptions.join(",") if runner_audit_exceptions.any?
-
-            test_bot_args = ["--only-casks", ("--added-casks=#{testing_cask}" if added), *test_args].compact
-            runner_audit_exceptions -= LIVECHECK_AUDITS if labels.include?("ci-skip-livecheck")
-            test_bot_args << "--except=#{runner_audit_exceptions.join(",")}" if runner_audit_exceptions.any?
+            runner_audit_args, test_bot_args = runner_arguments(
+              audit_exceptions, testing_cask, test_args, added:,
+              skip_signing: skip_sequoia_signing && runner.fetch(:symbol) == :sequoia,
+              skip_livecheck:
+            )
 
             {
               name:          "test #{cask_token} (#{runner.fetch(:name)}, #{runner.fetch(:arch)})",
@@ -118,6 +115,30 @@ module Cask
         end
         check_size!(jobs.size)
         jobs
+      end
+
+      sig {
+        params(
+          audit_exceptions: T::Array[String],
+          testing_cask:     String,
+          test_args:        T::Array[String],
+          added:            T::Boolean,
+          skip_signing:     T::Boolean,
+          skip_livecheck:   T::Boolean,
+        ).returns([T::Array[String], T::Array[String]])
+      }
+      private_class_method def self.runner_arguments(audit_exceptions, testing_cask, test_args, added:,
+                                                     skip_signing:, skip_livecheck:)
+        runner_audit_exceptions = audit_exceptions.dup
+        runner_audit_exceptions << "signing" if skip_signing
+        runner_audit_args = ["--online"]
+        runner_audit_args << "--new" if added
+        runner_audit_args << "--except" << runner_audit_exceptions.join(",") if runner_audit_exceptions.any?
+
+        test_bot_args = ["--only-casks", ("--added-casks=#{testing_cask}" if added), *test_args].compact
+        runner_audit_exceptions -= LIVECHECK_AUDITS if skip_livecheck
+        test_bot_args << "--except=#{runner_audit_exceptions.join(",")}" if runner_audit_exceptions.any?
+        [runner_audit_args, test_bot_args]
       end
 
       sig { params(cask: Cask, runners: T::Array[Runner]).returns(T::Boolean) }

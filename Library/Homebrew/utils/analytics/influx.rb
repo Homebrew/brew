@@ -13,6 +13,13 @@ module Utils
       CORE_TAP_NAMES = T.let({ formula: "homebrew/core", cask: "homebrew/cask" }.freeze, T::Hash[Symbol, String])
       STANDARD_PREFIXES = %w[/opt/homebrew /usr/local /home/linuxbrew/.linuxbrew].freeze
 
+      ENV_CONFIG_COUNT_KEYS = T.let({
+        "non_default" => :non_default_count,
+        "default"     => :set_default_count,
+        "unset"       => :unset_count,
+      }.freeze, T::Hash[String, Symbol])
+      private_constant :ENV_CONFIG_COUNT_KEYS
+
       class CategoryDimensions < T::Struct
         const :bucket, Symbol
         const :dimension_key, T.any(String, Symbol)
@@ -177,7 +184,10 @@ module Utils
         package_renames = self.package_renames(dimension_key)
         query = category_query(category, dimensions, days_ago:, all_core_formulae_json:)
 
-        items = []
+        count_keys = [:count]
+        count_keys.concat(ENV_CONFIG_COUNT_KEYS.values) if env_config
+        empty_counts = count_keys.to_h { |key| [key, 0] }
+        items_by_dimension = {}
         total_count = 0
         each_influx_record(query) do |record|
           dimension = record_dimension(record, category, dimensions, package_renames:, all_core_formulae_json:)
@@ -185,25 +195,17 @@ module Utils
 
           count = record["count"]
           total_count += count
-          item = { number: nil, dimension_key => dimension, count: }
-          if env_config
-            state_counts = { record["env_config_state"] => count }
-            item[:non_default_count] = state_counts.fetch("non_default", 0)
-            item[:set_default_count] = state_counts.fetch("default", 0)
-            item[:unset_count] = state_counts.fetch("unset", 0)
-          end
-          items << item
+          item = items_by_dimension[dimension] ||= { number: nil, dimension_key => dimension, **empty_counts }
+          item[:count] += count
+          next unless env_config
+
+          item[ENV_CONFIG_COUNT_KEYS.fetch(record["env_config_state"])] += count
         end
 
         # Released clients don't send `cpu_family` yet, so allow an empty report.
         odie "No data returned" if total_count.zero? && category != :homebrew_os_arch_level_ci
 
-        # Combine identical values
-        count_keys = [:count]
-        count_keys += [:non_default_count, :set_default_count, :unset_count] if env_config
-        items = items.group_by { |item| item[dimension_key] }.map do |_, group|
-          group.fetch(0).merge(count_keys.to_h { |key| [key, group.sum { |item| item[key] }] })
-        end
+        items = items_by_dimension.values
         json = {
           category:,
           total_items: items.length,
@@ -397,7 +399,8 @@ module Utils
       def env_config_dimension(name, state)
         # Drop malformed events from non-standard clients and events
         # for variables Homebrew no longer supports.
-        return if %w[unset default non_default].exclude?(state)
+        return unless state.is_a?(String)
+        return unless ENV_CONFIG_COUNT_KEYS.key?(state)
         return unless Homebrew::EnvConfig::ENVS.key?(name.to_sym)
 
         name

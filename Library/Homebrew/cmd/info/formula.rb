@@ -17,11 +17,7 @@ module Homebrew
         stable = formula.stable
         stable_version = (outdated ? formula.pkg_version : stable.version).to_s if stable
         bottled = stable.present? && stable.bottled? && formula.pour_bottle?
-        missing_libraries, missing_library_deps = if installed
-          formula.missing_library_linkage
-        else
-          [[], Set.new]
-        end
+        missing_libraries, missing_library_deps = installed ? formula.missing_library_linkage : [[], Set.new]
         installed_version = if outdated
           (formula.linked_version || kegs.max_by(&:scheme_and_version)&.version).to_s
         end
@@ -124,11 +120,7 @@ module Homebrew
                                                   formula_outdated: outdated, missing_library_deps:)
           "#{type.capitalize} (#{deps.count}): #{dependency_list}"
         end
-        missing_library_names = missing_libraries.map { |lib| File.basename(lib) }.uniq
-        if missing_library_names.present?
-          decorated = missing_library_names.map { |lib| pretty_uninstalled(lib, bold: false) }.join(", ")
-          dependency_lines << "Missing libraries (#{missing_library_names.count}): #{decorated}"
-        end
+        append_missing_libraries(dependency_lines, missing_libraries)
         if runtime_deps.present?
           installed_count = runtime_deps.count do |dep|
             name = dep["full_name"]
@@ -143,6 +135,15 @@ module Homebrew
                                    dependent_summary(formula, build: true)].compact)
         end
         puts Utils::InfoDisplay.section("Dependencies", dependency_lines) if dependency_lines.present?
+      end
+
+      sig { params(dependency_lines: T::Array[String], missing_libraries: T::Array[String]).void }
+      def append_missing_libraries(dependency_lines, missing_libraries)
+        missing_library_names = missing_libraries.map { |lib| File.basename(lib) }.uniq
+        return if missing_library_names.blank?
+
+        decorated = missing_library_names.map { |lib| pretty_uninstalled(lib, bold: false) }.join(", ")
+        dependency_lines << "Missing libraries (#{missing_library_names.count}): #{decorated}"
       end
     end
   end

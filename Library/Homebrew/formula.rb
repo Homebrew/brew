@@ -2049,27 +2049,17 @@ class Formula # rubocop:disable Metrics/ClassLength
     cache_key = "#{full_name}-#{fetch_head}-#{from_tap}"
     Formula.cache[:outdated_kegs] ||= {}
     Formula.cache[:outdated_kegs][cache_key] ||= begin
-      all_kegs = []
-      current_version = T.let(false, T::Boolean)
       latest = latest_formula
-
-      installed_kegs(from_tap:).each do |keg|
-        all_kegs << keg
-        version = keg.version
-        next if version.head?
-
-        next if latest.version_scheme > keg.version_scheme && latest.pkg_version != version
-        next if latest.version_scheme == keg.version_scheme && latest.pkg_version > version
+      all_kegs = installed_kegs(from_tap:)
+      current_version = all_kegs.any? do |keg|
+        next if outdated_version?(latest, keg)
 
         # don't consider this keg current if there's a newer formula available
         next if follow_installed_alias? && new_formula_available?
 
         # this keg is the current version of the formula, but only consider it current
         # if it's actually linked - an unlinked current version means we're outdated
-        next if !keg.optlinked? && !keg.linked? && !pinned?(from_tap:)
-
-        current_version = true
-        break
+        keg.optlinked? || keg.linked? || pinned?(from_tap:)
       end
 
       if current_version ||
@@ -3175,6 +3165,7 @@ class Formula # rubocop:disable Metrics/ClassLength
   sig { returns(T::Hash[String, T.untyped]) }
   def to_hash
     kegs = installed_kegs(from_tap: true)
+    linked_keg = kegs.find(&:linked?)
     hsh = {
       "name"                            => name,
       "full_name"                       => full_name,
@@ -3220,7 +3211,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       "link_overwrite"                  => self.class.link_overwrite_paths.to_a,
       "caveats"                         => caveats_with_placeholders,
       "installed"                       => T.let([], T::Array[T::Hash[String, T.untyped]]),
-      "linked_keg"                      => kegs.find(&:linked?)&.version&.to_s,
+      "linked_keg"                      => (linked_keg.version.to_s if linked_keg),
       "pinned"                          => kegs.any? && pinned?(from_tap: true),
       "outdated"                        => kegs.any? && outdated?(from_tap: true),
       "deprecated"                      => deprecated?,
@@ -5150,6 +5141,16 @@ class Formula # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  sig { params(latest: Formula, keg: Keg).returns(T::Boolean) }
+  def outdated_version?(latest, keg)
+    version = keg.version
+    return true if version.head?
+
+    return latest.pkg_version != version if latest.version_scheme > keg.version_scheme
+
+    latest.version_scheme == keg.version_scheme && latest.pkg_version > version
+  end
 
   sig { params(keg: Keg).returns(T.nilable(String)) }
   def cleanup_skip_reason(keg)

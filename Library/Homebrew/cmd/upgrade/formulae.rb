@@ -25,11 +25,7 @@ module Homebrew
         return false if args.cask?
 
         use_prefetched_context = use_prefetched && @prefetched_formulae_upgrade_context
-        context = if use_prefetched_context
-          @prefetched_formulae_upgrade_context
-        else
-          formulae_upgrade_context(formulae, show_upgrade_summary:, dry_run:)
-        end
+        context = use_prefetched_context || formulae_upgrade_context(formulae, show_upgrade_summary:, dry_run:)
         if context.blank?
           if prefetch_only
             @prefetched_formulae_upgrade_context = FormulaeUpgradeContext.new(

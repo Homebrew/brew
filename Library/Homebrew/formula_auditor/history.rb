@@ -40,7 +40,9 @@ module Homebrew
       tap = formula.tap
       return empty_result unless tap # skip formula not from core or any taps
       return empty_result unless tap.git? # git log is required
-      return empty_result if formula.stable.blank?
+
+      stable_spec = formula.stable
+      return empty_result if stable_spec.blank?
 
       if @committed_version_info_cache.key?(formula.full_name)
         return @committed_version_info_cache.fetch(formula.full_name)
@@ -49,7 +51,7 @@ module Homebrew
       previous_version_info = {}
       base_ref_version_info = {}
 
-      current_version = formula.stable&.version
+      current_version = stable_spec.version
       current_revision = formula.revision
 
       fv = FormulaVersions.new(formula)

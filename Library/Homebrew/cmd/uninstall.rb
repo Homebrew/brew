@@ -94,10 +94,7 @@ module Homebrew
         skipped = (all_kegs - kegs_to_uninstall.to_a) + (casks - casks_to_uninstall)
 
         if dry_run
-          if (kegs_to_uninstall.present? || casks_to_uninstall.present?) && !Homebrew::EnvConfig.no_autoremove?
-            require "cleanup"
-            Cleanup.autoremove(dry_run: true, removed_kegs: kegs_to_uninstall, removed_casks: casks_to_uninstall)
-          end
+          preview_autoremove(kegs_to_uninstall, casks_to_uninstall)
         else
           untrust_packages(trusted_items_to_remove)
 
@@ -109,6 +106,16 @@ module Homebrew
       end
 
       private
+
+      sig { params(kegs_to_uninstall: T::Array[Keg], casks_to_uninstall: T::Array[Cask::Cask]).void }
+      def preview_autoremove(kegs_to_uninstall, casks_to_uninstall)
+        if (kegs_to_uninstall.blank? && casks_to_uninstall.blank?) || Homebrew::EnvConfig.no_autoremove?
+          return
+        end
+
+        require "cleanup"
+        Cleanup.autoremove(dry_run: true, removed_kegs: kegs_to_uninstall, removed_casks: casks_to_uninstall)
+      end
 
       sig { void }
       def autoremove

@@ -27,7 +27,7 @@ module Homebrew
       installed = formula.any_version_installed?
       check_formula_tap(formula) if installed
 
-      if formula.keg_only? && installed && formula.optlinked? && !force
+      if protect_opt_link?(formula, installed:, force:)
         # keg-only install is only possible when no other version is
         # linked to opt, because installing without any warnings can break
         # dependencies. Therefore before performing other checks we need to be
@@ -64,6 +64,11 @@ module Homebrew
       mark_installed_on_request(formula, dry_run:) if installed_on_request
 
       false
+    end
+
+    sig { params(formula: Formula, installed: T::Boolean, force: T::Boolean).returns(T::Boolean) }
+    private_class_method def self.protect_opt_link?(formula, installed:, force:)
+      formula.keg_only? && installed && formula.optlinked? && !force
     end
 
     sig { params(formula: Formula, dry_run: T::Boolean).void }
@@ -199,6 +204,17 @@ module Homebrew
       EOS
     end
     private_class_method :warn_unlinked
+
+    sig { params(formulae: T::Array[Formula], build_flags: T::Array[String]).void }
+    def self.check_build_flags(formulae, build_flags = ["--build-from-source"])
+      return if build_flags.empty?
+
+      unless DevelopmentTools.installed?
+        raise BuildFlagsError.new(build_flags, bottled: formulae.all?(&:bottled?))
+      end
+
+      warn_on_build_from_source
+    end
 
     sig { void }
     def self.warn_on_build_from_source

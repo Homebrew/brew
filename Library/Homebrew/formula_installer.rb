@@ -728,14 +728,13 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       dependent = T.cast(dependent, Formula)
       build = effective_build_options_for(dependent)
 
-      keep_build_test = keep_build_or_test_dependency?(formula, dependent, dep, build)
-
       minimum_version = @bottle_tab_runtime_dependencies.dig(dep.name, "version").presence
       minimum_version = Version.new(minimum_version) if minimum_version
       minimum_revision = @bottle_tab_runtime_dependencies.dig(dep.name, "revision")&.to_i
       bottle_os_version = @bottle_built_os_version
 
-      next Dependable::PRUNE if dep.prune_from_option?(build) || ((dep.build? || dep.test?) && !keep_build_test)
+      next Dependable::PRUNE if dep.prune_from_option?(build)
+      next Dependable::PRUNE if prune_build_or_test_dependency?(formula, dependent, dep, build)
 
       satisfied_cache_key = T.let([
         dep,
@@ -956,13 +955,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       installed_keg.rename(tmp_keg) unless tmp_keg.directory?
     end
 
-    if dep_formula.tap.present? && tab.present? && (tab_tap = tab.source["tap"].presence) &&
-       dep_formula.tap.to_s != tab_tap.to_s
-      odie <<~EOS
-        #{dep_formula} is already installed from #{tab_tap}!
-        Please `brew uninstall #{dep_formula}` first.
-      EOS
-    end
+    check_dependency_tap(dep_formula, tab)
 
     action = upgrading ? "Upgrading" : "Installing"
     oh1 "#{action} #{formula.full_name} dependency: #{Formatter.identifier(dep.name)} " \
@@ -1156,7 +1149,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
   sig { void }
   def build
-    retain_tmp = keep_tmp? || debug_symbols? || interactive?
+    retain_tmp = retain_build_tmp?
     FileUtils.rm_rf(formula.logs)
 
     @start_time = Time.now
@@ -1236,7 +1229,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   def run_fetch(staging_path: nil)
     @formula = Homebrew::API::Formula.source_download_formula(formula) if formula.loaded_from_api?
 
-    retain_tmp = keep_tmp? || debug_symbols? || interactive?
+    retain_tmp = retain_build_tmp?
     with_env(HOMEBREW_BUILD_FETCH_PHASE: "1", HOMEBREW_BUILD_STAGING_PATH: staging_path) do
       Sandbox.run_or_fork(*build_args(formula_path), step: "fetching", retain_tmp:, debug: debug?) do |sandbox|
         add_build_sandbox_rules(sandbox, formula_path, log_name: "fetch")
@@ -1822,28 +1815,13 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   def forbidden_tap_check(formula_only: false)
     return if Tap.allowed_taps.blank? && Tap.forbidden_taps.blank?
 
-    owner = Homebrew::EnvConfig.forbidden_owner
-    owner_contact = if (contact = Homebrew::EnvConfig.forbidden_owner_contact.presence)
-      "\n#{contact}"
-    end
-
     # Check the formula itself before its dependencies, since dependency
     # resolution can trigger downloads via `compute_dependencies`.
     unless only_deps?
       formula_tap = formula.tap
-      if formula_tap.present? && (!formula_tap.allowed_by_env? || formula_tap.forbidden_by_env?)
-        formula_error_message = "The installation of #{formula.full_name} has the tap #{formula_tap}\n" \
-                                "but this tap "
-        unless formula_tap.allowed_by_env?
-          formula_error_message << "was not allowed by #{owner} in `$HOMEBREW_ALLOWED_TAPS`"
-        end
-        formula_error_message << " and\n" if !formula_tap.allowed_by_env? && formula_tap.forbidden_by_env?
-        if formula_tap.forbidden_by_env?
-          formula_error_message << "was forbidden by #{owner} in `$HOMEBREW_FORBIDDEN_TAPS`"
-        end
-        formula_error_message << ".#{owner_contact}"
-
-        raise CannotInstallFormulaError, formula_error_message
+      if (reason = formula_tap&.installation_restriction)
+        raise CannotInstallFormulaError, "The installation of #{formula.full_name} has the tap #{formula_tap}\n" \
+                                         "but this tap #{reason}"
       end
     end
 
@@ -1852,16 +1830,10 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     compute_dependencies.each do |dep|
       dep_tap = dep.tap
-      next if dep_tap.blank? || (dep_tap.allowed_by_env? && !dep_tap.forbidden_by_env?)
+      next unless (dep_reason = dep_tap&.installation_restriction)
 
-      error_message = "The installation of #{formula.name} has a dependency #{dep.name}\n" \
-                      "from the #{dep_tap} tap but this tap "
-      error_message << "was not allowed by #{owner} in `$HOMEBREW_ALLOWED_TAPS`" unless dep_tap.allowed_by_env?
-      error_message << " and\n" if !dep_tap.allowed_by_env? && dep_tap.forbidden_by_env?
-      error_message << "was forbidden by #{owner} in `$HOMEBREW_FORBIDDEN_TAPS`" if dep_tap.forbidden_by_env?
-      error_message << ".#{owner_contact}"
-
-      raise CannotInstallFormulaError, error_message
+      raise CannotInstallFormulaError, "The installation of #{formula.name} has a dependency #{dep.name}\n" \
+                                       "from the #{dep_tap} tap but this tap #{dep_reason}"
     end
   end
 
@@ -1913,6 +1885,22 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
   private
 
+  sig { params(dep_formula: Formula, tab: T.nilable(Tab)).void }
+  def check_dependency_tap(dep_formula, tab)
+    return if dep_formula.tap.blank? || tab.blank?
+
+    tab_tap = tab.source["tap"]
+    return if tab_tap.blank? || dep_formula.tap.to_s == tab_tap.to_s
+
+    odie <<~EOS
+      #{dep_formula} is already installed from #{tab_tap}!
+      Please `brew uninstall #{dep_formula}` first.
+    EOS
+  end
+
+  sig { returns(T::Boolean) }
+  def retain_build_tmp? = keep_tmp? || debug_symbols? || interactive?
+
   # Warn if a more recent version of this formula is available in the tap.
   sig { void }
   def warn_if_newer_version_available
@@ -1948,10 +1936,11 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   end
 
   sig { params(formula: Formula, dependent: Formula, dep: Dependency, build: BuildOptions).returns(T::Boolean) }
-  def keep_build_or_test_dependency?(formula, dependent, dep, build)
-    return true if dep.test? && include_test? && @include_test_formulae.include?(dependent.full_name)
+  def prune_build_or_test_dependency?(formula, dependent, dep, build)
+    return false if dep.test? && include_test? && @include_test_formulae.include?(dependent.full_name)
+    return dep.test? unless dep.build?
 
-    dep.build? && !install_bottle_for?(dependent, build) && (formula.head? || !dependent.latest_version_installed?)
+    install_bottle_for?(dependent, build) || (!formula.head? && dependent.latest_version_installed?)
   end
 
   sig { void }

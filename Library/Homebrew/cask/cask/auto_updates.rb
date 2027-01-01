@@ -45,18 +45,12 @@ module Cask
 
       installed_short_version = usable_bundle_version(installed_cask.bundle_short_version)
       raw_bundle_version = usable_bundle_version(installed_cask.bundle_long_version)
-      bundle_versions = [installed_short_version, raw_bundle_version].compact
-      return false if bundle_versions.empty?
+      return false if installed_short_version.nil? && raw_bundle_version.nil?
 
-      exact_versions = [*bundle_versions, bundle_versions.join(","), bundle_versions.join("-")]
       tap_versions = version.csv
       tap_builds = tap_versions.drop(1)
-      installed_bundle_version = raw_bundle_version
-      # JetBrains apps prefix the numeric bundle build with a product code.
-      if tap_builds.present? && tap_builds.all?(PLAIN_VERSION_REGEX)
-        installed_bundle_version = raw_bundle_version&.sub(/\A[A-Z]+-(\d+(?:\.\d+)*)\z/, '\1')
-        exact_versions << [installed_short_version, installed_bundle_version].compact.join(",") if tap_builds.one?
-      end
+      exact_versions, installed_bundle_version =
+        bundle_versions_for_comparison(installed_short_version, raw_bundle_version, tap_builds)
 
       refresh = can_refresh && on_self_update && !pinned? && recorded_version_outdated?(installed_version)
       if exact_versions.include?(version)
@@ -82,6 +76,25 @@ module Cask
                                tap_versions, tap_short_version, short_comparison:)
     rescue ErrorDuringExecution
       false
+    end
+
+    sig {
+      params(
+        installed_short_version: T.nilable(String),
+        raw_bundle_version:      T.nilable(String),
+        tap_builds:              T::Array[DSL::Version],
+      ).returns([T::Array[String], T.nilable(String)])
+    }
+    def bundle_versions_for_comparison(installed_short_version, raw_bundle_version, tap_builds)
+      bundle_versions = [installed_short_version, raw_bundle_version].compact
+      exact_versions = [*bundle_versions, bundle_versions.join(","), bundle_versions.join("-")]
+      installed_bundle_version = raw_bundle_version
+      # JetBrains apps prefix the numeric bundle build with a product code.
+      if tap_builds.present? && tap_builds.all?(PLAIN_VERSION_REGEX)
+        installed_bundle_version = raw_bundle_version&.sub(/\A[A-Z]+-(\d+(?:\.\d+)*)\z/, '\1')
+        exact_versions << [installed_short_version, installed_bundle_version].compact.join(",") if tap_builds.one?
+      end
+      [exact_versions, installed_bundle_version]
     end
 
     sig {

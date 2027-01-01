@@ -1394,19 +1394,7 @@ module Homebrew
             formula = Formulary.from_rack(rack)
             next true if formula.keg_only?
 
-            conflict_names = formula.conflicts.filter_map do |conflict|
-              next if [formula.name, formula.full_name].include?(conflict.name)
-
-              # Check the conflicting formula exists without evaluating it:
-              # it may be untrusted or fail to load.
-              loader = Formulary.loader_for(conflict.name, warn: false)
-              next if !loader.is_a?(Formulary::FromAPILoader) && !loader.path.exist?
-
-              name = loader.name
-              name if (HOMEBREW_LINKED_KEGS/name).exist? && (HOMEBREW_PREFIX/"opt"/name).exist?
-            rescue TapFormulaAmbiguityError
-              nil
-            end
+            conflict_names = linked_conflict_names(formula)
             linked_conflicts[rack.basename] = conflict_names if conflict_names.any?
             false
           rescue Homebrew::UntrustedTapError
@@ -1520,8 +1508,8 @@ module Homebrew
         kegs_by_tap = deleted_kegs.group_by { |keg| keg.tab.tap }
         official_taps, other_taps = kegs_by_tap.keys.sort_by(&:to_s).partition { |tap| tap&.official? }
         potential_dependency_kegs = deleted_kegs.select { |keg| keg.tab.installed_as_dependency? }
-        installed_formulae = Formula.installed if potential_dependency_kegs.present?
-        installed_dependency_names = installed_formula_dependency_names(installed_formulae || [])
+        installed_formulae = potential_dependency_kegs.empty? ? [] : Formula.installed
+        installed_dependency_names = installed_formula_dependency_names(installed_formulae)
         dependency_keg_names = potential_dependency_kegs.map(&:name) & installed_dependency_names.to_a
         dependency_kegs, direct_kegs = deleted_kegs.partition { |keg| dependency_keg_names.include?(keg.name) }
         direct_groups_by_type = { deleted: [], untapped: [], no_tap: [] }
@@ -1555,7 +1543,7 @@ module Homebrew
             dependency_groups_by_type.values.flatten.join("\n").strip,
             formula_dependency_upgrade_guidance(
               dependency_names,
-              installed_formulae: installed_formulae || [],
+              installed_formulae:,
             ),
           ].compact_blank.join("\n\n")
         end
@@ -1898,6 +1886,23 @@ module Homebrew
       end
 
       private
+
+      sig { params(formula: Formula).returns(T::Array[String]) }
+      def linked_conflict_names(formula)
+        formula.conflicts.filter_map do |conflict|
+          next if [formula.name, formula.full_name].include?(conflict.name)
+
+          # Check the conflicting formula exists without evaluating it:
+          # it may be untrusted or fail to load.
+          loader = Formulary.loader_for(conflict.name, warn: false)
+          next if !loader.is_a?(Formulary::FromAPILoader) && !loader.path.exist?
+
+          name = loader.name
+          name if (HOMEBREW_LINKED_KEGS/name).exist? && (HOMEBREW_PREFIX/"opt"/name).exist?
+        rescue TapFormulaAmbiguityError
+          nil
+        end
+      end
 
       sig { params(untrusted_tap_name_set: T::Set[String]).returns(T::Hash[String, T::Array[String]]) }
       def installed_formulae_by_tap(untrusted_tap_name_set)

@@ -113,7 +113,6 @@ module Utils
         catalogues = data.fetch("catalogues", {})
         maintainers = data.fetch("maintainers", {})
         rows = ["current", *(2009..year).map(&:to_s).reverse].map do |period|
-          current = period == "current"
           # `revisions` only covers past years.
           revision = revisions.fetch(period, head)
           catalogue = 0
@@ -122,7 +121,11 @@ module Utils
           elsif revision
             catalogue = catalogues[revision] ||= catalogue_count(revision, formula_repository:)
           end
-          contributors = (current ? authors.values.flatten : authors.fetch(period, [])).uniq.size
+          if cask_repository
+            added = change_count(changes, period, "added")
+            removed = change_count(changes, period, "removed")
+          end
+          contributors = period_contributors(authors, period)
           {
             "period"               => period,
             "revision"             => revision,
@@ -130,12 +133,8 @@ module Utils
             "new_contributors"     => period_count(first_years, period),
             "maintainers"          => maintainers[revision],
             "pull_requests_merged" => period_count(merged_years, period),
-            "added"                => if cask_repository
-                                        change_count(changes, period, "added")
-            end,
-            "removed"              => if cask_repository
-                                        change_count(changes, period, "removed")
-            end,
+            "added"                => added,
+            "removed"              => removed,
             "formulae"             => formula_repository ? catalogue : nil,
             "casks"                => cask_repository ? catalogue : nil,
             "releases"             => (period_count(release_years, period) if release_repository?),
@@ -200,6 +199,13 @@ module Utils
       end
 
       private
+
+      sig { params(authors: T::Hash[String, T::Array[String]], period: String).returns(Integer) }
+      def period_contributors(authors, period)
+        return authors.values.flatten.uniq.size if period == "current"
+
+        authors.fetch(period, []).uniq.size
+      end
 
       sig { returns(T::Boolean) }
       def release_repository?
