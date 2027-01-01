@@ -1117,12 +1117,11 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     outdated
   end
 
-  def stub_upgrade_context(cmd, *installers, dependants: [], **options)
+  def stub_upgrade_context(cmd, *installers, dependants: [])
     context = Homebrew::Cmd::UpgradeCmd::FormulaeUpgradeContext.new(
       formulae_to_install: installers.map(&:formula),
       formulae_installer:  installers,
       dependants:          Homebrew::Upgrade::Dependents.new(upgradeable: dependants, pinned: [], skipped: []),
-      **options,
     )
     allow(cmd).to receive(:formulae_upgrade_context).and_return(context)
   end
@@ -2014,34 +2013,45 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
   end
 
   context "with a dependant that does not pour its bottle" do
-    let(:cmd) { described_class.new(["testball"]) }
-
     before do
       formula_installer = FormulaInstaller.new(outdated_formula("testball"))
-      dependant_installers = %w[poured-dependant source-dependant].map do |name|
-        FormulaInstaller.new(outdated_formula(name))
-      end
-      allow(dependant_installers.first).to receive(:pour_bottle?).and_return(true)
-      dependants = dependant_installers.map(&:formula)
+      dependants = %w[poured-dependant source-dependant].map { |name| outdated_formula(name) }
+      allow(dependants.last).to receive(:pour_bottle?).and_return(false)
 
-      stub_upgrade_context(cmd, formula_installer, dependants:, dependent_formulae_installer: dependant_installers)
+      stub_upgrade_context(cmd, formula_installer, dependants:)
       allow(Homebrew::Upgrade)
         .to receive_messages(upgrade_formulae: [formula_installer], upgrade_dependents: dependants)
+    end
 
-      cmd.upgrade_outdated_formulae!([])
-      [formula_installer, *dependant_installers].each do |installer|
-        Homebrew.messages.package_installed(installer.formula.name, 0.0)
+    context "with a dry run" do
+      let(:cmd) { described_class.new(["--dry-run", "testball"]) }
+
+      it "marks only that dependant as built from source in the plan" do
+        expect { show_dry_run_plan(cmd) }.to output(<<~EOS).to_stdout
+          ==> Would upgrade 1 requested outdated package
+          testball          0.1 -> 0.2  (from source)
+          ==> Would upgrade 2 dependents
+          poured-dependant  0.1 -> 0.2
+          source-dependant  0.1 -> 0.2  (from source)
+        EOS
       end
     end
 
-    it "marks only that dependant as built from source in the final summary" do
-      expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
-        ==> Upgraded 1 requested outdated package
-        testball          0.1 -> 0.2  (from source)
-        ==> Upgraded 2 dependents
-        poured-dependant  0.1 -> 0.2
-        source-dependant  0.1 -> 0.2  (from source)
-      EOS
+    context "with a real upgrade" do
+      let(:cmd) { described_class.new(["testball"]) }
+
+      it "marks only that dependant as built from source in the final summary" do
+        cmd.upgrade_outdated_formulae!([])
+        %w[testball poured-dependant source-dependant].each { |name| Homebrew.messages.package_installed(name, 0.0) }
+
+        expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
+          ==> Upgraded 1 requested outdated package
+          testball          0.1 -> 0.2  (from source)
+          ==> Upgraded 2 dependents
+          poured-dependant  0.1 -> 0.2
+          source-dependant  0.1 -> 0.2  (from source)
+        EOS
+      end
     end
   end
 
