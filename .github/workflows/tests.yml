@@ -552,6 +552,11 @@ jobs:
           - name: test-bot (Linux Homebrew glibc)
             runs-on: ubuntu-latest
             container: ghcr.io/homebrew/ubuntu22.04:6.0.22
+            glibc: true
+          - name: test-bot (Linux arm64 Homebrew glibc)
+            runs-on: ubuntu-24.04-arm
+            container: ghcr.io/homebrew/ubuntu22.04:6.0.22
+            glibc: true
           - name: test-bot (macOS arm64)
             runs-on: macos-26
           - name: test-bot (macOS arm64, padded prefix)
@@ -579,6 +584,12 @@ jobs:
           test "$("${padded_prefix}/bin/brew" --prefix)" = "${padded_prefix}"
           echo "${padded_prefix}/bin" >> "${GITHUB_PATH}"
 
+      - name: Test glibc bottles at shorter prefixes
+        if: matrix.glibc
+        run: bash -x "$(brew --repository)/.github/scripts/test-glibc.sh"
+        env:
+          HOMEBREW_NO_INSTALL_FROM_API: 1
+
       - run: brew test-bot --only-cleanup-before
 
       - run: brew install gnu-tar
@@ -589,7 +600,7 @@ jobs:
         run: echo "HOMEBREW_TESTS_NO_SORBET_RUNTIME=1" >> "$GITHUB_ENV"
 
       - name: Setup environment variables
-        if: matrix.name == 'test-bot (Linux Homebrew glibc)'
+        if: matrix.glibc
         run: |
           # Set environment variables to bypass `brew doctor` failures and disable
           # recursive Sorbet runtime checks for speed on Tier >=2 configurations

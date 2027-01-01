@@ -31,11 +31,34 @@ RSpec.describe Keg do
     sig { returns(T::Array[Pathname]) }
     def relocate_to_locations = keg.relocate_dynamic_linkage(keg.prepare_relocation_to_locations.freeze)
 
-    it "points a system interpreter at Homebrew's dynamic linker when that is installed" do
-      executable = install_elf("hello", "bin/hello")
+    sig { returns(Pathname) }
+    def install_loader
       ld_so = HOMEBREW_PREFIX/"lib/ld.so"
       ld_so.dirname.mkpath
       FileUtils.touch ld_so
+      ld_so
+    end
+
+    test_each(%w[glibc glibc@2.17 glibc@2.13]) do |name|
+      it "keeps #{name}'s own interpreter when another loader is installed" do
+        glibc = HOMEBREW_CELLAR/name/"1.0"
+        (glibc/"bin").mkpath
+        locale = glibc/"bin/locale"
+        FileUtils.cp TEST_FIXTURE_DIR/"elf/hello", locale
+        install_loader
+        glibc_keg = described_class.new(glibc)
+        original = locale.binread
+
+        glibc_keg.relocate_dynamic_linkage(glibc_keg.prepare_relocation_to_locations.freeze,
+                                           files: [Pathname("bin/locale")])
+
+        expect(locale.binread).to eq(original)
+      end
+    end
+
+    it "points a system interpreter at Homebrew's dynamic linker when that is installed" do
+      executable = install_elf("hello", "bin/hello")
+      ld_so = install_loader
 
       expect([relocate_to_locations, ELFPathname.wrap(executable).interpreter])
         .to eq([[Pathname("bin/hello")], ld_so.to_s])
@@ -50,9 +73,7 @@ RSpec.describe Keg do
 
     it "does not give a binary without an interpreter Homebrew's dynamic linker" do
       static_pie = install_elf("static_pie", "bin/static_pie")
-      ld_so = HOMEBREW_PREFIX/"lib/ld.so"
-      ld_so.dirname.mkpath
-      FileUtils.touch ld_so
+      install_loader
 
       expect([relocate_to_locations, ELFPathname.wrap(static_pie).interpreter]).to eq([[], nil])
     end

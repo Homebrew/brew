@@ -5,7 +5,7 @@ require "keg_relocate"
 
 RSpec.describe Keg do
   sig { returns(Keg) }
-  subject(:keg) { described_class.new(HOMEBREW_CELLAR/"foo/1.0.0") }
+  subject(:keg) { described_class.new(dir) }
 
   sig { returns(Pathname) }
   def dir = HOMEBREW_CELLAR/"foo/1.0.0"
@@ -242,6 +242,48 @@ RSpec.describe Keg do
         keg.relocate_build_prefix(keg, dir, newdir)
 
         expect(binary_file.binread).to eq archive
+      end
+    end
+
+    context "with glibc's dynamic linker" do
+      def dir = HOMEBREW_CELLAR/"glibc/2.39_3"
+
+      let(:loader) { dir/"lib/ld-linux-x86-64.so.2" }
+      let(:old_prefix) { "/home/linuxbrew/.linuxbrew" }
+      let(:system_dir) { "#{old_prefix}/Cellar/glibc/2.39_3/lib/" }
+
+      sig { params(data: String).void }
+      def write_loader(data)
+        require "elftools"
+
+        loader.dirname.mkpath
+        binary = (TEST_FIXTURE_DIR/"elf/libhello.so.0").binread
+        elf = ELFTools::ELFFile.new(StringIO.new(binary + data))
+        elf.header.e_phnum = 0 # The loader has no interpreter of its own.
+        rodata = elf.section_by_name(".rodata").header
+        rodata.sh_offset = binary.bytesize
+        rodata.sh_size = data.bytesize
+        elf.save(loader.to_s)
+      end
+
+      it "relocates the diagnostic system directory immediately after the CPU table" do
+        write_loader("\x80\x01#{system_dir}\0".b)
+        original = loader.binread
+
+        keg.relocate_build_prefix(keg, old_prefix, "/home/linuxbrew",
+                                  files: [loader.relative_path_from(dir)])
+
+        expect(loader.binread).to eq original.sub(".linuxbrew", "/" * ".linuxbrew".length)
+      end
+
+      it "leaves other binary data and paths outside the read-only section alone" do
+        write_loader("\x80\x01#{system_dir}\0\x80\x01#{system_dir}other\0\x80\x01#{system_dir}".b)
+        loader.open("ab") { |f| f.write("\0\x80\x01#{system_dir}\0".b) }
+        original = loader.binread
+
+        keg.relocate_build_prefix(keg, old_prefix, "/home/linuxbrew/.relocated")
+
+        expect(loader.binread).to eq original.sub(".linuxbrew", ".relocated")
       end
     end
 
