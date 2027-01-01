@@ -513,7 +513,8 @@ module Formulary
   end
 
   # Look up a formula by name, without interpreting paths, bottles or source.
-  # Its `sig` is in `formulary.rbi` so that a name that is not a string is unavailable, not a `TypeError`.
+  # Its type is a comment so that a name that is not a string is unavailable, not a `TypeError`.
+  #: (String, ?Symbol, ?alias_path: (Pathname | String)?, ?warn: bool, ?force_bottle: bool, ?flags: Array[String], ?ignore_errors: bool) -> Formula
   def self.factory(
     ref,
     spec = :stable,
@@ -536,7 +537,8 @@ module Formulary
     formula
   end
 
-  # Its `sig` is in `formulary.rbi`, as for `factory`.
+  # Its type is a comment, as for `factory`.
+  #: (String, ?warn: bool) -> FormulaLoader
   def self.loader_for(ref, warn: true)
     unless Utils::Path.valid_package_name?(ref)
       opoo "Loading formulae from paths or URLs is not supported; use a formula name." if warn

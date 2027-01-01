@@ -616,14 +616,20 @@ RSpec.describe Homebrew::Style do
     end
 
     context "when only running cops from a RuboCop plugin" do
-      let(:result) { double(status: double(exitstatus: 0), stdout: '{"files":[]}') }
+      # RuboCop's spec helpers load every plugin into this process.
+      it "accepts cops from the plugins in `.rubocop.yml` before RuboCop loads them" do
+        output = Utils.safe_popen_read(
+          *HOMEBREW_RUBY_EXEC_ARGS, "-I", $LOAD_PATH.join(File::PATH_SEPARATOR), "-rglobal", "-rstyle", "-e", <<~RUBY
+            Homebrew::Style.define_singleton_method(:system) do |*args, **|
+              puts args
+              exit
+            end
+            Homebrew::Style.run_rubocop([HOMEBREW_LIBRARY_PATH/"style.rb"], :print,
+                                        only_cops: %w[InternalAffairs Performance RSpec/AggregateExamples Sorbet])
+          RUBY
+        )
 
-      it "accepts the `InternalAffairs` department" do
-        expect(described_class).to receive(:system_command)
-          .with(anything, hash_including(args: include("--only", "InternalAffairs")))
-          .and_return(result)
-
-        described_class.run_rubocop([HOMEBREW_LIBRARY_PATH/"style.rb"], :json, only_cops: ["InternalAffairs"])
+        expect(output).to include("--only\nInternalAffairs,Performance,RSpec/AggregateExamples,Sorbet\n")
       end
     end
 

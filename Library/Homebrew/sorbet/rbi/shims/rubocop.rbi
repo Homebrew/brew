@@ -17,6 +17,14 @@ class RuboCop::Cop::Base
   def processed_source; end
 end
 
+# `brew typecheck --update` trims `VariableForce` from the generated RBI.
+class RuboCop::Cop::VariableForce::Variable
+  sig { returns(RuboCop::AST::Node) }
+  def declaration_node; end
+end
+
+class RuboCop::Cop::VariableForce::VariableTable < Object; end
+
 module RuboCop::Ext::Comment
   sig { returns(::Parser::Source::Range) }
   def source_range; end

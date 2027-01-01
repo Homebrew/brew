@@ -602,7 +602,8 @@ module Cask
     end
 
     # Look up a cask by name, without interpreting paths or Ruby source.
-    # Its `sig` is in `cask_loader.rbi` so that a name that is not a string is unavailable, not a `TypeError`.
+    # Its type is a comment so that a name that is not a string is unavailable, not a `TypeError`.
+    #: (String, ?config: Config?, ?warn: bool, ?fallback_to_installed: bool) -> Cask
     def self.load(ref, config: nil, warn: true, fallback_to_installed: false)
       loader_for(ref, warn:).load(config:)
     rescue CaskUnreadableError
@@ -641,7 +642,8 @@ module Cask
     end
 
     # Select only name-based sources: API, qualified tap then unqualified tap lookup.
-    # Its `sig` is in `cask_loader.rbi`, as for `load`.
+    # Its type is a comment, as for `load`.
+    #: (String, ?warn: bool) -> (FromAPILoader | FromTapLoader | NullLoader)
     def self.loader_for(ref, warn: true)
       unless ::Utils::Path.valid_package_name?(ref)
         opoo "Loading casks from paths, URLs or Ruby source is not supported; use a cask name." if warn

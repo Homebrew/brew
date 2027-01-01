@@ -45,7 +45,7 @@ RSpec.describe Homebrew::DevCmd::Debugger do
          :aggregate_failures do
         ruby_args, settings = debugged_command_and_settings(["--", "list", "--formula"])
 
-        expect(ruby_args.first(HOMEBREW_RUBY_EXEC_ARGS.length)).to eq(HOMEBREW_RUBY_EXEC_ARGS.map(&:to_s))
+        expect(ruby_args.first(HOMEBREW_RUBY_EXEC_ARGS.length)).to eq(HOMEBREW_RUBY_EXEC_ARGS)
         expect(ruby_args.last(4)).to eq(["-rdebug/start", brew_rb, "list", "--formula"])
         expect(settings).to eq("RUBY_DEBUG_FORK_MODE" => "parent", "RUBY_DEBUG_NONSTOP" => "1")
       end

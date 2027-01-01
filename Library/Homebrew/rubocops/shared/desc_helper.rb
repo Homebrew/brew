@@ -6,6 +6,7 @@ require "rubocops/shared/helper_functions"
 module RuboCop
   module Cop
     # This module performs common checks the `desc` field in both formulae and casks.
+    # @requires_ancestor: RuboCop::Cop::Base
     module DescHelper
       include HelperFunctions
 

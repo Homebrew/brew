@@ -15,3 +15,53 @@ class CSV
   }
   def self.read(path, options = {}); end
 end
+
+# https://github.com/sorbet/sorbet/pull/11121
+class Dir
+  sig {
+    params(
+      prefix_suffix: T.nilable(T.any(String, T::Array[String])),
+      tmpdir:        T.nilable(T.any(Pathname, String)),
+    ).returns(String)
+  }
+  sig {
+    type_parameters(:U).params(
+      prefix_suffix: T.nilable(T.any(String, T::Array[String])),
+      tmpdir:        T.nilable(T.any(Pathname, String)),
+      blk:           T.proc.params(dir: String).returns(T.type_parameter(:U)),
+    ).returns(T.type_parameter(:U))
+  }
+  def self.mktmpdir(prefix_suffix = nil, tmpdir = nil, &blk); end
+end
+
+# https://github.com/sorbet/sorbet/pull/11121
+class Tempfile
+  sig {
+    params(
+      basename: T.any(String, [String, String]),
+      tmpdir:   T.nilable(T.any(Pathname, String)),
+      mode:     Integer,
+      options:  T.untyped,
+    ).returns(File)
+  }
+  sig {
+    type_parameters(:T).params(
+      basename: T.any(String, [String, String]),
+      tmpdir:   T.nilable(T.any(Pathname, String)),
+      mode:     Integer,
+      options:  T.untyped,
+      blk:      T.proc.params(arg0: File).returns(T.type_parameter(:T)),
+    ).returns(T.type_parameter(:T))
+  }
+  def self.create(basename = "", tmpdir = nil, mode: 0, **options, &blk); end
+
+  sig {
+    params(
+      basename: T.any(String, [String, String]),
+      tmpdir:   T.nilable(T.any(Pathname, String)),
+      mode:     Integer,
+      options:  T.untyped,
+    ).void
+  }
+  def initialize(basename = "", tmpdir = nil, mode: 0, **options); end
+end

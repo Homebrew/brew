@@ -9,7 +9,7 @@ cc_ruby_offset = cc_source.index("#!/usr/bin/env ruby")
 raise "no Ruby shebang found in #{cc_shim}" if cc_ruby_offset.nil?
 
 module CcShim; end
-CcShim.module_eval(cc_source[cc_ruby_offset..], cc_shim.to_s, cc_source[...cc_ruby_offset].count("\n") + 1)
+CcShim.module_eval(cc_source[cc_ruby_offset..].to_s, cc_shim.to_s, cc_source[...cc_ruby_offset].to_s.count("\n") + 1)
 CcShim::Cmd.include(CcShim)
 
 RSpec.describe CcShim::Cmd do

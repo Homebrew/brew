@@ -10,6 +10,7 @@ require "rubocops/shared/helper_functions/source"
 module RuboCop
   module Cop
     # Helper functions for cops.
+    # @requires_ancestor: RuboCop::Cop::Base
     module HelperFunctions
       include RangeHelp
 

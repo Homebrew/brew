@@ -9,6 +9,7 @@ require "url"
 
 module Utils
   # Helper functions for editing Ruby files.
+  # @requires_ancestor: ::Kernel
   module AST
     Node = RuboCop::AST::Node
     SendNode = RuboCop::AST::SendNode
