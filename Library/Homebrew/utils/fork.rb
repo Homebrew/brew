@@ -59,8 +59,8 @@ module Utils
     response_read, response_write = IO.pipe if child_message_handler
 
     pid = fork do
-      # bootsnap doesn't like these forked processes
-      ENV["HOMEBREW_NO_BOOTSNAP"] = "1"
+      # Sandboxed children may not be able to write to the Bootsnap cache.
+      ENV["HOMEBREW_BOOTSNAP_READONLY"] = "1"
       error_pipe = server.path
       ENV["HOMEBREW_ERROR_PIPE"] = error_pipe
       ENV["HOMEBREW_CHILD_MESSAGE_CHANNEL"] = child_message_handler ? "1" : nil
