@@ -32,8 +32,8 @@ module RuboCop
 
             # find `because: :unsigned` pairs
             T.cast(hash_node, RuboCop::AST::HashNode).each_pair do |key_node, value_node|
-              next if !key_node.sym_type? || key_node.value != :because
-              next if !value_node.sym_type? || value_node.value != :unsigned
+              next if !key_node.is_a?(RuboCop::AST::SymbolNode) || key_node.value != :because
+              next if !value_node.is_a?(RuboCop::AST::SymbolNode) || value_node.value != :unsigned
 
               add_offense(value_node, message: MESSAGE) do |corrector|
                 corrector.replace(value_node, ":fails_gatekeeper_check")

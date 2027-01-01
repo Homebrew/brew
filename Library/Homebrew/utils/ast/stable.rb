@@ -28,7 +28,7 @@ module Utils
         if (options = call.arguments[1])
           return if call.arguments.length != 2 || !options.is_a?(RuboCop::AST::HashNode)
 
-          return unless options.children.all? { |pair| pair.pair_type? && pair.key.sym_type? }
+          return unless options.child_nodes.all? { |pair| pair.is_a?(RuboCop::AST::PairNode) && pair.key.sym_type? }
 
           keys.each do |key|
             pair = options.pairs.rfind { |entry| literal_value(entry.key) == key }

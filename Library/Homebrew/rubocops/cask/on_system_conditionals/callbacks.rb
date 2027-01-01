@@ -31,46 +31,42 @@ module RuboCop
           audit_arch_conditionals(cask_body, allowed_blocks: FLIGHT_STANZA_NAMES)
           audit_macos_version_conditionals(cask_body, recommend_on_system: false, allowed_blocks: FLIGHT_STANZA_NAMES)
 
-          sha256_nodes = Hash.new { |hash, key| hash[key] = {} }
+          sha256_nodes = T.let(
+            {},
+            T::Hash[T.nilable(RuboCop::AST::Node), T::Hash[Symbol, [RuboCop::AST::Node, String]]],
+          )
           sha256_on_arch_stanzas(cask_body) do |node, method, value|
             arch = method.to_s.delete_prefix("on_").to_sym
-            sha256_nodes[node.parent][arch] = { node:, value: }
+            (sha256_nodes[node.parent] ||= {})[arch] = [node, value]
           end
 
           sha256_nodes.each_value do |nodes|
-            next if !nodes.key?(:arm) || !nodes.key?(:intel)
+            next if (arm = nodes[:arm]).nil? || (intel = nodes[:intel]).nil?
 
-            arm_value = nodes[:arm][:value].inspect
-            intel_value = nodes[:intel][:value].inspect
-            replacement_string = "sha256 arm: #{arm_value}, intel: #{intel_value}"
-            combine_arch_stanzas(nodes[:arm][:node], nodes[:intel][:node], replacement_string,
+            arm_node, arm_value = arm
+            intel_node, intel_value = intel
+            replacement_string = "sha256 arm: #{arm_value.inspect}, intel: #{intel_value.inspect}"
+            combine_arch_stanzas(arm_node, intel_node, replacement_string,
                                  "Don't nest only the `sha256` stanzas in `on_intel` and `on_arm` blocks")
           end
 
           simplify_os_sha256_stanzas
 
-          version_nodes = Hash.new { |hash, key| hash[key] = {} }
+          version_nodes = T.let(
+            {},
+            T::Hash[T.nilable(RuboCop::AST::Node), T::Hash[Symbol, [RuboCop::AST::Node, String, String]]],
+          )
           version_and_sha256_on_arch_stanzas(cask_body) do |block_node, arch_method, version_value, sha256_value|
             arch = arch_method.to_s.delete_prefix("on_").to_sym
-            version_nodes[block_node.parent][arch] = {
-              node:          block_node,
-              version_value:,
-              sha256_value:,
-            }
+            (version_nodes[block_node.parent] ||= {})[arch] = [block_node, version_value, sha256_value]
           end
 
           version_nodes.each_value do |nodes|
-            next if !nodes.key?(:arm) || !nodes.key?(:intel)
+            next if (arm = nodes[:arm]).nil? || (intel = nodes[:intel]).nil?
 
-            arm_version = nodes[:arm][:version_value]
-            intel_version = nodes[:intel][:version_value]
-
+            arm_node, arm_version, arm_sha = arm
+            intel_node, intel_version, intel_sha = intel
             next if arm_version != intel_version
-
-            arm_sha = nodes[:arm][:sha256_value]
-            intel_sha = nodes[:intel][:sha256_value]
-            arm_node = nodes[:arm][:node]
-            intel_node = nodes[:intel][:node]
 
             indent = " " * arm_node.loc.column
             version_str = "version #{arm_version.inspect}"
@@ -137,7 +133,7 @@ module RuboCop
 
           problem message do |corrector|
             corrector.replace(arm, replacement)
-            corrector.remove(range_by_whole_lines(intel.source_range, include_final_newline: true))
+            corrector.remove(range_by_whole_lines(node_range(intel), include_final_newline: true))
           end
         end
       end

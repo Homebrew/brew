@@ -23,7 +23,7 @@ module RuboCop
         def on_cask(cask_block)
           cask_block.comments.each do |comment|
             next unless comment.text.match?(/\A#\s*no zap stanza required\.?\z/i)
-            next unless comment_line?(processed_source[comment.loc.line - 1])
+            next unless comment_line?(processed_source.lines.fetch(comment.loc.line - 1))
 
             add_offense(comment) do |corrector|
               corrector.replace(comment, "zap :not_required")

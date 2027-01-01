@@ -32,8 +32,9 @@ module RuboCop
             add_offense(node) do |corrector|
               parent = node.parent
               next if parent && !parent.begin_type?
+              next if (range = node.source_range).nil?
 
-              corrector.remove(range_by_whole_lines(node.source_range, include_final_newline: true))
+              corrector.remove(range_by_whole_lines(range, include_final_newline: true))
             end
           elsif top_level_const?(node.receiver, :Base64)
             add_offense(node) do |corrector|

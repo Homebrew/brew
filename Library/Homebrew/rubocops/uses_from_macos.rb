@@ -123,7 +123,7 @@ module RuboCop
             when RuboCop::AST::StrNode
               dep_arg
             when RuboCop::AST::HashNode
-              dep_arg = dep_arg.node_parts.first
+              dep_arg = dep_arg.child_nodes.first
               dep_arg.key if dep_arg.is_a?(RuboCop::AST::PairNode)
             end
 
@@ -142,7 +142,7 @@ module RuboCop
             next if ProvidedByMacos::PROVIDED_BY_MACOS_FORMULAE.include? dep_name
 
             problem "`uses_from_macos` should only be used for macOS dependencies, not '#{dep_name}'." do |corrector|
-              corrector.replace(method, "depends_on #{dep_arg.source}")
+              corrector.replace(method, "depends_on #{dep_arg&.source}")
             end
           end
         end

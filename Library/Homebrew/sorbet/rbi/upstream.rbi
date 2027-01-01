@@ -65,3 +65,12 @@ class Tempfile
   }
   def initialize(basename = "", tmpdir = nil, mode: 0, **options); end
 end
+
+# Not submitted yet, as Sorbet has no `rbi/stdlib/prism.rbi`.
+module Prism
+  sig { params(_arg0: T.anything).returns(Prism::ParseResult) }
+  def self.parse(*_arg0); end
+
+  sig { params(_arg0: T.anything).returns(T::Boolean) }
+  def self.parse_success?(*_arg0); end
+end

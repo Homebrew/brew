@@ -22,7 +22,7 @@ module RuboCop
           if sha256_nodes.present? && cellar_node.present?
             offending_node(cellar_node)
             problem "`cellar` should be a parameter to `sha256`" do |corrector|
-              corrector.remove(range_by_whole_lines(cellar_node.source_range, include_final_newline: true))
+              corrector.remove(range_by_whole_lines(node_range(cellar_node), include_final_newline: true))
             end
           end
 

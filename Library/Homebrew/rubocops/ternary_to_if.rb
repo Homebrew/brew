@@ -39,27 +39,23 @@ module RuboCop
           return unless ternary.is_a?(RuboCop::AST::IfNode)
           return unless ternary.ternary?
 
-          keyword = if ternary.else_branch&.nil_type?
-            "if"
+          keyword, branch = if ternary.else_branch&.nil_type?
+            ["if", ternary.if_branch]
           elsif ternary.if_branch&.nil_type?
-            "unless"
+            ["unless", ternary.else_branch]
           end
-          return unless keyword
+          condition = ternary.condition
+          return if branch.nil? || condition.nil?
           # Keep generated conditions compatible with Style/UnlessLogicalOperators.
-          return if keyword == "unless" && ternary.condition.each_node(:and, :or).any?
+          return if keyword == "unless" && condition.each_node(:and, :or).any?
           return if ternary.each_descendant(:lvasgn, :match_var, :match_with_lvasgn).any?
           return if repeated_assignment?(node)
 
           return unless standalone_assignment?(node)
 
           add_offense(node, message: format(MSG, keyword:)) do |corrector|
-            branch = if keyword == "if"
-              ternary.if_branch
-            else
-              ternary.else_branch
-            end
-            corrector.replace(ternary, branch.source)
-            corrector.insert_after(node, " #{keyword} #{ternary.condition.source}")
+            corrector.replace(ternary, branch.source.to_s)
+            corrector.insert_after(node, " #{keyword} #{condition.source}")
           end
         end
 

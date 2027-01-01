@@ -14,7 +14,7 @@ module RuboCop
         processed_source.comments.each do |comment|
           next unless comment.text.start_with? "# rubocop:disable"
 
-          previous_line = processed_source[comment.loc.line - 2]
+          previous_line = processed_source.lines.fetch(comment.loc.line - 2)
           next if previous_line.strip.start_with?("#") && previous_line.strip.delete_prefix("#") != ""
 
           add_offense(comment)

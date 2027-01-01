@@ -98,7 +98,7 @@ module RuboCop
           end
 
           add_offense(target, message: format(MSG_STANZA, stanza:)) do |corrector|
-            corrector.remove(range_by_whole_lines(target.source_range, include_final_newline: true))
+            corrector.remove(range_by_whole_lines(node_range(target), include_final_newline: true))
           end
         end
 

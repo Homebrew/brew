@@ -148,9 +148,10 @@ module RuboCop
           next if send_node.receiver || !allowed_methods.include?(method)
 
           if (replacement = COMPATIBILITY_STEP_METHOD_REPLACEMENTS[method])
-            add_offense(send_node.loc.selector,
+            selector = send_node.loc.selector || send_node
+            add_offense(selector,
                         message: Kernel.format(LEGACY_STEP_METHOD_MSG, method:, replacement:)) do |corrector|
-              corrector.replace(send_node.loc.selector, replacement.to_s)
+              corrector.replace(selector, replacement.to_s)
               add_compatibility_step_method_corrections(corrector, send_node)
             end
           end

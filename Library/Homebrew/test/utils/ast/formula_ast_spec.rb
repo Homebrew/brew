@@ -415,7 +415,7 @@ RSpec.describe Utils::AST::FormulaAST do
         end
       RUBY
 
-      expect(formula_ast.resource("foo").children[2].children[2].value).to eq("https://brew.sh/foo-1.0.tar.gz")
+      expect(formula_ast.resource("foo").body&.source).to eq('url "https://brew.sh/foo-1.0.tar.gz"')
     end
 
     it "finds resource in `stable` block" do
@@ -435,7 +435,7 @@ RSpec.describe Utils::AST::FormulaAST do
         end
       RUBY
 
-      expect(formula_ast.resource("foo").children[2].children[2].value).to eq("https://brew.sh/foo-1.1.tar.gz")
+      expect(formula_ast.resource("foo").body&.source).to eq('url "https://brew.sh/foo-1.1.tar.gz"')
     end
 
     it "raises an exception when resource block does not exist" do

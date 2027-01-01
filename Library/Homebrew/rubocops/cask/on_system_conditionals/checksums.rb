@@ -44,13 +44,13 @@ module RuboCop
 
           problem OS_SHA256_MESSAGE do |corrector|
             indentation = " " * node_range(version_node).column
-            corrector.insert_after(range_by_whole_lines(version_node.source_range, include_final_newline: false),
+            corrector.insert_after(range_by_whole_lines(node_range(version_node), include_final_newline: false),
                                    "\n#{indentation}#{replacement}")
             remove_both_os_blocks = os_blocks_and_sha256.all? { |block, node| block.block_body == node }
             os_blocks_and_sha256.each_with_index do |(block, node), index|
               removal_node = node
               removal_node = block if block.block_body == node
-              range = range_by_whole_lines(removal_node.source_range, include_final_newline: true)
+              range = range_by_whole_lines(node_range(removal_node), include_final_newline: true)
               if remove_both_os_blocks && index.zero? &&
                  (preceding_blank_line = processed_source.buffer.source[...range.begin_pos].to_s[/\n[ \t]*\n\z/])
                 range = range.adjust(begin_pos: -(preceding_blank_line.length - 1))
@@ -137,7 +137,7 @@ module RuboCop
             next_stanza = stanzas[stanza_index + 1]
             next false unless next_stanza
 
-            stanza.same_group?(next_stanza) == processed_source[stanza.source_range.last_line].empty?
+            stanza.same_group?(next_stanza) == processed_source.lines.fetch(stanza.source_range.last_line).empty?
           end
         end
       end

@@ -88,7 +88,7 @@ module RuboCop
               if value.is_a?(RuboCop::AST::SymbolNode)
                 value.value
               elsif value.is_a?(RuboCop::AST::ArrayNode) && value.values.all?(&:sym_type?)
-                value.values.map(&:value)
+                value.values.grep(RuboCop::AST::SymbolNode).map(&:value)
               else
                 value.source
               end

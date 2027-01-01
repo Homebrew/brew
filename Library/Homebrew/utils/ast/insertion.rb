@@ -21,9 +21,9 @@ module Utils
         end
         raise "Could not find '#{after_name}' stanza!" if preceding_component.blank?
 
-        preceding_expr = preceding_component.location.expression
+        preceding_expr = node_range(preceding_component)
         processed_source.comments.each do |comment|
-          comment_expr = comment.location.expression
+          comment_expr = node_range(comment)
           distance = comment_expr.first_line - preceding_expr.last_line
           case distance
           when 0
@@ -51,9 +51,9 @@ module Utils
           preceding_component = preceding_component.last_argument || preceding_component
         end
 
-        preceding_expr = preceding_component.location.expression
+        preceding_expr = node_range(preceding_component)
         processed_source.comments.each do |comment|
-          comment_expr = comment.location.expression
+          comment_expr = node_range(comment)
           distance = comment_expr.first_line - preceding_expr.first_line
           case distance
           when 0

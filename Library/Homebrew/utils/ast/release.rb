@@ -106,7 +106,7 @@ module Utils
       sig { params(stanza: SendNode, arch: Symbol).returns(T::Array[[T.nilable(Node), Node]]) }
       def release_arguments(stanza, arch)
         arguments = stanza.arguments.flat_map do |argument|
-          argument.is_a?(RuboCop::AST::HashNode) ? argument.children : [argument]
+          argument.is_a?(RuboCop::AST::HashNode) ? argument.child_nodes : [argument]
         end
         other_keys = ARCHES.except(arch).values.flatten
         arguments.filter_map do |argument|

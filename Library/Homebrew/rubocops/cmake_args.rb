@@ -26,10 +26,10 @@ module RuboCop
             # A leading argument that isn't an option is a positional source directory,
             # which implicitly builds in the working directory.
             next unless source_dir.is_a?(RuboCop::AST::StrNode)
-            next if source_dir.value.start_with?("-")
+            next if source_dir.value.to_s.start_with?("-")
 
             # `-S` and `-B` can be joined to their values, e.g. `-Bbuild`.
-            options = args.filter_map { |arg| arg.value if arg.is_a?(RuboCop::AST::StrNode) }
+            options = args.filter_map { |arg| arg.value.to_s if arg.is_a?(RuboCop::AST::StrNode) }
             next if options.any? { |option| option.start_with?("-S") }
 
             # Only add a build directory when the call doesn't already give one.

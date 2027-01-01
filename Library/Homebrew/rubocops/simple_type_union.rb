@@ -66,7 +66,8 @@ module RuboCop
 
           add_offense(node, message:) do |corrector|
             # Overlapping corrections raise an error, so leave a union inside this one for the next pass.
-            next if part_of_ignored_node?(node) || processed_source.contains_comment?(node.source_range)
+            next if part_of_ignored_node?(node) || (range = node.source_range).nil?
+            next if processed_source.contains_comment?(range)
 
             receiver = node.receiver&.source
             types = union_types(node).uniq

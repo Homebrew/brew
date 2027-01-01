@@ -17,7 +17,7 @@ module RuboCop
               node_equals?(pair.key, :ldflags) && node_equals?(pair.value, :goreleaser)
             end
             next unless method.each_ancestor(:block).grep(RuboCop::AST::BlockNode).any? do |block|
-              block.method?(:stage) && block.receiver && !block.receiver.self_type?
+              block.method?(:stage) && (stage_receiver = block.receiver) && !stage_receiver.self_type?
             end
 
             add_offense(method, message: "Do not use `ldflags: :goreleaser` in staged resources; " \

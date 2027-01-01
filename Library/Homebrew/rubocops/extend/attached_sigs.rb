@@ -63,7 +63,7 @@ module RuboCop
           return super if node.is_a?(RuboCop::AST::SendNode) && !node.def_modifier?
 
           comments = processed_source.each_comment_in_lines(node.first_line..node.last_line).map(&:source_range)
-          heredoc_ends = node.each_node(:any_str).select(&:heredoc?).map { |heredoc| heredoc.loc.heredoc_end }
+          heredoc_ends = node.each_node(:any_str).map(&:loc).grep(::Parser::Source::Map::Heredoc).map(&:heredoc_end)
           [*comments, *heredoc_ends].reduce(super) { |result, range| add_range(result, range) }
         end
       end
@@ -80,9 +80,9 @@ module RuboCop
           params(corrector: Corrector, node: RuboCop::AST::Node, collapsing_nodes: T::Set[RuboCop::AST::Node]).void
         }
         def autocorrect(corrector, node, collapsing_nodes)
-          if moved_group(node).any?
+          if moved_group(node).any? && (anchor = insertion_anchor(node))
             # `Layout/EmptyLineBetweenDefs` does not add this between one-line methods.
-            corrector.insert_before(source_range_with_comment(insertion_anchor(node)), "\n")
+            corrector.insert_before(source_range_with_comment(anchor), "\n")
           end
           super
         end
@@ -115,7 +115,7 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::SelfClassNode).returns(T::Boolean) }
         def sclass_only_has_methods?(node)
-          super || node.body.each_child_node.all? { |child| child.def_type? || sig?(child) }
+          super || node.body&.each_child_node&.all? { |child| child.def_type? || sig?(child) } || false
         end
       end
 
@@ -128,8 +128,8 @@ module RuboCop
         sig { params(node: RuboCop::AST::Node).void }
         def on_begin(node)
           super
-          node.children.each_cons(3) do |previous, sig, definition|
-            next if !sig?(sig) || !candidate?(previous) || !candidate?(definition)
+          node.child_nodes.each_cons(3) do |previous, sig, definition|
+            next if !sig || !sig?(sig) || !candidate?(previous) || !candidate?(definition)
 
             check_defs([previous, definition])
           end
@@ -145,9 +145,9 @@ module RuboCop
 
         sig { params(corrector: Corrector, node: RuboCop::AST::Node).void }
         def remove_attached_sig(corrector, node)
-          return if (sig = attached_sig(node)).nil? || (range = node.source_range).nil?
+          return if (range = node.source_range).nil? || (sig_range = attached_sig(node)&.source_range).nil?
 
-          sig_range = range_with_surrounding_space(sig.source_range, side: :left, newlines: false)
+          sig_range = range_with_surrounding_space(sig_range, side: :left, newlines: false)
           corrector.remove(sig_range.join(range.begin))
         end
       end

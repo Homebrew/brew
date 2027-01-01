@@ -70,7 +70,11 @@ module RuboCop
 
           parent = node.parent
           block = parent if parent.is_a?(RuboCop::AST::BlockNode) && parent.send_node == node
-          range = range_between(node.loc.selector.begin_pos, (block || node).source_range&.end_pos)
+          selector = node.loc.selector
+          source_range = (block || node).source_range
+          return if selector.nil? || source_range.nil?
+
+          range = source_range.with(begin_pos: selector.begin_pos)
           preferred_method = preferred_method(node)
           add_offense(range, message: format(MSG, preferred_method:)) do |corrector|
             corrector.replace(range, preferred_method)

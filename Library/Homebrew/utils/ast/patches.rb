@@ -72,7 +72,7 @@ module Utils
               next
             end
           end
-          range = node.source_range
+          range = node_range(node)
           position += 1 if omitted.none? { |removed| removed == range || removed.contains?(range) }
         end
         groups

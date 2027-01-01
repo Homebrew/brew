@@ -53,8 +53,7 @@ module RuboCop
         sig { params(corrector: RuboCop::Cop::Corrector, node: RuboCop::AST::Node).void }
         def autocorrect(corrector, node)
           variable1, _variable2 = exists_and_not_empty?(node)
-          range = node.source_range
-          corrector.replace(range, replacement(variable1))
+          corrector.replace(node, replacement(variable1))
         end
 
         private

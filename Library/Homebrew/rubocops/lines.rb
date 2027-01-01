@@ -401,7 +401,9 @@ module RuboCop
             find_instance_method_call(body_node, "Utils", unsafe_command) do |method|
               unless test_methods.include?(method.source_range)
                 problem "Use `Utils.safe_#{unsafe_command}` instead of `Utils.#{unsafe_command}`" do |corrector|
-                  corrector.replace(method.loc.selector, "safe_#{method.method_name}")
+                  next if (selector = method.loc.selector).nil?
+
+                  corrector.replace(selector, "safe_#{method.method_name}")
                 end
               end
             end
@@ -493,7 +495,7 @@ module RuboCop
           openjdk_dependency_matches = find_every_method_call_by_name(body_node, :depends_on).filter_map do |method|
             dep = parameters(method).first
             dep = dep.keys.first if dep.is_a?(RuboCop::AST::HashNode)
-            string_content(dep).match(/^openjdk(?:@(\d+(?:\.\d+)*))?$/)
+            string_content(dep).match(/^openjdk(?:@(\d+(?:\.\d+)*))?$/) if dep
           end
 
           # Only handle single OpenJDK dependency scenario
@@ -595,7 +597,7 @@ module RuboCop
               if java_version_node.nil?
                 corrector.insert_after(last_param, ", java_version: \"#{openjdk_version}\"")
               elsif openjdk_version.nil?
-                range = range_with_surrounding_space(range: last_param.source_range, side: :left)
+                range = range_with_surrounding_space(range: node_range(last_param), side: :left)
                 corrector.remove(range_with_surrounding_comma(range, :left))
               else
                 corrector.replace(java_version_node, "\"#{openjdk_version}\"")
@@ -630,13 +632,13 @@ module RuboCop
               next unless (assignment = value.parent)
 
               offending_node(value)
-              if assignment.children.first == :python
+              if assignment.is_a?(RuboCop::AST::AsgnNode) && assignment.name == :python
                 problem "Use `python = python3` instead of a hardcoded Python executable." do |corrector|
                   corrector.replace(value, "python3")
                 end
               else
                 problem "Use `python3` directly instead of assigning a hardcoded Python executable." do |corrector|
-                  corrector.remove(range_by_whole_lines(assignment.source_range, include_final_newline: true))
+                  corrector.remove(range_by_whole_lines(node_range(assignment), include_final_newline: true))
                 end
               end
             end
@@ -666,6 +668,8 @@ module RuboCop
           find_every_method_call_by_name(body_node, :depends_on).filter_map do |dep|
             first_param = parameters(dep).first
             first_param = first_param.keys.first if first_param.is_a?(RuboCop::AST::HashNode)
+            next if first_param.nil?
+
             match = string_content(first_param).rpartition("/").last.match(PYTHON_VERSION_REFERENCE_REGEX)
             match[2] if match && match[1]
           end.uniq
@@ -841,7 +845,7 @@ module RuboCop
               offending_node(node)
               problem "Use a single `generate_completions_from_executable` " \
                       "call combining all specified shells." do |corrector|
-                corrector.remove(range_for_statement_removal(node.source_range))
+                corrector.remove(range_for_statement_removal(node_range(node)))
               end
             end
 
@@ -849,7 +853,7 @@ module RuboCop
             offending_node(call)
             problem "Combine the specified shells in this call." do |corrector|
               if other_pairs.empty? && shells.sort == [:bash, :fish, :zsh]
-                range = range_with_surrounding_space(range: pair.source_range, side: :left, newlines: true)
+                range = range_with_surrounding_space(range: node_range(pair), side: :left, newlines: true)
                 corrector.remove(range_with_surrounding_comma(range, :left))
               else
                 corrector.replace(pair.value, shells.inspect)
@@ -868,7 +872,7 @@ module RuboCop
         def single_shell_call(call)
           *arguments, options = call.arguments
           return if call.receiver || !call.parent&.begin_type? || !options.is_a?(RuboCop::AST::HashNode)
-          return if options.braces? || options.children.any?(&:kwsplat_type?)
+          return if options.braces? || options.child_nodes.any?(&:kwsplat_type?)
 
           pair = options.pairs.find { |option| symbol_key(option) == :shells }
           return unless pair
@@ -882,7 +886,7 @@ module RuboCop
           return unless other_pairs.all? { |option| option.key.sym_type? && option.value.basic_literal? }
 
           shell = shells.values.first
-          return unless shell.sym_type?
+          return unless shell.is_a?(RuboCop::AST::SymbolNode)
           return unless [:bash, :zsh, :fish].include?(shell.value)
           return if call.any_descendant?(:str, :dstr, :xstr, &:heredoc?)
 
@@ -917,8 +921,9 @@ module RuboCop
             format_node = pairs.find { |pair| symbol_key(pair) == :shell_parameter_format }&.value
             next if format_node && !format_node.sym_type? && !format_node.str_type?
 
-            shells = shells_node.values.map(&:value)
-            default_shells = ::Utils::ShellCompletion.default_completion_shells(format_node&.children&.first)
+            shells = shells_node.values.grep(RuboCop::AST::SymbolNode).map(&:value)
+            format = format_node.is_a?(RuboCop::AST::SymbolNode) ? format_node.value : format_node&.str_content
+            default_shells = ::Utils::ShellCompletion.default_completion_shells(format)
             # Flag only when the passed shells are exactly the defaults for this format.
             next if (default_shells - shells).any? || (shells - default_shells).any?
 
@@ -926,7 +931,7 @@ module RuboCop
             problem "Passing the default shells to `generate_completions_from_executable` is redundant" do |corrector|
               corrector.remove(
                 range_with_surrounding_comma(
-                  range_with_surrounding_space(range: shells_pair.source_range, side: :left),
+                  range_with_surrounding_space(range: node_range(shells_pair), side: :left),
                   :left,
                 ),
               )
@@ -949,8 +954,8 @@ module RuboCop
 
           # Check for long inreplace block vars
           find_all_blocks(body_node, :inreplace) do |node|
-            block_arg = node.arguments.children.first
-            next if block_arg.source.size <= 1
+            block_arg = node.first_argument
+            next if block_arg.nil? || block_arg.source.to_s.size <= 1
 
             problem "`inreplace <filenames> do |s|` is preferred over `|#{block_arg.source}|`."
           end

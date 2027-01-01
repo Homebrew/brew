@@ -17,7 +17,7 @@ module Utils
         next if name_node.blank? || !name_node.str_type?
 
         resource_name = name_node.str_content
-        blocks[resource_name] = node.location.expression.source
+        blocks[resource_name] = node.source.to_s
       end
 
       blocks
@@ -110,13 +110,13 @@ module Utils
             loop do
               line_start = first_range.begin_pos - first_range.column
               previous_comments = processed_source.comments.select do |comment|
-                comment.location.expression.end_pos <= line_start &&
+                node_range(comment).end_pos <= line_start &&
                   comment.text.start_with?("# RESOURCE-ERROR:")
               end
-              previous_comment = previous_comments.max_by { |comment| comment.location.expression.end_pos }
+              previous_comment = previous_comments.max_by { |comment| node_range(comment).end_pos }
               break if previous_comment.blank?
 
-              comment_range = previous_comment.location.expression
+              comment_range = node_range(previous_comment)
               break unless formula_contents[comment_range.end_pos...line_start].to_s.lines.all? do |line|
                 line.strip.empty?
               end

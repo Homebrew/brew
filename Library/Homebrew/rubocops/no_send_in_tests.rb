@@ -62,7 +62,7 @@ module RuboCop
             format(MSG_SEND_DYNAMIC, method: node.method_name)
           end
 
-          add_offense(node.loc.selector, message:)
+          add_offense(node.loc.selector || node, message:)
         end
         alias on_csend on_send
 
@@ -73,7 +73,7 @@ module RuboCop
           return false unless argument
           return false unless argument.type?(:sym, :str)
 
-          name = argument.children.first.to_s
+          name = (argument.is_a?(RuboCop::AST::SymbolNode) ? argument.value : argument.str_content).to_s
           name.match?(DIRECTLY_CALLABLE_NAME) || DIRECTLY_CALLABLE_OPERATORS.include?(name)
         end
       end

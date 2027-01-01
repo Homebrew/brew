@@ -57,27 +57,30 @@ module Homebrew
         when :capture
           # Only `$...` and `$<...>` match a variable number of values, which they capture as an array.
           captured = if term.arity == 1
-            narrow(term.child, type)
+            narrow(term.children_nodes.fetch(0), type)
           else
             T::Types::TypedArray.new(type)
           end
-          [captured, *captures_in(term.child, type)]
+          [captured, *captures_in(term.children_nodes.fetch(0), type)]
         when :positional_parameter, :named_parameter
           # `%0` is the node that the pattern is matched against rather than a parameter.
-          @parameters[term.child] = union([*@parameters[term.child], type]) if term.child != 0
+          parameter = term.child
+          if parameter.is_a?(String) || (parameter.is_a?(Integer) && parameter.positive?)
+            @parameters[parameter] = union([*@parameters[parameter], type])
+          end
           []
         when :sequence
           sequence_captures(term)
         when :union
           # Every branch has the same number of captures but only one of the branches matches.
-          term.children.map { |branch| captures_in(branch, type) }.transpose.map { |types| union(types) }
+          term.children_nodes.map { |branch| captures_in(branch, type) }.transpose.map { |types| union(types) }
         when :repetition
-          captures_in(term.child, type).map { |captured| T::Types::TypedArray.new(captured) }
+          captures_in(term.children_nodes.fetch(0), type).map { |captured| T::Types::TypedArray.new(captured) }
         when :ascend
-          captures_in(term.child, T::Utils.coerce(::RuboCop::AST::Node))
+          captures_in(term.children_nodes.fetch(0), T::Utils.coerce(::RuboCop::AST::Node))
         when :negation
           # A term that does not match can leave its captures unset or holding values that it rejected.
-          captures_in(term.child, type).map { T::Utils.coerce(T.anything) }
+          captures_in(term.children_nodes.fetch(0), type).map { T::Utils.coerce(T.anything) }
         when :descend, :function_call, :predicate
           term.children_nodes.flat_map { |child| captures_in(child, T::Utils.coerce(T.anything)) }
         else
@@ -87,21 +90,23 @@ module Homebrew
 
       sig { params(term: PatternNode).returns(T::Array[Type]) }
       def sequence_captures(term)
-        head, *terms = term.children
+        terms = term.children_nodes
+        head = terms.fetch(0)
         layouts = node_types(head).map { |node_type| ::RuboCop::AST::NodeLayout.of(node_type) }
         # The head is matched against the type of the node rather than the node.
         captures = captures_in(head, T::Utils.coerce(Symbol))
 
         # Terms before this one may match a variable number of children, so consider each that it could match.
-        first = last = 0
-        terms.each do |child|
+        first = last = T.let(0, Numeric)
+        terms.drop(1).each do |child|
           last += child.arity_range.end
-          kinds = (first...last).first(MAX_LAYOUT_CHILDREN).flat_map do |index|
-            layouts.flat_map { |layout| layout ? layout.kinds(index) : T.anything }
+          kinds = (first...last).first(MAX_LAYOUT_CHILDREN).grep(Integer).flat_map do |index|
+            layouts.flat_map { |layout| layout ? layout.kinds(index) : T::Utils.coerce(T.anything) }
           end
           first += child.arity_range.begin
-          kinds << ::RuboCop::AST::Node if kinds.delete(:node)
-          captures.concat(captures_in(child, union(kinds)))
+          # The only kind that is not a class is `:node`.
+          classes = kinds.map { |kind| kind.is_a?(Symbol) ? ::RuboCop::AST::Node : kind }
+          captures.concat(captures_in(child, union(classes)))
         end
         captures
       end
@@ -110,21 +115,21 @@ module Homebrew
       sig { params(term: PatternNode, type: Type).returns(Type) }
       def narrow(term, type)
         case term.type
-        when :capture then narrow(term.child, type)
+        when :capture then narrow(term.children_nodes.fetch(0), type)
         when :node_type
           # At the head of a sequence, this matches the type of the node.
           return type if type == T::Utils.coerce(Symbol)
 
           node_class(term)
-        when :sequence then node_class(term.child)
+        when :sequence then node_class(term.children_nodes.fetch(0))
         when :symbol, :string then T::Utils.coerce(term.child.class)
         when :number
           # Numbers of different classes can be equal, e.g. `1 === 1.0`.
           numeric = T::Utils.coerce(Numeric)
           type.subtype_of?(numeric) ? type : numeric
-        when :union, :set then union(term.children.map { |child| narrow(child, type) })
-        when :intersection then term.children.reduce(type) { |narrowed, child| narrow(child, narrowed) }
-        when :negation then (nil_check?(term.child) && T::Utils.unwrap_nilable(type)) || type
+        when :union, :set then union(term.children_nodes.map { |child| narrow(child, type) })
+        when :intersection then term.children_nodes.reduce(type) { |narrowed, child| narrow(child, narrowed) }
+        when :negation then (nil_check?(term.children_nodes.fetch(0)) && T::Utils.unwrap_nilable(type)) || type
         else
           nil_check?(term) ? T::Utils.coerce(NilClass) : type
         end
@@ -147,7 +152,7 @@ module Homebrew
       def node_types(term)
         case term.type
         when :union
-          term.children.flat_map { |child| node_types(child) }
+          term.children_nodes.flat_map { |child| node_types(child) }
         when :node_type
           type = term.child.to_s.tr("-", "_").to_sym
           members = ::RuboCop::AST::Node::GROUP_FOR_TYPE.filter_map { |member, group| member if group == type }

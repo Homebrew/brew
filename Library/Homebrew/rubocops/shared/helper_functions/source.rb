@@ -19,12 +19,9 @@ module RuboCop
         else
           node_begin_pos + match_object.begin(0) - line_begin_pos + 1
         end
-        @column = T.let(column, T.nilable(Integer))
-        @length = T.let(match_object.to_s.length, T.nilable(Integer))
-        @line_no = T.let(line_number(node), T.nilable(Integer))
-        @source_buf = T.let(source_buffer(node), T.nilable(Parser::Source::Buffer))
         @offensive_node = T.let(node, T.nilable(RuboCop::AST::Node))
-        offensive_source_range = source_range(@source_buf, @line_no, @column, @length)
+        offensive_source_range = source_range(source_buffer(node), line_number(node), column,
+                                              match_object.to_s.length)
         @offensive_source_range = T.let(offensive_source_range, T.nilable(Parser::Source::Range))
         match_object
       end

@@ -38,7 +38,7 @@ module Utils
         while (node = nodes.shift)
           case node
           when BlockNode
-            next if node.send_node.receiver || node.arguments.children.present?
+            next if node.send_node.receiver || node.arguments.any?
 
             if [:stable, *OnSystem::BLOCK_NAMES].include?(node.method_name)
               nodes.concat(body_children(node.body))

@@ -64,7 +64,7 @@ module RuboCop
             if node == :shell_output && (p2 = params.first) && node_equals?(p2, 0)
               offending_node(p2)
               problem "Passing 0 to `shell_output` is redundant" do |corrector|
-                corrector.remove(range_with_surrounding_comma(range_with_surrounding_space(range: p2.source_range,
+                corrector.remove(range_with_surrounding_comma(range_with_surrounding_space(range: node_range(p2),
                                                                                            side:  :left)))
               end
             end
@@ -102,14 +102,14 @@ module RuboCop
 
               range = range_with_comments_and_lines(resource)
               resource_range = node_range(resource)
-              next unless resource_range.source_line[0...resource_range.column].strip.empty?
+              next unless resource_range.source_line[0...resource_range.column].to_s.strip.empty?
 
-              trailing = range.source_buffer.source[resource_range.end_pos...range.end_pos].strip
+              trailing = range.source_buffer.source[resource_range.end_pos...range.end_pos].to_s.strip
               next if trailing.present? && !trailing.start_with?("#")
 
               source = range.source
               if resource.send_node.arguments.one?
-                source.insert(name.source_range.end_pos - range.begin_pos,
+                source.insert(end_column(name) - range.begin_pos,
                               ", :test")
               end
               indent_difference = resource_range.column - node_range(test).column

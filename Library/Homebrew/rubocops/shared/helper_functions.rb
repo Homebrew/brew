@@ -113,7 +113,7 @@ module RuboCop
       # Returns the method name for a def node.
       sig { params(node: RuboCop::AST::Node).returns(T.nilable(Symbol)) }
       def method_name(node)
-        node.children[0] if node.def_type?
+        node.method_name if node.is_a?(RuboCop::AST::DefNode) && node.def_type?
       end
 
       # Returns printable component name.

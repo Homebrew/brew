@@ -32,12 +32,13 @@ module RuboCop
         @file_path = T.let(processed_source.file_path, T.nilable(String))
         return unless file_path_allowed?
         return unless formula_class?(node)
+        return unless (parent_class_node = node.parent_class).is_a?(RuboCop::AST::ConstNode)
 
         @body = T.let(node.body, T.nilable(RuboCop::AST::Node))
 
         formula_name = Pathname.new(@file_path).basename(".rb").to_s
         @formula_name = T.let(formula_name, T.nilable(String))
-        audit_formula(FormulaNodes.new(node:, class_node: node.identifier, parent_class_node: node.parent_class,
+        audit_formula(FormulaNodes.new(node:, class_node: node.identifier, parent_class_node:,
                                        body_node: node.body))
       end
 
@@ -165,16 +166,17 @@ module RuboCop
         elsif parameters(call).fetch(0).hash_type?
           hash_node = parameters(call).fetch(0)
           hash_node = T.cast(hash_node, RuboCop::AST::HashNode)
-          if hash_node.keys.first.value == :cellar
+          key = hash_node.keys.first
+          if key.is_a?(RuboCop::AST::SymbolNode) && key.value == :cellar
             # sha256 :cellar :any, :tag "hexdigest"
             hash_node.values.last
-          elsif hash_node.keys.first.is_a?(RuboCop::AST::SymbolNode)
+          elsif key.is_a?(RuboCop::AST::SymbolNode)
             # sha256 :tag "hexdigest"
             hash_node.values.first
           else
             # Legacy bottle block syntax
             # sha256 "hexdigest" => :tag
-            hash_node.keys.first
+            key
           end
         end
       end

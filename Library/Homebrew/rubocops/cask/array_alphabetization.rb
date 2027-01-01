@@ -14,7 +14,7 @@ module RuboCop
           return unless [:conflicts_with, :uninstall, :zap].include?(node.method_name)
 
           node.each_descendant(:pair).each do |pair|
-            symbols = pair.children.select(&:sym_type?).map(&:value)
+            symbols = pair.child_nodes.grep(RuboCop::AST::SymbolNode).map(&:value)
             next if symbols.intersect?([:signal, :script, :early_script, :args, :input])
 
             pair.each_descendant(:array).grep(RuboCop::AST::ArrayNode).each do |array|
@@ -25,13 +25,13 @@ module RuboCop
 
         sig { params(array: RuboCop::AST::ArrayNode).void }
         def check_array(array)
-          if array.children.length == 1
+          if array.values.length == 1
             add_offense(array, message: "Avoid single-element arrays by removing the []") do |corrector|
-              corrector.replace(array, array.children.first.source)
+              corrector.replace(array, array.values.fetch(0).source.to_s)
             end
           end
 
-          return if array.children.length <= 1
+          return if array.values.length <= 1
 
           if array.single_line?
             add_offense(array, message: "Put each array element on its own line") do |corrector|
@@ -42,9 +42,9 @@ module RuboCop
                 array.source_range&.source_line.to_s[/\A */]
               end
               separator = array.percent_literal? ? "" : ","
-              elements = array.children.map { |element| "#{indentation}  #{element.source}#{separator}\n" }.join
+              elements = array.values.map { |element| "#{indentation}  #{element.source}#{separator}\n" }.join
               corrector.replace(array,
-                                "#{array.loc.begin.source}\n#{elements}#{indentation}#{array.loc.end.source}")
+                                "#{array.loc.begin&.source}\n#{elements}#{indentation}#{array.loc.end&.source}")
             end
             return
           end
