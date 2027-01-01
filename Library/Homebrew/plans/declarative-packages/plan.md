@@ -85,7 +85,7 @@ Separate fetching from building and review network-enabled package manager opera
 - [x] `prism-package-loaders` reads Ruby declarations into Homebrew's existing formula and cask models.
 - [x] `json-test-bot` compares historical recipes and checks rewritten bottles across formats.
 - [x] `core-bottle-json` writes installed metadata for eligible stable core builds and bottles.
-- [ ] `prism-core-metadata` reads compiler constraints, conditional dependencies and install helper declarations.
+- [x] `prism-core-metadata` reads compiler constraints, conditional dependencies and install helper declarations.
 - [ ] `migrate-installed-formulae` converts existing core kegs conservatively during updates.
 - [ ] `prism-previews` reads formula options and plans dry runs without executing tap Ruby.
 - [ ] `prism-tap-metadata` makes static reading the command default and identifies temporary exceptions.
@@ -174,6 +174,10 @@ done
   All three formulae passed dependency resolution, source build, style, audit, bottle creation and merge, reinstall, linkage and functional tests.
 - The [installed metadata trial](../json-taps.md#installed-core-formulae) round-tripped 7,665 of 8,813 Ruby core recipes and retained 1,148 originals.
   Migration needs more information than dependency queries, so track these counts separately.
+- A static scan of 8,816 core formulae with Ruby formula loading disabled reduced import failures from 375 to 21.
+  The remaining formulae use multiple top-level declarations, custom base classes or computed metadata.
+  A separate static scan of 7,989 casks failed to read 766 definitions.
+  Keep the broad query switch separate from the preview rollout until these can be handled safely.
 - A separate dry run of dependent selection reported 375 distinct import failures across the three formulae.
   It found no dependents and reported success.
 - These local runs skipped online audit checks and reverse dependent builds and relied on an outer sandbox.

@@ -54,7 +54,7 @@ module Homebrew
       private_class_method def self.allowed_call?(node, context)
         arguments = node.arguments&.arguments || []
         block = node.block
-        return true if context == :formula && RubyMetadata.virtualenv?(node)
+        return true if context == :formula && RubyMetadata.install_helpers?(node)
 
         arguments.each { |argument| RubyMetadata.literal(argument) }
 

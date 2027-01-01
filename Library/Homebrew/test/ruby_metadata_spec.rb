@@ -136,6 +136,148 @@ RSpec.describe Homebrew::RubyMetadata, :no_api do
     end
   end
 
+  it "selects a GoReleaser archive for the simulated CPU", :aggregate_failures do
+    write_test_file(path, <<~RUBY)
+      class Demo < Formula
+        if Hardware::CPU.arm?
+          url "https://example.org/arm-1.0.tar.gz"
+        elsif Hardware::CPU.intel?
+          url "https://example.org/intel-1.0.tar.gz"
+        end
+      end
+    RUBY
+    Formulary.with_context(metadata_only: true) do
+      [:arm, :intel].each do |arch|
+        Homebrew::SimulateSystem.with(arch:) { expect(Formulary.from_path(path).stable&.url).to include("/#{arch}-") }
+      end
+    end
+  end
+
+  it "reads compiler and bottle constraints alongside install helpers", :aggregate_failures do
+    write_test_file(path, <<~RUBY)
+      class Demo < Formula
+        include Language::Python::Shebang
+
+        url "https://example.org/demo-1.tar.gz"
+        pour_bottle? only_if: :default_prefix
+        fails_with :clang do
+          build 1400
+          cause "Unsupported C++"
+        end
+
+        def install_helper(arg)
+          raise arg
+        end
+      end
+    RUBY
+
+    Formulary.with_context(metadata_only: true) do
+      formula = Formulary.from_path(path)
+      expect(formula.class.pour_bottle_only_if).to eq(:default_prefix)
+      expect(formula.compiler_failures.first).to have_attributes(type: :clang, version: Version.new("1400"))
+      expect(formula).not_to respond_to(:install_helper)
+    end
+  end
+
+  it "reads multiline literals without calling private install helpers" do
+    write_test_file(path, <<~RUBY)
+      class Demo < Formula
+        url "https://example.org/demo-1.tar.gz"
+        keg_only <<~EOS
+          used by other formulae
+          on this platform
+        EOS
+
+        private
+
+        def python3 = raise("do not call")
+      end
+    RUBY
+
+    Formulary.with_context(metadata_only: true) do
+      expect(Formulary.from_path(path).keg_only_reason.to_s).to include("other formulae\non this platform")
+    end
+  end
+
+  it "reads HEAD compiler constraints separately from stable" do
+    write_test_file(path, <<~RUBY)
+      class Demo < Formula
+        url "https://example.org/demo-1.tar.gz"
+        head do
+          url "https://example.org/demo.git", branch: "main"
+          fails_with :clang
+        end
+      end
+    RUBY
+    Formulary.with_context(metadata_only: true) do
+      expect(Formulary.from_path(path, :head).compiler_failures.map(&:type)).to eq([:clang])
+    end
+  end
+
+  test_each_hash({ "1400" => %w[llvm clang], "1600" => %w[lld ld] }) do |version, names|
+    it "selects the dependencies for Clang build #{version}" do
+      allow(DevelopmentTools).to receive(:clang_build_version).and_return(Version.new(version))
+      write_test_file(path, <<~RUBY)
+        class Demo < Formula
+          url "https://example.org/demo-1.tar.gz"
+          depends_on "llvm" => :build if DevelopmentTools.clang_build_version <= 1400
+          if DevelopmentTools.clang_build_version >= 1600
+            depends_on "lld" => :build if DevelopmentTools.clang_build_version == 1600
+            depends_on "ld" => :build
+          else
+            depends_on "clang" => :build if DevelopmentTools.clang_build_version < 1500
+          end
+        end
+      RUBY
+
+      Formulary.with_context(metadata_only: true) do
+        expect(Formulary.from_path(path).deps.map(&:name)).to eq(names)
+      end
+    end
+  end
+
+  it "reads a build dependency with a versioned resource and literal checksum table", :aggregate_failures do
+    write_test_file(path, <<~'RUBY')
+      class Demo < Formula
+        url "https://example.org/demo-1.0.tar.gz"
+        resource "bootstrap" do
+          checksums = { "arm" => "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+          version "1.2"
+          on_macos do
+            url "https://example.org/tool-#{version}.tar.gz"
+            sha256 checksums["arm"]
+          end
+        end
+      end
+    RUBY
+    Homebrew::SimulateSystem.with(os: :macos) do
+      Formulary.with_context(metadata_only: true) do
+        resource = Formulary.from_path(path).resource("bootstrap") || raise
+        expect(resource.url).to eq("https://example.org/tool-1.2.tar.gz")
+        expect(resource.checksum.to_s).to eq("a" * 64)
+      end
+    end
+  end
+
+  it "rejects dynamic resource lookups and interpolation without evaluating Ruby", :aggregate_failures do
+    marker = mktmpdir/"unexpected"
+    expression = "File.write(#{marker.to_s.inspect}, 'ran')"
+    ["sha256 checksums[#{expression}]", "url \"https://example.org/\#{#{expression}}\""].each do |line|
+      source = <<~RUBY
+        class Demo < Formula
+          url "https://example.org/demo-1.0.tar.gz"
+          resource "bootstrap" do
+            checksums = { "arm" => "digest" }
+            #{line}
+          end
+        end
+      RUBY
+      expect { Formulary.with_context(metadata_only: true) { Formulary.from_contents("demo", path, source) } }
+        .to raise_error(FormulaUnreadableError, /metadata/)
+      expect(marker).not_to exist
+    end
+  end
+
   it "keeps actions out of metadata objects and separates the caches", :aggregate_failures do
     write_demo
     Formulary.with_context(metadata_only: true) do
@@ -152,10 +294,14 @@ RSpec.describe Homebrew::RubyMetadata, :no_api do
   it "rejects dynamic values and unsupported calls without falling back to Ruby", :aggregate_failures do
     Formulary.with_context(metadata_only: true) do
       ['desc ENV.fetch("HOME")', "desc `echo hi`", 'self.desc "text"', "depends_on **{}", "unknown {}",
-       'def url = "hidden"', 'send(:desc, "hi")', 'bottle { system "false" }',
+       'depends_on "bar" if DevelopmentTools.clang_build_version != 1000',
+       "while false; end", "def deps = []", "include Dangerous", 'depends_on "foo" if ENV.fetch("ENABLE")',
+       "def versioned_formula? = true", 'send(:desc, "hi")', 'bottle { system "false" }',
        'def self.version = "1"', "def install("].each do |line|
         source = "class Demo < Formula\nurl \"https://example.org/demo-1.0.tar.gz\"\n#{line}\nend"
-        expect { Formulary.from_contents("demo", path, source) }.to raise_error(FormulaUnreadableError, /metadata/)
+        expect do
+          Formulary.from_contents("demo", path, source)
+        end.to raise_error(FormulaUnreadableError, /metadata/), line
       end
     end
   end
