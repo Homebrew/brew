@@ -360,22 +360,23 @@ module Homebrew
         rev_parse("HEAD")
       end
 
-      sig { params(diff_start_sha1: String, diff_end_sha1: String).returns(T::Array[String]) }
-      def formulae_needing_fetch(diff_start_sha1, diff_end_sha1)
-        # We only need to do a fetch test on formulae that have had a change in the pkg version or bottle block.
-        # These fetch tests only happen in merge queues.
-        return [] if diff_start_sha1 == diff_end_sha1 || ENV["GITHUB_EVENT_NAME"] != "merge_group"
+      sig { params(base: String, head: String).returns(T::Array[String]) }
+      def formulae_needing_fetch(base, head)
+        # Merge queues only need to fetch new or changed bottles.
+        return [] if @testing_formulae.empty? || base == head || ENV["GITHUB_EVENT_NAME"] != "merge_group"
 
-        require "formula_versions"
+        paths = changed_formula_paths(tap || CoreTap.instance, base, head)
+        @testing_formulae.reject do |name|
+          next false unless (path = paths[name])
 
-        @testing_formulae.reject do |formula_name|
-          latest_formula = Formula[formula_name]
-
-          # Only exclude unchanged bottles. A missing formula returns nil.
-          FormulaVersions.new(latest_formula).formula_at_revision(diff_start_sha1) do |old_formula|
-            old_formula.pkg_version == latest_formula.pkg_version &&
-              old_formula.bottle_specification == latest_formula.bottle_specification
+          old = begin
+            Formulary.with_context(metadata_only: true) { formula_at_revision(path, base) }
+          rescue ArgumentError, FormulaUnreadableErrorModule
+            # Fetch if the static reader cannot prove the bottles are unchanged.
+            next false
           end
+          current = current_formula(name, :stable)
+          old.pkg_version == current.pkg_version && old.bottle_specification == current.bottle_specification
         end
       end
     end

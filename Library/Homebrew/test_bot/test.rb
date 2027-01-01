@@ -174,6 +174,34 @@ module Homebrew
       sig { returns(Pathname) }
       attr_reader :repository
 
+      # Keep the old path when a package moves or changes format.
+      sig { params(tap: Tap, base: String, head: String).returns(T::Hash[String, Pathname]) }
+      def changed_formula_paths(tap, base, head)
+        Utils.safe_popen_read(
+          git.to_s, "-C", repository, "diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=MD",
+          "-z", base, head
+        ).split("\0").select { |path| tap.formula_file?(path) }.to_h do |path|
+          [tap.formula_file_to_name(repository/path), repository/path]
+        end
+      end
+
+      sig { params(name: String, spec: Symbol).returns(Formula) }
+      def current_formula(name, spec)
+        Formulary.with_context(metadata_only: true) { Formulary.factory(name, spec) }
+      rescue FormulaUnreadableErrorModule
+        # Only the current, trusted formula may use the normal test-bot loader.
+        raise if Context.current.metadata_only? || Homebrew::EnvConfig.disable_load_formula?
+
+        Formulary.factory(name, spec)
+      end
+
+      sig { params(path: Pathname, revision: String, spec: Symbol).returns(Formula) }
+      def formula_at_revision(path, revision, spec: :stable)
+        contents = Utils.safe_popen_read(git.to_s, "-C", repository, "show",
+                                         "#{revision}:#{path.relative_path_from(repository)}")
+        Formulary.from_contents(path.stem, path, contents, spec)
+      end
+
       sig { params(klass: Symbol, method: T.nilable(T.any(String, Symbol))).void }
       def test_header(klass, method: "run!")
         puts

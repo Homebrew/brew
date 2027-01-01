@@ -60,12 +60,24 @@ module Homebrew
       def annotate_missing_all_bottle(formula, bottle_dir: Pathname.pwd)
         return unless formula.bottle_specification.tag?(Utils::Bottles.tag(:all))
 
-        require "utils/ast"
-
         bottle_tag = Utils::Bottles.tag
-        bottle_node = Utils::AST::FormulaAST.new(formula.path.read).bottle_block
-        sha256_nodes = bottle_checksums(bottle_node)
-        return if sha256_nodes.any? { |sha256_node| bottle_sha256_tag?(sha256_node, :all) }
+        if formula.path.extname == ".rb"
+          require "utils/ast"
+
+          bottle_node = Utils::AST::FormulaAST.new(formula.path.read).bottle_block
+          sha256_nodes = bottle_checksums(bottle_node)
+          return if sha256_nodes.any? { |sha256_node| bottle_sha256_tag?(sha256_node, :all) }
+
+          line = sha256_nodes.find do |sha256_node|
+            bottle_sha256_tag?(sha256_node, bottle_tag.to_sym)
+          end&.source_range&.line
+        else
+          require "package_json"
+
+          data = PackageJSON.decode(formula.path.read, jsonc: true)
+          bottle = data["bottle"]
+          return if bottle.is_a?(Hash) && bottle.dig("files", "all")
+        end
 
         # This predictor only has local JSONs, so mirror the merge-time tag count
         # and cellar/checksum dedupe gates; final merge handles version/rebuild.
@@ -74,16 +86,23 @@ module Homebrew
         return if local_tag_hashes.count < 2
         return if Utils::Bottles.mergeable_as_all?(local_tag_hashes.values)
 
-        tag_hash = local_tag_hashes[bottle_tag.to_s]
-        line = sha256_nodes.find do |sha256_node|
-          bottle_sha256_tag?(sha256_node, bottle_tag.to_sym)
-        end&.source_range&.line
+        report_missing_all_bottle(formula, local_tag_hashes[bottle_tag.to_s], line:)
+      rescue => e
+        opoo "Failed to determine missing `:all` bottle impact for #{formula.full_name}: #{e}"
+      end
+
+      private
+
+      sig {
+        params(formula: Formula, tag_hash: T.nilable(T::Hash[String, Object]), line: T.nilable(Integer)).void
+      }
+      def report_missing_all_bottle(formula, tag_hash, line:)
         bottle_details = if tag_hash.present?
           " (cellar `#{tag_hash["cellar"]}`, sha256 `#{tag_hash["sha256"]}`)"
         else
           ""
         end
-        message = "This formula had an `:all` bottle but the #{bottle_tag} test-bot bottle is " \
+        message = "This formula had an `:all` bottle but the #{Utils::Bottles.tag} test-bot bottle is " \
                   "platform-specific#{bottle_details}. If the final bottle merge cannot create a new " \
                   "`:all` bottle, expect #{Utils::Bottles.missing_all_bottle_publish_note}; this is for " \
                   "information only and should not block merge."
@@ -99,11 +118,7 @@ module Homebrew
         else
           opoo message
         end
-      rescue => e
-        opoo "Failed to determine missing `:all` bottle impact for #{formula.full_name}: #{e}"
       end
-
-      private
 
       sig { params(bottle_node: T.nilable(RuboCop::AST::Node)).returns(T::Array[RuboCop::AST::SendNode]) }
       def bottle_checksums(bottle_node)

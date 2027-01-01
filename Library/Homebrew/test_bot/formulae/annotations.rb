@@ -14,16 +14,22 @@ module Homebrew
           dependency.build? || dependency.optional? || dependency.test?
         end
 
-        line = added_dependency_line(git, formula, direct_runtime_dependencies)
-        return unless line
-
-        formula_tap = formula.tap!
-        previous_formula_paths = Utils.safe_popen_read(
-          git, "-C", repository, "diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=MD",
-          "-z", "origin/HEAD", "HEAD"
-        ).split("\0").select { |path| formula_tap.formula_file?(path) }.to_h do |path|
-          [formula_tap.formula_file_to_name(repository/path), repository/path]
+        # JSON dependencies may share a line, so compare the parsed definitions and annotate the file.
+        if formula.path.extname == ".rb"
+          line = added_dependency_line(git, formula, direct_runtime_dependencies)
+          return unless line
         end
+
+        annotate_dependency_changes(formula, direct_runtime_dependencies, line:)
+      rescue => e
+        opoo "Failed to determine dependency impact for #{formula.full_name}: #{e}"
+      end
+
+      private
+
+      sig { params(formula: Formula, direct_runtime_dependencies: T::Array[Dependency], line: T.nilable(Integer)).void }
+      def annotate_dependency_changes(formula, direct_runtime_dependencies, line:)
+        previous_formula_paths = changed_formula_paths(formula.tap!, "origin/HEAD", "HEAD")
         previous_dependency_names = recursive_runtime_dependency_names(
           dependency_impact_formula(
             formula.full_name, previous_formula_paths:, spec: formula.active_spec_sym
@@ -35,32 +41,11 @@ module Homebrew
         removed_dependency_names = (previous_dependency_names - current_dependency_names).sort
         return if added_dependency_names.empty? && removed_dependency_names.empty?
 
-        message = dependency_change_message(added_dependency_names, removed_dependency_names)
-        puts GitHub::Actions::Annotation.new(
-          :warning,
-          message,
-          file:  formula.path.to_s.delete_prefix("#{repository}/"),
-          line:,
-          title: "#{formula}: dependency impact",
-        )
-      rescue => e
-        opoo "Failed to determine dependency impact for #{formula.full_name}: #{e}"
-      end
-
-      private
-
-      sig {
-        params(added_dependency_names: T::Array[String], removed_dependency_names: T::Array[String])
-          .returns(String)
-      }
-      def dependency_change_message(added_dependency_names, removed_dependency_names)
         size_changes = (added_dependency_names + removed_dependency_names).map do |formula_name|
           size = dependency_installed_size(formula_name)
           next if size.nil?
 
           added_dependency_names.include?(formula_name) ? size : -size
-        rescue DownloadError, FormulaUnavailableError, Resource::BottleManifest::Error
-          nil
         end
         dependency_change = added_dependency_names.count - removed_dependency_names.count
         message = "Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
@@ -82,7 +67,13 @@ module Homebrew
         message << "."
         message << " Added: `#{added_dependency_names.join("`, `")}`." if added_dependency_names.present?
         message << " Removed: `#{removed_dependency_names.join("`, `")}`." if removed_dependency_names.present?
-        message
+        puts GitHub::Actions::Annotation.new(
+          :warning,
+          message,
+          file:  formula.path.to_s.delete_prefix("#{repository}/"),
+          line:,
+          title: "#{formula}: dependency impact",
+        )
       end
 
       sig { params(formula_name: String).returns(T.nilable(Integer)) }
@@ -91,12 +82,14 @@ module Homebrew
           T.let({}, T.nilable(T::Hash[String, T.nilable(Integer)]))
         unless installed_sizes.key?(formula_name)
           installed_sizes[formula_name] =
-            if (bottle = Formulary.factory(formula_name).bottle_for_tag(Utils::Bottles.tag))
+            if (bottle = current_formula(formula_name, :stable).bottle_for_tag(Utils::Bottles.tag))
               bottle.fetch_tab(quiet: true)
               bottle.installed_size
             end
         end
         installed_sizes[formula_name]
+      rescue DownloadError, FormulaUnavailableError, Resource::BottleManifest::Error
+        nil
       end
 
       sig { params(git: String, formula: Formula, dependencies: T::Array[Dependency]).returns(T.nilable(Integer)) }
