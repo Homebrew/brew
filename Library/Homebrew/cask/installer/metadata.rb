@@ -3,6 +3,14 @@
 
 module Cask
   class Installer
+    sig { params(installed_on_request: T::Boolean).void }
+    def write_tab(installed_on_request:)
+      tab = Tab.create(@cask)
+      tab.installed_on_request = installed_on_request
+      tab.unpack_dependencies = @unpack_dependencies
+      tab.write
+    end
+
     sig { params(timestamp: T.any(Symbol, String)).returns(Pathname) }
     def metadata_subdir(timestamp: :now)
       @metadata_subdir ||= begin

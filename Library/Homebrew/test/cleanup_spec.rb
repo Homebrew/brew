@@ -670,6 +670,41 @@ RSpec.describe Homebrew::Cleanup do
         expect { described_class.autoremove(dry_run: true) }.not_to output.to_stdout
       end
 
+      it "keeps unzip for an existing ZIP cask until it is uninstalled", :aggregate_failures, :needs_linux do
+        cask = Cask::Cask.new("tool") { url "https://example.org/tool.zip?download=1" }
+        unzip = installed_formula("unzip", poured: true)
+        installed_formulae(unzip)
+        allow(Cask::Caskroom).to receive(:casks).and_return([cask])
+        ENV["PATH"] = mktmpdir.to_s
+
+        expect(described_class.autoremovable_formulae(dry_run: true)).to be_empty
+        expect(described_class.autoremovable_formulae(dry_run: true, removed_casks: [cask])).to eq([unzip])
+      end
+
+      it "keeps a renamed extractor and its dependencies for a URL without an extension" do
+        cask = Cask::Cask.new("tool") { url "https://example.org/download" }
+        allow(cask).to receive(:tab).and_return(Cask::Tab.new(unpack_dependencies: ["old-extractor"]))
+        allow(Cask::Caskroom).to receive(:casks).and_return([cask])
+        extractor = installed_formula("extractor", poured: true, runtime: ["libfoo"])
+        allow(extractor).to receive(:possible_names).and_return(%w[extractor old-extractor])
+        unused = installed_formula("other", poured: true)
+        installed_formulae(extractor, installed_formula("libfoo", poured: true), unused)
+
+        expect(described_class.autoremovable_formulae(dry_run: true)).to eq([unused])
+      end
+
+      it "uses the explicit container type for a cask with an older receipt" do
+        cask = Cask::Cask.new("tool") do
+          url "https://example.org/tool.rar"
+          container type: :p7zip
+        end
+        allow(Cask::Caskroom).to receive(:casks).and_return([cask])
+        libarchive = installed_formula("libarchive", poured: true)
+        installed_formulae(installed_formula("p7zip", poured: true), libarchive)
+
+        expect(described_class.autoremovable_formulae(dry_run: true)).to eq([libarchive])
+      end
+
       it "keeps a pinned bottle and its runtime dependency" do
         installed_formulae(installed_formula("pinned", poured: true, pinned: true, runtime: ["libfoo"]),
                            installed_formula("libfoo", poured: true))

@@ -142,6 +142,20 @@ module InstalledDependents
     [dependents_by_keg.keys, dependents_by_keg.values.flatten.uniq.sort]
   end
 
+  # Direct formulae to keep for casks, including tools needed for their next upgrade.
+  sig { params(casks: T::Array[Cask::Cask]).returns(T::Array[String]) }
+  def self.cask_formula_dependencies(casks)
+    return [] if casks.empty?
+
+    require "dependency_collector"
+    collector = DependencyCollector.new
+    casks.flat_map do |cask|
+      unpack_dependencies = Cask::CaskLoader.load_installed_tab(cask).unpack_dependencies ||
+                            Array(collector.cask_unpack_dependency(cask))
+      cask.depends_on.formula + unpack_dependencies
+    end.uniq
+  end
+
   # The names of the runtime dependencies of `formulae` and of the build
   # dependencies in {build_dependents_by_name}.
   sig { params(formulae: T::Array[Formula], installed: T::Array[Formula]).returns(T::Set[String]) }

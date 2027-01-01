@@ -606,6 +606,67 @@ RSpec.describe InstalledDependents do
     end
   end
 
+  describe "::cask_formula_dependencies" do
+    it "keeps extractors on PATH for older receipts unless tar has native support", :every_os do
+      casks = %w[zip tar.xz tar.bz2 tar.lz].map do |extension|
+        Cask::Cask.new("tool-#{extension}") { url "https://example.org/tool.#{extension}" }
+      end
+      bin = HOMEBREW_PREFIX/"bin"
+      %w[unzip xz bzip2 lzip].each { |name| write_test_file(bin/name, "").chmod 0755 }
+      ENV["PATH"] = bin.to_s
+
+      expected = OS.mac? ? ["unzip"] : %w[unzip xz bzip2 lzip]
+      expect(described_class.cask_formula_dependencies(casks)).to match_array(expected)
+    end
+
+    it "keeps the extractor for a standalone archive named in a query parameter" do
+      cask = Cask::Cask.new("tool") { url "https://example.org/download?file=tool.xz&download=1" }
+
+      expect(described_class.cask_formula_dependencies([cask])).to eq(["xz"])
+    end
+
+    test_each([:generic_unar, :self_extracting_executable]) do |type|
+      it "keeps unar for an older #{type} cask regardless of the URL extension" do
+        cask = Cask::Cask.new("tool") do
+          url "https://example.org/tool.7z"
+          container type: type
+        end
+
+        expect(described_class.cask_formula_dependencies([cask])).to eq(["unar"])
+      end
+    end
+
+    it "keeps zstd for an older cask with an explicit tar container" do
+      cask = Cask::Cask.new("tool") do
+        url "https://example.org/tool.tar.zst?download=1"
+        container type: :tar
+      end
+
+      expect(described_class.cask_formula_dependencies([cask])).to eq(["zstd"])
+    end
+
+    it "keeps xz for older LZMA tar casks unless tar has native support", :every_os do
+      dependencies = %w[tar.lzma tlzma].map do |extension|
+        cask = Cask::Cask.new("tool") { url "https://example.org/tool.#{extension}" }
+        described_class.cask_formula_dependencies([cask])
+      end
+
+      expect(dependencies).to all(eq(OS.mac? ? [] : ["xz"]))
+    end
+
+    it "keeps external decompressors for older tar casks only where needed", :every_os do
+      casks = %w[txz tbz2 tar.lz].map do |extension|
+        Cask::Cask.new("tool-#{extension}") do
+          url "https://example.org/tool.#{extension}"
+          container type: :tar
+        end
+      end
+      ENV["PATH"] = mktmpdir.to_s
+
+      expect(described_class.cask_formula_dependencies(casks)).to match_array(OS.mac? ? [] : %w[xz bzip2 lzip])
+    end
+  end
+
   describe "::formulae_safe_to_remove" do
     let(:installed) { Formula.installed }
 

@@ -326,7 +326,7 @@ module Homebrew
           end
         end
 
-        # Returns direct formula dependencies, preferring installed casks.
+        # Cleanup keeps direct formula and unpack dependencies, preferring installed casks.
         # Recursive queries include all declared formula dependencies from current cask
         # definitions and raise if a cask is unavailable.
         sig { params(cask_list: T::Array[String], recursive: T::Boolean).returns(T::Array[String]) }
@@ -335,29 +335,26 @@ module Homebrew
 
           require "cask/cask_loader"
 
-          installed_cask_objects = recursive ? [] : casks
-          cask_list.flat_map do |cask_name|
-            cask = installed_cask_objects.find do |installed_cask|
-              cask_name == installed_cask.to_s || cask_name == installed_cask.full_name
-            end
-            cask ||= begin
-              ::Cask::CaskLoader.load(cask_name)
-            rescue ::Cask::CaskUnavailableError
-              raise if recursive
+          installed = recursive ? [] : casks
+          resolved = cask_list.filter_map do |name|
+            installed.find { |cask| name == cask.to_s || name == cask.full_name } || ::Cask::CaskLoader.load(name)
+          rescue ::Cask::CaskUnavailableError
+            raise if recursive
+          end
+          unless recursive
+            require "installed_dependents"
+            return InstalledDependents.cask_formula_dependencies(resolved)
+          end
 
-              nil
-            end
-            next unless cask
-            next cask.depends_on.formula unless recursive
+          require "bundle/brew"
+          require "formula"
+          require "utils/topological_hash"
 
-            require "bundle/brew"
-            require "formula"
-            require "utils/topological_hash"
-
+          resolved.flat_map do |cask|
             Brew.formula_names_with_dependencies(
               ::Utils::TopologicalHash.graph_package_dependencies(cask).keys.grep(Formula),
             )
-          end.compact
+          end
         end
 
         # Return installed tokens for the requested casks and their recursive dependencies,

@@ -16,10 +16,8 @@ module UnpackStrategy
       path.magic_number.match?(/\x28\xB5\x2F\xFD/n)
     end
 
-    sig { returns(T::Array[Formula]) }
-    def dependencies
-      @dependencies ||= T.let([Formula["zstd"]], T.nilable(T::Array[Formula]))
-    end
+    sig { override.returns(String) }
+    def self.formula_dependency = "zstd"
 
     private
 

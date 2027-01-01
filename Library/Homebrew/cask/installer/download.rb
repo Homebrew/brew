@@ -31,6 +31,9 @@ module Cask
         extract_primary_container
         process_rename_operations
       end
+      # Capture the extractor while staging so writing the receipt never triggers a download.
+      @unpack_dependencies = T.let(Array(downloader.primary_container.retained_formula_dependency),
+                                   T.nilable(T::Array[String]))
       save_caskfile
     rescue => e
       downloader.purge_staged_from_download_queue(command: @command) if @defer_fetch

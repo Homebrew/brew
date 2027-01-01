@@ -100,6 +100,47 @@ RSpec.describe Cask::Installer, :cask do
     end
   end
 
+  describe "#write_tab", :every_os do
+    sig { params(type: Symbol, archive: String, executable: Pathname).returns(T.nilable(T::Array[String])) }
+    def recorded_dependencies(type, archive, executable)
+      write_test_file(executable, "").chmod 0755
+      ENV["PATH"] = "#{executable.dirname}:#{ENV.fetch("PATH")}"
+      cask = Cask::Cask.new("tool") do
+        version "1"
+        url "https://example.org/download"
+        container type: type
+      end
+      cask.download = TEST_FIXTURE_DIR/archive
+      cask.metadata_main_container_path.mkpath
+      installer = described_class.new(cask)
+      allow(installer).to receive(:extract_primary_container)
+
+      expect(installer.primary_container.dependencies).to be_empty
+      installer.stage
+      installer.write_tab(installed_on_request: true)
+      Cask::Tab.clear_cache
+      cask.tab.unpack_dependencies
+    end
+
+    test_each([
+      ["unzip", "unzip", :zip, "cask/caffeine.zip"],
+      ["xz", "xz", :tar, "cask/container.xz"],
+      ["xz", "lzma", :tar, "cask/container.lzma"],
+      ["lzip", "lzip", :tar, "test.lz"],
+      ["bzip2", "bzip2", :tar, "cask/container.bz2"],
+    ]) do |name, command, type, archive|
+      it "records Homebrew's #{name} only when the container needs its #{command} command" do
+        native_tar = OS.mac? && type == :tar
+        expect(recorded_dependencies(type, archive, Utils::Path.formula_opt_bin(name)/command))
+          .to eq(native_tar ? [] : [name])
+      end
+
+      it "does not record a dependency when the system provides #{command}" do
+        expect(recorded_dependencies(type, archive, mktmpdir/command)).to be_empty
+      end
+    end
+  end
+
   describe "#save_caskfile" do
     def saved_caskfile(cask)
       cask.installed_caskfile || raise("Expected installed cask metadata")
@@ -371,13 +412,28 @@ RSpec.describe Cask::Installer, :cask do
         allow(Homebrew::Install).to receive(:fetch_formulae) { |installers| installers }
         allow_any_instance_of(FormulaInstaller).to receive(:install)
         allow_any_instance_of(FormulaInstaller).to receive(:finish)
-
-        described_class.new(asset).install
       end
 
       it "installs the cask", :aggregate_failures do
+        described_class.new(asset).install
+
         expect(Cask::Caskroom.path.join("container-bzip2", asset.version.to_s)).to be_a_directory
         expect(Pathname(asset.config.appdir).join("container")).to be_a_file
+      end
+
+      it "records the unpack dependency separately from runtime dependencies", :aggregate_failures do
+        described_class.new(asset).install
+
+        Cask::Tab.clear_cache
+        expect(asset.tab.unpack_dependencies).to eq(["bzip2"])
+        expect(asset.tab.runtime_dependencies).to be_empty
+      end
+
+      it "records the extractor when installed as a dependency" do
+        described_class.new(asset, top_level: false).install
+
+        Cask::Tab.clear_cache
+        expect(asset.tab.unpack_dependencies).to eq(["bzip2"])
       end
     end
 

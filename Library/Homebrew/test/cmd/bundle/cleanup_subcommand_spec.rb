@@ -351,6 +351,20 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       end
     end
 
+    it "keeps unpack dependencies only for casks that stay installed" do
+      kept = Cask::Cask.new("123")
+      removed = Cask::Cask.new("456") { url "https://example.org/removed.7z" }
+      allow(kept).to receive(:tab).and_return(Cask::Tab.new(unpack_dependencies: ["unzip"]))
+      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([kept, removed])
+      formulae = %w[unzip p7zip].map do |name|
+        stub_formula_loader formula(name, url: "#{name}-1.0"), name
+        { name:, full_name: name }
+      end
+      allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return(formulae)
+
+      expect(described_class.formulae_to_uninstall).to eq(["p7zip"])
+    end
+
     context "when a cask depends on a formula outside the Brewfile" do
       before do
         allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([
