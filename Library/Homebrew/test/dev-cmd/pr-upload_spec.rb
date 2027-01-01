@@ -169,6 +169,26 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
         .to output(/transition-test: manifest_sha256 "#{"b" * 64}"/).to_stderr
     end
 
+    context "with a JSONC formula" do
+      sig { returns(Pathname) }
+      def formula_path = super.sub_ext(".jsonc")
+
+      sig { returns(String) }
+      def formula_source
+        data = JSON.generate(version: "2.0", url: "https://brew.sh/transition-test-2.0.tar.gz",
+                             sha256: "a" * 64, install: ["go build"],
+                             bottle: { files: { all: { sha256: "a" * 64, cellar: "any" } } })
+        "// keep\n#{data}"
+      end
+
+      it "pins the index digest and preserves JSONC comments", :aggregate_failures do
+        PrUploadForTesting.new(["--no-commit"]).write_manifest_pins!(bottles, manifest_sha256s)
+        Formulary.clear_cache
+        expect(formula_path.read).to start_with("// keep")
+        expect(current.bottle_specification.manifest_sha256).to eq("b" * 64)
+      end
+    end
+
     it "pins the image index above the bottle checksums" do
       PrUploadForTesting.new(["--no-commit"]).write_manifest_pins!(bottles, manifest_sha256s)
 

@@ -54,11 +54,13 @@ module Homebrew
 
       sig { params(tap: Tap, subject_name: String, subject_path: Pathname, content: String).returns(T.untyped) }
       def get_package(tap, subject_name, subject_path, content)
+        return if content.empty?
+
         if subject_path.to_s.start_with?("#{tap.cask_dir}/")
           Homebrew::Trust.require_trusted_cask!(subject_name, subject_path, tap:)
 
           return begin
-            Cask::CaskLoader.from_content(content.dup)
+            Cask::CaskLoader.from_content(content.dup, path: subject_path)
           rescue Cask::CaskUnavailableError
             nil
           end
@@ -80,7 +82,7 @@ module Homebrew
         tap          = Tap.from_path(subject_path)
         raise ArgumentError, "#{subject_path} is not in a tap" if tap.nil?
 
-        subject_name = subject_path.basename.to_s.chomp(".rb")
+        subject_name = subject_path.stem
         is_cask      = subject_path.to_s.start_with?("#{tap.cask_dir}/")
         name         = is_cask ? "cask" : "formula"
 
@@ -112,7 +114,7 @@ module Homebrew
       }
       def reword_package_commit(commit, file, git_repo:, reason: "", verbose: false, resolve: false)
         package_file = git_repo.pathname / file
-        package_name = package_file.basename.to_s.chomp(".rb")
+        package_name = package_file.stem
 
         odebug "Cherry-picking #{package_file}: #{commit}"
         Utils::Git.cherry_pick!(git_repo.to_s, commit, verbose:, resolve:)

@@ -17,6 +17,56 @@ module Homebrew
       data
     end
 
+    # Update the generated bottle object without reformatting the rest of the recipe.
+    sig { params(path: Pathname, block: T.proc.params(data: Data).void).void }
+    def self.update_bottle(path, &block)
+      source = path.read
+      data = decode(source, jsonc: true)
+      yield data
+
+      bottle = JSON.pretty_generate(data.fetch("bottle")).gsub("\n", "\n  ")
+      start, finish, root = bottle_positions(source)
+      if start
+        source.bytesplice(start, finish - start, bottle)
+      elsif root
+        source.bytesplice(root, 0, %Q(\n  "bottle": #{bottle},))
+      end
+      raise ArgumentError, "Could not update bottle in #{path}" if decode(source, jsonc: true) != data
+
+      path.atomic_write(source)
+    end
+
+    sig { params(source: String).returns([T.nilable(Integer), Integer, T.nilable(Integer)]) }
+    private_class_method def self.bottle_positions(source)
+      require "strscan"
+
+      # The parser has already checked the syntax. Skip strings and comments when
+      # locating the opening brace and the bounds of the top-level bottle object.
+      scanner = StringScanner.new(source)
+      depth = T.let(0, Integer)
+      root = T.let(nil, T.nilable(Integer))
+      start = T.let(nil, T.nilable(Integer))
+      key = T.let(false, T::Boolean)
+      until scanner.eos?
+        next if scanner.skip(%r{\s+|//[^\n]*|/\*.*?\*/}m)
+
+        if (string = scanner.scan(/"(?:[^"\\]|\\.)*"/))
+          key = depth == 1 && JSON.parse(string) == "bottle"
+        elsif scanner.skip(/\{/)
+          root ||= scanner.pos
+          start = scanner.pos - 1 if depth == 1 && key
+          depth += 1
+        elsif scanner.skip(/\}/)
+          depth -= 1
+          break if depth == 1 && start
+        else
+          scanner.getch
+        end
+      end
+
+      [start, scanner.pos, root]
+    end
+
     sig { params(data: Data, path: Pathname, identity: String, keys: T::Array[String]).void }
     def self.validate!(data, path:, identity:, keys:)
       object(data, keys: [identity, *keys, "version", "url", "sha256", "desc", "homepage"])

@@ -176,12 +176,7 @@ module Homebrew
           end
 
           path = formula.path
-          if manifest_sha256
-            # The first `sha256` line of the block `brew bottle --merge --write` just wrote.
-            path.atomic_write(path.read.sub(/^( *)bottle do\n(?:(?! *sha256 ).*\n)*/) do |block_start|
-              "#{block_start}#{Regexp.last_match(1)}  manifest_sha256 \"#{manifest_sha256}\"\n"
-            end)
-          end
+          write_manifest_pin(path, manifest_sha256) if manifest_sha256
           next if args.no_commit?
 
           Utils::Git.set_name_email!
@@ -192,6 +187,25 @@ module Homebrew
             message = "#{Utils.name_from_full_name(formula_name)}: #{action} #{version} bottle."
             SystemCommand.safe_system "git", "commit", "--no-edit", "--verbose", "--message=#{message}", "--", path
           end
+        end
+      end
+
+      sig { params(path: Pathname, manifest_sha256: String).void }
+      def write_manifest_pin(path, manifest_sha256)
+        if path.extname == ".jsonc"
+          require "package_json"
+
+          PackageJSON.update_bottle(path) do |data|
+            bottle = data.fetch("bottle")
+            raise ArgumentError, "Expected a bottle object" unless bottle.is_a?(Hash)
+
+            bottle["manifest_sha256"] = manifest_sha256
+          end
+        else
+          # The first `sha256` line of the block `brew bottle --merge --write` just wrote.
+          path.atomic_write(path.read.sub(/^( *)bottle do\n(?:(?! *sha256 ).*\n)*/) do |block_start|
+            "#{block_start}#{Regexp.last_match(1)}  manifest_sha256 \"#{manifest_sha256}\"\n"
+          end)
         end
       end
 

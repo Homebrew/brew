@@ -67,25 +67,25 @@ module Homebrew
         formulae = Utils.popen_read("git", "-C", tap.path, "diff-tree",
                                     "-r", "--name-only", "--diff-filter=AM",
                                     original_commit, "HEAD", "--", tap.formula_dir)
-                        .lines
+                        .lines(chomp: true)
                         .filter_map do |line|
-          next unless line.end_with? ".rb\n"
+          next unless tap.formula_file?(line)
 
-          name = "#{tap.name}/#{File.basename(line.chomp, ".rb")}"
-          if Homebrew::EnvConfig.disable_load_formula?
+          name = "#{tap.name}/#{File.basename(line, ".*")}"
+          if line.end_with?(".rb") && Homebrew::EnvConfig.disable_load_formula?
             opoo "Can't check if updated bottles are necessary as `$HOMEBREW_DISABLE_LOAD_FORMULA` is set"
-            break []
+            next
           end
           Formulary.resolve(name)
         end
         casks = Utils.popen_read("git", "-C", tap.path, "diff-tree",
                                  "-r", "--name-only", "--diff-filter=AM",
                                  original_commit, "HEAD", "--", tap.cask_dir)
-                     .lines
+                     .lines(chomp: true)
                      .filter_map do |line|
-          next unless line.end_with? ".rb\n"
+          next unless tap.cask_file?(line)
 
-          name = "#{tap.name}/#{File.basename(line.chomp, ".rb")}"
+          name = "#{tap.name}/#{File.basename(line, ".*")}"
           begin
             Cask::CaskLoader.load(name)
           rescue Cask::CaskUnavailableError

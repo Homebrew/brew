@@ -26,20 +26,19 @@ module Homebrew
 
     sig {
       params(url: String, name: T.nilable(String), version: T.nilable(String), tap: T.nilable(String),
-             mode: T.nilable(Symbol), license: T.nilable(String), fetch: T::Boolean, head: T::Boolean).void
+             mode: T.nilable(Symbol), license: T.nilable(String), fetch: T::Boolean, head: T::Boolean,
+             jsonc: T::Boolean).void
     }
-    def initialize(url:, name: nil, version: nil, tap: nil, mode: nil, license: nil, fetch: false, head: false)
+    def initialize(url:, name: nil, version: nil, tap: nil, mode: nil, license: nil, fetch: false, head: false,
+                   jsonc: false)
       @url = url
       @mode = mode
       @license = license
       @fetch = fetch
 
-      tap = if tap.blank?
-        CoreTap.instance
-      else
-        Tap.fetch(tap)
-      end
+      tap = Tap.fetch(tap.presence || "homebrew/core")
       @tap = T.let(tap, Tap)
+      @jsonc = jsonc
 
       if (match_github = url.match(%r{github\.com/(?<user>[^/]+)/(?<repo>[^/]+).*})) &&
          (user = match_github[:user]) && (repository = match_github[:repo])
@@ -50,6 +49,7 @@ module Homebrew
       end
       @name = T.let(name, String)
       @head = head
+      validate_jsonc! if jsonc
 
       resolved_version = version.blank? ? Version::NULL : Version.new(version)
       @version = T.let(resolved_version, Version)
@@ -67,7 +67,6 @@ module Homebrew
       @sha256 = T.let(nil, T.nilable(String))
       @desc = T.let("", String)
       @homepage = T.let(nil, T.nilable(String))
-      @license = T.let(nil, T.nilable(String))
     end
 
     sig { void }
@@ -93,10 +92,12 @@ module Homebrew
       if (error = name_error)
         odie "#{error}\nChoose a different name with `--set-name`."
       end
-      raise ArgumentError, "tap is blank!" if @tap.blank?
 
       path = @tap.new_formula_path(@name)
       raise "#{path} already exists" if path.exist?
+      if @tap.core_tap? && path.sub_ext(".jsonc").exist?
+        raise "#{path.sub_ext(".jsonc")} already exists"
+      end
 
       if @version.blank? && !@version_in_url
         odie "Version cannot be determined from URL. Explicitly set the version with `--set-version` instead."
@@ -125,11 +126,17 @@ module Homebrew
           # Convert null to empty string. Strip trailing dot if present.
           @desc = @github["description"].to_s.delete_suffix(".")
           @homepage = @github["homepage"].presence || "https://github.com/#{@github["full_name"]}"
-          @license = @github["license"]["spdx_id"] if @github["license"]
+          @license ||= @github["license"]["spdx_id"] if @github["license"]
         end
       end
 
       path.dirname.mkpath
+      if @jsonc
+        path = path.sub_ext(".jsonc")
+        path.write(JSON.pretty_generate(json_template(path.stem)) << "\n")
+        return path
+      end
+
       path.write ERB.new(<<~'ERB', trim_mode: "<>").result(binding)
         # Documentation: https://docs.brew.sh/Formula-Cookbook
         #                https://docs.brew.sh/rubydoc/Formula
@@ -314,6 +321,16 @@ module Homebrew
     private
 
     sig { void }
+    def validate_jsonc!
+      raise UsageError, "JSONC formulae are only supported in homebrew/core." unless @tap.core_tap?
+      raise UsageError, "JSONC formulae require a stable source archive." if @head
+
+      require "formulary/tap_json"
+
+      raise UsageError, "No JSONC template for --#{@mode}." if @mode && !Formulary::TapJSON::RECIPES.key?(@mode)
+    end
+
+    sig { void }
     def detect_version_in_url
       if @version.present?
         odebug "version from user: #{@version}"
@@ -353,6 +370,28 @@ module Homebrew
         pathver = Version.parse(stem).to_s
         stem.sub(/[-_.]?#{Regexp.escape(pathver)}$/, "")
       end
+    end
+
+    sig { params(name: String).returns(Homebrew::PackageJSON::Data) }
+    def json_template(name)
+      mode = @mode || :autotools
+      tools = case mode
+      when :autotools then []
+      when :meson then %w[meson ninja]
+      else [mode.to_s]
+      end
+      {
+        "name"       => name,
+        "desc"       => @desc.presence,
+        "homepage"   => @homepage.presence,
+        "url"        => @url,
+        "version"    => (@version.presence || Version.detect(@url)).to_s,
+        "sha256"     => @sha256.to_s,
+        "license"    => @license,
+        "depends_on" => tools.presence&.to_h { |tool| [tool, "build"] },
+        "install"    => Formulary::TapJSON::RECIPES.fetch(mode),
+        "test"       => [{ "run" => "bin/#{name}", "args" => ["--version"] }],
+      }.compact
     end
 
     sig { params(user: String, repository: String).void }

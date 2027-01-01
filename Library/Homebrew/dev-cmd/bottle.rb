@@ -31,10 +31,9 @@ module Homebrew
         const :binary_relocation_diagnostics, T::Array[T::Hash[String, T.any(String, Integer)]]
       end
 
-      BOTTLE_ERB = T.let(<<-EOS.freeze, String)
+      BOTTLE_ERB = <<-EOS
   bottle do
-    <% if [HOMEBREW_BOTTLE_DEFAULT_DOMAIN.to_s,
-           "#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/bottles"].exclude?(root_url) %>
+    <% unless default_root_url? %>
     root_url <%= root_url.inspect %><% if root_url_using.present? %>,
       using: <%= root_url_using %>
     <% end %>

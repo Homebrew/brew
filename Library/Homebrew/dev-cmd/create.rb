@@ -25,6 +25,7 @@ module Homebrew
           The `wget` formula serves as a simple example. For the complete API, see:
           <https://docs.brew.sh/rubydoc/Formula>
         EOS
+        switch "--jsonc", hidden: true
         switch "--autotools",
                description: "Create a basic template for an Autotools-style build."
         switch "--cabal",
@@ -126,7 +127,12 @@ module Homebrew
       # Create a formula from a tarball URL.
       sig { override.void }
       def run
-        return Utils::Editor.open(create_cask) if args.cask?
+        if args.cask?
+          path = create_cask
+          token = path.basename(path.extname)
+          puts "Please run `brew audit --cask --new #{token}` before submitting, thanks."
+          return Utils::Editor.open(path)
+        end
 
         modes = [:autotools, :cmake, :crystal, :go, :cabal, :meson, :node, :perl, :python, :ruby, :rust, :zig]
         mode = modes.find { |name| args.public_send(:"#{name}?") }
@@ -140,6 +146,7 @@ module Homebrew
           license: args.set_license,
           fetch:   !args.no_fetch?,
           head:    args.HEAD?,
+          jsonc:   args.jsonc?,
         )
 
         # ask for confirmation if name wasn't passed explicitly
@@ -183,12 +190,11 @@ module Homebrew
 
         path = formula_creator.write_formula!
 
-        formula = Homebrew::API.with_no_api_env do
-          CoreTap.instance.clear_cache
-          Formula[formula_creator.name]
-        end
-
         if args.python?
+          formula = Homebrew::API.with_no_api_env do
+            CoreTap.instance.clear_cache
+            Formula[formula_creator.name]
+          end
           Utils::GemSetup.install_bundler_gems!(groups: ["ast"])
           require "utils/pypi"
           PyPI.update_python_resources! formula, ignore_non_pypi_packages: true
@@ -211,6 +217,25 @@ module Homebrew
         $stdin.gets&.presence&.chomp
       end
 
+      sig { params(token: String).returns(Pathname) }
+      def new_cask_path(token)
+        Cask::TokenGenerator.warnings(token).each { |warning| opoo warning }
+
+        cask_tap = Tap.fetch(args.tap || "homebrew/cask")
+        if args.jsonc? && !cask_tap.core_cask_tap?
+          raise UsageError, "JSONC casks are only supported in homebrew/cask."
+        end
+        raise TapUnavailableError, cask_tap.name unless cask_tap.installed?
+
+        path = cask_tap.new_cask_path(token)
+        if path.exist? || (cask_tap.core_cask_tap? && path.sub_ext(".jsonc").exist?)
+          raise Cask::CaskAlreadyCreatedError, token
+        end
+
+        path.dirname.mkpath
+        path
+      end
+
       sig { returns(Pathname) }
       def create_cask
         url = args.named.fetch(0)
@@ -225,23 +250,25 @@ module Homebrew
           Version.detect(url.gsub(token, "").gsub(/x86(?:_64)?/, ""))
         end
 
-        interpolated_url, sha256 = if version.null?
-          [url, ""]
-        else
-          sha256 = if args.no_fetch?
-            ""
-          else
-            strategy = DownloadStrategyDetector.detect(url)
-            downloader = strategy.new(url, token, version.to_s, cache: Cask::Cache.path)
-            downloader.fetch
-            download = downloader.cached_location
-            Downloadable.verification_cache.sha256(download)
-          end
-
-          [url.gsub(version.to_s, "\#{version}"), sha256]
+        download = cask_download(url, token, version)
+        sha256 = download ? Downloadable.verification_cache.sha256(download) : ""
+        app, appcast = find_app_in(download) if download
+        if args.jsonc?
+          path = path.sub_ext(".jsonc")
+          data = {
+            "token"      => token,
+            "version"    => version.to_s,
+            "sha256"     => sha256,
+            "url"        => url,
+            "name"       => [name],
+            "depends_on" => { "macos" => {} },
+            "artifacts"  => [{ "app" => [(app || "#{name}.app").to_s] }],
+          }
+          path.atomic_write(JSON.pretty_generate(data) << "\n")
+          return path
         end
 
-        app, appcast = find_app_in(download) if download
+        interpolated_url = version.null? ? url : url.gsub(version.to_s, "\#{version}")
         installed_app = Pathname("/Applications")/(app&.basename || "#{name}.app")
         appcast ||= find_appcast_for(installed_app)
         livecheck_url = appcast ? appcast.url.inspect : "\"\""
@@ -280,22 +307,17 @@ module Homebrew
           end
         RUBY
 
-        puts "Please run `brew audit --cask --new #{token}` before submitting, thanks."
         path
       end
 
-      sig { params(token: String).returns(Pathname) }
-      def new_cask_path(token)
-        Cask::TokenGenerator.warnings(token).each { |warning| opoo warning }
+      sig { params(url: String, token: String, version: Version).returns(T.nilable(Pathname)) }
+      def cask_download(url, token, version)
+        return if version.null? || args.no_fetch?
 
-        cask_tap = Tap.fetch(args.tap || "homebrew/cask")
-        raise TapUnavailableError, cask_tap.name unless cask_tap.installed?
-
-        path = cask_tap.new_cask_path(token)
-        path.dirname.mkpath
-        raise Cask::CaskAlreadyCreatedError, token if path.exist?
-
-        path
+        strategy = DownloadStrategyDetector.detect(url)
+        downloader = strategy.new(url, token, version.to_s, cache: Cask::Cache.path)
+        downloader.fetch
+        downloader.cached_location
       end
 
       sig { params(url: String).returns(String) }
