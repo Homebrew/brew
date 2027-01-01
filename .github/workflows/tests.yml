@@ -35,7 +35,7 @@ jobs:
     steps: &syntax-steps
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
@@ -95,7 +95,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: shallow
           cask: shallow
@@ -135,7 +135,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: true
           cask: false
@@ -176,7 +176,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: ${{ matrix.tap-mode }}
           cask: ${{ matrix.tap-mode }}
@@ -206,13 +206,13 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
 
       - name: Configure Git user
-        uses: Homebrew/actions/git-user-config@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/git-user-config@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           username: BrewTestBot
 
@@ -247,7 +247,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
@@ -379,7 +379,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           # Check formula names against the tap on macOS and the API on Linux.
           core: ${{ runner.os == 'macOS' && !matrix.load-only && 'shallow' || 'false' }}
@@ -487,7 +487,7 @@ jobs:
           filenames=$(find Library/Homebrew/test/junit -name 'rspec*.xml' -print | tr '\n' ',')
           echo "filenames=${filenames%,}" >> "$GITHUB_OUTPUT"
 
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         if: *run-with-coverage
         with:
           working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
@@ -495,7 +495,7 @@ jobs:
           disable_search: true
           report_type: test_results
 
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         if: *run-with-coverage
         with:
           working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
@@ -511,7 +511,7 @@ jobs:
     runs-on: ubuntu-slim
     steps:
       - name: Report the combined coverage of every test job
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           run_command: send-notifications
           fail_ci_if_error: true
@@ -562,7 +562,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           # Linux containers already have the full core history for `brew audit --git`.
           # Runners without a container audit the same default formulae at the tip.
@@ -622,7 +622,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
@@ -674,7 +674,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
 
       - name: Cache Homebrew Bundler RubyGems
         id: cache

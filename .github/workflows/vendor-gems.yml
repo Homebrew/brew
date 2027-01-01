@@ -42,7 +42,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
@@ -112,13 +112,13 @@ jobs:
 
       - name: Configure Git user
         if: steps.stage.outputs.commit == 'true'
-        uses: Homebrew/actions/git-user-config@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/git-user-config@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           username: ${{ github.event_name == 'schedule' && 'BrewTestBot' || 'github-actions[bot]' }}
 
       - name: Set up commit signing
         if: github.event_name == 'schedule' && steps.stage.outputs.commit == 'true'
-        uses: Homebrew/actions/setup-commit-signing@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-commit-signing@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           signing_key: ${{ secrets.BREWTESTBOT_SSH_SIGNING_KEY }}
 
@@ -131,7 +131,7 @@ jobs:
 
       - name: Push commits
         if: steps.stage.outputs.commit == 'true'
-        uses: Homebrew/actions/git-try-push@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/git-try-push@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           token: ${{ github.event_name == 'schedule' && secrets.HOMEBREW_GITHUB_PUBLIC_REPO_TOKEN || github.token }}
           directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
@@ -141,7 +141,7 @@ jobs:
 
       - name: Open a pull request
         if: github.event_name == 'schedule' && steps.stage.outputs.open_pr == 'true'
-        uses: Homebrew/actions/get-or-create-pull-request@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/get-or-create-pull-request@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           head: ${{ steps.push-target.outputs.branch }}
           title: Update vendored gems and RBI files
@@ -176,7 +176,7 @@ jobs:
       issues: write
     steps:
       - name: Open, update, or close vendor-gems issue
-        uses: Homebrew/actions/create-or-update-issue@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/create-or-update-issue@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           title: Failed to update vendored gems
           body: >
