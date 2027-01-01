@@ -637,15 +637,34 @@ RSpec.describe Homebrew::Install do
     end
 
     context "with a formula from another tap" do
-      sig { returns(Formula) }
-      let(:test_formula) { formula("tapped", tap: Tap.fetch("other", "tap"), url: "https://brew.sh/tapped-2.0") }
+      sig { returns(Tap) }
+      let(:other_tap) { Tap.fetch("other", "tap") }
 
-      it "lists its source build" do
-        expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
+      it "lists the source build of a formula its tap has a bottle for" do
+        bottled = formula("tapped", tap: other_tap, url: "https://brew.sh/tapped-2.0") do
+          T.bind(self, T.class_of(Formula))
+
+          bottle do
+            sha256 cellar: :any_skip_relocation, all: "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97"
+          end
+        end
+        source_installer = FormulaInstaller.new(bottled, ignore_deps:                true,
+                                                         build_from_source_formulae: [bottled.full_name])
+
+        expect { described_class.install_formulae([source_installer], dry_run: true) }.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
           other/tap/tapped 2.0
           ==> 1 formula that would build from source
           other/tap/tapped
+        EOS
+      end
+
+      it "leaves out a formula its tap has no bottle for" do
+        unbottled = formula("prebuilt", tap: other_tap, url: "https://brew.sh/prebuilt-2.0")
+
+        expect { print_install_plan(unbottled) }.to output(<<~EOS).to_stdout
+          ==> Would install 1 formula:
+          other/tap/prebuilt 2.0
         EOS
       end
     end

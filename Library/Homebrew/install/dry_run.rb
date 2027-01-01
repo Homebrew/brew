@@ -57,6 +57,8 @@ module Homebrew
 
     # The formulae, dependencies included, that would be
     # built from source rather than poured from a bottle.
+    # A formula from another tap only counts when its tap has a bottle for it,
+    # as one without any bottle may install a prebuilt binary.
     sig { params(formula_installers: T::Array[FormulaInstaller]).returns(T::Array[String]) }
     def self.source_build_formulae(formula_installers)
       formula_installers.flat_map do |installer|
@@ -67,6 +69,7 @@ module Homebrew
           installer.only_deps? ? dependencies : [installer.formula, *dependencies]
         end
         formulae.filter_map do |formula|
+          next if !formula.core_formula? && !formula.bottle_defined?
           next if installer.install_bottle_for?(formula, installer.effective_build_options_for(formula))
 
           formula.full_specified_name
