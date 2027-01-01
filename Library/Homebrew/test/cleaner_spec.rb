@@ -10,6 +10,7 @@ RSpec.describe Cleaner do
   describe "#clean" do
     subject(:cleaner) { described_class.new(f) }
 
+    sig { returns(Formula) }
     let(:f) do
       formula("cleaner_test", url: "foo-1.0")
     end

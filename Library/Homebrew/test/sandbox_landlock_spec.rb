@@ -6,6 +6,7 @@ require "extend/os/linux/sandbox/landlock"
 require "install_steps"
 
 RSpec.describe Sandbox::Landlock do
+  sig { returns(Sandbox::Landlock) }
   subject(:landlock) { described_class.new(sandbox.profile) }
 
   let(:sandbox) { Sandbox.new }

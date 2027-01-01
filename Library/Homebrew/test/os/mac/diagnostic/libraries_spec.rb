@@ -3,8 +3,8 @@
 
 require "diagnostic"
 
-RSpec.describe Homebrew::Diagnostic::Checks, :needs_macos do
-  subject(:checks) { described_class.new }
+RSpec.describe OS::Mac::Diagnostic::Checks, :needs_macos do
+  subject(:checks) { Homebrew::Diagnostic::Checks.new }
 
   before do
     # The checks also search the real `/usr/local`.

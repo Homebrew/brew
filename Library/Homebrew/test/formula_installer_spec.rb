@@ -1714,6 +1714,7 @@ RSpec.describe FormulaInstaller do
     end
     def build_bottle? = false
     let(:build_from_source_formulae) { [] }
+    sig { returns(FormulaInstaller) }
     let(:installer) { described_class.new(f, build_bottle: build_bottle?, build_from_source_formulae:) }
 
     before do

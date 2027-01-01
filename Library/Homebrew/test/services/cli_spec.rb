@@ -10,6 +10,7 @@ require "test/support/helper/services"
 RSpec.describe Homebrew::Services::Cli do
   include Test::Helper::Services
 
+  sig { returns(T.class_of(Homebrew::Services::Cli)) }
   subject(:services_cli) { described_class }
 
   def service_string = "service"

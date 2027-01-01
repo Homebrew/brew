@@ -5,6 +5,7 @@ require "keg"
 require "macho"
 
 RSpec.describe Keg do
+  sig { returns(Keg) }
   subject(:keg) { described_class.new(keg_path) }
 
   let(:keg_path) { HOMEBREW_CELLAR/"a/1.0" }

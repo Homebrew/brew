@@ -31,6 +31,7 @@ RSpec.describe SharedAudits do
   end
 
   # Forge data is memoised for the life of the process, so every example needs its own repository.
+  sig { returns(String) }
   let(:repo) { "repo-#{SecureRandom.hex(8)}" }
 
   def command_result(stdout, success: true)

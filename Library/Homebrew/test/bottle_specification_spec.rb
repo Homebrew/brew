@@ -4,6 +4,7 @@
 require "bottle_specification"
 
 RSpec.describe BottleSpecification do
+  sig { returns(BottleSpecification) }
   subject(:bottle_spec) { described_class.new }
 
   describe "#sha256" do
@@ -18,7 +19,7 @@ RSpec.describe BottleSpecification do
       checksums.each_pair do |cat, digest|
         bottle_spec.sha256(cat => digest)
         tag_spec = bottle_spec.tag_specification_for(Utils::Bottles::Tag.from_symbol(cat))
-        expect(Checksum.new(digest)).to eq(tag_spec.checksum)
+        expect(Checksum.new(digest)).to eq(tag_spec&.checksum)
       end
     end
 
@@ -33,10 +34,10 @@ RSpec.describe BottleSpecification do
       checksums.each do |checksum|
         bottle_spec.sha256(cellar: checksum[:cellar], checksum[:tag] => checksum[:digest])
         tag_spec = bottle_spec.tag_specification_for(Utils::Bottles::Tag.from_symbol(checksum[:tag]))
-        expect(Checksum.new(checksum[:digest])).to eq(tag_spec.checksum)
-        expect(checksum[:tag]).to eq(tag_spec.tag.to_sym)
+        expect(Checksum.new(checksum[:digest])).to eq(tag_spec&.checksum)
+        expect(checksum[:tag]).to eq(tag_spec&.tag&.to_sym)
         checksum[:cellar] ||= Homebrew::DEFAULT_CELLAR
-        expect(checksum[:cellar]).to eq(tag_spec.cellar)
+        expect(checksum[:cellar]).to eq(tag_spec&.cellar)
       end
     end
 

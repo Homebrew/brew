@@ -4,6 +4,7 @@
 require "utils/string_inreplace_extension"
 
 RSpec.describe StringInreplaceExtension do
+  sig { returns(StringInreplaceExtension) }
   subject(:string_extension) { described_class.new(string.dup) }
 
   let(:string) { "" }

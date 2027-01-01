@@ -3,8 +3,8 @@
 
 require "diagnostic"
 
-RSpec.describe Homebrew::Diagnostic::Checks do
-  subject(:checks) { described_class.new }
+RSpec.describe OS::Mac::Diagnostic::Checks do
+  subject(:checks) { Homebrew::Diagnostic::Checks.new }
 
   describe "#check_homebrew_prefix_in_sandbox" do
     let(:sandbox) { instance_double(Sandbox) }

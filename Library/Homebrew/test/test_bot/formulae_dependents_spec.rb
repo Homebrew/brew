@@ -10,6 +10,7 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
   end
 
   describe "#run!" do
+    sig { returns(Homebrew::TestBot::FormulaeDependents) }
     subject(:formulae_dependents) do
       described_class.new(tap: nil, git: nil, dry_run: true, fail_fast: false, verbose: false)
     end

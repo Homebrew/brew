@@ -6,6 +6,7 @@ require "dev-cmd/test-bot"
 
 RSpec.describe Homebrew::TestBot::Formulae do
   describe "#run!" do
+    sig { returns(Homebrew::TestBot::Formulae) }
     subject(:formulae) do
       described_class.new(
         tap:, git: "git", dry_run:, fail_fast: false, verbose: false,

@@ -9,6 +9,7 @@ RSpec.describe Formulary do
   before { allow(described_class).to receive(:odeprecated) }
 
   def formula_name = "testball_bottle"
+  sig { returns(Pathname) }
   let(:formula_path) { CoreTap.instance.new_formula_path(formula_name) }
   let(:formula_content) do
     <<~RUBY

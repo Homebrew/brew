@@ -16,6 +16,7 @@ RSpec.describe Homebrew::Bundle::Remover do
   end
 
   describe ".remove" do
+    sig { returns(Tempfile) }
     let(:brewfile) { Tempfile.new("Brewfile") }
 
     after { brewfile.close! }
@@ -32,7 +33,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+      expect(File.read(brewfile)).to eq(<<~RUBY)
         brew "bar"
         brew "baz"
         brew "qux"
@@ -52,7 +53,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+      expect(File.read(brewfile)).to eq(<<~RUBY)
         brew "bar", postinstall: <<'B'; brew "qux", postinstall: <<'Q'
         keep this
         B
@@ -73,7 +74,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", "qux", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(%Q(brew "bar"\n))
+      expect(File.read(brewfile)).to eq(%Q(brew "bar"\n))
     end
 
     it "keeps a neighbouring entry's heredoc inside a removed multiline call" do
@@ -88,7 +89,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+      expect(File.read(brewfile)).to eq(<<~RUBY)
         brew "bar", postinstall: <<~SH
           echo done
         SH
@@ -110,7 +111,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+      expect(File.read(brewfile)).to eq(<<~RUBY)
         if ENV.fetch("INSTALL_FOO") == "1"
           brew "bar"
         end
@@ -130,7 +131,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(%Q(brew "bar"\n))
+      expect(File.read(brewfile)).to eq(%Q(brew "bar"\n))
     end
 
     it "preserves an enclosing expression that continues after a neighbouring heredoc" do
@@ -160,7 +161,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+      expect(File.read(brewfile)).to eq(<<~RUBY)
         # brew "foo"
         brew "bar", args: ["with", "foo"]
         brew "baz" # keep for baz
@@ -179,7 +180,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+      expect(File.read(brewfile)).to eq(<<~RUBY)
         notes = <<~TEXT
           brew "foo"
         TEXT
@@ -206,7 +207,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", "qux", "user/repository", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+      expect(File.read(brewfile)).to eq(<<~RUBY)
         brew "baz"
       RUBY
     end
@@ -222,7 +223,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+      expect(File.read(brewfile)).to eq(<<~RUBY)
         value = 4
         brew "bar"
         # /).to_s
@@ -238,7 +239,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", type: :none, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+      expect(File.read(brewfile)).to eq(<<~RUBY)
         def tools = nil
         brew "bar"
       RUBY
@@ -254,7 +255,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       remover.remove("foo", type: :cask, global: false, file: brewfile.path)
 
-      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+      expect(File.read(brewfile)).to eq(<<~RUBY)
         # cask "foo"
         brew "foo"
       RUBY
@@ -267,7 +268,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       expect { remover.remove("foo", type: :none, global: false, file: brewfile.path) }
         .to raise_error(RuntimeError, /\ARemoving these entries would leave invalid Ruby syntax in .+\.\z/)
-      expect(File.read(brewfile.path)).to eq(%Q(brew "foo"\n))
+      expect(File.read(brewfile)).to eq(%Q(brew "foo"\n))
     end
 
     it "suggests `--formula` when only a formula alias could match", :aggregate_failures do
@@ -277,7 +278,7 @@ RSpec.describe Homebrew::Bundle::Remover do
 
       expect { remover.remove("foo-alias", type: :none, global: false, file: brewfile.path) }
         .to output(/No matching entries found in Brewfile\. Try again with `--formula`/).to_stderr
-      expect(File.read(brewfile.path)).to eq(%Q(brew "foo"\n))
+      expect(File.read(brewfile)).to eq(%Q(brew "foo"\n))
     end
   end
 end

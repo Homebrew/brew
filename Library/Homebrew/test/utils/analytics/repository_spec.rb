@@ -4,6 +4,7 @@
 require "utils/analytics/repository"
 
 RSpec.describe Utils::Analytics::Repository do
+  sig { returns(Pathname) }
   let(:repository) { mktmpdir }
   let(:git) do
     ["git", "-C", repository.to_s, "-c", "user.name=Test", "-c", "user.email=tést@example.test",
@@ -237,7 +238,7 @@ RSpec.describe Utils::Analytics::Repository do
       (repository/"Casks").mkpath
       (repository/"Casks/one.rb").write("one")
       commit("2025-03-01T12:00:00Z")
-      (repository/"Casks/one.rb").rename(repository/"Casks/two.rb")
+      (repository/"Casks/one.rb").rename("#{repository}/Casks/two.rb")
       (repository/"Casks/alias.rb").make_symlink("two.rb")
       commit("2025-04-01T12:00:00Z")
       (repository/"Casks/two.rb").unlink

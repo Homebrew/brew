@@ -4,6 +4,7 @@
 require "installed_dependents"
 
 RSpec.describe InstalledDependents do
+  sig { returns(Keg) }
   let!(:keg) { setup_test_keg("foo", "1.0") }
   let!(:keg_only_keg) do
     setup_test_keg("foo-keg-only", "1.0") do

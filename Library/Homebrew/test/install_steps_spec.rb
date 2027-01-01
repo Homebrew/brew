@@ -17,7 +17,9 @@ class InstallStepsTestRunner < Homebrew::InstallSteps::Runner
 end
 
 RSpec.describe Homebrew::InstallSteps do
+  sig { returns(Pathname) }
   def root = Pathname(TEST_TMPDIR)/"install-steps"
+  sig { returns(Object) }
   let(:context) do
     root_path = root
     Class.new do

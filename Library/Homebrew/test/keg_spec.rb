@@ -7,6 +7,7 @@ require "stringio"
 RSpec.describe Keg do
   def dst = HOMEBREW_PREFIX/"bin"/"helloworld"
   def nonexistent = Pathname.new("/some/nonexistent/path")
+  sig { returns(Keg) }
   let!(:keg) { setup_test_keg("foo", "1.0") }
   let(:kegs) { [] }
 

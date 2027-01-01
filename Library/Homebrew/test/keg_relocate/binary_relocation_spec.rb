@@ -4,9 +4,12 @@
 require "keg_relocate"
 
 RSpec.describe Keg do
+  sig { returns(Keg) }
   subject(:keg) { described_class.new(HOMEBREW_CELLAR/"foo/1.0.0") }
 
+  sig { returns(Pathname) }
   def dir = HOMEBREW_CELLAR/"foo/1.0.0"
+  sig { returns(Pathname) }
   def newdir = HOMEBREW_CELLAR/"foo"
   let(:padded_prefix) do
     padding = "/" * (dir.to_s.bytesize - newdir.to_s.bytesize)

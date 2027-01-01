@@ -5,6 +5,7 @@ require "download_queue"
 require "download_strategy"
 
 RSpec.describe CurlDownloadStrategy do
+  sig { returns(CurlDownloadStrategy) }
   subject(:strategy) { described_class.new(url, name, version, **specs) }
 
   def name = "foo"

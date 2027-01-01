@@ -4,8 +4,8 @@
 require "diagnostic"
 require "sandbox"
 
-RSpec.describe Homebrew::Diagnostic::Checks do
-  subject(:checks) { described_class.new }
+RSpec.describe OS::Linux::Diagnostic::Checks do
+  subject(:checks) { Homebrew::Diagnostic::Checks.new }
 
   before do
     allow(OS::Linux).to receive(:inside_docker?).and_return(false)

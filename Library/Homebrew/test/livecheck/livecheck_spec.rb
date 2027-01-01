@@ -4,6 +4,7 @@
 require "livecheck/livecheck"
 
 RSpec.describe Homebrew::Livecheck do
+  sig { returns(T.class_of(Homebrew::Livecheck)) }
   subject(:livecheck) { described_class }
 
   def cask_url = "https://brew.sh/test-0.0.1.dmg"
@@ -177,14 +178,16 @@ RSpec.describe Homebrew::Livecheck do
       it "uses the livecheck block from source when homebrew/core is not tapped" do
         allow(CoreTap.instance).to receive(:installed?).and_return(false)
 
-        expect(livecheck.resolve_livecheck_reference(cross_gcc).first.livecheck.url).to eq(livecheck_url)
+        expect(livecheck.resolve_livecheck_reference(cross_gcc)&.first)
+          .to have_attributes(livecheck: have_attributes(url: livecheck_url))
       end
 
       it "resolves the reference when bump temporarily disables the API" do
         allow(CoreTap.instance).to receive(:installed?).and_return(false)
 
         Homebrew::API.with_no_api_env do
-          expect(livecheck.resolve_livecheck_reference(cross_gcc).first.livecheck.url).to eq(livecheck_url)
+          expect(livecheck.resolve_livecheck_reference(cross_gcc)&.first)
+            .to have_attributes(livecheck: have_attributes(url: livecheck_url))
         end
       end
 
@@ -235,7 +238,7 @@ RSpec.describe Homebrew::Livecheck do
       end
 
       it "uses the livecheck block from source when homebrew/cask is not tapped" do
-        expect(livecheck.resolve_livecheck_reference(browser).first)
+        expect(livecheck.resolve_livecheck_reference(browser)&.first)
           .to have_attributes(tap: CoreCaskTap.instance, livecheck: have_attributes(url: livecheck_url))
       end
 
@@ -887,8 +890,8 @@ RSpec.describe Homebrew::Livecheck do
 
       it "does not set a throttled cask version", :aggregate_failures do
         c_result = livecheck.latest_version(c_throttle_days)
-        expect(c_result[:latest]).to eq(latest_version)
-        expect(c_result[:latest_throttled]).to be_nil
+        expect(c_result&.dig(:latest)).to eq(latest_version)
+        expect(c_result&.dig(:latest_throttled)).to be_nil
       end
     end
 
@@ -915,8 +918,8 @@ RSpec.describe Homebrew::Livecheck do
 
       it "uses the latest cask version", :aggregate_failures do
         c_result = livecheck.latest_version(c_throttle_days)
-        expect(c_result[:latest]).to eq(latest_version)
-        expect(c_result[:latest_throttled]).to eq(latest_version)
+        expect(c_result&.dig(:latest)).to eq(latest_version)
+        expect(c_result&.dig(:latest_throttled)).to eq(latest_version)
       end
     end
   end

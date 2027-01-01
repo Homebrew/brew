@@ -3,8 +3,8 @@
 
 require "diagnostic"
 
-RSpec.describe Homebrew::Diagnostic::Checks, :needs_macos do
-  subject(:checks) { described_class.new }
+RSpec.describe OS::Mac::Diagnostic::Checks, :needs_macos do
+  subject(:checks) { Homebrew::Diagnostic::Checks.new }
 
   sig { params(prerelease: T::Boolean).void }
   def stub_macos_prerelease(prerelease)

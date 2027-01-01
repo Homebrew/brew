@@ -4,6 +4,7 @@
 require "cache_store"
 
 RSpec.describe CacheStoreDatabase do
+  sig { returns(CacheStoreDatabase[T.any(String, Symbol), String]) }
   subject(:sample_db) { described_class.new(:sample) }
 
   describe "self.use" do

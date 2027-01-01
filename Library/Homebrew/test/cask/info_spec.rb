@@ -7,6 +7,7 @@ require "utils"
 require "cask/info"
 
 RSpec.describe Cask::Info, :cask do
+  sig { returns(Homebrew::Cmd::Info::Args) }
   let(:args) { Homebrew::Cmd::Info.new([]).args }
 
   include Utils::Output::Mixin

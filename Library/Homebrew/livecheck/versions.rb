@@ -5,7 +5,7 @@ module Homebrew
   module Livecheck
     # Check an explicitly requested strategy against the URL and its available strategies.
     sig {
-      params(strategy: T.nilable(T::Class[Strategic]), strategies: T::Array[T::Class[Strategic]],
+      params(strategy: T.nilable(T::Class[T.anything]), strategies: T::Array[T::Class[T.anything]],
              requested: T.nilable(Symbol), url_spec: T.nilable(T.any(Symbol, String))).returns(T::Boolean)
     }
     def self.strategy_applicable?(strategy, strategies, requested, url_spec:)
@@ -156,7 +156,7 @@ module Homebrew
     sig {
       params(original_url: String, checked_urls: T::Array[String], formula_latest: T.nilable(String),
              livecheck_strategy: T.nilable(Symbol), regex: T.nilable(Regexp), strategy_block: T.nilable(Proc))
-        .returns(T.nilable([String, T::Array[T::Class[Strategic]]]))
+        .returns(T.nilable([String, T::Array[T::Class[T.anything]]]))
     }
     def self.url_strategies(original_url, checked_urls, formula_latest:, livecheck_strategy:, regex:, strategy_block:)
       url = formula_latest ? original_url.gsub(Constants::LATEST_VERSION, formula_latest) : original_url

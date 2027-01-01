@@ -7,6 +7,7 @@ require "utils/ast"
 require "utils/pypi"
 
 RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
+  sig { returns(Homebrew::DevCmd::BumpFormulaPr) }
   subject(:bump_formula_pr) { described_class.new(["test"]) }
 
   let(:f) do
