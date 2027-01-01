@@ -39,7 +39,9 @@ module Homebrew
           return
         end
 
-        installed_tap_formulae, installed_tap_casks = installed_tap_packages(tap)
+        installed_tap_formulae, installed_tap_casks = Formulary.with_context(metadata_only: true) do
+          installed_tap_packages(tap)
+        end
 
         named_args = installed_tap_formulae.keys + installed_tap_casks.map(&:full_name)
         if named_args.empty?
@@ -96,7 +98,7 @@ module Homebrew
 
           cask = begin
             Cask::CaskLoader.load(cask_token)
-          rescue Homebrew::UntrustedTapError
+          rescue Homebrew::UntrustedTapError, Cask::CaskUnreadableError
             next unless (installed_version = Cask::Caskroom.cask_installed_version(token))
 
             # The uninstaller reads the recorded artifacts after confirmation.

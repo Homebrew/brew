@@ -54,6 +54,15 @@ RSpec.describe Homebrew::Cmd::Deps, :integration_test, :no_api do
     expect_dependencies("--cask", "--direct", "with-depends-on-everything", expected: "unar\n")
   end
 
+  it "reads formula options without running tap code" do
+    setup_test_formula "demo", <<~RUBY
+      url "https://example.org/demo-1.0.tar.gz"
+      depends_on "foo"
+      livecheck { raise "unexpected livecheck" }
+    RUBY
+    expect { described_class.new(["--formula", "demo"]).run }.to output(/foo/).to_stdout
+  end
+
   context "with --tree" do
     it "outputs all requested recursive dependencies" do
       setup_test_formula "installed", <<~RUBY

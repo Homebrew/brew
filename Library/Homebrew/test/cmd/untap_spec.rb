@@ -210,6 +210,49 @@ RSpec.describe Homebrew::Cmd::Untap do
     end
   end
 
+  context "with a trusted cask", :cask, :trust_store do
+    include_context "with a third-party tap"
+
+    it "asks before removing an installed cask whose current recipe is dynamic", :aggregate_failures do
+      Homebrew::Trust.trust!(:tap, tap)
+      ENV["HOMEBREW_DEVELOPER"] = nil
+      file = write_test_file(tap.cask_dir/"demo.rb", <<~RUBY)
+        cask "demo" do
+          version "1.0"
+          url "https://example.org/demo.zip"
+        end
+      RUBY
+      InstallHelper.stub_cask_installation(Cask::CaskLoader.load("#{tap}/demo"))
+      file.write(file.read.sub('version "1.0"', 'version "2.0".freeze'))
+
+      expect(Homebrew::Ask).to receive(:confirm?).with(action: "changes").and_return(false)
+      described_class.new([tap.name]).run
+      expect(tap).to be_installed
+    end
+
+    it "runs the installed uninstall block when forced" do
+      Homebrew::Trust.trust!(:tap, tap)
+      ENV["HOMEBREW_DEVELOPER"] = nil
+      Homebrew.raise_deprecation_exceptions = false
+      marker = mktmpdir/"removed"
+      write_test_file(tap.cask_dir/"demo.rb", <<~RUBY)
+        cask "demo" do
+          version "1.0"
+          url "https://example.org/demo.zip"
+
+          uninstall_postflight do
+            File.write(#{marker.to_s.inspect}, "removed")
+          end
+        end
+      RUBY
+      InstallHelper.stub_cask_installation(Cask::CaskLoader.load("#{tap}/demo"))
+
+      described_class.new(["--force", tap.name]).run
+
+      expect(marker).to exist
+    end
+  end
+
   context "with a third-party tap and installed cask", :cask, :trust_store do
     include_context "with a third-party tap"
 

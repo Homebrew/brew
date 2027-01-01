@@ -72,9 +72,14 @@ RSpec.describe Homebrew::DevCmd::Test do
   end
 
   context "with a core namesake and a HEAD install from another tap", :no_api, :trust_store do
+    before do
+      ENV["HOMEBREW_DISABLE_LOAD_FORMULA"] = "1"
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+    end
+
     after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"alice" }
 
-    it "tests the current recipe from the installed tap and HEAD spec" do
+    it "resolves the installed tap and HEAD spec without evaluating the recipe in the parent" do
       tap = Tap.fetch("alice", "tools")
       source = <<~RUBY
         class Foo < Formula
@@ -87,7 +92,6 @@ RSpec.describe Homebrew::DevCmd::Test do
       Homebrew::Trust.trust!(:tap, tap)
       write_test_file(HOMEBREW_CELLAR/"foo/HEAD-abcdef0"/AbstractTab::FILENAME,
                       { source: { tap: tap.name, spec: "head" } }.to_json)
-      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
       expect(cmd).to receive(:test_formula).with(have_attributes(tap:, active_spec_sym: :head))
 
       cmd.run

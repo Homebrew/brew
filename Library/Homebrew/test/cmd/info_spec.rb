@@ -12,13 +12,48 @@ RSpec.describe Homebrew::Cmd::Info do
 
   after { FileUtils.rm_rf [HOMEBREW_TAP_DIRECTORY/"ataraxy-labs", HOMEBREW_TAP_DIRECTORY/"stripe"] }
 
-  RSpec::Matchers.define :a_json_string do
+  RSpec::Matchers.define :a_json_string do |expected = nil|
     match do |actual|
-      JSON.parse(actual)
-      true
+      parsed = JSON.parse(actual)
+      expected.nil? || values_match?(expected, parsed)
     rescue JSON::ParserError
       false
     end
+  end
+
+  it "reads formula metadata without running tap code", :no_api do
+    write_test_file(CoreTap.instance.new_formula_path("demo"), <<~RUBY)
+      class Demo < Formula
+        url "https://example.org/demo-2.0.tar.gz"
+        desc "Static metadata"
+        livecheck { raise "unexpected livecheck" }
+        def caveats = raise "unexpected caveats"
+        service { raise "unexpected service" }
+        def install = raise "unexpected install"
+        test { raise "unexpected test" }
+      end
+    RUBY
+    expected = include("desc" => "Static metadata", "unavailable_fields" => include("caveats", "service"))
+    expect { described_class.new(["--formula", "--json=v2", "demo"]).run }
+      .to output(a_json_string(include("formulae" => [expected]))).to_stdout
+  end
+
+  it "reads cask metadata without running tap code", :no_api do
+    write_test_file(CoreCaskTap.instance.cask_dir/"d/demo.rb", <<~'RUBY')
+      cask "demo" do
+        version "2.0"
+        sha256 :no_check
+        url "https://example.org/demo-#{version}.zip"
+        name "Demo"
+        app "Demo.app"
+        caveats { raise "unexpected caveats" }
+        livecheck { strategy :extract_plist }
+      end
+    RUBY
+    expected = include("url" => end_with("demo-2.0.zip"), "autobump" => nil,
+                       "unavailable_fields" => include("caveats", "autobump"))
+    expect { described_class.new(["--cask", "--json=v2", "demo"]).run }
+      .to output(a_json_string(include("casks" => [expected]))).to_stdout
   end
 
   def tty_info(*args)

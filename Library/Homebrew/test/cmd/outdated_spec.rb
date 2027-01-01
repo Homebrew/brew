@@ -41,6 +41,27 @@ RSpec.describe Homebrew::Cmd::Outdated do
                             source: { "spec" => "head", "versions" => { "stable" => "1.0", "head" => "HEAD" } }
   end
 
+  it "compares installed versions without running tap code", :no_api do
+    write_formula "demo", <<~RUBY
+      url "https://example.org/demo-2.0.tar.gz"
+      livecheck { raise "unexpected livecheck" }
+    RUBY
+    install_formula_version "demo", "1.0"
+    expect { described_class.new(["--formula", "demo"]).run }.to output(/demo/).to_stdout
+  end
+
+  it "reports unsupported version metadata instead of silently skipping an installed formula", :no_api do
+    write_formula "demo", <<~RUBY
+      url "https://example.org/demo-2.0.tar.gz"
+      version ENV.fetch("DYNAMIC_VERSION", "2.0")
+    RUBY
+    install_formula_version "demo", "1.0"
+    write_formula "other", 'url "https://example.org/other-2.0.tar.gz"'
+    install_formula_version "other", "1.0"
+    expect { described_class.new(["--formula"]).run }
+      .to output(/other/).to_stdout.and output(/demo.*metadata/).to_stderr
+  end
+
   it "lists only vulnerable outdated formulae in JSON" do
     write_formula "act", <<~RUBY
       url "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz"

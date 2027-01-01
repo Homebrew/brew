@@ -9,9 +9,11 @@ RSpec.describe Homebrew::Cmd::Cache, :cask do
 
   context "for a given Formula" do
     before do
-      path = CoreTap.instance.new_formula_path("testball")
-      path.dirname.mkpath
-      FileUtils.cp TEST_FIXTURE_DIR/"testball.rb", path
+      write_test_file(CoreTap.instance.new_formula_path("testball"), <<~RUBY)
+        class Testball < Formula
+          url "file://#{TEST_FIXTURE_DIR}/tarballs/testball-0.1.tbz"
+        end
+      RUBY
     end
 
     it "prints all cache files", :every_os do

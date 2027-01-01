@@ -17,6 +17,33 @@ RSpec.describe Homebrew::AbstractCommand do
       stub_const("TestCat", test_cat)
     end
 
+    it "reads package metadata by default for new commands", :no_api do
+      ENV["HOMEBREW_DISABLE_LOAD_FORMULA"] = "1"
+      write_test_file(CoreTap.instance.new_formula_path("demo"), <<~RUBY)
+        class Demo < Formula
+          url "https://example.org/demo-1.0.tar.gz"
+        end
+      RUBY
+      TestCat.class_eval do
+        def run
+          Formulary.factory("demo")
+        end
+      end
+
+      expect { TestCat.new([]).run }.not_to raise_error
+    end
+
+    it "restores the previous package context after a command fails", :aggregate_failures do
+      TestCat.class_eval do
+        def run
+          raise "metadata only" if Context.current.metadata_only?
+        end
+      end
+
+      expect { TestCat.new([]).run }.to raise_error("metadata only")
+      expect(Context.current.metadata_only?).to be(false)
+    end
+
     it "does not let actions override an outer metadata context", :aggregate_failures do
       require "cmd/install"
       install = Homebrew::Cmd::InstallCmd.new(["demo"])

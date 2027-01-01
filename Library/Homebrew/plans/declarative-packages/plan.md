@@ -25,9 +25,10 @@ Update it in the same commit as each step.
 Keep deprecations as commented `odeprecated` calls beside their fallbacks now and uncomment them at the next release.
 Decide the default for third-party taps separately at the next major release.
 
-A local `brew uses --formula --include-test --include-build mbw` scan of the core conversion branch reported 375 failed Ruby imports and exited successfully.
-A partial reverse dependency list can silently reduce test-bot coverage.
-Treat any missing imports as a rollout blocker, even if the command succeeds.
+The first local `brew uses --formula --include-test --include-build mbw` scan of the core conversion branch reported 375 failed Ruby imports.
+The current reader reports 21.
+The command now returns a failure status for incomplete static scans so test-bot can distinguish them from empty results.
+Resolve the missing imports before enabling the command default in a release.
 
 ## Design decisions
 
@@ -88,7 +89,7 @@ Separate fetching from building and review network-enabled package manager opera
 - [x] `prism-core-metadata` reads compiler constraints, conditional dependencies and install helper declarations.
 - [x] `migrate-installed-formulae` converts existing core kegs conservatively during updates.
 - [x] `prism-previews` reads formula options and plans dry runs without executing tap Ruby.
-- [ ] `prism-tap-metadata` makes static reading the command default and identifies temporary exceptions.
+- [x] `prism-tap-metadata` makes static reading the command default and identifies temporary exceptions.
 
 Start the isolation work in parallel with the first PRs.
 Ship the installed reader in a stable release before merging the writer or migrator.
@@ -97,6 +98,15 @@ The first official-tap release can stop at `json-test-bot`.
 This lets CI compare historical definitions without enabling the installed writer, update migration or command-wide Prism loading.
 Keep the six tap conversions unpublished until that release is available and the previous stable client has been checked.
 Keep the general query switch separate so that an unsupported Ruby declaration cannot block the official pilots.
+[AbstractCommand](../../abstract_command.rb) lists the commands that still need package code.
+Read formula options statically first.
+Only a trusted installation can retry an unreadable formula for a computed option.
+Test-bot can retry current dependencies with its normal loader, but historical definitions stay static.
+Report unavailable fields in `brew info --json` and warn about unreadable installed or versioned formulae.
+The `brew test` parent uses static metadata to check dependencies and fetch test resources.
+The `test.rb` child loads the recipe to run the test.
+Dry runs for `bump-cask-pr`, `bump-formula-pr`, `bump-unversioned-casks` and the API generators need the full livecheck and platform declarations.
+Do not treat these temporary exceptions as satisfying the isolation goal.
 
 ### Phase 1: ship readers and pilot the official taps
 
@@ -125,6 +135,7 @@ Keep the general query switch separate so that an unsupported Ruby declaration c
   Use the installed source and receipt, check identity and version under the formula lock and replace the source only after a successful round trip.
   Skip locked kegs quietly and retry during the next update.
   Leave unsupported, conflicting or unsafe paths alone and verify a second update changes nothing.
+- [x] Retain unreadable Ruby casks and casks with uninstall hooks or steps during static Caskroom migration.
 - [ ] Review Caskroom migration, uninstall and repair paths for legacy Ruby evaluation.
   On failure, stop new writes and migration while retaining both readers.
 
@@ -180,8 +191,12 @@ done
   The remaining formulae use multiple top-level declarations, custom base classes or computed metadata.
   A separate static scan of 7,989 casks failed to read 766 definitions.
   Keep the broad query switch separate from the preview rollout until these can be handled safely.
+- `brew uses --cask --include-test --include-build mbw` reported 766 unreadable definitions out of 7,989 casks and exited with status 1.
+  The first unsupported expression was a local assignment in 326 casks, interpolation in 254 and `on_system_conditional` in 120.
+  Check these patterns against both macOS and Linux before enabling the default.
 - A separate dry run of dependent selection reported 375 distinct import failures across the three formulae.
-  It found no dependents and reported success.
+  It found no dependents and originally reported success.
+  Repeating the `mbw` scan with Prism returned status 1 and identified the remaining 21 imports.
 - These local runs skipped online audit checks and reverse dependent builds and relied on an outer sandbox.
   Repeat with the full CI matrix, native sandbox enforcement and signed API publication before rollout.
 
