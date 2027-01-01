@@ -229,12 +229,12 @@ module SPDX
     result = string
     result_type = nil
 
-    and_parts = string.split(/ and (?![^(]*\))/i)
+    and_parts = split_outside_brackets(string, "and")
     if and_parts.length > 1
       result = and_parts
       result_type = :all_of
     else
-      or_parts = string.split(/ or (?![^(]*\))/i)
+      or_parts = split_outside_brackets(string, "or")
       if or_parts.length > 1
         result = or_parts
         result_type = :any_of
@@ -258,6 +258,14 @@ module SPDX
         ALLOWED_LICENSE_SYMBOLS.include?(license_sym) ? license_sym : result
       end
     end
+  end
+
+  sig { params(string: String, operator: String).returns(T::Array[String]) }
+  private_class_method def self.split_outside_brackets(string, operator)
+    # Match whole bracketed groups first so that any operators within them are skipped.
+    string.gsub(/(?<group>\((?:[^()]|\g<group>)*\))| #{operator} /i) do |match|
+      match.start_with?("(") ? match : "\0"
+    end.split("\0")
   end
 
   # The `org.opencontainers.image.licenses` OCI annotation only accepts a limited
