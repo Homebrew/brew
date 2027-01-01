@@ -86,7 +86,7 @@ Separate fetching from building and review network-enabled package manager opera
 - [x] `json-test-bot` compares historical recipes and checks rewritten bottles across formats.
 - [x] `core-bottle-json` writes installed metadata for eligible stable core builds and bottles.
 - [x] `prism-core-metadata` reads compiler constraints, conditional dependencies and install helper declarations.
-- [ ] `migrate-installed-formulae` converts existing core kegs conservatively during updates.
+- [x] `migrate-installed-formulae` converts existing core kegs conservatively during updates.
 - [ ] `prism-previews` reads formula options and plans dry runs without executing tap Ruby.
 - [ ] `prism-tap-metadata` makes static reading the command default and identifies temporary exceptions.
 
@@ -123,6 +123,7 @@ Keep the general query switch separate so that an unsupported Ruby declaration c
   Keep the original recipe for `:all` bottles so the archive stays identical across platforms.
 - [ ] Enable the [update migrator](../../cmd/update-report.rb) after measuring skips.
   Use the installed source and receipt, check identity and version under the formula lock and replace the source only after a successful round trip.
+  Skip locked kegs quietly and retry during the next update.
   Leave unsupported, conflicting or unsafe paths alone and verify a second update changes nothing.
 - [ ] Review Caskroom migration, uninstall and repair paths for legacy Ruby evaluation.
   On failure, stop new writes and migration while retaining both readers.
@@ -173,6 +174,7 @@ done
 - All three casks passed style, fetch, audit, install and uninstall.
   All three formulae passed dependency resolution, source build, style, audit, bottle creation and merge, reinstall, linkage and functional tests.
 - The [installed metadata trial](../json-taps.md#installed-core-formulae) round-tripped 7,665 of 8,813 Ruby core recipes and retained 1,148 originals.
+  Repeating the snapshot round trip with the expanded reader on 2 January succeeded for 7,911 recipes and skipped 902.
   Migration needs more information than dependency queries, so track these counts separately.
 - A static scan of 8,816 core formulae with Ruby formula loading disabled reduced import failures from 375 to 21.
   The remaining formulae use multiple top-level declarations, custom base classes or computed metadata.

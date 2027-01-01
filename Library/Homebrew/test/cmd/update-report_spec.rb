@@ -611,6 +611,114 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     end
   end
 
+  context "with installed formula metadata" do
+    before do
+      allow(Homebrew::EnvConfig).to receive_messages(disable_load_formula?: true, no_install_from_api?: true)
+    end
+
+    def installed_source(body = "", tap: "homebrew/core", spec: "stable")
+      keg = HOMEBREW_CELLAR/"demo/1.0"
+      write_test_file(keg/AbstractTab::FILENAME, { source: { tap:, spec: } }.to_json)
+      write_test_file(keg/".brew/demo.rb", <<~RUBY)
+        class Demo < Formula
+          url "https://example.org/demo-1.0.tar.gz"
+          #{body}
+        end
+      RUBY
+    end
+
+    it "migrates the installed core version once without loading Ruby", :aggregate_failures do
+      source = installed_source('test { raise "test code" }')
+      write_test_file(CoreTap.instance.new_formula_path("demo"), 'raise "tap source"')
+      2.times { run_quiet_update_report }
+
+      expect(source).not_to exist
+      expect(source.sub_ext(".json").read).not_to include("test code")
+      expect(Formulary.from_keg(Keg.new(source.dirname.parent)).version.to_s).to eq("1.0")
+    end
+
+    it "leaves dynamic Ruby untouched without running it", :aggregate_failures do
+      marker = mktmpdir/"executed"
+      source = installed_source("File.write(#{marker.to_s.inspect}, 'ran')")
+      run_quiet_update_report
+
+      expect(marker).not_to exist
+      expect(source).to exist
+      expect(source.sub_ext(".json")).not_to exist
+    end
+
+    it "quietly skips a keg in use by another process", :aggregate_failures do
+      source = installed_source
+      FormulaLock.new("demo").with_lock do
+        expect { described_class.new([]).migrate_cellar_formulae_to_json }.not_to output.to_stderr
+      end
+      expect(source).to exist
+    end
+
+    it "preserves third-party recipes" do
+      source = installed_source(tap: "user/repo")
+      run_quiet_update_report
+
+      expect(source).to exist
+    end
+
+    it "preserves HEAD recipes" do
+      source = installed_source(spec: "head")
+      run_quiet_update_report
+
+      expect(source).to exist
+    end
+
+    it "preserves existing JSON", :aggregate_failures do
+      source = installed_source
+      json = write_test_file(source.sub_ext(".json"), "{}")
+      run_quiet_update_report
+
+      expect(source).to exist
+      expect(json.read).to eq("{}")
+    end
+
+    it "skips symlinked metadata directories", :aggregate_failures do
+      source = installed_source
+      other = mktmpdir/"metadata"
+      source.dirname.rename(other)
+      source.dirname.make_symlink(other)
+      run_quiet_update_report
+
+      expect(other/"demo.rb").to exist
+      expect(other/"demo.json").not_to exist
+    end
+
+    it "rolls back the JSON if deleting the old file fails", :aggregate_failures do
+      source = installed_source
+      stub_const("HOMEBREW_CELLAR", HOMEBREW_CELLAR.dup)
+      allow(HOMEBREW_CELLAR).to receive(:glob).and_call_original
+      allow(HOMEBREW_CELLAR).to receive(:glob).with("*/*/.brew/*.rb").and_return([source])
+      allow(source).to receive(:unlink).and_raise(Errno::EACCES)
+
+      expect { described_class.new([]).migrate_cellar_formulae_to_json }.to output(/Failed to migrate/).to_stderr
+      expect(source).to exist
+      expect(source.sub_ext(".json")).not_to exist
+    end
+
+    it "preserves an installed formula with a different version" do
+      source = installed_source("revision 1")
+      run_quiet_update_report
+
+      expect(source).to exist
+    end
+
+    test_each(['service { run [opt_bin/"demo"] }', 'def caveats = "demo"', "def post_install; end",
+               'post_install_steps { mkdir_p "demo", base: :var }']) do |block|
+      it "preserves a legacy recipe containing #{block}" do
+        source = installed_source(block)
+        run_quiet_update_report
+
+        expect(source).to exist
+      end
+    end
+  end
+
   context "with cask metadata backups from interrupted upgrades" do
     let(:caskroom) { mktmpdir/"Caskroom" }
 

@@ -8,11 +8,17 @@ require "ruby_metadata"
 module Formulary
   # Preserve the normal formula class, namespace and installation identity without evaluating its source.
   class FromPrismLoader < FormulaContentsLoader
+    # The migrator must also check for declarations the metadata reader omits.
+    sig { returns(Prism::ClassNode) }
+    def definition
+      @definition ||= T.let(Homebrew::RubyMetadata.formula_class(contents), T.nilable(Prism::ClassNode))
+    end
+
     sig { override.params(flags: T::Array[String], ignore_errors: T::Boolean).returns(T.class_of(Formula)) }
     def klass(flags:, ignore_errors:)
       Homebrew::Trust.require_trusted_formula!(name, path)
 
-      node = Homebrew::RubyMetadata.formula_class(contents)
+      node = definition
       class_name = Formulary.class_s(name)
       raise ArgumentError, "Expected metadata for #{class_name}" if node.constant_path.slice != class_name
 

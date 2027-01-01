@@ -45,6 +45,19 @@ module Homebrew
       end
 
       sig { void }
+      def migrate_cellar_formulae_to_json
+        require "formulary/installed_json"
+
+        HOMEBREW_CELLAR.glob("*/*/.brew/*.rb").each do |source|
+          Formulary::InstalledJSON.migrate(source)
+        rescue OperationInProgressError
+          next
+        rescue => e
+          opoo "Failed to migrate #{source} to JSON metadata: #{e}"
+        end
+      end
+
+      sig { void }
       def migrate_caskroom_caskfiles_to_json
         return unless Cask::Caskroom.path.directory?
 
