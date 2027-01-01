@@ -125,6 +125,8 @@ RSpec.describe Homebrew::Upgrade do
         ]
       end
 
+      before { allow(Homebrew::Install).to receive(:install_formula) }
+
       it "groups dependencies across upgrades" do
         allow(Homebrew::Cleanup).to receive(:install_cleanup_formulae).and_return([])
         dependency_summary = { install: [], upgrade: [] }
@@ -142,7 +144,8 @@ RSpec.describe Homebrew::Upgrade do
 
       it "records the dependencies as they were before the first upgrade" do
         allow(Homebrew::Install).to receive(:install_formula)
-        allow(Homebrew::Install).to receive(:install_formula).with(formula_installers.first, upgrade: true) do
+          .with(formula_installers.first, upgrade: true) do |formula_installer, **|
+          FormulaInstaller.installed.merge(formula_installer.compute_dependencies.map(&:to_formula))
           dependency_rack = HOMEBREW_CELLAR/"installed-dependency"
           FileUtils.mv(dependency_rack/"1.0", dependency_rack/"2.0")
           Keg.new(dependency_rack/"2.0").optlink
@@ -156,18 +159,20 @@ RSpec.describe Homebrew::Upgrade do
         )
       end
 
-      it "omits the dependencies of a failed upgrade", :aggregate_failures do
+      it "records only the dependency that a failed upgrade installed", :aggregate_failures do
         allow(Homebrew::Install).to receive(:install_formula)
-        allow(Homebrew::Install).to receive(:install_formula).with(formula_installers.first, upgrade: true)
-                                                             .and_raise("build failed")
+          .with(formula_installers.first, upgrade: true) do |formula_installer, **|
+          FormulaInstaller.installed << formula_installer.compute_dependencies.first.to_formula
+          raise "build failed"
+        end
         dependency_summary = { install: [], upgrade: [] }
 
         expect do
           described_class.upgrade_formulae(formula_installers, fetch: false, cleanup: false, dependency_summary:)
         end.to output("Error: testball: build failed\n").to_stderr
         expect(dependency_summary).to eq(
-          install: [],
-          upgrade: [VersionChange.new(name: "installed-dependency", old_version: "1.0", new_version: "2.0")],
+          install: [VersionChange.new(name: "fresh-dependency", new_version: "2.0")],
+          upgrade: [],
         )
       end
     end
@@ -442,7 +447,9 @@ RSpec.describe Homebrew::Upgrade do
       sig { returns(Formula) }
       let(:dependant_dependency) { formula("dependant-dependency", url: "https://brew.sh/dependant-dependency-2.0") }
 
-      before { allow(Homebrew::Install).to receive(:install_formula) }
+      before do
+        allow(Homebrew::Install).to receive(:install_formula) { FormulaInstaller.installed << dependant_dependency }
+      end
 
       sig { returns(T::Array[Formula]) }
       def upgrade_dependant

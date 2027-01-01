@@ -64,7 +64,7 @@ module Homebrew
       end
 
       planned_dependencies = if dependency_summary && !dry_run
-        planned_dependency_summaries(valid_formula_installers, skip_formula_names:)
+        planned_dependency_summary(valid_formula_installers, skip_formula_names:)
       end
 
       upgraded_formula_installers = valid_formula_installers.select do |fi|
@@ -73,8 +73,10 @@ module Homebrew
         upgraded
       end
       if dependency_summary && planned_dependencies
-        upgraded_formula_installers.each do |fi|
-          planned_dependencies.fetch(fi).each { |verb, group| dependency_summary.fetch(verb).concat(group) }
+        installed_names = FormulaInstaller.installed.map(&:full_specified_name)
+        planned_dependencies.each do |verb, version_changes|
+          installed_changes = version_changes.select { |change| installed_names.include?(change.name) }
+          dependency_summary.fetch(verb).concat(installed_changes)
         end
       end
       return upgraded_formula_installers unless dry_run
@@ -87,25 +89,25 @@ module Homebrew
       upgraded_formula_installers
     end
 
-    # The dependencies each upgrade would install or upgrade. They are looked up
+    # The dependencies the upgrades would install or upgrade. They are looked up
     # before the first upgrade because it can install those of a later one.
     sig {
       params(formula_installers: T::Array[FormulaInstaller], skip_formula_names: T::Array[String])
-        .returns(T::Hash[FormulaInstaller, Install::DependencySummary])
+        .returns(Install::DependencySummary)
     }
-    def self.planned_dependency_summaries(formula_installers, skip_formula_names:)
+    def self.planned_dependency_summary(formula_installers, skip_formula_names:)
       installed_earlier_names = FormulaInstaller.installed.map(&:full_name)
-      formula_installers.to_h do |formula_installer|
-        dependency_summary = { install: [], upgrade: [] }
+      dependency_summary = { install: [], upgrade: [] }
+      formula_installers.each do |formula_installer|
         Install.print_dry_run_dependencies(formula_installer.formula, formula_installer.compute_dependencies,
                                            skip_formula_names: skip_formula_names + installed_earlier_names,
                                            dependency_summary:) do |f|
           formula_version_change(f)
         end
-        [formula_installer, dependency_summary]
       end
+      dependency_summary
     end
-    private_class_method :planned_dependency_summaries
+    private_class_method :planned_dependency_summary
 
     sig { params(formula: Formula).returns(T::Array[Keg]) }
     def self.outdated_kegs(formula)

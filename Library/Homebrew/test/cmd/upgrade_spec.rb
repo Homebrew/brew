@@ -1179,6 +1179,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       stub_upgrade_context(test_cmd, installer, FormulaInstaller.new(upgraded_with_testball))
       allow(Homebrew::Install).to receive(:fetch_formulae) { |installers| installers }
       allow(Homebrew::Install).to receive(:install_formula) do |formula_installer, **|
+        FormulaInstaller.installed.merge(formula_installer.compute_dependencies.map(&:to_formula))
         Homebrew.messages.package_installed(formula_installer.formula.name, 0.0)
       end
       allow(Homebrew::Upgrade).to receive(:upgrade_dependents) do |*, dependency_summary:, **|
