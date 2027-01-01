@@ -415,9 +415,7 @@ RSpec.describe Homebrew::Install do
           described_class.install_formulae([FormulaInstaller.new(test_formula, ignore_deps: true)], dry_run: true)
         end.to output(<<~EOS).to_stdout
           ==> Would upgrade 1 formula:
-          keg-only 1.0 -> 2.0
-          ==> 1 formula that would build from source
-          keg-only
+          keg-only 1.0 -> 2.0 (from source)
         EOS
       end
     end
@@ -439,9 +437,7 @@ RSpec.describe Homebrew::Install do
                                            dry_run: true, dry_run_action: "reinstall")
         end.to output(<<~EOS).to_stdout
           ==> Would reinstall 1 formula:
-          installed 2.0
-          ==> 1 formula that would build from source
-          installed
+          installed 2.0 (from source)
         EOS
       end
     end
@@ -479,9 +475,7 @@ RSpec.describe Homebrew::Install do
             described_class.install_formulae([installer], dry_run: true)
           end.to output(<<~EOS).to_stdout
             ==> Would install 1 dependency for requested:
-            dependency 1.0
-            ==> 1 formula that would build from source
-            dependency
+            dependency 1.0 (from source)
           EOS
         end
       end
@@ -516,9 +510,7 @@ RSpec.describe Homebrew::Install do
           testball            0.2  (500B)
           ==> Would install 2 dependencies for testball:
           bottled-dependency  1.0
-          source-dependency   1.0
-          ==> 1 formula that would build from source
-          source-dependency
+          source-dependency   1.0  (from source)
         EOS
       end
     end
@@ -539,9 +531,7 @@ RSpec.describe Homebrew::Install do
           described_class.install_formulae([FormulaInstaller.new(test_formula, ignore_deps: true)], dry_run: true)
         end.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
-          current 2.0
-          ==> 1 formula that would build from source
-          current
+          current 2.0 (from source)
         EOS
       end
     end
@@ -558,9 +548,7 @@ RSpec.describe Homebrew::Install do
           expected_version = optlinked ? "1.9" : "1.10"
           expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
             ==> Would upgrade 1 formula:
-            multiple #{expected_version} -> 2.0
-            ==> 1 formula that would build from source
-            multiple
+            multiple #{expected_version} -> 2.0 (from source)
           EOS
         end
       end
@@ -580,9 +568,7 @@ RSpec.describe Homebrew::Install do
           described_class.install_formulae([FormulaInstaller.new(test_formula, ignore_deps: true)], dry_run: true)
         end.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
-          stale 2.0
-          ==> 1 formula that would build from source
-          stale
+          stale 2.0 (from source)
         EOS
       end
     end
@@ -603,9 +589,7 @@ RSpec.describe Homebrew::Install do
           end
           expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
             ==> Would install 1 formula:
-            incomplete 2.0
-            ==> 1 formula that would build from source
-            incomplete
+            incomplete 2.0 (from source)
           EOS
         end
       end
@@ -628,9 +612,7 @@ RSpec.describe Homebrew::Install do
           end
           expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
             ==> Would upgrade 1 formula:
-            mixed 1.0 -> 2.0
-            ==> 1 formula that would build from source
-            mixed
+            mixed 1.0 -> 2.0 (from source)
           EOS
         end
       end
@@ -640,7 +622,7 @@ RSpec.describe Homebrew::Install do
       sig { returns(Tap) }
       let(:other_tap) { Tap.fetch("other", "tap") }
 
-      it "lists the source build of a formula its tap has a bottle for" do
+      it "marks the source build of a formula its tap has a bottle for" do
         bottled = formula("tapped", tap: other_tap, url: "https://brew.sh/tapped-2.0") do
           T.bind(self, T.class_of(Formula))
 
@@ -653,13 +635,11 @@ RSpec.describe Homebrew::Install do
 
         expect { described_class.install_formulae([source_installer], dry_run: true) }.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
-          other/tap/tapped 2.0
-          ==> 1 formula that would build from source
-          other/tap/tapped
+          other/tap/tapped 2.0 (from source)
         EOS
       end
 
-      it "leaves out a formula its tap has no bottle for" do
+      it "leaves a formula its tap has no bottle for unmarked" do
         unbottled = formula("prebuilt", tap: other_tap, url: "https://brew.sh/prebuilt-2.0")
 
         expect { print_install_plan(unbottled) }.to output(<<~EOS).to_stdout

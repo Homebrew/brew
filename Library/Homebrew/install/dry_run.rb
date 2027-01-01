@@ -77,10 +77,17 @@ module Homebrew
       end.uniq
     end
 
-    sig { params(count: Integer, dry_run: T::Boolean).returns(String) }
-    def self.source_build_heading(count, dry_run: true)
-      build_status = dry_run ? "that would build" : "built"
-      "#{count} #{Utils.pluralize("formula", count)} #{build_status} from source"
+    # Mark the version changes of the formulae built from source.
+    sig {
+      params(version_changes: T::Array[VersionChange], source_builds: T::Array[String])
+        .returns(T::Array[VersionChange])
+    }
+    def self.mark_source_builds(version_changes, source_builds)
+      version_changes.map do |change|
+        next change if source_builds.exclude?(change.name)
+
+        change.with(from_source: true)
+      end
     end
 
     sig {

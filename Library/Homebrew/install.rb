@@ -99,12 +99,10 @@ module Homebrew
         end
         sections.concat(dry_run_dependency_sections(dependency_summary, formula: installer.formula))
       end
+      source_builds = source_build_formulae(formula_installers)
+      sections = sections.map { |title, changes| [title, mark_source_builds(changes, source_builds)] }
       planned_version_changes.concat(sections.flat_map(&:last))
       print_version_change_sections(sections, aligned_with: planned_version_changes)
-      if (source_builds = source_build_formulae(formula_installers)).any?
-        ohai source_build_heading(source_builds.count)
-        puts source_builds
-      end
     end
 
     sig {

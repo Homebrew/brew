@@ -144,12 +144,9 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         Homebrew::Install.ask_formulae(installers, dependants, prompt: false)
       end.to output(<<~EOS).to_stdout
         ==> Would install 1 formula:
-        added    1.0
+        added    1.0           (from source)
         ==> Would upgrade 1 formula:
-        changed  1.0_1 -> 2.0
-        ==> 2 formulae that would build from source
-        changed
-        added
+        changed  1.0_1 -> 2.0  (from source)
       EOS
     end
   end
@@ -207,12 +204,9 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         Homebrew::Install.ask_formulae([formula_installer], dependants, action: "upgrade")
       end.to output(<<~EOS).to_stdout
         ==> Would upgrade 1 formula:
-        changed     2.0
+        changed     2.0  (from source)
         ==> Would install 1 dependency for changed:
-        dependency  1.0
-        ==> 2 formulae that would build from source
-        changed
-        dependency
+        dependency  1.0  (from source)
       EOS
     end
 
@@ -229,12 +223,9 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
           Homebrew::Install.ask_formulae([formula_installer], dependants, prompt: false)
         end.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
-          changed             2.0
+          changed             2.0  (from source)
           ==> Would install 1 dependency for changed:
-          dependency          1.0
-          ==> 2 formulae that would build from source
-          changed
-          dependency
+          dependency          1.0  (from source)
           ==> Would upgrade 1 dependent of upgraded formula:
           outdated-dependent  3.0
         EOS
@@ -265,12 +256,9 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         Homebrew::Install.ask_formulae([formula_installer], dependants)
       end.to output(<<~EOS).to_stdout
         ==> Would install 1 formula:
-        changed     2.0
+        changed     2.0  (from source)
         ==> Would upgrade 1 dependency for changed:
-        dependency  1.0
-        ==> 2 formulae that would build from source
-        changed
-        dependency
+        dependency  1.0  (from source)
       EOS
     end
   end
@@ -477,9 +465,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
 
       expect { described_class.new(["--formula", "--dry-run", "onlyball"]).run }.to output(<<~EOS).to_stdout
         ==> Would install 1 formula:
-        onlyball 1.0
-        ==> 1 formula that would build from source
-        onlyball
+        onlyball 1.0 (from source)
       EOS
     end
   end
@@ -1001,9 +987,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     it "aligns the dependents with the plan" do
       expect { cmd.run }.to output(<<~EOS).to_stdout
         ==> Would install 1 formula:
-        testball   0.1
-        ==> 1 formula that would build from source
-        testball
+        testball   0.1  (from source)
         ==> Would upgrade 1 dependent of upgraded formula:
         dependant  0.1
       EOS

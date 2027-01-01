@@ -330,14 +330,12 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     end
 
     it "aligns the summary", :no_api do
-      expected_summary = <<~EOS
-        ==> Upgraded 2 requested outdated packages
-        gh                  2.93.0  -> 2.95.0
-        visual-studio-code  1.111.0 -> 1.125.1
-      EOS
-
       expect { described_class.new(["--yes", "--formula", "gh", "visual-studio-code"]).run }
-        .to output(a_string_starting_with(expected_summary)).to_stdout
+        .to output(<<~EOS).to_stdout
+          ==> Upgraded 2 requested outdated packages
+          gh                  2.93.0  -> 2.95.0   (from source)
+          visual-studio-code  1.111.0 -> 1.125.1  (from source)
+        EOS
     end
   end
 
@@ -441,8 +439,10 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       allow(Homebrew::Install).to receive(:formulae_ask_prompt_needed?).and_return(true)
       expect(Homebrew::Install).to receive(:ask).with(action: "upgrade")
 
-      expect { described_class.new(["gh"]).preview_upgrades([Formula["gh"]], nil) }
-        .to output(/^gh 2\.93\.0 -> 2\.95\.0$/).to_stdout
+      expect { described_class.new(["gh"]).preview_upgrades([Formula["gh"]], nil) }.to output(<<~EOS).to_stdout
+        ==> Would upgrade 1 requested outdated package
+        gh 2.93.0 -> 2.95.0 (from source)
+      EOS
     end
   end
 
@@ -1154,11 +1154,9 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       expect { show_dry_run_plan(test_cmd) }.to output(<<~EOS).to_stdout
         ==> Would install 2 dependencies:
         bottled-dependency  1.0
-        source-dependency   1.0
+        source-dependency   1.0         (from source)
         ==> Would upgrade 1 outdated package
         testball            0.1 -> 0.2  (500B)
-        ==> 1 formula that would build from source
-        source-dependency
       EOS
     end
   end
@@ -1194,18 +1192,13 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         test_cmd.show_final_upgrade_summary
       end.to output(<<~EOS).to_stdout
         ==> Installed 2 dependencies
-        fresh-dependency      1.0
+        fresh-dependency      1.0         (from source)
         dependant-dependency  1.0
         ==> Upgraded 1 dependency
-        installed-dependency  1.0 -> 2.0
+        installed-dependency  1.0 -> 2.0  (from source)
         ==> Upgraded 2 outdated packages
-        testball              0.1 -> 0.2
-        otherball             0.1 -> 0.2
-        ==> 4 formulae built from source
-        testball
-        fresh-dependency
-        installed-dependency
-        otherball
+        testball              0.1 -> 0.2  (from source)
+        otherball             0.1 -> 0.2  (from source)
       EOS
     end
   end
@@ -1832,12 +1825,11 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
   it "prints a narrow final upgrade summary" do
     cmd = described_class.new([])
     summary = Homebrew::Cmd::UpgradeCmd::FinalUpgradeSummary.new(
-      version_changes:       [version_change("testball", "0.1", "0.2")],
-      pinned_formulae:       [version_change("pinnedball", "1.0")],
-      pinned_casks:          [version_change("pinned-cask", "2.0")],
-      deprecated:            ["oldball"],
-      disabled:              ["disabledball"],
-      source_build_formulae: ["sourceball"],
+      version_changes: [version_change("testball", "0.1", "0.2").with(from_source: true)],
+      pinned_formulae: [version_change("pinnedball", "1.0")],
+      pinned_casks:    [version_change("pinned-cask", "2.0")],
+      deprecated:      ["oldball"],
+      disabled:        ["disabledball"],
     )
 
     allow(cmd).to receive(:final_upgrade_summary).and_return(summary)
@@ -1845,15 +1837,13 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
       ==> Upgraded 1 outdated package
-      testball     0.1 -> 0.2
+      testball     0.1 -> 0.2  (from source)
       ==> 2 Pinned packages not upgraded
       pinnedball   1.0
       pinned-cask  2.0
       ==> 2 Deprecated or disabled packages
       oldball (deprecated)
       disabledball (disabled)
-      ==> 1 formula built from source
-      sourceball
     EOS
   end
 
@@ -1904,11 +1894,11 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     it "records the upgrade details" do
       expect(cmd.final_upgrade_summary).to have_attributes(
-        version_changes:       include(version_change("testball", "0.1", "0.2")),
-        pinned_formulae:       include(version_change("pinnedball", "1.0")),
-        deprecated:            include("oldball"),
-        disabled:              include("disabledball"),
-        source_build_formulae: include("sourceball"),
+        version_changes: include(version_change("testball", "0.1", "0.2").with(from_source: true),
+                                 version_change("sourceball", "1.0").with(from_source: true)),
+        pinned_formulae: include(version_change("pinnedball", "1.0")),
+        deprecated:      include("oldball"),
+        disabled:        include("disabledball"),
       )
     end
   end
@@ -1933,7 +1923,8 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
       cmd.upgrade_outdated_formulae!([])
 
-      expect(cmd.final_upgrade_summary.version_changes).to include(version_change("testball", "0.1", "0.2"))
+      expect(cmd.final_upgrade_summary.version_changes)
+        .to include(version_change("testball", "0.1", "0.2").with(from_source: true))
     end
   end
 
@@ -1959,7 +1950,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     it "omits failed version changes from the final summary" do
       expect(cmd.final_upgrade_summary).to have_attributes(
-        version_changes: contain_exactly(version_change("testball", "0.1", "0.2")),
+        version_changes: contain_exactly(version_change("testball", "0.1", "0.2").with(from_source: true)),
         deprecated:      contain_exactly("failball"),
       )
     end
@@ -1982,7 +1973,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
     it "reports only successful version changes in the final summary" do
       expect(cmd.final_upgrade_summary).to have_attributes(
-        version_changes:           contain_exactly(version_change("testball", "0.1", "0.2")),
+        version_changes:           contain_exactly(version_change("testball", "0.1", "0.2").with(from_source: true)),
         dependent_version_changes: contain_exactly(version_change("upgraded-dependent", "0.1", "0.2")),
       )
     end

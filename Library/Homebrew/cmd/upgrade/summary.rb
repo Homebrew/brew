@@ -25,10 +25,12 @@ module Homebrew
         formulae_installer ||= context.formulae_installer
         upgrade_formulae = formulae_installer.map(&:formula)
         dependent_formulae = context.dependants.upgradeable
-        summary.version_changes.concat(version_changes || formula_version_changes(upgrade_formulae, include_sizes:))
-        summary.dependent_version_changes.concat(
-          dependent_version_changes || formula_version_changes(dependent_formulae, include_sizes:),
-        )
+        version_changes ||= formula_version_changes(upgrade_formulae, include_sizes:)
+        dependent_version_changes ||= formula_version_changes(dependent_formulae, include_sizes:)
+        source_builds = Install.source_build_formulae(formulae_installer)
+        summary.dependencies.transform_values! { |changes| Install.mark_source_builds(changes, source_builds) }
+        summary.version_changes.concat(Install.mark_source_builds(version_changes, source_builds))
+        summary.dependent_version_changes.concat(Install.mark_source_builds(dependent_version_changes, source_builds))
         summary.pinned_formulae.concat(unchanged_versions(context.pinned_formulae + context.dependants.pinned))
 
         formulae = context.formulae_to_install + context.pinned_formulae +
@@ -39,7 +41,6 @@ module Homebrew
         summary.disabled.concat(formulae.filter_map do |formula|
           formula.full_specified_name if formula.disabled?
         end)
-        summary.source_build_formulae.concat(Install.source_build_formulae(formulae_installer))
       end
 
       sig { params(dry_run: T::Boolean, show_upgrade_summary: T::Boolean).void }
@@ -83,10 +84,6 @@ module Homebrew
           ]
         end
         show_version_changes(summary, sections, dry_run:)
-        show_final_upgrade_summary_section(
-          Install.source_build_heading(summary.source_build_formulae.uniq.count, dry_run:),
-          summary.source_build_formulae,
-        )
       end
 
       private

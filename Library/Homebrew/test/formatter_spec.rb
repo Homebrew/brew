@@ -156,6 +156,18 @@ RSpec.describe Formatter do
       ])
     end
 
+    it "reserves space for source builds" do
+      allow(Tty).to receive(:width).and_return(60)
+
+      expect(described_class.version_changes([
+        version_change("edge", "1" * 40, "2" * 40),
+        version_change("testball", "1.0", "2.0").with(from_source: true),
+      ])).to eq([
+        "edge      111111111111... -> 2222222222222...",
+        "testball  1.0             -> 2.0               (from source)",
+      ])
+    end
+
     test_each([
       ["123.456.789,abcdef", "234.567.890,ghijkl", "edge 123.456.789... -> 234.567.890..."],
       ["123.456.789", "234.567.890", "edge 123.456.789 -> 234.567.890"],
