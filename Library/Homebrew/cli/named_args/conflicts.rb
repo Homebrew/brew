@@ -72,6 +72,11 @@ module Homebrew
           require "cask/cask_loader"
         end
 
+        warn_about_matching_cask(ref, loaded_type)
+      end
+
+      sig { params(ref: String, loaded_type: String).void }
+      def warn_about_matching_cask(ref, loaded_type)
         begin
           cask = load_cask(ref)
           return unless cask

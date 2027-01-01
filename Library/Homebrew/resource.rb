@@ -176,11 +176,7 @@ class Resource
     source_modified_time_path = (staging_path/".source_modified_time" if staging_path)
     stage_resource(download_name, debug_symbols:, staging_path:) do |staging|
       stage_unpacked = proc do
-        source_modified_time = if staged && source_modified_time_path&.exist?
-          Time.at(source_modified_time_path.read.to_i)
-        else
-          downloader.source_modified_time
-        end
+        source_modified_time = source_modified_time_for_unpack(source_modified_time_path, staged:)
         if source_modified_time_path && !staged
           source_modified_time_path.write(source_modified_time.to_i.to_s)
           # Don't dirty the git tree for git clones, which some builds embed in their version.
@@ -602,6 +598,15 @@ class Resource
   end
 
   private
+
+  sig { params(source_modified_time_path: T.nilable(Pathname), staged: T::Boolean).returns(Time) }
+  def source_modified_time_for_unpack(source_modified_time_path, staged:)
+    if staged && source_modified_time_path&.exist?
+      Time.at(source_modified_time_path.read.to_i)
+    else
+      downloader.source_modified_time
+    end
+  end
 
   sig { override.returns(String) }
   def download_name

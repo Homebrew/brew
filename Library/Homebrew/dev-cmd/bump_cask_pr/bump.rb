@@ -8,15 +8,7 @@ module Homebrew
       def run
         # This will be run by `brew audit` or `brew style` later so run it first to
         # not start spamming during normal output.
-        gem_groups = ["ast"]
-        gem_groups << "style" if !args.no_audit? || !args.no_style?
-        gem_groups << "audit" unless args.no_audit?
-        Utils::GemSetup.install_bundler_gems!(groups: gem_groups)
-        require "utils/ast"
-
-        # As this command is simplifying user-run commands then let's just use a
-        # user path, too.
-        ENV["PATH"] = PATH.new(ORIGINAL_PATHS).to_s
+        setup_bump_environment
 
         # Use the user's browser, too.
         ENV["BROWSER"] = EnvConfig.browser
@@ -27,7 +19,9 @@ module Homebrew
         check_throttle(cask, new_version:)
         check_pull_requests(cask, new_version:) unless args.write_only?
 
-        branch_name, commit_message = branch_and_commit_message(cask, new_version, update_url: !new_base_url.nil?)
+        branch_name, commit_message = branch_and_commit_message(
+          cask, new_version, update_url: !new_base_url.nil?, update_checksum: !new_hash.nil?
+        )
 
         sourcefile_path = cask.sourcefile_path
         raise "unexpected nil cask.sourcefile_path" unless sourcefile_path
@@ -46,8 +40,6 @@ module Homebrew
           new_contents = replace_version_and_checksum(cask, new_hash, new_version, new_contents)
           raise "Unable to update cask" if new_contents == before_contents
         end
-
-        commit_message ||= "#{cask.token}: update checksum" if new_hash
 
         # We should have already thrown UsageError above if there's nothing to update
         raise "Expected to have a commit message" if commit_message.nil?
@@ -103,6 +95,19 @@ module Homebrew
 
       private
 
+      sig { void }
+      def setup_bump_environment
+        gem_groups = ["ast"]
+        gem_groups << "style" if !args.no_audit? || !args.no_style?
+        gem_groups << "audit" unless args.no_audit?
+        Utils::GemSetup.install_bundler_gems!(groups: gem_groups)
+        require "utils/ast"
+
+        # As this command is simplifying user-run commands then let's just use a
+        # user path, too.
+        ENV["PATH"] = PATH.new(ORIGINAL_PATHS).to_s
+      end
+
       sig { returns([Cask::Cask, Tap]) }
       def cask_to_bump
         retried = T.let(false, T::Boolean)
@@ -140,8 +145,11 @@ module Homebrew
         ["no_check", ":no_check"].include?(checksum) ? :no_check : checksum
       end
 
-      sig { params(cask: Cask::Cask, new_version: BumpVersionParser, update_url: T::Boolean).returns([String, T.nilable(String)]) }
-      def branch_and_commit_message(cask, new_version, update_url:)
+      sig {
+        params(cask: Cask::Cask, new_version: BumpVersionParser, update_url: T::Boolean, update_checksum: T::Boolean)
+          .returns([String, T.nilable(String)])
+      }
+      def branch_and_commit_message(cask, new_version, update_url:, update_checksum:)
         branch_name = "bump-#{cask.token}"
         commit_message = "#{cask.token}: update URL" if update_url
         branch_version = new_version.primary_version
@@ -162,6 +170,7 @@ module Homebrew
           end
         end
 
+        commit_message ||= "#{cask.token}: update checksum" if update_checksum
         [branch_name, commit_message]
       end
 

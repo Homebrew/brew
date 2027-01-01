@@ -104,31 +104,7 @@ module Homebrew
           args.named.to_formulae_and_casks
         end.uniq
 
-        current_os_arch = [SimulateSystem.current_os, SimulateSystem.current_arch]
-        fetch_hook_formulae = T.let([], T::Array[Formula])
-
-        puts "Fetching: #{bucket.join(", ")}" if bucket.size > 1
-        bucket.each do |formula_or_cask|
-          case formula_or_cask
-          when Formula
-            ref = formula_or_cask.reloadable_ref
-
-            os_arch_combinations.each do |os, arch|
-              SimulateSystem.with(os:, arch:) do
-                formula = enqueue_formula(ref, os:, arch:)
-                fetch_hook_formulae << formula if formula && [os, arch] == current_os_arch
-              end
-            end
-          when Cask::Cask
-            cask_downloads(formula_or_cask).each { |download| download_queue.enqueue(download) }
-          else
-            odie "Invalid formula or cask: #{formula_or_cask}"
-          end
-        end
-
-        download_queue.fetch(verbose: args.verbose?)
-
-        fetch_hook_formulae.each { |formula| run_fetch_hook(formula) }
+        fetch_packages(os_arch_combinations, bucket)
       ensure
         download_queue.shutdown
       end
@@ -149,14 +125,7 @@ module Homebrew
           formula.enqueue_resources_and_patches(download_queue:, test: true)
         end
 
-        if fetch_bottle?(
-          formula,
-          force_bottle:               args.force_bottle?,
-          bottle_tag:                 args.bottle_tag&.to_sym,
-          build_from_source_formulae: args.build_from_source_formulae,
-          os:                         args.os&.to_sym,
-          arch:                       args.arch&.to_sym,
-        )
+        if fetch_formula_bottle?(formula)
           begin
             formula.clear_cache if args.force?
 
@@ -204,11 +173,7 @@ module Homebrew
 
         cask_download_combinations(cask).each do |os, arch|
           SimulateSystem.with(os:, arch:) do
-            loaded_cask = begin
-              cask.refresh_copy
-            rescue Cask::CaskInvalidError, Cask::CaskUnreadableError
-              raise unless cask.on_system_blocks_exist?
-            end
+            loaded_cask = cask_for_platform(cask)
             if loaded_cask.nil? || loaded_cask.depends_on.arch&.none? { |dep_arch| dep_arch[:type] == arch }
               opoo "Cask #{cask} is not supported on os #{os} and arch #{arch}"
               next
@@ -247,12 +212,7 @@ module Homebrew
         formula = Homebrew::API::Formula.source_download_formula(formula) if formula.loaded_from_api?
         return unless formula.fetch_defined?
 
-        unsupported_os_requirement = formula.requirements.find do |requirement|
-          next if requirement.optional?
-          next if requirement.test? && !requirement.build?
-
-          (requirement.is_a?(MacOSRequirement) || requirement.is_a?(LinuxRequirement)) && !requirement.satisfied?
-        end
+        unsupported_os_requirement = unsupported_os_requirement_for(formula)
         if unsupported_os_requirement
           odebug "Not running #{formula.full_name}'s `fetch` as it requires #{unsupported_os_requirement.display_s}"
           return
@@ -282,6 +242,58 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(os_arch_combinations: T::Array[[Symbol, Symbol]],
+               bucket:               T::Array[T.any(Keg, Cask::Cask, Formula)])
+          .void
+      }
+      def fetch_packages(os_arch_combinations, bucket)
+        current_os_arch = [SimulateSystem.current_os, SimulateSystem.current_arch]
+        fetch_hook_formulae = T.let([], T::Array[Formula])
+
+        puts "Fetching: #{bucket.join(", ")}" if bucket.size > 1
+        bucket.each do |formula_or_cask|
+          case formula_or_cask
+          when Formula
+            ref = formula_or_cask.reloadable_ref
+
+            os_arch_combinations.each do |os, arch|
+              SimulateSystem.with(os:, arch:) do
+                formula = enqueue_formula(ref, os:, arch:)
+                fetch_hook_formulae << formula if formula && [os, arch] == current_os_arch
+              end
+            end
+          when Cask::Cask
+            cask_downloads(formula_or_cask).each { |download| download_queue.enqueue(download) }
+          else
+            odie "Invalid formula or cask: #{formula_or_cask}"
+          end
+        end
+
+        download_queue.fetch(verbose: args.verbose?)
+
+        fetch_hook_formulae.each { |formula| run_fetch_hook(formula) }
+      end
+
+      sig { params(formula: Formula).returns(T::Boolean) }
+      def fetch_formula_bottle?(formula)
+        fetch_bottle?(
+          formula,
+          force_bottle:               args.force_bottle?,
+          bottle_tag:                 args.bottle_tag&.to_sym,
+          build_from_source_formulae: args.build_from_source_formulae,
+          os:                         args.os&.to_sym,
+          arch:                       args.arch&.to_sym,
+        )
+      end
+
+      sig { params(cask: Cask::Cask).returns(T.nilable(Cask::Cask)) }
+      def cask_for_platform(cask)
+        cask.refresh_copy
+      rescue Cask::CaskInvalidError, Cask::CaskUnreadableError
+        raise unless cask.on_system_blocks_exist?
+      end
 
       sig { params(cask: Cask::Cask).returns(T::Array[[Symbol, Symbol]]) }
       def cask_download_combinations(cask)
@@ -313,10 +325,10 @@ module Homebrew
         return false unless api_fetchable?
         return false if args.only_formula_or_cask == :cask
         return false if args.deps? || args.HEAD?
-        return false if args.build_from_source? || args.build_bottle?
-        return false if args.bottle_tag.present?
+        return false if args.build_from_source? || args.build_bottle? || args.bottle_tag.present?
 
         names = api_fetch_names(
+          args.named.downcased_unique_named,
           regex:   HOMEBREW_DEFAULT_TAP_FORMULA_REGEX,
           capture: :name,
           named:   ->(name) { Homebrew::API::Internal.formula_name?(name) },
@@ -338,13 +350,7 @@ module Homebrew
           bottles << [name, bottle]
         end
 
-        puts "Fetching: #{names.join(", ")}" if names.size > 1
-        bottles.each do |name, bottle|
-          ohai "Fetching #{name} from #{CoreTap.instance}"
-          bottle.clear_cache if args.force?
-
-          enqueue_bottle(bottle)
-        end
+        enqueue_bottles(names, bottles)
         true
       end
 
@@ -355,6 +361,7 @@ module Homebrew
         return false if args.only_formula_or_cask != :cask
 
         tokens = api_fetch_names(
+          args.named.downcased_unique_named,
           regex:   HOMEBREW_DEFAULT_TAP_CASK_REGEX,
           capture: :token,
           named:   ->(token) { Homebrew::API::Internal.cask_name?(token) },
@@ -388,42 +395,25 @@ module Homebrew
         return false if args.test?
         return false if Homebrew::EnvConfig.no_install_from_api?
         return false if args.all_platforms? || args.os.present? || args.arch.present?
-        return false if ENV["HOMEBREW_TEST_GENERIC_OS"].present?
 
-        true
-      end
-
-      sig {
-        params(
-          regex:   Regexp,
-          capture: Symbol,
-          named:   T.proc.params(name: String).returns(T::Boolean),
-          aliases: T::Hash[String, String],
-          renames: T::Hash[String, String],
-        ).returns(T.nilable(T::Array[String]))
-      }
-      def api_fetch_names(regex:, capture:, named:, aliases:, renames:)
-        requested_names = args.named.downcased_unique_named
-        names = requested_names.filter_map do |requested_name|
-          name = requested_name[regex, capture]
-          next if name.blank?
-
-          name = name.downcase
-          name = aliases.fetch(name, name)
-          name = renames.fetch(name, name)
-          next unless named.call(name)
-
-          name
-        end
-        return if names.length != requested_names.length
-
-        names
+        ENV["HOMEBREW_TEST_GENERIC_OS"].blank?
       end
 
       sig { returns(DownloadQueue) }
       def download_queue
         retries = args.retry? ? FETCH_MAX_TRIES : 1
         @download_queue ||= T.let(DownloadQueue.new(retries:, force: args.force?), T.nilable(DownloadQueue))
+      end
+
+      sig { params(names: T::Array[String], bottles: T::Array[[String, Bottle]]).void }
+      def enqueue_bottles(names, bottles)
+        puts "Fetching: #{names.join(", ")}" if names.size > 1
+        bottles.each do |name, bottle|
+          ohai "Fetching #{name} from #{CoreTap.instance}"
+          bottle.clear_cache if args.force?
+
+          enqueue_bottle(bottle)
+        end
       end
     end
   end

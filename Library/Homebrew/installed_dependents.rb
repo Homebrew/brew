@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "cask_dependent"
+require "installed_dependents/pruning"
 
 # Helper functions for installed dependents.
 module InstalledDependents
@@ -97,17 +98,26 @@ module InstalledDependents
         known_taps = loaders.filter_map(&:tap)
         dependency_tap = dependency.tap
         known_taps << dependency_tap if dependency_tap
-        matching_kegs = kegs_by_source.filter_map do |(name, tap), source_kegs|
-          next unless fallback_names.include?(name)
-          next if tap && known_taps.any? && known_taps.exclude?(tap)
-
-          source_kegs.max_by(&:scheme_and_version)
-        end
+        matching_kegs = fallback_kegs(kegs_by_source, fallback_names, known_taps)
       end
       return matching_kegs
     end
     f_kegs = kegs_by_source[[formula.name, formula.tap]]
     [f_kegs&.max_by(&:scheme_and_version)].compact
+  end
+
+  sig {
+    params(kegs_by_source: T::Hash[[String, T.nilable(Tap)], T::Array[Keg]], fallback_names: T::Array[String],
+           known_taps: T::Array[Tap])
+      .returns(T::Array[Keg])
+  }
+  private_class_method def self.fallback_kegs(kegs_by_source, fallback_names, known_taps)
+    kegs_by_source.filter_map do |(name, tap), source_kegs|
+      next unless fallback_names.include?(name)
+      next if tap && known_taps.any? && known_taps.exclude?(tap)
+
+      source_kegs.max_by(&:scheme_and_version)
+    end
   end
 
   # Given an array of kegs, this method finds the installed formulae that
@@ -177,9 +187,7 @@ module InstalledDependents
   def self.build_dependents_by_name(formulae, installed, removed_kegs: [])
     dependents = T.let({}, T::Hash[String, T::Array[String]])
     names_by_dependency = T.let({}, T::Hash[String, T::Array[String]])
-    built_from_source_names = installed.reject { |f| f.any_installed_keg&.tab&.poured_from_bottle }
-                                       .flat_map(&:possible_names)
-                                       .to_set
+    built_from_source_names = built_from_source_names_for(installed)
     formulae.each do |formula|
       keg = formula.any_installed_keg
       # Read the install receipt that is left once `removed_kegs` are gone.
@@ -199,6 +207,13 @@ module InstalledDependents
       end
     end
     dependents
+  end
+
+  sig { params(installed: T::Array[Formula]).returns(T::Set[String]) }
+  private_class_method def self.built_from_source_names_for(installed)
+    installed.reject { |f| f.any_installed_keg&.tab&.poured_from_bottle }
+             .flat_map(&:possible_names)
+             .to_set
   end
 
   sig { params(dep: Dependency).returns(T::Array[String]) }
@@ -258,6 +273,15 @@ module InstalledDependents
     end
 
     # Casks and dependents that list a target under an alias can also block uninstall.
+    dependency_drop_commands(required_by, kept_dependencies, droppers)
+  end
+
+  sig {
+    params(required_by: T.nilable(T::Array[String]), kept_dependencies: T::Array[String],
+           droppers: T::Array[[Formula, T::Array[String]]])
+      .returns(T::Array[String])
+  }
+  private_class_method def self.dependency_drop_commands(required_by, kept_dependencies, droppers)
     return [] if required_by && (kept_dependencies.any? || droppers.size != required_by.size)
 
     # A command only helps when no other dependent keeps requiring what it drops.
@@ -265,8 +289,8 @@ module InstalledDependents
     {
       "unpin"   => outdated.select(&:pinned?),
       "upgrade" => outdated,
-    }.filter_map do |command, dependents|
-      ["brew", command, *dependents.map(&:full_name).uniq.sort].join(" ") if dependents.any?
+    }.compact_blank.map do |command, dependents|
+      ["brew", command, *dependents.map(&:full_name).uniq.sort].join(" ")
     end
   end
 
@@ -281,83 +305,5 @@ module InstalledDependents
       used_options = formula.build.used_options | Tab.for_formula(formula).used_options
       Dependable::PRUNE if BuildOptions.new(used_options, formula.options).without?(dep)
     end
-  end
-
-  # Remove installed dependencies that a fresh receipt for the same keg would omit.
-  # Check explicit uninstall targets even when another formula still requires them.
-  sig { params(formulae: T::Array[Formula], dry_run: T::Boolean, removed_names: T::Array[String]).void }
-  def self.prune_stale_dependencies(formulae, dry_run: false, removed_names: [])
-    declared_names = formulae.to_h { |f| [f.name, f.deps.map { |dep| Utils.name_from_full_name(dep.name) }] }
-    declared_somewhere = Set.new
-    receipt_name = ->(dep) { Utils.name_from_full_name(dep["full_name"]) if dep.is_a?(Hash) && dep["full_name"] }
-    candidates = formulae.filter_map do |dependent|
-      next unless (keg = dependent.any_installed_keg)
-      next unless (tab_dependencies = keg.runtime_dependencies)
-
-      tab_names = tab_dependencies.filter_map(&receipt_name)
-      # The dependent or one of its dependencies declares nearly every dependency.
-      declared = declared_names.values_at(dependent.name, *tab_names).flatten
-      declared_somewhere.merge(tab_names & declared)
-      undeclared = tab_names - declared
-      [dependent, keg, tab_dependencies, undeclared] if undeclared.any?
-    end
-    return if candidates.empty?
-
-    declared_somewhere.subtract(removed_names)
-    # A receipt can list a formula under the name it had before it was renamed.
-    possible_names = T.let({}, T::Hash[String, T::Array[String]])
-    pruned = T.let(false, T::Boolean)
-    opt_links_by_rack = T.let(nil, T.nilable(T::Hash[Pathname, T::Array[Pathname]]))
-
-    # Share the linkage cache across kegs that need checking.
-    CacheStoreDatabase.use(:linkage) do
-      candidates.each do |dependent, keg, tab_dependencies, undeclared|
-        stale_names = potentially_stale_names(dependent, keg, undeclared, declared_somewhere, possible_names)
-        stale_names.reject! do |name|
-          rack = (HOMEBREW_PREFIX/"opt"/name).realpath.parent
-          opt_links_by_rack ||= (HOMEBREW_PREFIX/"opt").children.select(&:directory?).group_by { it.realpath.parent }
-          references_rack?(keg, rack, opt_links_by_rack.fetch(rack, []))
-        end
-        next if stale_names.empty?
-
-        tab = keg.tab
-        tab.runtime_dependencies = tab_dependencies.delete_if { |dep| stale_names.include?(receipt_name.call(dep)) }
-        tab.write unless dry_run
-        pruned = true
-      rescue FormulaUnavailableError, TapFormulaAmbiguityError, FormulaSpecificationError, Homebrew::UntrustedTapError,
-             Errno::ENOENT
-        # The dependency tree or a link another process removed cannot be read, so the receipt stays as it is.
-        next
-      end
-    end
-    Formula.clear_cache if pruned
-  end
-
-  sig {
-    params(dependent: Formula, keg: Keg, undeclared: T::Array[String], declared_somewhere: T::Set[String],
-           possible_names: T::Hash[String, T::Array[String]]).returns(T::Array[String])
-  }
-  def self.potentially_stale_names(dependent, keg, undeclared, declared_somewhere, possible_names)
-    stale_names = undeclared.reject { |name| declared_somewhere.include?(name) }
-                            .select { |name| (HOMEBREW_PREFIX/"opt"/name).directory? }
-    return [] if stale_names.empty? || keg.version != dependent.pkg_version
-    # An alias may have moved on to another formula while the keg still uses the one in the receipt.
-    return [] if dependent.deps.any? { |dep| dep.to_formula.name != Utils.name_from_full_name(dep.name) }
-
-    current_names = ->(deps) { deps.flat_map { |dep| possible_names[dep.name] ||= dep.to_formula.possible_names } }
-    stale_names -= current_names.call(dependent.recursive_dependencies)
-    return [] if stale_names.empty?
-
-    # A receipt also lists what the keg links to, whether or not a formula declares it.
-    stale_names - current_names.call(dependent.runtime_dependencies(read_from_tab: false))
-  end
-  private_class_method :potentially_stale_names
-
-  sig { params(keg: Keg, rack: Pathname, opt_links: T::Array[Pathname]).returns(T::Boolean) }
-  def self.references_rack?(keg, rack, opt_links)
-    directories = [HOMEBREW_CELLAR/rack.basename, *opt_links]
-    paths_one_per_line = directories.map { |directory| "#{directory}/" }.join("\n")
-    keg.find.any? { |file| file.symlink? && file.exist? && file.realpath.to_s.start_with?("#{rack}/") } ||
-      keg.files_matching_by_inode(paths_one_per_line).any?
   end
 end

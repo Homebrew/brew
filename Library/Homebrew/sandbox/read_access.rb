@@ -51,21 +51,7 @@ class Sandbox
     require "trust"
 
     home = Pathname(Dir.home(ENV.fetch("USER"))).realpath
-    readable_paths = [
-      HOMEBREW_PREFIX,
-      HOMEBREW_REPOSITORY,
-      HOMEBREW_CACHE,
-      HOMEBREW_LOGS,
-      HOMEBREW_TEMP,
-      ENV.fetch("GITHUB_WORKSPACE", nil),
-      ENV.fetch("RUNNER_WORKSPACE", nil),
-      ENV.fetch("RUNNER_TEMP", nil),
-      Homebrew::Trust.trust_file,
-      *home_write_paths.select { |path| File.exist?(path) },
-    ].compact.flat_map do |path|
-      path = Pathname(path)
-      [path.expand_path, (path.realpath if path.exist?)].compact
-    end
+    readable_paths = required_read_paths
     if except == :git || readable_paths.any? { |path| path.ascend.include?(home) }
       # When credentials, Homebrew or CI need `$HOME` paths to stay readable, deny only
       # well-known credential and personal-data paths instead of enumerating all
@@ -166,10 +152,7 @@ class Sandbox
         nil
       end
       if except == :git
-        GIT_CREDENTIAL_PATHS.each do |path|
-          path = home/path
-          allow_read(path:) if path.symlink? && path.file?
-        end
+        allow_git_credential_links(home)
       end
       return
     end
@@ -203,6 +186,33 @@ class Sandbox
   end
 
   private
+
+  sig { params(home: Pathname).void }
+  def allow_git_credential_links(home)
+    GIT_CREDENTIAL_PATHS.each do |path|
+      path = home/path
+      allow_read(path:) if path.symlink? && path.file?
+    end
+  end
+
+  sig { returns(T::Array[Pathname]) }
+  def required_read_paths
+    [
+      HOMEBREW_PREFIX,
+      HOMEBREW_REPOSITORY,
+      HOMEBREW_CACHE,
+      HOMEBREW_LOGS,
+      HOMEBREW_TEMP,
+      ENV.fetch("GITHUB_WORKSPACE", nil),
+      ENV.fetch("RUNNER_WORKSPACE", nil),
+      ENV.fetch("RUNNER_TEMP", nil),
+      Homebrew::Trust.trust_file,
+      *home_write_paths.select { |path| File.exist?(path) },
+    ].compact.flat_map do |path|
+      path = Pathname(path)
+      [path.expand_path, (path.realpath if path.exist?)].compact
+    end
+  end
 
   sig { params(path: Pathname).returns(Pathname) }
   def expand_realpath(path)

@@ -29,8 +29,7 @@ module Homebrew
         systemctl_args = no_wait ? ["--no-block"] : []
         stopped = T.let(false, T::Boolean)
         disabled_units = T.let([], T::Array[String])
-        loaded_service_names = service.loaded_service_names
-        loaded_service_names = [service.active_service_name] if loaded_service_names.empty? && !loaded
+        loaded_service_names = service_names_to_stop(service, loaded:)
         message = "Stopping `#{service.name}`..."
         puts no_wait ? message : "#{message} (might take a while)"
 
@@ -57,6 +56,13 @@ module Homebrew
         end
 
         ohai "Successfully stopped `#{service.name}` (label: #{labels})"
+      end
+
+      sig { params(service: Services::FormulaWrapper, loaded: T::Boolean).returns(T::Array[String]) }
+      private_class_method def self.service_names_to_stop(service, loaded:)
+        loaded_service_names = service.loaded_service_names
+        loaded_service_names = [service.active_service_name] if loaded_service_names.empty? && !loaded
+        loaded_service_names
       end
 
       sig {

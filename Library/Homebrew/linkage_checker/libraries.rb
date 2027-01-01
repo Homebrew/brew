@@ -50,14 +50,19 @@ class LinkageChecker
       end
     end
 
-    if (check_formula_deps = self.check_formula_deps)
-      @indirect_deps, @undeclared_deps, @unnecessary_deps,
-        @version_conflict_deps, @no_linkage_deps, @unexpected_linkage_deps = check_formula_deps
-    end
+    record_formula_dependencies
 
     return unless keg_files_dylibs_was_empty
 
     store.update!(keg_files_dylibs:)
+  end
+
+  sig { void }
+  def record_formula_dependencies
+    if (check_formula_deps = self.check_formula_deps)
+      @indirect_deps, @undeclared_deps, @unnecessary_deps,
+        @version_conflict_deps, @no_linkage_deps, @unexpected_linkage_deps = check_formula_deps
+    end
   end
 
   sig { params(keg_files_dylibs: T::Hash[T.any(MachOShim, ELFShim), T::Array[String]]).void }
@@ -107,15 +112,7 @@ class LinkageChecker
         "#{HOMEBREW_PREFIX}/opt/llvm/lib/libc++.1.dylib",
       ].include?(dylib)
 
-      if (dep = dylib_to_dep(dylib))
-        broken_dep = (@broken_deps[dep] ||= [])
-        broken_dep << dylib unless broken_dep.include?(dylib)
-      elsif dylib_found_in_shared_cache?(dylib)
-        # In macOS Big Sur and later, system libraries do not exist on-disk and instead exist in a cache.
-        @system_dylibs << dylib
-      elsif !dylib.start_with?("/System/Library/Frameworks/") && !broken_dylibs_allowed?(file.to_s)
-        @broken_dylibs << dylib
-      end
+      record_broken_linkage(file, dylib)
     else
       tap = owner.tab.tap
       f = if tap.nil? || tap.core_tap?
@@ -124,6 +121,19 @@ class LinkageChecker
         "#{tap}/#{owner.name}"
       end
       (@brewed_dylibs[f] ||= Set.new) << dylib
+    end
+  end
+
+  sig { params(file: Pathname, dylib: String).void }
+  def record_broken_linkage(file, dylib)
+    if (dep = dylib_to_dep(dylib))
+      broken_dep = (@broken_deps[dep] ||= [])
+      broken_dep << dylib unless broken_dep.include?(dylib)
+    elsif dylib_found_in_shared_cache?(dylib)
+      # In macOS Big Sur and later, system libraries do not exist on-disk and instead exist in a cache.
+      @system_dylibs << dylib
+    elsif !dylib.start_with?("/System/Library/Frameworks/") && !broken_dylibs_allowed?(file.to_s)
+      @broken_dylibs << dylib
     end
   end
 

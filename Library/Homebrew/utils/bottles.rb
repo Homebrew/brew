@@ -360,6 +360,12 @@ module Utils
 
       nodes = T.let(class_bodies, T::Array[Prism::Node])
       edits = T.let({}, T::Hash[Prism::Location, T.nilable(String)])
+      collect_bottle_edits(nodes, edits)
+      Utils::Ruby.replace_statements(source, parsed.value, edits, remove_blank_line: true)
+    end
+
+    sig { params(nodes: T::Array[Prism::Node], edits: T::Hash[Prism::Location, T.nilable(String)]).void }
+    private_class_method def self.collect_bottle_edits(nodes, edits)
       while (node = nodes.pop)
         if bottle_declaration?(node)
           edits[node.location] = nil
@@ -399,7 +405,6 @@ module Utils
           end
         end
       end
-      Utils::Ruby.replace_statements(source, parsed.value, edits, remove_blank_line: true)
     end
 
     sig { params(node: Prism::Node).returns(T.nilable(T::Array[Prism::Node])) }

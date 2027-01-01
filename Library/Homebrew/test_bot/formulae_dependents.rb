@@ -45,7 +45,7 @@ module Homebrew
           raise UsageError, "`--formulae-dependents-shard` requires `--only-formulae-dependents`."
         end
 
-        test "brew", "untap", "--force", "homebrew/cask" if !tap&.core_cask_tap? && CoreCaskTap.instance.installed?
+        untap_core_cask
 
         installable_bottles = @tested_formulae - @skipped_or_failed_formulae
         unneeded_formulae = @tested_formulae - @testing_formulae
@@ -105,6 +105,11 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def untap_core_cask
+        test "brew", "untap", "--force", "homebrew/cask" if !tap&.core_cask_tap? && CoreCaskTap.instance.installed?
+      end
 
       sig { params(_dependent: Formula).returns(T::Boolean) }
       def build_dependent_from_source?(_dependent)

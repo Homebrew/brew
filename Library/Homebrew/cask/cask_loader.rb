@@ -346,16 +346,7 @@ module Cask
               token, tap: installed_tab.tap, api_fallback: @api_fallback
             )
 
-            if api_source.dig("depends_on", "formula").blank? &&
-               (formula_deps = Hash.try_convert(installed_tab.runtime_dependencies)
-                                   &.transform_keys(&:to_s)
-                                   &.fetch("formula", nil)).is_a?(Array)
-              api_source["depends_on"] = (api_source["depends_on"] || {}).merge(
-                "formula" => formula_deps.filter_map do |dep|
-                  dep["full_name"] if dep.is_a?(Hash) && dep["declared_directly"]
-                end,
-              )
-            end
+            restore_formula_dependencies(api_source, installed_tab)
           end
 
           tap_git_head = api_source["tap_git_head"]
@@ -413,6 +404,20 @@ module Cask
       end
 
       private
+
+      sig { params(api_source: T::Hash[String, T.untyped], installed_tab: Tab).void }
+      def restore_formula_dependencies(api_source, installed_tab)
+        if api_source.dig("depends_on", "formula").blank? &&
+           (formula_deps = Hash.try_convert(installed_tab.runtime_dependencies)
+                               &.transform_keys(&:to_s)
+                               &.fetch("formula", nil)).is_a?(Array)
+          api_source["depends_on"] = (api_source["depends_on"] || {}).merge(
+            "formula" => formula_deps.filter_map do |dep|
+              dep["full_name"] if dep.is_a?(Hash) && dep["declared_directly"]
+            end,
+          )
+        end
+      end
 
       sig {
         params(
@@ -490,13 +495,7 @@ module Cask
         if (core_cask_tap = CoreCaskTap.instance).installed? && (token_tap_type = CaskLoader.tap_cask_token_type(
           "#{core_cask_tap}/#{token}", warn: false
         ))
-          migrated_token, migrated_tap, type = token_tap_type
-
-          if warn && [:rename, :migration].include?(type) &&
-             !(type == :migration && migrated_tap.core_tap?)
-            new_name = migrated_tap.core_cask_tap? ? migrated_token : "#{migrated_tap}/#{migrated_token}"
-            opoo "Cask #{token} was renamed to #{new_name}."
-          end
+          warn_about_renamed_cask(token, token_tap_type, warn:)
 
           if (core_cask_loader = loader_from_token_tap_type(token_tap_type))&.path&.exist?
             return core_cask_loader
@@ -513,6 +512,17 @@ module Cask
           loaders.first
         when 2..Float::INFINITY
           raise TapCaskAmbiguityError.new(token, loaders)
+        end
+      end
+
+      sig { params(token: String, token_tap_type: [String, Tap, T.nilable(Symbol)], warn: T::Boolean).void }
+      private_class_method def self.warn_about_renamed_cask(token, token_tap_type, warn:)
+        migrated_token, migrated_tap, type = token_tap_type
+
+        if warn && [:rename, :migration].include?(type) &&
+           !(type == :migration && migrated_tap.core_tap?)
+          new_name = migrated_tap.core_cask_tap? ? migrated_token : "#{migrated_tap}/#{migrated_token}"
+          opoo "Cask #{token} was renamed to #{new_name}."
         end
       end
     end
@@ -796,10 +806,7 @@ module Cask
       api_source["url_specs"] ||= fallback_cask.to_installed_json_hash["url_specs"] if fallback_cask
 
       # Prefer the installed JSON's source path because it belongs to the installed version.
-      if (source_json = load_installed_json(path))
-        source_url_specs = source_json["url_specs"]
-        api_source["url_specs"] = source_url_specs if source_url_specs.is_a?(Hash)
-      end
+      restore_url_specs(path, api_source)
 
       # Load through the installed-JSON path so reconstructed artifacts have normal installed paths and behaviour.
       recovered_cask = FromAPILoader.new(
@@ -812,6 +819,14 @@ module Cask
     rescue CaskInvalidError, CaskUnavailableError, MethodDeprecatedError, JSON::ParserError
       # Recovery is best effort; callers treat nil as an unavailable installed cask and use their existing fallback.
       nil
+    end
+
+    sig { params(path: Pathname, api_source: T::Hash[String, T.untyped]).void }
+    private_class_method def self.restore_url_specs(path, api_source)
+      if (source_json = load_installed_json(path))
+        source_url_specs = source_json["url_specs"]
+        api_source["url_specs"] = source_url_specs if source_url_specs.is_a?(Hash)
+      end
     end
 
     # @api private
@@ -859,14 +874,23 @@ module Cask
         end
       end
 
-      if warn && old_token && new_token
-        destination_exists = find_cask_in_tap(token, tap).exist? ||
-                             (tap.core_cask_tap? && CoreCaskTap.instance.use_api? &&
-                              Homebrew::API.cask_token?(token))
-        opoo "Cask #{old_token} was renamed to #{new_token}." if destination_exists
-      end
+      warn_about_cask_rename(tap, token, new_token, old_token, warn:)
 
       [token, tap, type]
+    end
+
+    sig {
+      params(tap: Tap, token: String, new_token: T.nilable(T.any(String, FalseClass)),
+             old_token: T.nilable(String), warn: T::Boolean)
+        .void
+    }
+    private_class_method def self.warn_about_cask_rename(tap, token, new_token, old_token, warn:)
+      return if !warn || !old_token || !new_token
+
+      destination_exists = find_cask_in_tap(token, tap).exist? ||
+                           (tap.core_cask_tap? && CoreCaskTap.instance.use_api? &&
+                            Homebrew::API.cask_token?(token))
+      opoo "Cask #{old_token} was renamed to #{new_token}." if destination_exists
     end
 
     sig { params(token: T.any(String, Symbol)).returns(Pathname) }

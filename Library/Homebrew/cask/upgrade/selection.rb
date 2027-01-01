@@ -10,11 +10,7 @@ module Cask
     }
     def self.upgrade_pairs(outdated_casks, args:, named: false, greedy: false, greedy_auto_updates: false,
                            greedy_latest: false)
-      manual_installer_casks = outdated_casks.select do |cask|
-        cask.artifacts.any? do |artifact|
-          artifact.is_a?(Artifact::Installer) && artifact.manual_install
-        end
-      end
+      manual_installer_casks = outdated_casks.select(&:manual_installer?)
 
       if manual_installer_casks.present?
         ofail "Not upgrading these casks because they require manual installation:"

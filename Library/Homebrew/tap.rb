@@ -575,9 +575,7 @@ class Tap # rubocop:disable Metrics/ClassLength
 
     require "trust"
     renamed = old_name != redirect_target.name
-    unsafe_redirect = (renamed && (!github_origin? || official?)) ||
-                      (redirect_target.implicitly_trusted?(remote: redirected_remote) &&
-                       (!official_git_checkout? || renamed))
+    unsafe_redirect = redirect_requires_trust?(redirected_remote, redirect_target, renamed:)
     move_tap = renamed && !redirect_target.installed?
     destination_tap = move_tap ? redirect_target : self
     unsafe_redirect ||= redirect_inherits_trust?(destination_tap, redirected_remote)
@@ -658,10 +656,7 @@ class Tap # rubocop:disable Metrics/ClassLength
 
     requested_remote = (clone_target || default_remote).to_s
 
-    if installed? && !custom_remote
-      raise TapRemoteMismatchError.new(name, @remote, requested_remote) if clone_target && requested_remote != remote
-      raise TapAlreadyTappedError, name unless shallow?
-    end
+    check_existing_remote(clone_target, requested_remote, custom_remote:)
 
     if (reason = installation_restriction(remote: requested_remote))
       odie "The installation of the #{full_name} was requested but this tap\n#{reason}"
@@ -715,7 +710,7 @@ class Tap # rubocop:disable Metrics/ClassLength
     $stderr.puts "Tapped#{formatted_contents} (#{path.abv})." unless quiet
 
     update_description_cache(install: true)
-    update_untapped_official_taps(install: true) if official?
+    update_untapped_official_taps(install: true)
 
     return if clone_target || quiet
 
@@ -808,7 +803,7 @@ class Tap # rubocop:disable Metrics/ClassLength
     clear_cache
     Tap.clear_cache
 
-    update_untapped_official_taps(install: false) if manual && official?
+    update_untapped_official_taps(install: false) if manual
   end
 
   # Check whether the {#remote} of {Tap} is customized.
@@ -1407,13 +1402,28 @@ class Tap # rubocop:disable Metrics/ClassLength
 
   private
 
-  sig { returns(T::Boolean) }
-  def github_origin?
-    # Resolve the current fetch URL: `remote` can be cached and Git can rewrite it with `insteadOf`.
-    source_remote = Utils.popen_read("git", "-C", path, "remote", "get-url", "origin").chomp
-    source_remote.match?(%r{\Ahttps://(?:[^/@]+@)?github\.com(?::443)?/}i) ||
-      source_remote.match?(%r{\Assh://(?:[^/@]+@)?github\.com(?::22)?/}i) ||
-      source_remote.match?(%r{\A(?:[^/@]+@)?github\.com:}i)
+  sig { params(redirected_remote: String, redirect_target: Tap, renamed: T::Boolean).returns(T::Boolean) }
+  def redirect_requires_trust?(redirected_remote, redirect_target, renamed:)
+    if renamed
+      # Resolve the current fetch URL: `remote` can be cached and Git can rewrite it with `insteadOf`.
+      source_remote = Utils.popen_read("git", "-C", path, "remote", "get-url", "origin").chomp
+      github_origin = source_remote.match?(%r{\Ahttps://(?:[^/@]+@)?github\.com(?::443)?/}i) ||
+                      source_remote.match?(%r{\Assh://(?:[^/@]+@)?github\.com(?::22)?/}i) ||
+                      source_remote.match?(%r{\A(?:[^/@]+@)?github\.com:}i)
+      return true if !github_origin || official?
+    end
+
+    redirect_target.implicitly_trusted?(remote: redirected_remote) && (!official_git_checkout? || renamed)
+  end
+
+  sig {
+    params(clone_target: T.nilable(T.any(Pathname, String)), requested_remote: String, custom_remote: T::Boolean)
+      .void
+  }
+  def check_existing_remote(clone_target, requested_remote, custom_remote:)
+    return if !installed? || custom_remote
+    raise TapRemoteMismatchError.new(name, @remote, requested_remote) if clone_target && requested_remote != remote
+    raise TapAlreadyTappedError, name unless shallow?
   end
 
   sig { void }
@@ -1564,6 +1574,8 @@ class Tap # rubocop:disable Metrics/ClassLength
 
   sig { params(install: T::Boolean).void }
   def update_untapped_official_taps(install:)
+    return unless official?
+
     untapped = self.class.untapped_official_taps
     if install
       untapped.delete(name)

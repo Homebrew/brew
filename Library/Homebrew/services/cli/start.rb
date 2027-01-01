@@ -26,15 +26,7 @@ module Homebrew
           odie "Formula `#{service.name}` is not installed." unless service.installed?
 
           # A file found in one keg must not be installed for the next target.
-          target_file = file
-          target_file ||= if service.source_service_file.exist? || System.systemctl?
-            nil
-          elsif service.formula.opt_prefix.exist? &&
-                (keg = Keg.for service.formula.opt_prefix) &&
-                keg.plist_installed?
-            service_file = Dir["#{keg}/*#{service.service_file.extname}"].first
-            Pathname.new service_file if service_file.present?
-          end
+          target_file = file || keg_service_file(service)
 
           install_service_file(service, target_file)
 
@@ -51,6 +43,18 @@ module Homebrew
           next if !root_ownership_taken && sudo_service_user && !System.root?
 
           service_load(service, nil, enable: true)
+        end
+      end
+
+      sig { params(service: Services::FormulaWrapper).returns(T.nilable(Pathname)) }
+      private_class_method def self.keg_service_file(service)
+        if service.source_service_file.exist? || System.systemctl?
+          nil
+        elsif service.formula.opt_prefix.exist? &&
+              (keg = Keg.for service.formula.opt_prefix) &&
+              keg.plist_installed?
+          service_file = Dir["#{keg}/*#{service.service_file.extname}"].first
+          Pathname.new service_file if service_file.present?
         end
       end
 

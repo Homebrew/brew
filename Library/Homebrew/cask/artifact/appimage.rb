@@ -52,14 +52,7 @@ module Cask
           desktop_entry_dir.mkpath
           desktop_entry = desktop_entry_dir/desktop_entry_name
           ohai "Creating desktop entry '#{desktop_entry}'"
-          if desktop_entry.exist? || desktop_entry.symlink?
-            # Take over the entry from any other cask that links to it,
-            # so uninstalling that cask doesn't remove this one's entry.
-            Caskroom.path.glob("*/*/*.desktop").each do |desktop_entry_link|
-              desktop_entry_link.unlink if desktop_entry_link.symlink? && desktop_entry_link.readlink == desktop_entry
-            end
-            desktop_entry.unlink
-          end
+          remove_existing_desktop_entry(desktop_entry)
           desktop_entry.write(desktop_file.to_s)
           FileUtils.ln_sf desktop_entry, cask.staged_path/desktop_entry_name
         end
@@ -129,6 +122,18 @@ module Cask
       end
 
       private
+
+      sig { params(desktop_entry: Pathname).void }
+      def remove_existing_desktop_entry(desktop_entry)
+        return if !desktop_entry.exist? && !desktop_entry.symlink?
+
+        # Take over the entry from any other cask that links to it,
+        # so uninstalling that cask doesn't remove this one's entry.
+        Caskroom.path.glob("*/*/*.desktop").each do |desktop_entry_link|
+          desktop_entry_link.unlink if desktop_entry_link.symlink? && desktop_entry_link.readlink == desktop_entry
+        end
+        desktop_entry.unlink
+      end
 
       sig { params(command: T.class_of(SystemCommand)).returns(T::Hash[String, DesktopFileParser]) }
       def extract_desktop_entries(command:)

@@ -13,14 +13,7 @@ module Homebrew
         RunAtLoad:        @run_at_load == true,
       }
 
-      base[:LaunchOnlyOnce] = @launch_only_once if @launch_only_once == true
-      base[:LegacyTimers] = @macos_legacy_timers if @macos_legacy_timers == true
-      base[:ExitTimeOut] = @stop_timeout if @stop_timeout.present?
-      base[:TimeOut] = @restart_delay if @restart_delay.present?
-      base[:ThrottleInterval] = @throttle_interval if @throttle_interval.present?
-      base[:ProcessType] = @process_type.to_s.capitalize if @process_type.present?
-      base[:Nice] = @nice if @nice.present?
-      base[:StartInterval] = @interval if @interval.present? && @run_type == RUN_TYPE_INTERVAL
+      add_launch_options(base)
       {
         WorkingDirectory:  @working_dir,
         RootDirectory:     @root_dir,
@@ -66,6 +59,18 @@ module Homebrew
     end
 
     private
+
+    sig { params(base: T::Hash[Symbol, Object]).void }
+    def add_launch_options(base)
+      base[:LaunchOnlyOnce] = @launch_only_once if @launch_only_once == true
+      base[:LegacyTimers] = @macos_legacy_timers if @macos_legacy_timers == true
+      base[:ExitTimeOut] = @stop_timeout if @stop_timeout.present?
+      base[:TimeOut] = @restart_delay if @restart_delay.present?
+      base[:ThrottleInterval] = @throttle_interval if @throttle_interval.present?
+      base[:ProcessType] = @process_type.to_s.capitalize if @process_type.present?
+      base[:Nice] = @nice if @nice.present?
+      base[:StartInterval] = @interval if @interval.present? && @run_type == RUN_TYPE_INTERVAL
+    end
 
     sig { returns(T.nilable(T.any(T::Boolean, T::Hash[Symbol, Object]))) }
     def launchd_keep_alive

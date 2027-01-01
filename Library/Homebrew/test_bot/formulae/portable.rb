@@ -97,11 +97,7 @@ module Homebrew
         test "brew", "style" unless OS.not_tier_one_configuration?
         test "brew", "typecheck"
         test "brew", "install-bundler-gems", "--groups=all"
-        if OS.not_tier_one_configuration?
-          test "brew", "tests", "--online", "--coverage", "--only=cask,formula"
-        else
-          test "brew", "tests", "--online", "--coverage"
-        end
+        test_portable_ruby
         test "brew", "update-test"
         test "brew", "update-test", "--to-tag"
         test "brew", "update-test", "--commit=HEAD"
@@ -110,6 +106,15 @@ module Homebrew
         Mktemp.new("homebrew-test-bot").run do |_|
           test "brew", "test-bot", "--only-formulae", "--only-json-tab", "--test-default-formula",
                env: no_github_actions_env
+        end
+      end
+
+      sig { void }
+      def test_portable_ruby
+        if OS.not_tier_one_configuration?
+          test "brew", "tests", "--online", "--coverage", "--only=cask,formula"
+        else
+          test "brew", "tests", "--online", "--coverage"
         end
       end
 

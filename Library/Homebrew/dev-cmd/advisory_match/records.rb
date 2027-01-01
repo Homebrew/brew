@@ -18,16 +18,7 @@ module Homebrew
           status, = matcher.range_status(hit, formula_name: formula.name)
           [hit, status] if status&.state != :not_applicable
         end
-        record_ids_by_canonical = actionable.to_h do |hit, _status|
-          ids = matcher.record_ids(formula, hit)
-          [ids.fetch(0), ids]
-        end
-        alias_errors = emitter.prepare_aliases(formula.name, record_ids_by_canonical)
-        if alias_errors.any?
-          alias_errors.each { |error| onoe error }
-          Homebrew.failed = true
-          return
-        end
+        return unless prepare_aliases?(matcher, formula, actionable.map(&:first), emitter)
 
         # Alias preparation must still see every actionable hit. Only
         # absent records can be rejected before their initial history;
@@ -48,12 +39,7 @@ module Homebrew
         actionable.each do |hit, status|
           emit_record(matcher, formula, hit, status, emitter, overrides:) do |record_id|
             if new_histories.empty?
-              new_hits = actionable.filter_map do |candidate_hit, candidate_status|
-                id = matcher.record_id(formula, candidate_hit)
-                next if !candidate_status || !new_record?(emitter, id)
-
-                candidate_hit
-              end
+              new_hits = new_record_hits(actionable, matcher, formula, emitter)
               new_histories = new_record_histories(matcher, formula, new_hits, emitter, latest_macos:)
             end
             new_histories.fetch(record_id)
@@ -103,6 +89,20 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(actionable: T::Array[[Homebrew::Vulns::Match::Hit, T.nilable(Homebrew::Vulns::Vulnerability::RangeStatus)]],
+               matcher: Homebrew::Vulns::Match, formula: Formula, emitter: Emitter)
+          .returns(T::Array[Homebrew::Vulns::Match::Hit])
+      }
+      def new_record_hits(actionable, matcher, formula, emitter)
+        actionable.filter_map do |candidate_hit, candidate_status|
+          id = matcher.record_id(formula, candidate_hit)
+          next if !candidate_status || !new_record?(emitter, id)
+
+          candidate_hit
+        end
+      end
 
       sig { params(emitter: DirEmitter, id: String, rejected_candidates: T::Set[String]).returns(T::Boolean) }
       def reject_new_record?(emitter, id, rejected_candidates)

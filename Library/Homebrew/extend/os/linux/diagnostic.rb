@@ -270,23 +270,7 @@ module OS
           end
           return if gcc_dependents.empty?
 
-          badly_linked = gcc_dependents.select do |dependent|
-            dependent_prefix = dependent.any_installed_prefix
-            # Keg.new() may raise an error if it is not a directory.
-            # As the result `brew doctor` may display `Error: <keg> is not a directory`
-            # instead of proper `doctor` information.
-            # There are other checks that test that, we can skip broken kegs.
-            next if dependent_prefix.nil? || !dependent_prefix.exist? || !dependent_prefix.directory?
-
-            keg = ::Keg.new(dependent_prefix)
-            keg.binary_executable_or_library_files.any? do |binary|
-              paths = binary.rpaths
-              versioned_linkage = paths.any? { |path| path.match?(%r{lib/gcc/\d+$}) }
-              unversioned_linkage = paths.any? { |path| path.match?(%r{lib/gcc/current$}) }
-
-              versioned_linkage && !unversioned_linkage
-            end
-          end
+          badly_linked = incompatible_gcc_dependents(gcc_dependents)
 
           return if badly_linked.empty?
 
@@ -307,6 +291,29 @@ module OS
           add_info "Linux", OS::Linux.os_version
 
           nil
+        end
+
+        private
+
+        sig { params(gcc_dependents: T::Array[::Formula]).returns(T::Array[::Formula]) }
+        def incompatible_gcc_dependents(gcc_dependents)
+          gcc_dependents.select do |dependent|
+            dependent_prefix = dependent.any_installed_prefix
+            # Keg.new() may raise an error if it is not a directory.
+            # As the result `brew doctor` may display `Error: <keg> is not a directory`
+            # instead of proper `doctor` information.
+            # There are other checks that test that, we can skip broken kegs.
+            next if dependent_prefix.nil? || !dependent_prefix.exist? || !dependent_prefix.directory?
+
+            keg = ::Keg.new(dependent_prefix)
+            keg.binary_executable_or_library_files.any? do |binary|
+              paths = binary.rpaths
+              versioned_linkage = paths.any? { |path| path.match?(%r{lib/gcc/\d+$}) }
+              unversioned_linkage = paths.any? { |path| path.match?(%r{lib/gcc/current$}) }
+
+              versioned_linkage && !unversioned_linkage
+            end
+          end
         end
       end
     end

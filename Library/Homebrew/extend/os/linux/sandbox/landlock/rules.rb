@@ -5,20 +5,7 @@ class Sandbox
   class Landlock
     sig { void }
     def apply!
-      abi = self.class.abi_version
-      if !abi || abi < MINIMUM_ABI
-        raise self.class.failure_reason || "Landlock ABI #{MINIMUM_ABI} or later is required."
-      end
-
-      if @warn_incomplete_network
-        network_restrictions = if abi >= MINIMUM_NETWORK_ABI
-          "Applying the network restrictions supported by this kernel."
-        else
-          "This kernel cannot restrict network access."
-        end
-        opoo "Landlock ABI #{MINIMUM_FULL_NETWORK_ABI} or later is required to deny all network access; " \
-             "found ABI #{abi}. #{network_restrictions}"
-      end
+      abi = supported_abi
 
       attributes, handled_access_fs, allowed_write_access_fs = ruleset_attributes(abi)
       ruleset_fd = self.class.landlock_create_ruleset(attributes, attributes.bytesize, 0)
@@ -82,6 +69,26 @@ class Sandbox
     end
 
     private
+
+    sig { returns(Integer) }
+    def supported_abi
+      abi = self.class.abi_version
+      if !abi || abi < MINIMUM_ABI
+        raise self.class.failure_reason || "Landlock ABI #{MINIMUM_ABI} or later is required."
+      end
+
+      if @warn_incomplete_network
+        network_restrictions = if abi >= MINIMUM_NETWORK_ABI
+          "Applying the network restrictions supported by this kernel."
+        else
+          "This kernel cannot restrict network access."
+        end
+        opoo "Landlock ABI #{MINIMUM_FULL_NETWORK_ABI} or later is required to deny all network access; " \
+             "found ABI #{abi}. #{network_restrictions}"
+      end
+
+      abi
+    end
 
     sig {
       params(ruleset_fd: Integer, abi: Integer, handled_access_fs: Integer, allowed_write_access_fs: Integer).void

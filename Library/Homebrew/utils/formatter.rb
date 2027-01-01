@@ -140,6 +140,17 @@ module Formatter
     changes += aligned_with - changes
     name_width = changes.map { |change| change.name.length }.max.to_i
     separator = (changes.one? ? " " : "  ")
+    versions = format_version_columns(changes, name_width, separator)
+    versions_width = versions.map(&:length).max.to_i
+
+    changes.each_with_index.map do |change, index|
+      size = "(#{change.size})" if change.size
+      [change.name.ljust(name_width), versions.fetch(index).ljust(versions_width), size].join(separator).rstrip
+    end.first(changes_count)
+  end
+
+  sig { params(changes: T::Array[VersionChange], name_width: Integer, separator: String).returns(T::Array[String]) }
+  private_class_method def self.format_version_columns(changes, name_width, separator)
     old_width = changes.map { |change| (change.old_version || change.new_version).length }.max.to_i
     new_width = changes.filter_map { |change| change.new_version.length if change.old_version }.max.to_i
     # Keep full versions in redirected output or when the terminal width is unknown.
@@ -159,19 +170,13 @@ module Formatter
       new_width = [available_width - old_width, minimum_version_width].max
     end
 
-    versions = changes.map do |change|
+    changes.map do |change|
       old_version = change.old_version
       next truncate(change.new_version, max: old_width) unless old_version
 
       previous_version = truncate(old_version, max: old_width).ljust(old_width)
       "#{previous_version} -> #{truncate(change.new_version, max: new_width)}"
     end
-    versions_width = versions.map(&:length).max.to_i
-
-    changes.each_with_index.map do |change, index|
-      size = "(#{change.size})" if change.size
-      [change.name.ljust(name_width), versions.fetch(index).ljust(versions_width), size].join(separator).rstrip
-    end.first(changes_count)
   end
 
   # Layout objects in columns that fit the current terminal width.

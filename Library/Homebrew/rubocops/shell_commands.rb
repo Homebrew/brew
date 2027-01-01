@@ -74,11 +74,7 @@ module RuboCop
           return unless target
 
           target_class, target_method = target
-          target_receivers = if target_class.nil?
-            [nil, s(:const, nil, :Kernel), s(:const, nil, :Homebrew)]
-          else
-            [s(:const, nil, target_class)]
-          end
+          target_receivers = target_classes(target_class)
           return unless target_receivers.include?(node.receiver)
 
           return unless (first_arg = single_command_argument(node))
@@ -107,6 +103,15 @@ module RuboCop
         end
 
         private
+
+        sig { params(target_class: T.nilable(Symbol)).returns(T::Array[T.nilable(RuboCop::AST::Node)]) }
+        def target_classes(target_class)
+          if target_class.nil?
+            [nil, s(:const, nil, :Kernel), s(:const, nil, :Homebrew)]
+          else
+            [s(:const, nil, target_class)]
+          end
+        end
 
         sig { params(node: RuboCop::AST::SendNode).returns(T.nilable(RuboCop::AST::Node)) }
         def single_command_argument(node)

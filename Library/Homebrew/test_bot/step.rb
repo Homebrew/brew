@@ -224,7 +224,7 @@ module Homebrew
           return
         end
 
-        raise "git should always be called with -C!" if command[0] == "git" && %w[-C clone].exclude?(command[1])
+        validate_git_command
 
         if block
           begin
@@ -247,13 +247,7 @@ module Homebrew
 
         @end_time = T.let(Time.now, T.nilable(Time))
 
-        @status = if success
-          :passed
-        elsif @ignore_failures
-          :ignored
-        else
-          :failed
-        end
+        @status = step_status(success)
 
         puts_result
 
@@ -277,6 +271,18 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def validate_git_command
+        raise "git should always be called with -C!" if command[0] == "git" && %w[-C clone].exclude?(command[1])
+      end
+
+      sig { params(success: T::Boolean).returns(Symbol) }
+      def step_status(success)
+        return :passed if success
+
+        @ignore_failures ? :ignored : :failed
+      end
 
       sig { params(output: String).void }
       def normalise_output_encoding(output)

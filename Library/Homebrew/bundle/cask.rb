@@ -100,15 +100,8 @@ module Homebrew
 
           installed_from_tap = !tap_changed && cask_installed?(name)
           pin_only = installed_from_tap && !upgrading?(no_upgrade, name, options)
-          install_result = if pin_only
-            true
-          elsif installed_from_tap
-            update_status = options[:greedy] ? "may not be" : "not"
-            puts "Upgrading #{name} cask. It is installed but #{update_status} up-to-date." if verbose
-            Bundle.brew("upgrade", "--cask", full_name, verbose:)
-          else
-            install_cask(name, full_name, options, tap_changed:, force:, verbose:)
-          end
+          install_result = pin_only || install_cask(name, full_name, options, installed_from_tap:,
+                                                    tap_changed:, force:, verbose:)
           result = install_result
 
           if cask_installed?(name)
@@ -131,10 +124,16 @@ module Homebrew
 
         sig {
           params(name: String, full_name: String, options: Homebrew::Bundle::EntryOptions,
-                 tap_changed: T::Boolean, force: T::Boolean, verbose: T::Boolean)
+                 installed_from_tap: T::Boolean, tap_changed: T::Boolean, force: T::Boolean, verbose: T::Boolean)
             .returns(T::Boolean)
         }
-        def install_cask(name, full_name, options, tap_changed:, force:, verbose:)
+        def install_cask(name, full_name, options, installed_from_tap:, tap_changed:, force:, verbose:)
+          if installed_from_tap
+            update_status = options[:greedy] ? "may not be" : "not"
+            puts "Upgrading #{name} cask. It is installed but #{update_status} up-to-date." if verbose
+            return Bundle.brew("upgrade", "--cask", full_name, verbose:)
+          end
+
           args = cask_install_args(options, force:)
           command = tap_changed ? "reinstall" : "install"
           with_args = " with #{args.join(" ")}" if args.present?

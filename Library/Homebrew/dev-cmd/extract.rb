@@ -33,20 +33,12 @@ module Homebrew
 
       sig { override.void }
       def run
-        if (tap_with_name = args.named.first&.then { Tap.with_formula_name(it) })
-          source_tap, name = tap_with_name
-        else
-          name = args.named.fetch(0).downcase
-          source_tap = CoreTap.instance
-        end
+        input = args.named.fetch(0)
+        source_tap, name = Tap.with_formula_name(input) || [CoreTap.instance, input.downcase]
         raise TapFormulaUnavailableError.new(source_tap, name) unless source_tap.installed?
 
         destination_tap = Tap.fetch(args.named.fetch(1))
-        unless Homebrew::EnvConfig.developer?
-          odie "Cannot extract formula to homebrew/core!" if destination_tap.core_tap?
-          odie "Cannot extract formula to homebrew/cask!" if destination_tap.core_cask_tap?
-          odie "Cannot extract formula to the same tap!" if destination_tap == source_tap
-        end
+        validate_extraction_taps(source_tap, destination_tap)
         destination_tap.install unless destination_tap.installed?
 
         repo = source_tap.path
@@ -109,6 +101,15 @@ module Homebrew
       end
 
       private
+
+      sig { params(source_tap: Tap, destination_tap: Tap).void }
+      def validate_extraction_taps(source_tap, destination_tap)
+        return if Homebrew::EnvConfig.developer?
+
+        odie "Cannot extract formula to homebrew/core!" if destination_tap.core_tap?
+        odie "Cannot extract formula to homebrew/cask!" if destination_tap.core_cask_tap?
+        odie "Cannot extract formula to the same tap!" if destination_tap == source_tap
+      end
 
       sig { params(repo: Pathname, name: String, file: Pathname, rev: String).returns(T.nilable(Formula)) }
       def formula_at_revision(repo, name, file, rev)
@@ -179,13 +180,7 @@ module Homebrew
           end
         end
 
-        Module.class_eval do
-          if method_defined?(:old_method_missing) || private_method_defined?(:old_method_missing)
-            send(:alias_method, :method_missing, :old_method_missing)
-            send(:private, :method_missing)
-            send(:undef_method, :old_method_missing)
-          end
-        end
+        restore_method_missing
 
         Resource.class_eval do
           if method_defined?(:old_method_missing) || private_method_defined?(:old_method_missing)
@@ -209,12 +204,7 @@ module Homebrew
       def find_formula_revision(source_tap, name, version)
         repo = source_tap.path
         start_rev = args.git_revision || "HEAD"
-        pattern = if source_tap.core_tap?
-          [source_tap.new_formula_path(name), repo/"Formula/#{name}.rb"].uniq
-        else
-          # A formula can technically live in the root directory of a tap or in any of its subdirectories
-          [repo/"#{name}.rb", repo/"**/#{name}.rb"]
-        end
+        pattern = formula_paths(source_tap, name, repo)
 
         rev = T.let(nil, T.nilable(String))
         formula = T.let(nil, T.nilable(Formula))
@@ -270,6 +260,27 @@ module Homebrew
         end
 
         [rev, source_tap.path/path]
+      end
+
+      sig { void }
+      def restore_method_missing
+        Module.class_eval do
+          if method_defined?(:old_method_missing) || private_method_defined?(:old_method_missing)
+            send(:alias_method, :method_missing, :old_method_missing)
+            send(:private, :method_missing)
+            send(:undef_method, :old_method_missing)
+          end
+        end
+      end
+
+      sig { params(source_tap: Tap, name: String, repo: Pathname).returns(T::Array[Pathname]) }
+      def formula_paths(source_tap, name, repo)
+        if source_tap.core_tap?
+          [source_tap.new_formula_path(name), repo/"Formula/#{name}.rb"].uniq
+        else
+          # A formula can technically live in the root directory of a tap or in any of its subdirectories
+          [repo/"#{name}.rb", repo/"**/#{name}.rb"]
+        end
       end
     end
   end

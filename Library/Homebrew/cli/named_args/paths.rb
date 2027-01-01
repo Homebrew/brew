@@ -34,10 +34,7 @@ module Homebrew
                                        Homebrew::API.formula_name?(path.basename.to_s))
               paths << formula_path
             end
-            if cask_path.exist? || (CoreCaskTap.instance.use_api? && !CoreCaskTap.instance.installed? &&
-                                    Homebrew::API.cask_token?(path.basename.to_s))
-              paths << cask_path
-            end
+            append_cask_path(path, cask_path, paths)
 
             paths.empty? ? path : paths
           end.uniq.freeze
@@ -82,6 +79,14 @@ module Homebrew
       end
 
       private
+
+      sig { params(path: Pathname, cask_path: Pathname, paths: T::Array[Pathname]).void }
+      def append_cask_path(path, cask_path, paths)
+        if cask_path.exist? || (CoreCaskTap.instance.use_api? && !CoreCaskTap.instance.installed? &&
+                                Homebrew::API.cask_token?(path.basename.to_s))
+          paths << cask_path
+        end
+      end
 
       sig {
         params(name: String, only: T.nilable(Symbol), recurse_tap: T::Boolean)

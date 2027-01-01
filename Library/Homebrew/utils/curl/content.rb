@@ -59,6 +59,15 @@ module Utils
         break if http_status_ok?(details[:status_code])
       end
 
+      check_http_response(url, url_type, details, secure_details, strict:, check_content:)
+    end
+
+    sig {
+      params(url: String, url_type: String, details: T::Hash[Symbol, T.untyped],
+             secure_details: T.nilable(T::Hash[Symbol, T.untyped]), strict: T::Boolean, check_content: T::Boolean)
+        .returns(T.nilable(String))
+    }
+    module_function def check_http_response(url, url_type, details, secure_details, strict:, check_content:)
       return "The #{url_type} #{url} is not reachable" unless details[:status_code]
 
       unless http_status_ok?(details[:status_code])
@@ -73,10 +82,10 @@ module Utils
       end
 
       return unless secure_details
-      return unless http_status_ok?(details[:status_code])
 
       check_https_alternative(url, url_type, details, secure_details, strict:, check_content:)
     end
+    private_class_method :check_http_response
 
     sig { params(responses: T::Array[T::Hash[Symbol, Object]]).returns(T::Boolean) }
     module_function def protected_response?(responses)
@@ -91,6 +100,8 @@ module Utils
              strict: T::Boolean, check_content: T::Boolean).returns(T.nilable(String))
     }
     module_function def check_https_alternative(url, url_type, details, secure_details, strict:, check_content:)
+      return unless http_status_ok?(details[:status_code].to_s)
+
       metadata_match = [:etag, :content_length].any? do |key|
         details[key] && details[key] == secure_details[key]
       end

@@ -118,24 +118,20 @@ module Homebrew
         existing = JSON.parse(File.read(path))
         return record unless existing.is_a?(Hash)
 
-        # Records written before `published` was introduced only have
-        # `modified`; use it as the migration value so `published` does not
-        # jump forward to today on first rewrite.
-        if (existing_published = existing["published"] || existing["modified"])
-          record[:published] = existing_published
-        end
+        preserve_publication_date(record, existing)
         affected_records = Array(record[:affected])
         if close_open_ranges
-          # Complete histories are not single boundary transitions. Only an
-          # initial repair may copy their events into unreviewed ranges.
-          if !initial_introduction && affected_records.any? { |affected| multiple_intervals?(affected[:ranges]) }
-            return
-          end
-
           affected_records.each_with_index do |affected, index|
+            # Complete histories are not single boundary transitions. Only an
+            # initial repair may copy their events into unreviewed ranges.
+            if multiple_intervals?(affected[:ranges])
+              return nil unless initial_introduction
+
+              next
+            end
+
             existing_ranges = existing.dig("affected", index, "ranges")
             next unless existing_ranges
-            next if initial_introduction && multiple_intervals?(affected[:ranges])
 
             return nil unless valid_transition?(existing_ranges, affected[:ranges], initial_introduction:)
           end
@@ -160,6 +156,16 @@ module Homebrew
         record
       rescue JSON::ParserError
         record
+      end
+
+      sig { params(record: T::Hash[Symbol, Object], existing: T::Hash[String, Object]).void }
+      private_class_method def self.preserve_publication_date(record, existing)
+        # Records written before `published` was introduced only have
+        # `modified`; use it as the migration value so `published` does not
+        # jump forward to today on first rewrite.
+        if (existing_published = existing["published"] || existing["modified"])
+          record[:published] = existing_published
+        end
       end
 
       sig { params(existing_ranges: Object, ranges: Object, initial_introduction: T::Boolean).returns(T::Boolean) }

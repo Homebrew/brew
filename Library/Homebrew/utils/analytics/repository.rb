@@ -97,7 +97,7 @@ module Utils
         end
 
         authors = data.fetch("authors", {})
-        range = data["head"] ? "#{data.fetch("head")}..HEAD" : "HEAD"
+        range = [data["head"], "HEAD"].compact.join("..")
         first_years = contributor_start_years(authors, range)
 
         pull_requests = merged_pull_requests(range, data.fetch("pull_requests", {}))
@@ -115,12 +115,7 @@ module Utils
         rows = ["current", *(2009..year).map(&:to_s).reverse].map do |period|
           # `revisions` only covers past years.
           revision = revisions.fetch(period, head)
-          catalogue = 0
-          if @name == "Homebrew/brew"
-            maintainers[revision] = maintainer_count(revision) if revision && !maintainers.key?(revision)
-          elsif revision
-            catalogue = catalogues[revision] ||= catalogue_count(revision, formula_repository:)
-          end
+          catalogue = revision_catalogue(catalogues, maintainers, revision, formula_repository:)
           if cask_repository
             added = change_count(changes, period, "added")
             removed = change_count(changes, period, "removed")
@@ -199,6 +194,22 @@ module Utils
       end
 
       private
+
+      sig {
+        params(catalogues: T::Hash[String, Integer], maintainers: T::Hash[String, T.nilable(Integer)],
+               revision: T.nilable(String), formula_repository: T::Boolean)
+          .returns(Integer)
+      }
+      def revision_catalogue(catalogues, maintainers, revision, formula_repository:)
+        catalogue = 0
+        if @name == "Homebrew/brew"
+          maintainers[revision] = maintainer_count(revision) if revision && !maintainers.key?(revision)
+        elsif revision
+          catalogue = catalogues[revision] ||= catalogue_count(revision, formula_repository:)
+        end
+
+        catalogue
+      end
 
       sig { params(authors: T::Hash[String, T::Array[String]], period: String).returns(Integer) }
       def period_contributors(authors, period)

@@ -15,10 +15,30 @@ module FormulaCellarChecks
     cache = Homebrew::PackageManagerCache.path("npm_cache")/"_cacache"
     return unless cache.directory?
 
+    prebuilt = prebuilt_npm_files(formula, candidates, cache)
+    addon_dirs = prebuilt.keys.select { |file| file.extname == ".node" }.map(&:dirname)
+    prebuilt.reject! { |file, _source| file.extname == ".node" || addon_dirs.include?(file.dirname) }
+
+    return if prebuilt.empty?
+
+    prebuilts = prebuilt.map { |file, source| "#{file}\t(#{source})" } * "\n  "
+    <<~EOS
+      Prebuilt executables from npm packages were installed into #{formula}'s prefix.
+      Each is byte-identical to a file in a package npm recorded downloading,
+      so it was shipped rather than built from source.
+      The offending files are:
+        #{prebuilts}
+    EOS
+  end
+
+  private
+
+  sig { params(formula: Formula, candidates: T::Array[Pathname], cache: Pathname).returns(T::Hash[Pathname, String]) }
+  def prebuilt_npm_files(formula, candidates, cache)
     archives = npm_archives(cache)
     by_size = candidates.group_by(&:size)
     minimum_size = by_size.keys.min.to_i
-    digests = {}
+    digests = Hash.new { |hash, file| hash[file] = Digest::SHA256.file(file).hexdigest }
     prebuilt = {}
     archives.each do |archive, (package, hash, hex)|
       next unless large_enough_gzip?(archive, minimum_size)
@@ -34,7 +54,7 @@ module FormulaCellarChecks
 
           member = Digest::SHA256.hexdigest(entry.read.to_s)
           files.each do |file|
-            next if (digests[file] ||= Digest::SHA256.file(file).hexdigest) != member
+            next if digests[file] != member
 
             prebuilt[file.relative_path_from(formula.prefix)] = "#{entry.full_name} of #{package}"
           end
@@ -43,25 +63,8 @@ module FormulaCellarChecks
     rescue Zlib::Error, Gem::Package::Error
       next
     end
-    exclude_npm_addons!(prebuilt)
-    return if prebuilt.empty?
 
-    prebuilts = prebuilt.map { |file, source| "#{file}\t(#{source})" } * "\n  "
-    <<~EOS
-      Prebuilt executables from npm packages were installed into #{formula}'s prefix.
-      Each is byte-identical to a file in a package npm recorded downloading,
-      so it was shipped rather than built from source.
-      The offending files are:
-        #{prebuilts}
-    EOS
-  end
-
-  private
-
-  sig { params(prebuilt: T::Hash[Pathname, String]).void }
-  def exclude_npm_addons!(prebuilt)
-    addon_dirs = prebuilt.keys.select { |file| file.extname == ".node" }.map(&:dirname)
-    prebuilt.reject! { |file, _source| file.extname == ".node" || addon_dirs.include?(file.dirname) }
+    prebuilt
   end
 
   sig { params(archive: Pathname, minimum_size: Integer).returns(T::Boolean) }

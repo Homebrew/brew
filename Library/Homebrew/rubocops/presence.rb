@@ -174,8 +174,7 @@ module RuboCop
         def replacement(node, receiver, other)
           or_source = if other && !other.nil_type?
             source = other.source
-            if other.is_a?(RuboCop::AST::SendNode) && other.arguments? && !other.parenthesized? &&
-               !other.assignment? && (!other.operator_method? || other.loc?(:dot))
+            if other.is_a?(RuboCop::AST::SendNode) && unparenthesised_call?(other)
               method = range_between(other.source_range&.begin_pos, other.loc.selector.end_pos).source
               arguments = other.arguments.map(&:source).join(", ")
               source = "#{method}(#{arguments})"
@@ -189,6 +188,15 @@ module RuboCop
 
           replaced = "#{receiver.source}.presence#{or_source}"
           require_parentheses?(node, or_source) ? "(#{replaced})" : replaced
+        end
+
+        sig { params(other: RuboCop::AST::SendNode).returns(T::Boolean) }
+        def unparenthesised_call?(other)
+          return false if !other.arguments? || other.parenthesized?
+
+          return false if other.assignment?
+
+          !other.operator_method? || other.loc?(:dot).present?
         end
 
         sig { params(node: RuboCop::AST::IfNode, or_source: T.nilable(String)).returns(T::Boolean) }

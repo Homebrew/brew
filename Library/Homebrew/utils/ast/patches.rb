@@ -40,18 +40,7 @@ module Utils
             true
           end
         end
-        return false if removed_urls.empty? || process != proposal.process
-
-        source = proposal.stable_source
-        return false unless source
-
-        require "utils/github/patch_inclusion"
-
-        inclusion = GitHub::PatchInclusion.new
-        removed_urls.all? do |url|
-          inclusion.removal_reason(url, source_url: source.to_s, tag: source.specs[:tag],
-                                        revision: source.specs[:revision]).present?
-        end
+        patches_included_in_release?(proposal, removed_urls)
       end
 
       protected
@@ -79,6 +68,22 @@ module Utils
       end
 
       private
+
+      sig { params(proposal: Utils::AST::FormulaAST, removed_urls: T::Set[String]).returns(T::Boolean) }
+      def patches_included_in_release?(proposal, removed_urls)
+        return false if removed_urls.empty? || process != proposal.process
+
+        source = proposal.stable_source
+        return false unless source
+
+        require "utils/github/patch_inclusion"
+
+        inclusion = GitHub::PatchInclusion.new
+        removed_urls.all? do |url|
+          inclusion.removal_reason(url, source_url: source.to_s, tag: source.specs[:tag],
+                                        revision: source.specs[:revision]).present?
+        end
+      end
 
       sig { params(patch: BlockNode, candidate: String).returns(T.nilable(T::Array[BlockNode])) }
       def prepared_patch_branches(patch, candidate)

@@ -42,20 +42,7 @@ class CurlDownloadStrategy
 
         cached_location_valid &&= cached_download_fresh?(last_modified, content_type)
 
-        if cached_location_valid
-          puts "Already downloaded: #{cached_location}"
-        else
-          raise "Could not resolve #{url}" if resolved_url.nil?
-
-          begin
-            _fetch(url:, resolved_url:, timeout: Utils::Timer.remaining!(@fetch_end_time))
-          rescue ErrorDuringExecution => e
-            clean_stderr = strip_progress_bar(Tty.collapse_carriage_returns(e.stderr)).strip
-            raise CurlDownloadStrategyError.new(url, clean_stderr)
-          end
-          cached_location.dirname.mkpath
-          temporary_path.rename(cached_location.to_s)
-        end
+        download_unless_cached(url, resolved_url, cached_location_valid:)
 
         create_symlink_to_cached_download(cached_location)
       rescue CurlDownloadStrategyError
@@ -77,6 +64,24 @@ class CurlDownloadStrategy
   end
 
   private
+
+  sig { params(url: String, resolved_url: T.nilable(String), cached_location_valid: T::Boolean).void }
+  def download_unless_cached(url, resolved_url, cached_location_valid:)
+    if cached_location_valid
+      puts "Already downloaded: #{cached_location}"
+    else
+      raise "Could not resolve #{url}" if resolved_url.nil?
+
+      begin
+        _fetch(url:, resolved_url:, timeout: Utils::Timer.remaining!(@fetch_end_time))
+      rescue ErrorDuringExecution => e
+        clean_stderr = strip_progress_bar(Tty.collapse_carriage_returns(e.stderr)).strip
+        raise CurlDownloadStrategyError.new(url, clean_stderr)
+      end
+      cached_location.dirname.mkpath
+      temporary_path.rename(cached_location.to_s)
+    end
+  end
 
   sig { returns(T::Boolean) }
   def defer_filename?

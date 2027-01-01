@@ -108,8 +108,9 @@ module Homebrew
       }
       def intersection_of_dependents(use_runtime_dependents, used_formulae)
         recursive = args.recursive?
-        show_formulae = args.formula? || !args.cask?
-        show_casks = args.cask? || !args.formula?
+        only = args.only_formula_or_cask
+        show_formulae = only != :cask
+        show_casks = only != :formula
         includes, ignores = args_includes_ignores(args)
 
         deps = []
@@ -130,15 +131,7 @@ module Homebrew
         names, tokens = recursive_core_dependents(used_formulae) if recursive && !args.installed?
 
         if show_formulae
-          formulae = if args.installed?
-            Formula.installed
-          else
-            core_names = names || core_names_naming(used_formulae, recursive, CoreTap.instance) do |texts|
-              Homebrew::API::Internal.formula_names_including(texts)
-            end
-            core_names ||= Formula.core_names
-            Formula.all(core_names:)
-          end
+          formulae = formula_candidates(used_formulae, names, recursive:)
           deps.concat(formulae)
         end
         if show_casks
@@ -160,6 +153,23 @@ module Homebrew
         end
 
         select_used_dependents(dependents(deps), used_formulae, recursive, includes, ignores)
+      end
+
+      sig {
+        params(used_formulae: T::Array[T.any(Formula, Homebrew::Cmd::Uses::UnavailableFormula)],
+               names: T.nilable(T::Array[String]), recursive: T::Boolean)
+          .returns(T::Array[Formula])
+      }
+      def formula_candidates(used_formulae, names, recursive:)
+        if args.installed?
+          Formula.installed
+        else
+          core_names = names || core_names_naming(used_formulae, recursive, CoreTap.instance) do |texts|
+            Homebrew::API::Internal.formula_names_including(texts)
+          end
+          core_names ||= Formula.core_names
+          Formula.all(core_names:)
+        end
       end
 
       sig { params(used_formulae: T::Array[Formula]).returns(T::Array[Formula]) }

@@ -19,39 +19,28 @@ module Homebrew
           Run Homebrew's unit and integration tests. This also runs most of the tests for
           other operating systems by simulating them.
         EOS
-        switch "--coverage",
-               description: "Generate code coverage reports."
-        switch "--generic",
-               description: "Run only OS-agnostic tests."
+        switch "--coverage", description: "Generate code coverage reports."
+        switch "--generic", description: "Run only OS-agnostic tests."
         switch "--online",
                description: "Include tests that use the GitHub API and tests that use any of the taps for " \
                             "official external commands."
         switch "--debug",
                description: "Enable debugging using `ruby/debug`, or surface the standard `odebug` output."
-        switch "--changed",
-               description: "Only runs tests on files that were changed from the `main` branch."
-        switch "--fail-fast",
-               description: "Exit early on the first failing test."
-        switch "--load-only",
-               description: "Load each test file independently without running its examples."
-        switch "--no-parallel",
-               description: "Run tests serially."
-        switch "--stackprof",
-               description: "Use `stackprof` to profile tests."
-        switch "--vernier",
-               description: "Use `vernier` to profile tests."
-        switch "--ruby-prof",
-               description: "Use `ruby-prof` to profile tests."
+        switch "--changed", description: "Only runs tests on files that were changed from the `main` branch."
+        switch "--fail-fast", description: "Exit early on the first failing test."
+        switch "--load-only", description: "Load each test file independently without running its examples."
+        switch "--no-parallel", description: "Run tests serially."
+        switch "--stackprof", description: "Use `stackprof` to profile tests."
+        switch "--vernier", description: "Use `vernier` to profile tests."
+        switch "--ruby-prof", description: "Use `ruby-prof` to profile tests."
         flag   "--only=",
                description: "Run only `<test_script>_spec.rb`. Appending `:<line_number>` will start at a " \
                             "specific line."
-        flag   "--shard=",
-               description: "Run only `<index>` of `<total>` test shards."
+        flag   "--shard=", description: "Run only `<index>` of `<total>` test shards."
         flag   "--profile=",
                description: "Output the <n> slowest tests. When run without `--no-parallel` this will output " \
                             "the slowest tests for each parallel test process."
-        flag   "--seed=",
-               description: "Randomise tests with the specified <value> instead of a random seed."
+        flag   "--seed=", description: "Randomise tests with the specified <value> instead of a random seed."
 
         conflicts "--changed", "--only", "--shard"
         conflicts "--stackprof", "--vernier", "--ruby-prof"
@@ -88,19 +77,8 @@ module Homebrew
       def run_specs(files)
         files, parallel = spec_files(files)
 
-        log_dir, parallel_args = if ENV["CI"]
-          ["tests", %w[--combine-stderr --serialize-stdout]]
-        else
-          [HOMEBREW_CACHE, %w[--nice]]
-        end
-        parallel_rspec_log_path = File.join(log_dir, runtime_log_name)
+        parallel_args, parallel_rspec_log_path, seed = spec_run_settings
         worker_log_path = parallel_rspec_log_path
-
-        # Generate seed ourselves and output later to avoid multiple different
-        # seeds being output when running parallel tests.
-        seed = args.seed || rand(0xFFFF).to_i
-
-        ENV["HOMEBREW_DEBUG"] = "1" if args.debug? # Used in spec_helper.rb to require the "debug" gem.
 
         bundle_args = os_bundle_args(rspec_args(seed))
         simulated_files = simulated_os_files(files)
@@ -116,7 +94,7 @@ module Homebrew
         end
 
         parallel_args += ["--runtime-log", File.file?(worker_log_path) ? worker_log_path : parallel_rspec_log_path]
-        worker_log_path += ".partial" if args.only || args.changed? || args.fail_fast?
+        worker_log_path += ".partial" if selected_specs? || args.fail_fast?
         ENV["PARALLEL_RSPEC_LOG_PATH"] = worker_log_path
 
         puts "Randomized with seed #{seed}"
@@ -160,13 +138,9 @@ module Homebrew
         end
 
         # Keep in sync with `Library/Homebrew/brew.sh`.
-        if ENV["HOMEBREW_TESTS_NO_SORBET_RUNTIME"]
-          ENV.delete("HOMEBREW_SORBET_RUNTIME")
-          ENV.delete("HOMEBREW_SORBET_RECURSIVE")
-        else
-          ENV["HOMEBREW_SORBET_RUNTIME"] = "1"
-          ENV["HOMEBREW_SORBET_RECURSIVE"] = "1"
-        end
+        sorbet_runtime = "1" unless ENV["HOMEBREW_TESTS_NO_SORBET_RUNTIME"]
+        ENV["HOMEBREW_SORBET_RUNTIME"] = sorbet_runtime
+        ENV["HOMEBREW_SORBET_RECURSIVE"] = sorbet_runtime
 
         # Fetch JSON API files if needed.
         require "api"
@@ -207,12 +181,7 @@ module Homebrew
         # Print verbose output when requesting debug or verbose output.
         ENV["HOMEBREW_VERBOSE_TESTS"] = "1" if args.debug? || args.verbose?
 
-        if args.coverage?
-          # Only a run of every test can reach the minimum in `.simplecov`.
-          partial_run = args.changed? || args.load_only? || args.only || args.shard
-          ENV["HOMEBREW_TESTS_COVERAGE"] = partial_run ? "partial" : "full"
-          FileUtils.rm_f "test/coverage/.resultset.json"
-        end
+        setup_coverage
 
         # Override author/committer as global settings might be invalid and thus
         # will cause silent failure during the setup of dummy Git repositories.
@@ -259,11 +228,36 @@ module Homebrew
 
       private
 
-      sig { returns(String) }
-      def runtime_log_name
-        [
-          "parallel_runtime_rspec", ("generic" if args.generic?), ("online" if args.online?), "log"
-        ].compact.join(".")
+      sig { returns([T::Array[String], String, T.any(String, Integer)]) }
+      def spec_run_settings
+        log_dir, parallel_args = if ENV["CI"]
+          ["tests", %w[--combine-stderr --serialize-stdout]]
+        else
+          [HOMEBREW_CACHE, %w[--nice]]
+        end
+        runtime_log_name = ["parallel_runtime_rspec", ("generic" if args.generic?), ("online" if args.online?),
+                            "log"].compact.join(".")
+
+        # Generate seed ourselves and output later to avoid multiple different
+        # seeds being output when running parallel tests.
+        seed = args.seed || rand(0xFFFF).to_i
+        ENV["HOMEBREW_DEBUG"] = "1" if args.debug? # Used in spec_helper.rb to require the "debug" gem.
+        [parallel_args, File.join(log_dir, runtime_log_name), seed]
+      end
+
+      sig { void }
+      def setup_coverage
+        return unless args.coverage?
+
+        # Only a run of every test can reach the minimum in `.simplecov`.
+        partial_run = selected_specs? || args.load_only? || args.shard
+        ENV["HOMEBREW_TESTS_COVERAGE"] = partial_run ? "partial" : "full"
+        FileUtils.rm_f "test/coverage/.resultset.json"
+      end
+
+      sig { returns(T::Boolean) }
+      def selected_specs?
+        args.changed? || !args.only.nil?
       end
 
       sig { returns([T.nilable(String), T.nilable(String)]) }
@@ -313,12 +307,7 @@ module Homebrew
 
       sig { params(seed: T.any(Integer, String)).returns(T::Array[String]) }
       def rspec_args(seed)
-        bundle_args = %W[
-          -I #{HOMEBREW_LIBRARY_PATH/"test"}
-          --seed #{seed}
-          --color
-          --require spec_helper
-        ]
+        bundle_args = %W[-I #{HOMEBREW_LIBRARY_PATH/"test"} --seed #{seed} --color --require spec_helper]
         bundle_args << "--fail-fast" if args.fail_fast?
         bundle_args << "--dry-run" if args.load_only?
         profile = args.profile

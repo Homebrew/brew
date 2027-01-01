@@ -194,25 +194,7 @@ module Homebrew
             end
 
             match_data[:content] = if fetch_type == :graphql_api
-              # Use the GraphQL API to fetch minimal data and structure the JSON
-              # to match REST API responses
-              releases = GitHub::API.open_graphql(
-                RELEASE_TAGS_QUERY,
-                variables: {
-                  owner: generated[:username],
-                  name:  generated[:repository],
-                },
-              )&.dig("repository", "releases", "nodes")
-              if releases.present?
-                rest_releases = releases.compact.map do |release|
-                  {
-                    tag_name:   release["tagName"],
-                    draft:      release["isDraft"],
-                    prerelease: release["isPrerelease"],
-                  }
-                end
-                "#{JSON.pretty_generate(rest_releases)}\n"
-              end
+              graphql_releases(generated)
             else
               GitHub::API.open_rest(generated[:url], parse_json: false)
             end
@@ -225,6 +207,29 @@ module Homebrew
           end
 
           match_data
+        end
+
+        sig { params(generated: T::Hash[Symbol, String]).returns(T.nilable(String)) }
+        private_class_method def self.graphql_releases(generated)
+          # Use the GraphQL API to fetch minimal data and structure the JSON
+          # to match REST API responses
+          releases = GitHub::API.open_graphql(
+            RELEASE_TAGS_QUERY,
+            variables: {
+              owner: generated[:username],
+              name:  generated[:repository],
+            },
+          )&.dig("repository", "releases", "nodes")
+          return if releases.blank?
+
+          rest_releases = releases.compact.map do |release|
+            {
+              tag_name:   release["tagName"],
+              draft:      release["isDraft"],
+              prerelease: release["isPrerelease"],
+            }
+          end
+          "#{JSON.pretty_generate(rest_releases)}\n"
         end
       end
     end

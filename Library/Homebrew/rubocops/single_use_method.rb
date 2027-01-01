@@ -103,16 +103,33 @@ module RuboCop
           return if !namespace.is_a?(RuboCop::AST::ClassNode) && !namespace.is_a?(RuboCop::AST::ModuleNode)
           return if FORMULA_HOOK_METHODS.include?(node.method_name) && formula_class?(namespace)
 
+          check_single_call(node, namespace)
+        end
+
+        private
+
+        sig {
+          params(node: RuboCop::AST::DefNode, namespace: T.any(RuboCop::AST::ModuleNode, RuboCop::AST::ClassNode))
+            .void
+        }
+        def check_single_call(node, namespace)
           call = single_call(node)
           return unless call
-          return if call.receiver && !call.self_receiver?
 
           name = node.method_name
           return unless call.each_ancestor(:class, :module).first.equal?(namespace)
           return if call.each_ancestor(:def).include?(node)
 
           # A method-level `rescue` or `ensure` needs a `begin` block once inlined, which reads badly in a condition.
-          return if node.body&.type?(:rescue, :ensure) && in_condition?(call)
+          if node.body&.type?(:rescue, :ensure)
+            ancestors = [call, *call.each_ancestor].each_cons(2)
+            return if ancestors.any? do |nodes|
+              parent = nodes.fetch(1)
+              break false if parent.type?(:any_def, :any_block)
+
+              parent.operator_keyword? || (parent.conditional? && parent.children.first.equal?(nodes.fetch(0)))
+            end
+          end
 
           return if rescue_variable_conflict?(call, node)
 
@@ -122,8 +139,6 @@ module RuboCop
           add_offense(node.loc.keyword.join(node.loc.name), message: format(MSG, method: name))
         end
 
-        private
-
         sig { params(call: RuboCop::AST::SendNode, node: RuboCop::AST::DefNode).returns(T::Boolean) }
         def rescue_variable_conflict?(call, node)
           # `Naming/RescuedExceptionsVariableName` stops renaming a rescued variable the caller already uses.
@@ -132,16 +147,6 @@ module RuboCop
 
           caller_names = caller_scope.each_descendant(:lvasgn, :argument).map { |variable| variable.children.first }
           caller_names.intersect?(rescued_variable_names(node).to_a)
-        end
-
-        sig { params(call: RuboCop::AST::SendNode).returns(T::Boolean) }
-        def in_condition?(call)
-          [call, *call.each_ancestor].each_cons(2)
-                                     .take_while { |nodes| !nodes.fetch(1).type?(:any_def, :any_block) }
-                                     .any? do |nodes|
-            parent = nodes.fetch(1)
-            parent.operator_keyword? || (parent.conditional? && parent.children.first.equal?(nodes.fetch(0)))
-          end
         end
 
         sig { params(call: RuboCop::AST::SendNode, node: RuboCop::AST::DefNode).returns(T::Boolean) }
@@ -194,6 +199,7 @@ module RuboCop
 
           call = references.first
           return unless call.is_a?(RuboCop::AST::SendNode)
+          return if call.receiver && !call.self_receiver?
 
           call
         end

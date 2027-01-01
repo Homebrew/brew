@@ -40,18 +40,7 @@ module Homebrew
 
       # The first download to share a file verifies it as part of fetching it.
       verified_separately = queued && !downloadable.eql?(targets.first)
-      if queued
-        download = download.then_on(pool) do |downloaded_path|
-          with_active_thread do
-            raise CancelledDownloadError if @cancelled.true?
-
-            downloadable.verify_download_integrity(downloaded_path) if verified_separately
-            # The shared file may have been symlinked before this download was queued.
-            create_symlinks_for_shared_download(download_key, downloaded_path)
-            downloaded_path
-          end
-        end
-      end
+      download = verify_shared_download(download, downloadable, download_key, verified_separately:) if queued
 
       downloads[downloadable] = if stage
         stage_queued_download(downloadable, download, verified_separately:)
@@ -63,6 +52,24 @@ module Homebrew
     end
 
     private
+
+    sig {
+      params(download: Concurrent::Promises::Future, downloadable: Downloadable, download_key: Pathname,
+             verified_separately: T::Boolean)
+        .returns(Concurrent::Promises::Future)
+    }
+    def verify_shared_download(download, downloadable, download_key, verified_separately:)
+      download.then_on(pool) do |downloaded_path|
+        with_active_thread do
+          raise CancelledDownloadError if @cancelled.true?
+
+          downloadable.verify_download_integrity(downloaded_path) if verified_separately
+          # The shared file may have been symlinked before this download was queued.
+          create_symlinks_for_shared_download(download_key, downloaded_path)
+          downloaded_path
+        end
+      end
+    end
 
     sig {
       params(downloadable: Downloadable, download: Concurrent::Promises::Future, verified_separately: T::Boolean)

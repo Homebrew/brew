@@ -47,10 +47,7 @@ module Homebrew
           return
         end
 
-        no_bottle_changes = if !args.no_all_checks? && old_bottle_spec_matches &&
-                               bottle.rebuild != old_bottle_spec.rebuild
-          identical_bottles?(bottle, old_bottle_spec)
-        end
+        no_bottle_changes = unchanged_rebuild?(bottle, old_bottle_spec, old_bottle_spec_matches:)
 
         consolidate_bottle_files(formula_name, bottle_hash, bottle, all_bottle:, no_bottle_changes:)
         return if no_bottle_changes
@@ -106,8 +103,13 @@ module Homebrew
         end
       end
 
-      sig { params(bottle: BottleSpecification, old_bottle_spec: BottleSpecification).returns(T::Boolean) }
-      def identical_bottles?(bottle, old_bottle_spec)
+      sig {
+        params(bottle: BottleSpecification, old_bottle_spec: BottleSpecification,
+               old_bottle_spec_matches: T::Boolean).returns(T.nilable(T::Boolean))
+      }
+      def unchanged_rebuild?(bottle, old_bottle_spec, old_bottle_spec_matches:)
+        return false if args.no_all_checks? || !old_bottle_spec_matches || bottle.rebuild == old_bottle_spec.rebuild
+
         bottle.collector.tags.all? do |tag|
           tag_spec = bottle.tag_specification_for(tag)
           old_tag_spec = old_bottle_spec.tag_specification_for(tag)

@@ -20,9 +20,7 @@ module Homebrew
       check_requested_spec(formula, head:)
 
       installed_head_version = formula.latest_head_version
-      new_head_installed = installed_head_version &&
-                           !formula.head_version_outdated?(installed_head_version, fetch_head:)
-      prefix_installed = formula.prefix.exist? && !formula.prefix.empty?
+      version_installed = requested_version_installed?(formula, installed_head_version, head:, fetch_head:)
 
       installed = formula.any_version_installed?
       check_formula_tap(formula) if installed
@@ -33,7 +31,7 @@ module Homebrew
         # dependencies. Therefore before performing other checks we need to be
         # sure the --force switch is passed.
         return true if install_linked_formula?(formula, optlinked: true, only_dependencies:, quiet:)
-      elsif (head && new_head_installed) || prefix_installed
+      elsif version_installed
         # After we're sure the --force switch was passed for linking to opt
         # keg-only we need to be sure that the version we're attempting to
         # install is not already installed.
@@ -64,6 +62,18 @@ module Homebrew
       mark_installed_on_request(formula, dry_run:) if installed_on_request
 
       false
+    end
+
+    sig {
+      params(formula: Formula, installed_head_version: T.nilable(PkgVersion), head: T::Boolean,
+             fetch_head: T::Boolean)
+        .returns(T::Boolean)
+    }
+    private_class_method def self.requested_version_installed?(formula, installed_head_version, head:, fetch_head:)
+      new_head_installed = installed_head_version &&
+                           !formula.head_version_outdated?(installed_head_version, fetch_head:)
+      prefix_installed = formula.prefix.exist? && !formula.prefix.empty?
+      (head && !!new_head_installed) || prefix_installed
     end
 
     sig { params(formula: Formula, installed: T::Boolean, force: T::Boolean).returns(T::Boolean) }

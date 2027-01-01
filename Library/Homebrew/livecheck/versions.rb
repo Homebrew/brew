@@ -82,16 +82,10 @@ module Homebrew
           next unless candidate
 
           url, strategies = candidate
-          strategy = Strategy.from_symbol(livecheck_strategy) || strategies.first
-          strategy_name = if strategy
-            livecheck_strategy_names(strategy)
-          elsif !parent
-            next
-          end
-          if strategy.respond_to?(:preprocess_url)
-            url = strategy.preprocess_url(url)
-            next if checked_urls.include?(url)
-          end
+          resolved = resolve_strategy(url, strategies, livecheck_strategy, parent, checked_urls)
+          next unless resolved
+
+          url, strategy, strategy_name = resolved
 
           if debug
             print_strategy_info(original_url:, url:, url_spec:, url_options:, strategies:, strategy:, regex:,
@@ -120,10 +114,7 @@ module Homebrew
             print_strategy_result(url:, regex:, strategy_url: data[:url], final_url: data[:final_url],
                                   strategy_regex: data[:regex], cached: data[:cached])
           end
-          filter_unstable_versions!(matches, livecheck_defined: package.livecheck_defined?)
-          next if matches.blank?
-
-          print_matches(matches, verbose:) if debug
+          next unless filter_matches!(matches, livecheck_defined: package.livecheck_defined?, debug:, verbose:)
 
           meta = {}
           registry = {}
@@ -141,6 +132,37 @@ module Homebrew
       nil
     end
     private_class_method :find_versions
+
+    sig {
+      params(url: String, strategies: T::Array[T::Class[T.anything]], livecheck_strategy: T.nilable(Symbol),
+             parent: T.nilable(Resource), checked_urls: T::Array[String])
+        .returns(T.nilable([String, T.untyped, T.nilable(String)]))
+    }
+    private_class_method def self.resolve_strategy(url, strategies, livecheck_strategy, parent, checked_urls)
+      strategy = Strategy.from_symbol(livecheck_strategy) || strategies.first
+      strategy_name = if strategy
+        livecheck_strategy_names(strategy)
+      elsif !parent
+        return
+      end
+      if strategy.respond_to?(:preprocess_url)
+        url = strategy.preprocess_url(url)
+        return if checked_urls.include?(url)
+      end
+      [url, strategy, strategy_name]
+    end
+
+    sig {
+      params(matches: T::Hash[String, Version], livecheck_defined: T::Boolean, debug: T::Boolean,
+             verbose: T::Boolean).returns(T::Boolean)
+    }
+    private_class_method def self.filter_matches!(matches, livecheck_defined:, debug:, verbose:)
+      filter_unstable_versions!(matches, livecheck_defined:)
+      return false if matches.empty?
+
+      print_matches(matches, verbose:) if debug
+      true
+    end
 
     sig {
       params(parent:         T.nilable(Resource),

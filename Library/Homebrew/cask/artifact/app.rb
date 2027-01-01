@@ -70,10 +70,7 @@ module Cask
           break if !paths.is_a?(Array) || !paths.first.is_a?(Hash)
 
           app_name = paths.fetch(0).fetch("path").split("/", 2).first
-          step_app = cask.artifacts.grep(App).find do |app|
-            app.target.dirname == cask.config.appdir && app.target.extname == ".app" &&
-              app.target.basename.to_s == app_name
-          end
+          step_app = app_for_permissions(app_name)
           break unless step_app
 
           staged_paths = staged_permission_paths(paths, step_app, app_name)
@@ -85,6 +82,14 @@ module Cask
 
           PreflightSteps.new(cask, [step.slice("type", "permissions", "non_recursive")
                                        .merge("paths" => staged_paths)]).install_phase(command:)
+        end
+      end
+
+      sig { params(app_name: T.nilable(String)).returns(T.nilable(App)) }
+      def app_for_permissions(app_name)
+        cask.artifacts.grep(App).find do |app|
+          app.target.dirname == cask.config.appdir && app.target.extname == ".app" &&
+            app.target.basename.to_s == app_name
         end
       end
 

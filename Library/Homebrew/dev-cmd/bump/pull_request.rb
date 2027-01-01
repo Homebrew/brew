@@ -36,10 +36,9 @@ module Homebrew
         # Display resource version info for formulae
         display_resource_versions(version_info.resource_versions)
 
-        can_bump = !message?(new_version.general) && !all_newer_than_upstream
-        if can_bump && !args.no_pull_requests? && !versions_equal
-          display_pull_requests(version_info)
-        end
+        can_bump = display_existing_pull_requests(
+          version_info, new_version, versions_equal:, all_newer_than_upstream:
+        )
 
         return if !can_bump || (!args.open_pr? && !args.write_pr_to)
 
@@ -62,6 +61,20 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(version_info: Homebrew::DevCmd::Bump::VersionBumpInfo, new_version: Homebrew::BumpVersionParser,
+               versions_equal: T::Boolean, all_newer_than_upstream: T::Boolean)
+          .returns(T::Boolean)
+      }
+      def display_existing_pull_requests(version_info, new_version, versions_equal:, all_newer_than_upstream:)
+        can_bump = !message?(new_version.general) && !all_newer_than_upstream
+        if can_bump && !args.no_pull_requests? && !versions_equal
+          display_pull_requests(version_info)
+        end
+
+        can_bump
+      end
 
       sig { params(version_info: VersionBumpInfo).void }
       def display_pull_requests(version_info)

@@ -22,25 +22,14 @@ module Homebrew
 
       report_skipped_dependents(deps, show_pinned_summary:)
 
-      installed_formulae = FormulaInstaller.installed
-      installed, upgradeable = deps.upgradeable.partition { |f| installed_formulae.include?(f) }
-      upgraded_formulae = T.let([], T::Array[Formula])
-      if dry_run
-        upgradeable.reject! { |f| skip_formula_names.include?(f.full_name) }
-      else
-        primary_formula_names = formulae.map(&:full_name)
-        upgraded_formulae = installed.reject { |f| primary_formula_names.include?(f.full_name) }
-      end
+      upgradeable, upgraded_formulae = partition_dependents(deps, formulae, skip_formula_names, dry_run:)
 
       return upgraded_formulae if upgradeable.blank?
 
       dependent_installers = T.let([], T::Array[FormulaInstaller])
       unless dry_run
         dependent_installers = if prefetched_formula_installers
-          upgradeable_names = upgradeable.map(&:full_name)
-          filter_dependent_formula_installers(
-            prefetched_formula_installers.select { |fi| upgradeable_names.include?(fi.formula.full_name) },
-          )
+          prefetched_dependents(prefetched_formula_installers, upgradeable)
         else
           formula_installers(upgradeable.dup, flags:, force_bottle:, build_from_source_formulae:, dependents: true,
                              interactive:, keep_tmp:, debug_symbols:, force:, debug:, quiet:, verbose:)
@@ -69,6 +58,34 @@ module Homebrew
 
       reinstall_broken_dependents(reinstall_contexts, verbose:)
       upgraded_formulae
+    end
+
+    sig {
+      params(deps: Dependents, formulae: T::Array[Formula], skip_formula_names: T::Array[String],
+             dry_run: T::Boolean)
+        .returns([T::Array[Formula], T::Array[Formula]])
+    }
+    private_class_method def self.partition_dependents(deps, formulae, skip_formula_names, dry_run:)
+      installed_formulae = FormulaInstaller.installed
+      installed, upgradeable = deps.upgradeable.partition { |f| installed_formulae.include?(f) }
+      upgraded_formulae = T.let([], T::Array[Formula])
+      if dry_run
+        upgradeable.reject! { |f| skip_formula_names.include?(f.full_name) }
+      else
+        primary_formula_names = formulae.map(&:full_name)
+        upgraded_formulae = installed.reject { |f| primary_formula_names.include?(f.full_name) }
+      end
+      [upgradeable, upgraded_formulae]
+    end
+
+    sig {
+      params(installers: T::Array[FormulaInstaller], upgradeable: T::Array[Formula]).returns(T::Array[FormulaInstaller])
+    }
+    private_class_method def self.prefetched_dependents(installers, upgradeable)
+      upgradeable_names = upgradeable.map(&:full_name)
+      filter_dependent_formula_installers(
+        installers.select { |fi| upgradeable_names.include?(fi.formula.full_name) },
+      )
     end
 
     sig {

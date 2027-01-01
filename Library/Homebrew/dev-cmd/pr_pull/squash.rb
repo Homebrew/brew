@@ -72,9 +72,7 @@ module Homebrew
         files_to_commits = T.let({}, T::Hash[String, T::Array[String]])
         Utils.safe_popen_read("git", "-C", tap.path, "rev-list", "--reverse", "--parents",
                               "#{original_commit}..HEAD").each_line do |line|
-          commit, parent, second_parent = line.split
-          odie "Autosquash cannot squash merge commit #{commit}." if second_parent
-          odie "Autosquash requires a parent for each commit." if !commit || !parent
+          commit, parent = commit_and_parent(line)
 
           files = Utils.safe_popen_read("git", "-C", tap.path, "diff-tree", "-r", "--no-renames",
                                         "--name-only", "-z", parent, commit).split("\0")
@@ -121,6 +119,16 @@ module Homebrew
         system "git", "-C", tap.path.to_s, "reset", "--hard", original_head
         system "git", "-C", tap.path.to_s, "cherry-pick", "--abort" if cherry_picked
         raise
+      end
+
+      private
+
+      sig { params(line: String).returns([String, String]) }
+      def commit_and_parent(line)
+        commit, parent, second_parent = line.split
+        odie "Autosquash cannot squash merge commit #{commit}." if second_parent
+        odie "Autosquash requires a parent for each commit." if !commit || !parent
+        [commit, parent]
       end
     end
   end

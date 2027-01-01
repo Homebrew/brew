@@ -35,51 +35,30 @@ module Homebrew
       return generate_fish_nested_subcommand_completion(command, subcommands) if subcommands.present?
 
       options = command_options(command)
-      supports_both = options.key?("--formula") && options.key?("--cask")
-      options = options.sort.filter_map do |opt, desc|
+      option_lines = options.sort.map do |opt, desc|
         arg_line = "__fish_brew_complete_arg '#{command}' -l #{opt.sub(/^-+/, "")}"
         arg_line += " -d '#{format_description desc, fish: true}'" if desc.present?
         arg_line
       end
 
-      subcommands = []
-      named_args = []
-      if (types = Commands.named_args_type(command))
-        named_args_strings, named_args_types = types.partition { |type| type.is_a? String }
-
-        T.cast(named_args_types, T::Array[Symbol]).each do |type|
-          next unless FISH_NAMED_ARGS_COMPLETION_FUNCTION_MAPPING.key? type
-
-          named_arg_function = FISH_NAMED_ARGS_COMPLETION_FUNCTION_MAPPING[type]
-          named_arg_prefix = "__fish_brew_complete_arg '#{command}; and not __fish_seen_argument"
-
-          named_args << if supports_both && type.to_s.end_with?("formula")
-            "#{named_arg_prefix} -l cask -l casks' -a '(#{named_arg_function})'"
-          elsif supports_both && type.to_s.end_with?("cask")
-            "#{named_arg_prefix} -l formula -l formulae' -a '(#{named_arg_function})'"
-          else
-            "__fish_brew_complete_arg '#{command}' -a '(#{named_arg_function})'"
-          end
-        end
-
-        named_args_strings.each do |subcommand|
-          subcommands << "__fish_brew_complete_sub_cmd '#{command}' '#{subcommand}'"
-        end
-      end
-
-      lines += subcommands + options + named_args
+      types = Commands.named_args_type(command).to_a
+      subcommands, named_types = types.partition { |type| type.is_a?(String) }
+      subcommands.each { |name| lines << "__fish_brew_complete_sub_cmd '#{command}' '#{name}'" }
+      lines += option_lines + generate_fish_named_args(command, named_types, options:)
       completion_body = lines.join("\n").chomp
       "#{completion_body}\n"
     end
 
     sig {
       params(command: String, types: T.nilable(T::Array[T.any(Symbol, String)]),
-             subcommand: T.nilable(String)).returns(T::Array[String])
+             subcommand: T.nilable(String), options: T.nilable(T::Hash[String, String])).returns(T::Array[String])
     }
-    def self.generate_fish_named_args(command, types, subcommand: nil)
+    def self.generate_fish_named_args(command, types, subcommand: nil, options: nil)
       named_args = []
       return named_args if types.blank?
 
+      options ||= command_options(command)
+      supports_both = options.key?("--formula") && options.key?("--cask")
       named_args_strings, named_args_types = types.partition { |type| type.is_a? String }
 
       T.cast(named_args_types, T::Array[Symbol]).each do |type|
@@ -93,12 +72,9 @@ module Homebrew
 
         named_arg_prefix = "__fish_brew_complete_arg '#{command}; and not __fish_seen_argument"
 
-        formula_option = command_options(command).key?("--formula")
-        cask_option = command_options(command).key?("--cask")
-
-        named_args << if formula_option && cask_option && type.to_s.end_with?("formula")
+        named_args << if supports_both && type.to_s.end_with?("formula")
           "#{named_arg_prefix} -l cask -l casks' -a '(#{named_arg_function})'"
-        elsif formula_option && cask_option && type.to_s.end_with?("cask")
+        elsif supports_both && type.to_s.end_with?("cask")
           "#{named_arg_prefix} -l formula -l formulae' -a '(#{named_arg_function})'"
         else
           "__fish_brew_complete_arg '#{command}' -a '(#{named_arg_function})'"

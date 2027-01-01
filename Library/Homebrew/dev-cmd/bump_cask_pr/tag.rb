@@ -26,14 +26,7 @@ module Homebrew
 
         version_scope = cask_stanza_scope(contents, :version, [system, arch])
         unless new_version.general
-          if version_scope.nil?
-            raise Cask::CaskError,
-                  "Platform-specific bumps require existing platform-scoped `version` stanzas."
-          elsif version_scope == :"on_#{arch}" &&
-                cask.on_os_blocks_exist? && cask.supports_macos? && cask.supports_linux?
-            raise Cask::CaskError,
-                  "Cannot update one platform because its `version` stanza is shared across operating systems."
-          end
+          validate_version_scope(cask, arch, version_scope)
         end
         contents = replace_cask_stanza_value(
           contents, :version,
@@ -46,6 +39,18 @@ module Homebrew
       end
 
       private
+
+      sig { params(cask: Cask::Cask, arch: Symbol, version_scope: T.nilable(Symbol)).void }
+      def validate_version_scope(cask, arch, version_scope)
+        if version_scope.nil?
+          raise Cask::CaskError,
+                "Platform-specific bumps require existing platform-scoped `version` stanzas."
+        elsif version_scope == :"on_#{arch}" &&
+              cask.on_os_blocks_exist? && cask.supports_macos? && cask.supports_linux?
+          raise Cask::CaskError,
+                "Cannot update one platform because its `version` stanza is shared across operating systems."
+        end
+      end
 
       sig {
         params(contents: String, cask: Cask::Cask, tag: Utils::Bottles::Tag, system: Symbol,
@@ -64,7 +69,7 @@ module Homebrew
         return contents if new_hash.is_a?(String) && old_hash.to_s == new_hash
 
         checksum_scope = cask_stanza_scope(contents, :sha256, [system, arch])
-        if tmp_cask.version&.latest? || new_hash == :no_check
+        if skip_checksum?(new_hash, tmp_cask)
           opoo "Ignoring specified `--sha256=` argument." if new_hash.is_a?(String)
           if old_hash != :no_check
             contents = replace_cask_stanza_value(contents, :sha256, old_hash.to_s, :no_check,
@@ -74,8 +79,7 @@ module Homebrew
           if new_hash.is_a?(String) && (!arch_specific_version_bump?(new_version) || checksum_scope)
             contents = replace_cask_stanza_value(contents, :sha256, :no_check, new_hash, within: checksum_scope)
           end
-        elsif new_hash && cask.languages.empty? &&
-              (!cask.on_system_blocks_exist? || checksum_scope || arch_specific_version_bump?(new_version))
+        elsif new_hash && single_checksum?(cask, checksum_scope, new_version)
           contents = replace_cask_stanza_value(contents, :sha256, old_hash.to_s, new_hash.to_s,
                                                within: checksum_scope)
         else
@@ -83,6 +87,13 @@ module Homebrew
           contents = download_checksums(contents, cask, tmp_cask, checksum_scope)
         end
         contents
+      end
+
+      sig { params(cask: Cask::Cask, scope: T.nilable(Symbol), new_version: BumpVersionParser).returns(T::Boolean) }
+      def single_checksum?(cask, scope, new_version)
+        return false if cask.languages.present?
+
+        !cask.on_system_blocks_exist? || !scope.nil? || arch_specific_version_bump?(new_version)
       end
 
       sig {
@@ -129,6 +140,11 @@ module Homebrew
         end
 
         nil
+      end
+
+      sig { params(new_hash: T.nilable(T.any(String, Symbol)), tmp_cask: Cask::Cask).returns(T::Boolean) }
+      def skip_checksum?(new_hash, tmp_cask)
+        tmp_cask.version&.latest? || new_hash == :no_check
       end
     end
   end

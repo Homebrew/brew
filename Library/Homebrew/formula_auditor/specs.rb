@@ -15,10 +15,7 @@ module Homebrew
 
       return unless @core_tap
 
-      if head && @versioned_formula &&
-         !formula.tap&.audit_exception(:versioned_head_spec_allowlist, formula.name)
-        problem "Versioned formulae should not have a `head` spec"
-      end
+      check_versioned_head(formula, head)
 
       return unless stable
       return unless (url = stable.url)
@@ -43,6 +40,14 @@ module Homebrew
 
     private
 
+    sig { params(formula: Formula, head: T.nilable(SoftwareSpec)).void }
+    def check_versioned_head(formula, head)
+      if head && @versioned_formula &&
+         !formula.tap&.audit_exception(:versioned_head_spec_allowlist, formula.name)
+        problem "Versioned formulae should not have a `head` spec"
+      end
+    end
+
     sig { params(stable: SoftwareSpec, url: String, version: String).void }
     def check_stable_url(stable, url, version)
       stable_url_version = Version.parse(url)
@@ -58,8 +63,9 @@ module Homebrew
         problem "Stable: version URLs should not contain `#{matched}`"
       when %r{download\.gnome\.org/sources}, %r{ftp\.gnome\.org/pub/GNOME/sources}i
         version_prefix = Version.new(version).major_minor
-        return if formula.tap&.audit_exception :gnome_devel_allowlist, formula.name, version_prefix
-        return if formula.tap&.audit_exception :gnome_devel_allowlist, formula.name, "all"
+        return if [version_prefix, "all"].any? do |prefix|
+          formula.tap&.audit_exception(:gnome_devel_allowlist, formula.name, prefix)
+        end
         return if stable_url_version < Version.new("1.0")
         # All minor versions are stable in the new GNOME version scheme (which starts at version 40.0)
         # https://discourse.gnome.org/t/new-gnome-versioning-scheme/4235
@@ -127,6 +133,18 @@ module Homebrew
         audit_spec_resource(resource, spec_name, "#{name} resource #{resource.name.inspect}", @except)
       end
 
+      audit_external_patches(spec, name, spec_name)
+
+      return if spec.patches.empty? || !@new_formula || !@core_tap
+
+      new_formula_problem(
+        "Formulae should not require patches to build. " \
+        "Patches should be submitted and accepted upstream first.",
+      )
+    end
+
+    sig { params(spec: SoftwareSpec, name: String, spec_name: Symbol).void }
+    def audit_external_patches(spec, name, spec_name)
       (spec.patches + spec.resources.values.flat_map(&:patches)).grep(ExternalPatch).each do |patch|
         ra = ResourceAuditor.new(patch.resource, spec_name, core_tap: @core_tap)
         %w[checksum download_strategy].freeze.each do |audit|
@@ -136,13 +154,6 @@ module Homebrew
         end
         ra.problems.each { |message| problem "#{name} patch: #{message}" }
       end
-
-      return if spec.patches.empty? || !@new_formula || !@core_tap
-
-      new_formula_problem(
-        "Formulae should not require patches to build. " \
-        "Patches should be submitted and accepted upstream first.",
-      )
     end
   end
 end

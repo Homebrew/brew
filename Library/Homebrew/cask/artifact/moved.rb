@@ -90,13 +90,7 @@ module Cask
         target_occupied = Utils.path_occupied?(target)
         if target_occupied && target.directory? && target.children.empty? && matching_artifact?(predecessor)
           # An upgrade removed the directory contents but left the directory itself (see below).
-          unless source.directory?
-            if target.parent.writable? && !force
-              target.rmdir
-            else
-              Utils.gain_permissions_remove(target, command:)
-            end
-          end
+          remove_empty_target_for_file(command, force:)
         elsif target_occupied && adopt
           ohai "Adopting existing #{self.class.english_name} at '#{target}'"
 
@@ -123,6 +117,17 @@ module Cask
         move_source(command:)
 
         post_move(command)
+      end
+
+      sig { params(command: T.class_of(SystemCommand), force: T::Boolean).void }
+      def remove_empty_target_for_file(command, force:)
+        return if source.directory?
+
+        if target.parent.writable? && !force
+          target.rmdir
+        else
+          Utils.gain_permissions_remove(target, command:)
+        end
       end
 
       sig { params(command: T.class_of(SystemCommand)).void }

@@ -167,9 +167,7 @@ module Homebrew
 
       renames_hash.each do |old_name, new_name|
         # Check for .rb extensions
-        if old_name.end_with?(".rb") || new_name.end_with?(".rb")
-          invalid_format_entries << "\"#{old_name}\": \"#{new_name}\""
-        end
+        check_rename_format(invalid_format_entries, old_name, new_name)
 
         # Check that new name exists
         if valid_tokens.exclude?(new_name) && valid_aliases.exclude?(new_name) && !renames_hash.key?(new_name)
@@ -223,6 +221,13 @@ module Homebrew
         #{list_file} contains old names that conflict with existing #{item_type} in the #{@name} tap.
         Renames only work after the old #{item_type} are deleted. Conflicting names: #{conflicts.join(", ")}
       EOS
+    end
+
+    sig { params(invalid_format_entries: T::Array[String], old_name: String, new_name: String).void }
+    def check_rename_format(invalid_format_entries, old_name, new_name)
+      return if !old_name.end_with?(".rb") && !new_name.end_with?(".rb")
+
+      invalid_format_entries << "\"#{old_name}\": \"#{new_name}\""
     end
   end
 end

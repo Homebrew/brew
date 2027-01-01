@@ -58,11 +58,7 @@ module Cask
         when Formula
           next if forbidden_formulae.empty?
 
-          name = if forbidden_formulae.include?(dependency.name)
-            dependency.name
-          elsif dependency.tap.present? && forbidden_formulae.include?(dependency.full_name)
-            dependency.full_name
-          end
+          name = forbidden_formula_name(dependency, forbidden_formulae)
           [name, "formula", "HOMEBREW_FORBIDDEN_FORMULAE"]
         end
         next if dep_name.blank?
@@ -96,6 +92,15 @@ module Cask
     end
 
     private
+
+    sig { params(dependency: Formula, forbidden_formulae: T::Set[String]).returns(T.nilable(String)) }
+    def forbidden_formula_name(dependency, forbidden_formulae)
+      if forbidden_formulae.include?(dependency.name)
+        dependency.name
+      elsif dependency.tap.present? && forbidden_formulae.include?(dependency.full_name)
+        dependency.full_name
+      end
+    end
 
     sig { params(cask: Cask, forbidden_casks: T::Set[String]).returns(T.nilable(String)) }
     def forbidden_cask_name(cask, forbidden_casks)

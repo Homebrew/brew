@@ -69,8 +69,19 @@ module Homebrew
 
         return if !linkage_passed || !test_passed
 
+        record_tested_dependent(dependent, build_from_source:, bottled_on_current_version:,
+                                dependent_was_previously_installed:)
+      end
+
+      sig {
+        params(dependent: Formula, build_from_source: T::Boolean, bottled_on_current_version: T::Boolean,
+               dependent_was_previously_installed: T::Boolean)
+          .void
+      }
+      def record_tested_dependent(dependent, build_from_source:, bottled_on_current_version:,
+                                  dependent_was_previously_installed:)
         @tested_dependents_list&.write("#{dependent.full_name}\n", mode: "a")
-        return if !GitHub::Actions.env_set? || !build_from_source
+        return unless build_from_source
         return if bottled_on_current_version || dependent_was_previously_installed
 
         suggest_bottling_dependent(dependent)
@@ -116,6 +127,7 @@ module Homebrew
 
       sig { params(dependent: Formula).void }
       def suggest_bottling_dependent(dependent)
+        return unless GitHub::Actions.env_set?
         return unless dependent.deps.all? { |d| bottled?(d.to_formula, no_older_versions: true) }
 
         puts GitHub::Actions::Annotation.new(

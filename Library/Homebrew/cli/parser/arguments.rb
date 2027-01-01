@@ -113,14 +113,25 @@ module Homebrew
 
         @named_args_type = type
 
+        set_named_args_bounds(type, min, max)
+
+        @named_args_without_api = without_api
+      end
+
+      private
+
+      sig {
+        params(type: T.nilable(T.any(T::Array[String], Symbol, T::Array[Symbol])), min: T.nilable(Integer),
+               max: T.nilable(Integer))
+          .void
+      }
+      def set_named_args_bounds(type, min, max)
         if type == :none
           @max_named_args = 0
         elsif min || max
           @min_named_args = min
           @max_named_args = max
         end
-
-        @named_args_without_api = without_api
       end
     end
   end

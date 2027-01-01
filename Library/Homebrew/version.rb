@@ -817,14 +817,19 @@ class Version
     return other.head? ? 0 : 1 if head?
     return -1 if other.head?
 
+    compare_tokens(other)
+  end
+
+  sig { params(other: Version).returns(T.nilable(Integer)) }
+  def compare_tokens(other)
     ltokens = tokens(for_comparison: true)
     rtokens = other.tokens(for_comparison: true)
     max = max(ltokens.length, rtokens.length)
     l = r = 0
 
     while l < max || r < max
-      a = ltokens[l] || NULL_TOKEN
-      b = rtokens[r] || NULL_TOKEN
+      a = ltokens.fetch(l, NULL_TOKEN)
+      b = rtokens.fetch(r, NULL_TOKEN)
 
       if a == b
         l += 1

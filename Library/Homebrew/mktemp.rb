@@ -97,14 +97,7 @@ class Mktemp
       begin
         tmpdir.chown(nil, group_id)
       rescue Errno::EPERM
-        require "etc"
-        group_name = begin
-          Etc.getgrgid(group_id)&.name
-        rescue ArgumentError
-          # Cover for misconfigured NSS setups
-          nil
-        end
-        group = group_name || group_id
+        group = group_name_or_id(group_id)
         opoo "Failed setting group \"#{group}\" on #{tmpdir}"
       end
 
@@ -128,6 +121,18 @@ class Mktemp
   end
 
   private
+
+  sig { params(group_id: Integer).returns(T.any(String, Integer)) }
+  def group_name_or_id(group_id)
+    require "etc"
+    group_name = begin
+      Etc.getgrgid(group_id)&.name
+    rescue ArgumentError
+      # Cover for misconfigured NSS setups
+      nil
+    end
+    group_name || group_id
+  end
 
   sig { params(path: Pathname).void }
   def chmod_rm_rf(path)

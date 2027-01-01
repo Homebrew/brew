@@ -72,18 +72,7 @@ module Homebrew
         when "link_dir"
           source_dir = resolve_step_path(step, "source")
           target_dir = resolve_step_path(step, "target")
-          source_dir.find do |source|
-            link_target = target_dir/source.relative_path_from(source_dir)
-            next if source.basename.to_s == ".DS_Store"
-            next if link_target.directory? && !link_target.symlink?
-
-            FileUtils.rm_f(link_target) if link_target.exist? || link_target.symlink?
-            if source.symlink? || source.file?
-              link_target.parent.install_symlink source
-            elsif source.directory?
-              link_target.mkpath
-            end
-          end
+          link_directory_contents(source_dir, target_dir)
         when "link_children"
           target_dir = resolve_step_path(step, "target")
           target_dir.mkpath
@@ -106,6 +95,22 @@ module Homebrew
             end
           else
             create_symlink(link_source(step_path(step, "source")), target, step)
+          end
+        end
+      end
+
+      sig { params(source_dir: Pathname, target_dir: Pathname).void }
+      def link_directory_contents(source_dir, target_dir)
+        source_dir.find do |source|
+          link_target = target_dir/source.relative_path_from(source_dir)
+          next if source.basename.to_s == ".DS_Store"
+          next if link_target.directory? && !link_target.symlink?
+
+          FileUtils.rm_f(link_target) if link_target.exist? || link_target.symlink?
+          if source.symlink? || source.file?
+            link_target.parent.install_symlink source
+          elsif source.directory?
+            link_target.mkpath
           end
         end
       end

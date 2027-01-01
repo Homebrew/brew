@@ -34,14 +34,11 @@ module Homebrew
         )
         return true if outdated_casks.empty?
 
-        outdated_casks = outdated_casks.reject do |cask|
-          cask.artifacts.grep(Cask::Artifact::Installer).any?(&:manual_install)
-        end
+        outdated_casks = outdated_casks.reject(&:manual_installer?)
         return false if outdated_casks.empty?
 
         require "cask/installer"
-        fetchable_cask_installers = []
-        outdated_casks.select! do |cask|
+        fetchable_cask_installers = outdated_casks.filter_map do |cask|
           installer = Cask::Installer.new(
             cask,
             binaries:       args.binaries?,
@@ -57,25 +54,18 @@ module Homebrew
             installer.check_requirements
           rescue Cask::CaskError => e
             prefetch_errors&.push(e)
-            next false
+            next
           end
 
-          fetchable_cask_installers << installer
-          true
+          installer
         end
-        return prefetch_errors.present? if outdated_casks.empty?
+        return prefetch_errors.present? if fetchable_cask_installers.empty?
 
         valid_cask_installers = Install.enqueue_cask_installers(fetchable_cask_installers)
         valid_casks = valid_cask_installers.map(&:cask)
         prefetch_installers&.replace(valid_cask_installers)
         prefetch_casks&.replace(valid_casks)
-        prefetch_names&.replace(valid_casks.map(&:full_name))
-        prefetch_upgrades&.replace(
-          valid_casks.map do |cask|
-            VersionChange.new(name: cask.full_name, old_version: cask.installed_version.to_s,
-                              new_version: cask.version.to_s)
-          end,
-        )
+        record_prefetched_upgrades(prefetch_names, prefetch_upgrades, valid_casks)
         true
       rescue => e
         ofail e
@@ -133,6 +123,23 @@ module Homebrew
       rescue => e
         ofail e
         false
+      end
+
+      private
+
+      sig {
+        params(prefetch_names: T.nilable(T::Array[String]), prefetch_upgrades: T.nilable(T::Array[VersionChange]),
+               valid_casks: T::Array[Cask::Cask])
+          .void
+      }
+      def record_prefetched_upgrades(prefetch_names, prefetch_upgrades, valid_casks)
+        prefetch_names&.replace(valid_casks.map(&:full_name))
+        prefetch_upgrades&.replace(
+          valid_casks.map do |cask|
+            VersionChange.new(name: cask.full_name, old_version: cask.installed_version.to_s,
+                              new_version: cask.version.to_s)
+          end,
+        )
       end
     end
   end

@@ -67,8 +67,7 @@ module Cask
       artifacts.filter_map do |artifact|
         case artifact
         when Artifact::AbstractFlightBlock
-          uninstall_flight_block = artifact.directives.key?(:uninstall_preflight) ||
-                                   artifact.directives.key?(:uninstall_postflight)
+          uninstall_flight_block = artifact.directives.keys.intersect?([:uninstall_preflight, :uninstall_postflight])
           next if install_only && uninstall_flight_block
           next if uninstall_only && !uninstall_flight_block
 

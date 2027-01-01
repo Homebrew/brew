@@ -39,11 +39,7 @@ module RuboCop
           return unless ternary.is_a?(RuboCop::AST::IfNode)
           return unless ternary.ternary?
 
-          keyword = if ternary.else_branch&.nil_type?
-            "if"
-          elsif ternary.if_branch&.nil_type?
-            "unless"
-          end
+          keyword = conditional_keyword(ternary)
           return unless keyword
           # Keep generated conditions compatible with Style/UnlessLogicalOperators.
           return if keyword == "unless" && ternary.condition.each_node(:and, :or).any?
@@ -64,6 +60,15 @@ module RuboCop
         end
 
         private
+
+        sig { params(ternary: RuboCop::AST::IfNode).returns(T.nilable(String)) }
+        def conditional_keyword(ternary)
+          if ternary.else_branch&.nil_type?
+            "if"
+          elsif ternary.if_branch&.nil_type?
+            "unless"
+          end
+        end
 
         sig { params(node: RuboCop::AST::AsgnNode).returns(T::Boolean) }
         def standalone_assignment?(node)

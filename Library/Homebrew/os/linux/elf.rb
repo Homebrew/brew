@@ -284,10 +284,8 @@ module ELFShim
     # for anything unusual, such as a truncated file, to leave it to patchelf.rb.
     sig { params(file: File).returns(T.nilable(Fields)) }
     def read_directly(file)
-      ident = read_bytes(file, 0, IDENT_BYTESIZE)
-      return unless ident.start_with?(MAGIC_NUMBER_ASCII)
-      return unless [ELFCLASS32, ELFCLASS64].include?(ident.getbyte(CLASS_OFFSET))
-      return unless [ELFDATA2LSB, ELFDATA2MSB].include?(ident.getbyte(DATA_OFFSET))
+      ident = read_identification(file)
+      return unless ident
 
       elf64 = ident.getbyte(CLASS_OFFSET) == ELFCLASS64
       # `unpack` directives for the specification's Elf_Half, Elf_Word and
@@ -329,6 +327,16 @@ module ELFShim
         read_fields(file, offset, program_header_bytesize, program_header_layout)
       end
 
+      read_program_headers(file, program_headers, address)
+    rescue EOFError
+      nil
+    end
+
+    sig {
+      params(file: File, program_headers: T::Array[T::Hash[Symbol, Integer]], address: String)
+        .returns(T.nilable(Fields))
+    }
+    def read_program_headers(file, program_headers, address)
       # Like elftools, use the first program header of each type.
       interpreter_header = program_headers.find { |program_header| program_header.fetch(:p_type) == PT_INTERP }
       interpreter = if interpreter_header
@@ -341,8 +349,16 @@ module ELFShim
       end
 
       read_dynamic_fields(file, dynamic_header, program_headers, address, interpreter)
-    rescue EOFError
-      nil
+    end
+
+    sig { params(file: File).returns(T.nilable(String)) }
+    def read_identification(file)
+      ident = read_bytes(file, 0, IDENT_BYTESIZE)
+      return unless ident.start_with?(MAGIC_NUMBER_ASCII)
+      return unless [ELFCLASS32, ELFCLASS64].include?(ident.getbyte(CLASS_OFFSET))
+      return unless [ELFDATA2LSB, ELFDATA2MSB].include?(ident.getbyte(DATA_OFFSET))
+
+      ident
     end
 
     sig {
@@ -365,12 +381,7 @@ module ELFShim
       return unless (strtab = entries.assoc(DT_STRTAB)&.last)
 
       # Map the string table's address to a file offset as elftools does.
-      strtab_header = program_headers.find do |program_header|
-        p_vaddr = program_header.fetch(:p_vaddr)
-        program_header.fetch(:p_type) == PT_LOAD &&
-          strtab >= [p_vaddr & -program_header.fetch(:p_align), p_vaddr - program_header.fetch(:p_offset)].max &&
-          strtab < p_vaddr + program_header.fetch(:p_filesz)
-      end
+      strtab_header = string_table_header(program_headers, strtab)
       return if strtab_header.nil?
 
       strtab_offset = strtab - strtab_header.fetch(:p_vaddr) + strtab_header.fetch(:p_offset)
@@ -385,6 +396,19 @@ module ELFShim
         rpath:       (read_string(file, strtab_offset + rpath_index) if rpath_index),
         dt_flags_1:  entries.assoc(DT_FLAGS_1)&.last,
       )
+    end
+
+    sig {
+      params(program_headers: T::Array[T::Hash[Symbol, Integer]], strtab: Integer)
+        .returns(T.nilable(T::Hash[Symbol, Integer]))
+    }
+    def string_table_header(program_headers, strtab)
+      program_headers.find do |program_header|
+        p_vaddr = program_header.fetch(:p_vaddr)
+        program_header.fetch(:p_type) == PT_LOAD &&
+          strtab >= [p_vaddr & -program_header.fetch(:p_align), p_vaddr - program_header.fetch(:p_offset)].max &&
+          strtab < p_vaddr + program_header.fetch(:p_filesz)
+      end
     end
 
     sig { params(file: File, offset: Integer, bytesize: Integer).returns(String) }
@@ -439,6 +463,11 @@ module ELFShim
         @dt_flags_1.anybits?(DF_1_NODEFLIB)
       end
 
+      search_linker_paths(basename, nodeflib_flag:)
+    end
+
+    sig { params(basename: Pathname, nodeflib_flag: T::Boolean).returns(::Pathname) }
+    def search_linker_paths(basename, nodeflib_flag:)
       linker_library_paths = OS::Linux::Ld.library_paths
       linker_system_dirs = OS::Linux::Ld.system_dirs
 

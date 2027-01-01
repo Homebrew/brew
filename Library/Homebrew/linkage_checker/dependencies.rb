@@ -12,22 +12,14 @@ class LinkageChecker
     formula = self.formula
     return if formula.nil?
 
-    declared_deps = formula.deps.reject do |dep|
-      next true if dep.build? || dep.test?
-
-      (dep.optional? || dep.recommended?) && formula.build.without?(dep)
-    end
+    declared_deps = declared_runtime_dependencies(formula)
 
     declared_deps_full_names = declared_deps.map(&:name)
-    declared_deps_names = declared_deps_full_names.map do |dep|
-      Utils.name_from_full_name(dep)
-    end
+    declared_deps_names = dependency_names(declared_deps_full_names)
 
     # Get dependencies marked with :no_linkage
     no_linkage_deps_full_names = declared_deps.select(&:no_linkage?).map(&:name)
-    no_linkage_deps_names = no_linkage_deps_full_names.map do |dep|
-      Utils.name_from_full_name(dep)
-    end
+    no_linkage_deps_names = dependency_names(no_linkage_deps_full_names)
 
     recursive_deps = formula.runtime_formula_dependencies(undeclared:        false,
                                                           stop_at_untrusted: @stop_at_untrusted)
@@ -64,6 +56,20 @@ class LinkageChecker
 
     [indirect_deps, undeclared_deps,
      unnecessary_deps, conflicting_versions, no_linkage_deps_full_names, unexpected_linkage_deps]
+  end
+
+  sig { params(formula: Formula).returns(T::Array[Dependency]) }
+  def declared_runtime_dependencies(formula)
+    formula.deps.reject do |dep|
+      next true if dep.build? || dep.test?
+
+      (dep.optional? || dep.recommended?) && formula.build.without?(dep)
+    end
+  end
+
+  sig { params(full_names: T::Array[String]).returns(T::Array[String]) }
+  def dependency_names(full_names)
+    full_names.map { |dep| Utils.name_from_full_name(dep) }
   end
 
   sig { returns(T::Array[String]) }

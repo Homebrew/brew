@@ -94,6 +94,21 @@ module Homebrew
         formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
         formula_ast.replace_resource_stanza_value(resource_name, :url, new_url, old_value: old_url)
 
+        update_resource_mirrors_and_checksum(resource, resource_name, formula_ast, new_mirrors, new_hash)
+
+        update_resource_version(formula_ast, resource_name, new_version, after: :sha256, forced_version:)
+
+        formula.path.atomic_write(formula_ast.process)
+
+        :success
+      end
+
+      sig {
+        params(resource: Resource, resource_name: String, formula_ast: Utils::AST::FormulaAST,
+               new_mirrors: T::Array[String], new_hash: String)
+          .void
+      }
+      def update_resource_mirrors_and_checksum(resource, resource_name, formula_ast, new_mirrors, new_hash)
         resource.mirrors.each_with_index do |old_mirror, i|
           next if new_mirrors[i].blank?
 
@@ -104,12 +119,6 @@ module Homebrew
         if (old_checksum = resource.checksum&.hexdigest).present?
           formula_ast.replace_resource_stanza_value(resource_name, :sha256, new_hash, old_value: old_checksum)
         end
-
-        update_resource_version(formula_ast, resource_name, new_version, after: :sha256, forced_version:)
-
-        formula.path.atomic_write(formula_ast.process)
-
-        :success
       end
 
       sig {

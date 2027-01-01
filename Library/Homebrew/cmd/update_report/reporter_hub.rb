@@ -43,31 +43,14 @@ class ReporterHub
   def dump(auto_update: false)
     return if auto_update && Homebrew::EnvConfig.auto_update_quiet?
 
-    unless Homebrew::EnvConfig.no_update_report_new?
-      dump_new_formula_report
-      dump_new_cask_report
-    end
-
-    deleted_formulae = T.cast(select_formula_or_cask(:D), T::Array[String]).sort.filter_map do |name|
-      pretty_uninstalled(name) if installed?(name)
-    end
-    output_dump_formula_or_cask_report "Deleted Installed Formulae", deleted_formulae
-    dump_deleted_cask_report
-
-    outdated_formulae = Formula.installed.select(&:outdated?).map(&:name)
-    outdated_casks = Cask::Caskroom.casks.select(&:outdated?).map(&:token)
-    unless auto_update
-      output_dump_formula_or_cask_report "Outdated Formulae", outdated_formulae
-      output_dump_formula_or_cask_report "Outdated Casks", outdated_casks
-    end
-    return if outdated_formulae.blank? && outdated_casks.blank?
-
+    outdated_formulae, outdated_casks = dump_package_changes(auto_update:)
     counts = { "formula" => outdated_formulae.count, "cask" => outdated_casks.count }
     msg = counts.filter_map do |type, count|
       next if count.zero?
 
       "#{Tty.bold}#{count}#{Tty.reset} outdated #{Utils.pluralize(type, count)}"
     end.join(" and ")
+    return if msg.empty?
 
     # When auto-updating before a zero-argument `brew upgrade` or `brew outdated`,
     # that command lists the outdated packages itself so don't duplicate it here.
@@ -99,6 +82,29 @@ class ReporterHub
   end
 
   private
+
+  sig { params(auto_update: T::Boolean).returns([T::Array[String], T::Array[String]]) }
+  def dump_package_changes(auto_update:)
+    unless Homebrew::EnvConfig.no_update_report_new?
+      dump_new_formula_report
+      dump_new_cask_report
+    end
+
+    deleted_formulae = T.cast(select_formula_or_cask(:D), T::Array[String]).sort.filter_map do |name|
+      pretty_uninstalled(name) if installed?(name)
+    end
+    output_dump_formula_or_cask_report "Deleted Installed Formulae", deleted_formulae
+    dump_deleted_cask_report
+
+    outdated_formulae = Formula.installed.select(&:outdated?).map(&:name)
+    outdated_casks = Cask::Caskroom.casks.select(&:outdated?).map(&:token)
+    unless auto_update
+      output_dump_formula_or_cask_report "Outdated Formulae", outdated_formulae
+      output_dump_formula_or_cask_report "Outdated Casks", outdated_casks
+    end
+
+    [outdated_formulae, outdated_casks]
+  end
 
   sig { void }
   def dump_new_formula_report

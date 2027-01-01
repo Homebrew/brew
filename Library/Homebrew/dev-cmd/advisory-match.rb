@@ -77,14 +77,7 @@ module Homebrew
         formula_names = if (list = args.formula_list)
           File.readlines(list, chomp: true).reject(&:empty?).uniq
         end
-        rejected_candidates = if (path = args.rejected_candidates)
-          File.foreach(path, chomp: true).filter_map do |line|
-            id = line.sub(/#.*/, "").strip
-            id unless id.empty?
-          end.to_set
-        else
-          Set.new
-        end
+        rejected_candidates = rejected_candidate_ids
         prefiltered = T.let([], T::Array[String])
         Formulary.enable_factory_cache!
         Homebrew::API.with_no_api_env do
@@ -149,27 +142,7 @@ module Homebrew
           ecosystem_specific = entry["ecosystem_specific"]
           ecosystem_specific = {} unless ecosystem_specific.is_a?(Hash)
 
-          database_specific = record["database_specific"]
-          evidence = Array(database_specific["upstream_evidence"]) if database_specific.is_a?(Hash)
-          evidence = Array(evidence).grep(Hash)
-          subjects = evidence.group_by { |row| row["resource"] }.map do |resource, rows|
-            identities = rows.filter_map do |row|
-              identity = subject_identity(row)
-              next if identity.empty?
-
-              [row["strategy"].to_s, identity, row["subject_version"].nil? ? "unknown" : "versioned"]
-            end
-            [resource ? "resource" : "primary", identities.uniq.sort]
-          end
-          basis = { "subjects" => subjects.sort }
-          resource_purl = ecosystem_specific["resource_purl"]
-          if resource_purl.is_a?(String)
-            resource = evidence.find { |row| row["resource"] && row["key"] == resource_purl }
-            basis["resource_purl"] = resource ? subject_identity(resource) : [unversioned_key(resource_purl)]
-          end
-          upstream_fixed_in = ecosystem_specific["upstream_fixed_in"]
-          basis["upstream_fixed_in"] = upstream_fixed_in if upstream_fixed_in.is_a?(String)
-          basis
+          upstream_range_basis(record, ecosystem_specific)
         end
 
         sig { params(evidence: T::Hash[String, T.untyped]).returns(T::Array[String]) }
@@ -216,6 +189,36 @@ module Homebrew
 
         sig { void }
         def finish; end
+
+        private
+
+        sig {
+          params(record: T::Hash[String, T.untyped], ecosystem_specific: T::Hash[String, T.untyped])
+            .returns(T::Hash[String, T.untyped])
+        }
+        def upstream_range_basis(record, ecosystem_specific)
+          database_specific = record["database_specific"]
+          evidence = Array(database_specific["upstream_evidence"]) if database_specific.is_a?(Hash)
+          evidence = Array(evidence).grep(Hash)
+          subjects = evidence.group_by { |row| row["resource"] }.map do |resource, rows|
+            identities = rows.filter_map do |row|
+              identity = subject_identity(row)
+              next if identity.empty?
+
+              [row["strategy"].to_s, identity, row["subject_version"].nil? ? "unknown" : "versioned"]
+            end
+            [resource ? "resource" : "primary", identities.uniq.sort]
+          end
+          basis = { "subjects" => subjects.sort }
+          resource_purl = ecosystem_specific["resource_purl"]
+          if resource_purl.is_a?(String)
+            resource = evidence.find { |row| row["resource"] && row["key"] == resource_purl }
+            basis["resource_purl"] = resource ? subject_identity(resource) : [unversioned_key(resource_purl)]
+          end
+          upstream_fixed_in = ecosystem_specific["upstream_fixed_in"]
+          basis["upstream_fixed_in"] = upstream_fixed_in if upstream_fixed_in.is_a?(String)
+          basis
+        end
       end
 
       class DirEmitter < Emitter
@@ -358,6 +361,18 @@ module Homebrew
       end
 
       private
+
+      sig { returns(T::Set[String]) }
+      def rejected_candidate_ids
+        if (path = args.rejected_candidates)
+          File.foreach(path, chomp: true).filter_map do |line|
+            id = line.sub(/#.*/, "").strip
+            id unless id.empty?
+          end.to_set
+        else
+          Set.new
+        end
+      end
 
       sig { void }
       def validate_args

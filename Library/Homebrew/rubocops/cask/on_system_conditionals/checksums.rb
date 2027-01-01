@@ -42,6 +42,16 @@ module RuboCop
             format_sha256_pairs(macos_pairs + linux_pairs, node_range(version_node).column)
           end
 
+          replace_os_checksums(version_node, os_blocks_and_sha256, replacement)
+        end
+
+        sig {
+          params(version_node:         RuboCop::AST::SendNode,
+                 os_blocks_and_sha256: T::Array[[RuboCop::AST::BlockNode, RuboCop::AST::SendNode]],
+                 replacement:          String)
+            .void
+        }
+        def replace_os_checksums(version_node, os_blocks_and_sha256, replacement)
           problem OS_SHA256_MESSAGE do |corrector|
             indentation = " " * node_range(version_node).column
             corrector.insert_after(range_by_whole_lines(version_node.source_range, include_final_newline: false),
@@ -51,10 +61,7 @@ module RuboCop
               removal_node = node
               removal_node = block if block.block_body == node
               range = range_by_whole_lines(removal_node.source_range, include_final_newline: true)
-              if remove_both_os_blocks && index.zero? &&
-                 (preceding_blank_line = processed_source.buffer.source[...range.begin_pos].to_s[/\n[ \t]*\n\z/])
-                range = range.adjust(begin_pos: -(preceding_blank_line.length - 1))
-              end
+              range = include_preceding_blank_line(range) if remove_both_os_blocks && index.zero?
               following_blank_line = ""
               unless preserve_following_blank_line?(block, node)
                 following_blank_line = processed_source.buffer.source[range.end_pos..].to_s[/\A[ \t]*\n/].to_s
@@ -62,6 +69,14 @@ module RuboCop
               corrector.remove(range.adjust(end_pos: following_blank_line.length))
             end
           end
+        end
+
+        sig { params(range: Parser::Source::Range).returns(Parser::Source::Range) }
+        def include_preceding_blank_line(range)
+          blank_line = processed_source.buffer.source[...range.begin_pos].to_s[/\n[ \t]*\n\z/]
+          return range unless blank_line
+
+          range.adjust(begin_pos: -(blank_line.length - 1))
         end
 
         sig { params(block: RuboCop::AST::BlockNode, node: RuboCop::AST::SendNode).returns(T::Boolean) }

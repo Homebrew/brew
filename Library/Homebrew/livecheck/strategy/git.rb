@@ -107,6 +107,11 @@ module Homebrew
             processed_url = url.sub(%r{/-/archive/.*$}i, ".git")
           end
 
+          cache_processed_url(url, processed_url)
+        end
+
+        sig { params(url: String, processed_url: T.nilable(String)).returns(String) }
+        private_class_method def self.cache_processed_url(url, processed_url)
           if processed_url && (processed_url != url)
             @processed_urls[url] = processed_url
           else

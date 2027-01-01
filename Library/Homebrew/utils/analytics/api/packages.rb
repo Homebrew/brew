@@ -83,6 +83,18 @@ module Utils
           end
         end.each(&:join)
 
+        write_github_packages(names, counts, results)
+      end
+
+      sig { params(counts: T::Hash[String, Integer], limit: Integer).returns(T::Array[String]) }
+      def download_formula_names(counts, limit:)
+        counts.keys.sort_by { |name| [-counts.fetch(name), name] }.first(limit)
+      end
+
+      private
+
+      sig { params(names: T::Array[String], counts: T::Hash[String, Integer], results: Thread::Queue).void }
+      def write_github_packages(names, counts, results)
         formulae = Array.new(results.size) { results.pop }.to_h
         data = {
           catalog_formulae:           counts.length,
@@ -102,11 +114,6 @@ module Utils
           },
         }
         Utils::Analytics.write_api("github-packages", "30d", data)
-      end
-
-      sig { params(counts: T::Hash[String, Integer], limit: Integer).returns(T::Array[String]) }
-      def download_formula_names(counts, limit:)
-        counts.keys.sort_by { |name| [-counts.fetch(name), name] }.first(limit)
       end
     end
   end

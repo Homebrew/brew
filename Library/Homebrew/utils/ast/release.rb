@@ -26,6 +26,15 @@ module Utils
           return false
         end
 
+        valid_release_changes?(version, checkout, proposal)
+      end
+
+      sig {
+        params(version: String, checkout: CaskAST,
+               proposal: CaskAST)
+          .returns(T::Boolean)
+      }
+      private_class_method def self.valid_release_changes?(version, checkout, proposal)
         releases = ARCHES.keys.map do |arch|
           [checkout.evaluated_release_values(arch), proposal.evaluated_release_values(arch)]
         end

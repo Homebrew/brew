@@ -173,14 +173,7 @@ module PyPI
     if main_package.nil?
       odie "The main package was skipped but no PyPI `extra_packages` were provided." if extra_packages.blank?
     elsif version.present?
-      if main_package.valid_pypi_package?
-        main_package.version = version
-      elsif pypi_packages_info.nil? || formula.version.to_s != version
-        return false if ignore_non_pypi_packages
-
-        odie "The main package is not a PyPI package, meaning that version-only updates cannot be \
-          performed. Please update its URL manually."
-      end
+      return false unless set_package_version?(main_package, version, formula, ignore_non_pypi_packages:)
     end
 
     python_name, newest_python = python_interpreter(formula)
@@ -211,6 +204,22 @@ module PyPI
 
     section.write(formula, print_only:, quiet:)
 
+    true
+  end
+
+  sig {
+    params(main_package: Package, version: String, formula: Formula, ignore_non_pypi_packages: T::Boolean)
+      .returns(T::Boolean)
+  }
+  private_class_method def self.set_package_version?(main_package, version, formula, ignore_non_pypi_packages:)
+    if main_package.valid_pypi_package?
+      main_package.version = version
+    elsif formula.pypi_packages_info.nil? || formula.version.to_s != version
+      return false if ignore_non_pypi_packages
+
+      odie "The main package is not a PyPI package, meaning that version-only updates cannot be \
+        performed. Please update its URL manually."
+    end
     true
   end
 

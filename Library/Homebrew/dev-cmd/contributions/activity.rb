@@ -44,9 +44,7 @@ module Homebrew
             break if reviews_complete.call
             break if counts.fetch(:approved_pr_review) >= MAX_CONTRIBUTIONS
 
-            if incomplete || (page * MAX_PR_SEARCH >= MAX_SEARCH_RESULTS && page * MAX_PR_SEARCH < total_count)
-              odie "Incomplete review search for #{user} in #{repository}.\nUse a shorter reporting period."
-            end
+            check_review_search(user, repository, page, total_count, incomplete:)
             break if page * MAX_PR_SEARCH >= total_count
 
             page += 1
@@ -75,6 +73,17 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(user: String, repository: String, page: Integer, total_count: Integer,
+               incomplete: T.nilable(T::Boolean))
+          .void
+      }
+      def check_review_search(user, repository, page, total_count, incomplete:)
+        return if !incomplete && (page * MAX_PR_SEARCH < MAX_SEARCH_RESULTS || page * MAX_PR_SEARCH >= total_count)
+
+        odie "Incomplete review search for #{user} in #{repository}.\nUse a shorter reporting period."
+      end
 
       sig {
         params(

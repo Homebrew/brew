@@ -109,12 +109,7 @@ module Utils
       end
     ensure
       # Stop the reader so closing its pipe cannot mask the original exception.
-      reader.kill if $ERROR_INFO
-      # Close the pipes before reaping: a child blocked waiting for a
-      # response must see EOF and exit or `waitpid` would deadlock.
-      [error_read, error_write, response_read, response_write].compact.each do |pipe|
-        pipe.close unless pipe.closed?
-      end
+      close_child_pipes(error_read, error_write, response_read, response_write, reader)
       begin
         Process.waitpid(pid) unless child_reaped
       rescue Errno::ECHILD
@@ -126,6 +121,20 @@ module Utils
     check_child_status(data)
   ensure
     server&.close
+  end
+
+  sig {
+    params(error_read: IO, error_write: IO, response_read: T.nilable(IO), response_write: T.nilable(IO),
+           reader: Thread)
+      .void
+  }
+  private_class_method def self.close_child_pipes(error_read, error_write, response_read, response_write, reader)
+    reader.kill if $ERROR_INFO
+    # Close the pipes before reaping: a child blocked waiting for a
+    # response must see EOF and exit or `waitpid` would deadlock.
+    [error_read, error_write, response_read, response_write].compact.each do |pipe|
+      pipe.close unless pipe.closed?
+    end
   end
 
   sig {

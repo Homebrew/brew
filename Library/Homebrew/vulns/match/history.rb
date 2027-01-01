@@ -28,12 +28,10 @@ module Homebrew
             present, version = subject_version_at(build, ev)
             present && !version.nil?
           end
-          if reuse_platforms && @history.platform_independent?(build)
-            cached = @reconciliation_observations[build] ||= {}
-            cached[observation_key] ||= reconciliation_observation(build, hit)
-          else
-            reconciliation_observation(build, hit)
-          end
+          next reconciliation_observation(build, hit) if !reuse_platforms || !@history.platform_independent?(build)
+
+          cached = @reconciliation_observations[build] ||= {}
+          cached[observation_key] ||= reconciliation_observation(build, hit)
         end
         observations = [observe.call(formula)]
         result = @history.walk(formula, complete: true, reuse_platforms:) do |old|
@@ -47,15 +45,7 @@ module Homebrew
           reasons << :upstream_override_requires_review
         end
 
-        intervals = affected_intervals(observations)
-        reasons << :unrepresentable_interval if unrepresentable_interval?(formula, observations, intervals)
-
-        reasons << :advisory_patch_requires_review if patched_in_interval?(observations, intervals)
-
-        return ReconciledHistory.new(state: :unresolved, reasons: reasons.uniq.sort) if reasons.any?
-        return ReconciledHistory.new(state: :never_affected, reasons: []) if intervals.empty?
-
-        ReconciledHistory.new(state: :range, intervals:, reasons: [])
+        reconcile_intervals(formula, observations, reasons)
       end
 
       sig { params(formula: Formula, hit: Hit).returns(T.nilable(Symbol)) }
@@ -88,6 +78,32 @@ module Homebrew
       private
 
       sig {
+        params(formula: Formula, observations: T::Array[HistoricalObservation],
+               reasons: T::Array[Symbol])
+          .returns(ReconciledHistory)
+      }
+      def reconcile_intervals(formula, observations, reasons)
+        intervals = T.let([], T::Array[Interval])
+        observations.sort_by(&:version).chunk_while { |left, right| left.version == right.version }.each do |builds|
+          version = builds.fetch(0).version
+          previous = intervals.last
+          if builds.any? { |build| build.state == :affected }
+            intervals << Interval.new(introduced: version.to_s) if previous.nil? || previous.fixed
+          elsif previous && previous.fixed.nil?
+            intervals[-1] = previous.with(fixed: version.to_s)
+          end
+        end
+        reasons << :unrepresentable_interval if unrepresentable_interval?(formula, observations, intervals)
+
+        reasons << :advisory_patch_requires_review if patched_in_interval?(observations, intervals)
+
+        return ReconciledHistory.new(state: :unresolved, reasons: reasons.uniq.sort) if reasons.any?
+        return ReconciledHistory.new(state: :never_affected, reasons: []) if intervals.empty?
+
+        ReconciledHistory.new(state: :range, intervals:, reasons: [])
+      end
+
+      sig {
         params(formula: Formula, observations: T::Array[HistoricalObservation], intervals: T::Array[Interval])
           .returns(T::Boolean)
       }
@@ -105,21 +121,6 @@ module Homebrew
             row.version >= PkgVersion.parse(interval.introduced) && (!fixed || row.version <= PkgVersion.parse(fixed))
           end)
         end
-      end
-
-      sig { params(observations: T::Array[HistoricalObservation]).returns(T::Array[Interval]) }
-      def affected_intervals(observations)
-        intervals = T.let([], T::Array[Interval])
-        observations.sort_by(&:version).chunk_while { |left, right| left.version == right.version }.each do |builds|
-          version = builds.fetch(0).version
-          previous = intervals.last
-          if builds.any? { |build| build.state == :affected }
-            intervals << Interval.new(introduced: version.to_s) if previous.nil? || previous.fixed
-          elsif previous && previous.fixed.nil?
-            intervals[-1] = previous.with(fixed: version.to_s)
-          end
-        end
-        intervals
       end
     end
   end

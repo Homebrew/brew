@@ -162,11 +162,7 @@ module Homebrew
         "It was migrated from #{old_tap} to #{new_tap}.\n"
       end
 
-      install_cmd = if new_tap_name&.start_with?("homebrew/cask") || same_tap
-        "install --cask"
-      else
-        "install"
-      end
+      install_cmd = migration_install_command(same_tap, new_tap_name)
       new_tap_new_name ||= name
 
       message += if same_tap || same_tap_new_name || new_tap_name == CoreTap.instance.name
@@ -180,6 +176,15 @@ module Homebrew
       end
       message += "  brew #{install_cmd} #{new_tap_new_name}\n"
       message
+    end
+
+    sig { params(same_tap: T.nilable(T::Boolean), new_tap_name: T.nilable(String)).returns(String) }
+    private_class_method def self.migration_install_command(same_tap, new_tap_name)
+      if new_tap_name&.start_with?("homebrew/cask") || same_tap
+        "install --cask"
+      else
+        "install"
+      end
     end
 
     sig { params(name: String, silent: T::Boolean).returns(T.nilable(String)) }

@@ -93,12 +93,7 @@ module Homebrew
       sig { override.void }
       def run
         args = self.args
-        if args.json?
-          raise UsageError, "`brew list --json` requires `--versions`." unless args.versions?
-          raise UsageError, "`brew list --versions --json` does not support named arguments." unless args.no_named?
-
-          raise UsageError, "`brew list --versions --json` is only supported by the fast Bash path with `jq`."
-        end
+        reject_json_output if args.json?
 
         one_per_line = args.public_send(:"1?")
         filter_flags = {
@@ -148,6 +143,14 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def reject_json_output
+        raise UsageError, "`brew list --json` requires `--versions`." unless args.versions?
+        raise UsageError, "`brew list --versions --json` does not support named arguments." unless args.no_named?
+
+        raise UsageError, "`brew list --versions --json` is only supported by the fast Bash path with `jq`."
+      end
 
       sig { params(name: String).returns(T.nilable(String)) }
       def named_pinned_entry(name)
@@ -221,6 +224,11 @@ module Homebrew
         # like an installed cask but cannot load or uninstall, so flag it.
         # Keep in sync with the broken-symlink warning in `homebrew-list` in
         # Library/Homebrew/list.sh.
+        warn_about_broken_symlinks
+      end
+
+      sig { void }
+      def warn_about_broken_symlinks
         broken_symlinks = Cask::Caskroom.path.glob("*").select { |child| child.symlink? && !child.exist? }
         return if broken_symlinks.empty?
 
@@ -307,20 +315,25 @@ module Homebrew
           print_full_names(names)
         else
           # Keep in sync with `homebrew-list-formula-versions` in Library/Homebrew/list.sh.
-          names = if args.no_named?
-            Formula.racks
-          else
-            racks = args.named.map { |n| Formulary.to_rack(n) }
-            racks.select do |rack|
-              Homebrew.failed = true unless rack.exist?
-              rack.exist?
-            end
-          end
+          names = formula_racks
           names.sort.each do |d|
             versions = d.subdirs.map { |pn| pn.basename.to_s }
             next if args.multiple? && versions.length < 2
 
             puts "#{d.basename} #{versions.join(" ")}"
+          end
+        end
+      end
+
+      sig { returns(T::Array[Pathname]) }
+      def formula_racks
+        if args.no_named?
+          Formula.racks
+        else
+          racks = args.named.map { |n| Formulary.to_rack(n) }
+          racks.select do |rack|
+            Homebrew.failed = true unless rack.exist?
+            rack.exist?
           end
         end
       end

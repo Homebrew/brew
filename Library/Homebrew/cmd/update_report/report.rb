@@ -45,13 +45,7 @@ module Homebrew
         end
         warn_if_tap_branches_not_updated
 
-        puts if updated && args.auto_update?
-
-        Homebrew::Reinstall.reinstall_pkgconf_if_needed!
-
-        Commands.rebuild_commands_completion_list
-        link_completions_manpages_and_docs
-        Tap.installed.each(&:link_completions_and_manpages)
+        refresh_after_update(args, updated:)
 
         # Only prewarm when the update changed `Library/Homebrew/vendor`:
         # portable Ruby bumps rotate the whole Bootsnap cache key and
@@ -64,19 +58,36 @@ module Homebrew
           Homebrew::Bootsnap.prewarm!
         end
 
-        failed_fetch_dirs = ENV["HOMEBREW_MISSING_REMOTE_REF_DIRS"].to_s.split("\n")
-        if failed_fetch_dirs.present?
-          failed_taps = failed_fetch_dirs.map { |dir| Tap.from_path(dir) }.join("\n  ")
-          ofail <<~EOS
-            Could not find the configured remote branches for these taps:
-              #{failed_taps}
-            The branches may have been renamed or deleted. Run `brew tap --repair`.
-          EOS
-        end
+        missing_branches = report_missing_branches?
 
         return if new_tag.blank? || new_tag == old_tag || args.quiet?
 
-        report_release_notes(new_tag, old_tag, failed_fetch_dirs.present?)
+        report_release_notes(new_tag, old_tag, missing_branches)
+      end
+
+      sig { params(args: Homebrew::Cmd::UpdateReport::Args, updated: T::Boolean).void }
+      def refresh_after_update(args, updated:)
+        puts if updated && args.auto_update?
+
+        Homebrew::Reinstall.reinstall_pkgconf_if_needed!
+
+        Commands.rebuild_commands_completion_list
+        link_completions_manpages_and_docs
+        Tap.installed.each(&:link_completions_and_manpages)
+      end
+
+      sig { returns(T::Boolean) }
+      def report_missing_branches?
+        failed_fetch_dirs = ENV["HOMEBREW_MISSING_REMOTE_REF_DIRS"].to_s.split("\n")
+        return false if failed_fetch_dirs.empty?
+
+        failed_taps = failed_fetch_dirs.map { |dir| Tap.from_path(dir) }.join("\n  ")
+        ofail <<~EOS
+          Could not find the configured remote branches for these taps:
+            #{failed_taps}
+          The branches may have been renamed or deleted. Run `brew tap --repair`.
+        EOS
+        true
       end
 
       sig { params(initial_revision: String, current_revision: String).returns([T.nilable(String), String]) }

@@ -64,14 +64,7 @@ module Homebrew
 
         bottle_tag = Utils::Bottles.tag
         bottle_node = Utils::AST::FormulaAST.new(formula.path.read).bottle_block
-        sha256_nodes = Utils::AST.body_children(
-          bottle_node.is_a?(RuboCop::AST::BlockNode) ? bottle_node.body : nil,
-        ).filter_map do |node|
-          next unless node.is_a?(RuboCop::AST::SendNode)
-          next if node.method_name != :sha256
-
-          node
-        end
+        sha256_nodes = bottle_checksums(bottle_node)
         return if sha256_nodes.any? { |sha256_node| bottle_sha256_tag?(sha256_node, :all) }
 
         # This predictor only has local JSONs, so mirror the merge-time tag count
@@ -111,6 +104,18 @@ module Homebrew
       end
 
       private
+
+      sig { params(bottle_node: T.nilable(RuboCop::AST::Node)).returns(T::Array[RuboCop::AST::SendNode]) }
+      def bottle_checksums(bottle_node)
+        Utils::AST.body_children(
+          bottle_node.is_a?(RuboCop::AST::BlockNode) ? bottle_node.body : nil,
+        ).filter_map do |node|
+          next unless node.is_a?(RuboCop::AST::SendNode)
+          next if node.method_name != :sha256
+
+          node
+        end
+      end
 
       sig { params(sha256_node: RuboCop::AST::SendNode, tag: Symbol).returns(T::Boolean) }
       def bottle_sha256_tag?(sha256_node, tag)

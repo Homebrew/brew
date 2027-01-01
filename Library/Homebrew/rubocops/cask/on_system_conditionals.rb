@@ -51,7 +51,15 @@ module RuboCop
         sig { returns(T::Array[Symbol]) }
         def linux_arches
           # A scalar also covers omitted Linux architectures, unless dependencies exclude them.
-          linux_arches = cask_body&.each_node(:send).to_a.grep(RuboCop::AST::SendNode).filter_map do |node|
+          linux_arches = linux_architectures
+          return [:arm64, :intel] if linux_arches.empty? || (linux_arches - [:arm64, :intel, :x86_64]).any?
+
+          linux_arches
+        end
+
+        sig { returns(T::Array[Symbol]) }
+        def linux_architectures
+          cask_body&.each_node(:send).to_a.grep(RuboCop::AST::SendNode).filter_map do |node|
             next if !node.method?(:depends_on) || !node.receiver.nil?
             next unless (argument = node.first_argument).is_a?(RuboCop::AST::HashNode)
 
@@ -65,9 +73,6 @@ module RuboCop
             arch = arch_pair.value
             arch.is_a?(RuboCop::AST::SymbolNode) ? arch.value : :unknown
           end
-          return [:arm64, :intel] if linux_arches.empty? || (linux_arches - [:arm64, :intel, :x86_64]).any?
-
-          linux_arches
         end
 
         sig { returns(T.nilable(RuboCop::Cask::AST::CaskBlock)) }

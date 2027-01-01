@@ -236,14 +236,7 @@ class Dependency
     # As a result, we have to be more conversative when we do not have
     # a minimum revision from the tab and assume that if the formula has a
     # the same version and a non-zero revision that it needs upgraded.
-    if minimum_revision.present?
-      minimum_pkg_version = PkgVersion.new(minimum_version, minimum_revision)
-      installed_version >= minimum_pkg_version
-    elsif installed_version.version == minimum_version
-      formula.revision.zero?
-    else
-      installed_version.version > minimum_version
-    end
+    minimum_version_installed?(minimum_version, minimum_revision, formula, installed_version)
   end
 
   sig {
@@ -413,6 +406,24 @@ class Dependency
       new_tags << :build if deps.all?(&:build?)
       new_tags << :implicit if deps.all?(&:implicit?)
       new_tags
+    end
+  end
+
+  private
+
+  sig {
+    params(minimum_version: Version, minimum_revision: T.nilable(Integer), formula: Formula,
+           installed_version: PkgVersion)
+      .returns(T::Boolean)
+  }
+  def minimum_version_installed?(minimum_version, minimum_revision, formula, installed_version)
+    if minimum_revision.present?
+      minimum_pkg_version = PkgVersion.new(minimum_version, minimum_revision)
+      installed_version >= minimum_pkg_version
+    elsif installed_version.version == minimum_version
+      formula.revision.zero?
+    else
+      installed_version.version > minimum_version
     end
   end
 end

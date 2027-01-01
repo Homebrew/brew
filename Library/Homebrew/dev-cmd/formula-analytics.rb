@@ -81,6 +81,18 @@ module Homebrew
         categories << :formula_install_on_request if args.install_on_request?
         categories << :homebrew_devcmdrun_developer if args.homebrew_devcmdrun_developer?
         categories << :homebrew_env_config if args.homebrew_env_config?
+        add_test_categories(categories)
+
+        influx.query(categories:, days_ago: (args.days_ago || 30).to_i,
+                     all_core_formulae_json: args.all_core_formulae_json?).each do |json|
+          puts JSON.pretty_generate(json)
+        end
+      end
+
+      private
+
+      sig { params(categories: T::Array[Symbol]).void }
+      def add_test_categories(categories)
         categories << :homebrew_os_arch_ci if args.homebrew_os_arch_ci?
         categories << :homebrew_os_arch_level_ci if args.homebrew_os_arch_level_ci?
         categories << :homebrew_prefixes if args.homebrew_prefixes?
@@ -89,11 +101,6 @@ module Homebrew
         categories << :command_run if args.brew_command_run?
         categories << :command_run_options if args.brew_command_run_options?
         categories << :test_bot_test if args.brew_test_bot_test?
-
-        influx.query(categories:, days_ago: (args.days_ago || 30).to_i,
-                     all_core_formulae_json: args.all_core_formulae_json?).each do |json|
-          puts JSON.pretty_generate(json)
-        end
       end
     end
   end

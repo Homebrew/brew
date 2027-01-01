@@ -80,6 +80,14 @@ module RuboCop
             return value_operand?(receiver) if [:+@, :-@].include?(node.method_name)
           end
 
+          simple_method_call?(node, receiver, operand:)
+        end
+
+        sig {
+          params(node: RuboCop::AST::SendNode, receiver: T.nilable(RuboCop::AST::Node), operand: T::Boolean)
+            .returns(T::Boolean)
+        }
+        def simple_method_call?(node, receiver, operand:)
           if node.method?(:[])
             return false unless node.arguments?
           elsif node.operator_method?

@@ -53,25 +53,7 @@ module Homebrew
             .returns(CaskStruct)
         }
         private_class_method def self.build_cask_struct(hash, bottle_tag:, ignore_types:)
-          hash["conflicts_with_args"] = hash["conflicts_with"]&.to_h
-
-          hash["container_args"] = hash["container"]&.to_h do |key, value|
-            next [key, value.to_sym] if key == :type
-
-            [key, value]
-          end
-
-          if (depends_on = hash["depends_on"])
-            hash["depends_on_args"] = process_depends_on(depends_on.to_h)
-          end
-
-          %w[deprecate_args disable_args].each do |key|
-            next unless (args = hash[key])
-
-            args = args.dup
-            args[:because] = DeprecateDisable.to_reason_string_or_symbol(args[:because], type: :cask)
-            hash[key] = args
-          end
+          process_dsl_arguments!(hash)
 
           hash["incompatible"] = hash["supported_platforms"]&.map(&:to_sym)&.exclude?(bottle_tag.to_sym)
 
@@ -111,6 +93,29 @@ module Homebrew
 
           process_predicates(hash)
           CaskStruct.from_hash(hash, ignore_types:)
+        end
+
+        sig { params(hash: T::Hash[String, T.untyped]).void }
+        private_class_method def self.process_dsl_arguments!(hash)
+          hash["conflicts_with_args"] = hash["conflicts_with"]&.to_h
+
+          hash["container_args"] = hash["container"]&.to_h do |key, value|
+            next [key, value.to_sym] if key == :type
+
+            [key, value]
+          end
+
+          if (depends_on = hash["depends_on"])
+            hash["depends_on_args"] = process_depends_on(depends_on.to_h)
+          end
+
+          %w[deprecate_args disable_args].each do |key|
+            next unless (args = hash[key])
+
+            args = args.dup
+            args[:because] = DeprecateDisable.to_reason_string_or_symbol(args[:because], type: :cask)
+            hash[key] = args
+          end
         end
 
         sig { params(hash: T::Hash[String, T.untyped]).void }

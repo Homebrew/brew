@@ -96,8 +96,10 @@ module Homebrew
             attestation = verify_bottle(bottle, checksums)
             verified += 1
             # A catalogue of statements does not fit in memory either.
-            attestations << attestation if tap.nil?
-            oh1 "#{bottle.filename} has a valid attestation" if tap.nil? && !json
+            if tap.nil?
+              attestations << attestation
+              oh1 "#{bottle.filename} has a valid attestation" unless json
+            end
           rescue Homebrew::Attestation::UnsupportedTapError,
                  Homebrew::Attestation::MissingAttestationError,
                  Homebrew::Attestation::InvalidAttestationError,
@@ -129,6 +131,22 @@ module Homebrew
 
         check_api_bottles(tap.formula_names - disabled_formulae, checksums, failures) if tap&.core_tap?
 
+        report_verification(tap, attestations, bottles, verified, unattested, failures:, disabled_formulae:,
+                            manifests_fetched:, fetch_seconds:, json:)
+        Homebrew.failed = true if failures.any?
+      end
+
+      private
+
+      sig {
+        params(tap: T.nilable(Tap), attestations: T::Array[T::Hash[String, T.anything]],
+               bottles: T::Array[::Bottle], verified: Integer, unattested: T::Array[String],
+               failures: T::Hash[String, String], disabled_formulae: T::Array[String], manifests_fetched: Integer,
+               fetch_seconds: Float, json: T::Boolean)
+          .void
+      }
+      def report_verification(tap, attestations, bottles, verified, unattested, failures:, disabled_formulae:,
+                              manifests_fetched:, fetch_seconds:, json:)
         if tap.nil?
           puts attestations.to_json if json
         elsif json
@@ -144,10 +162,7 @@ module Homebrew
             Fetched #{manifests_fetched} manifests in #{fetch_seconds.round(1)} seconds.
           EOS
         end
-        Homebrew.failed = true if failures.any?
       end
-
-      private
 
       sig { params(error: StandardError, bottle: ::Bottle).returns(T::Boolean) }
       def optional_attestation_missing?(error, bottle)

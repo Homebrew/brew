@@ -96,6 +96,11 @@ module Utils
           nodes.concat(node.child_nodes)
         end
 
+        single_stable_declarations(declarations)
+      end
+
+      sig { params(declarations: T::Array[SendNode]).returns(T::Hash[Symbol, T.nilable(SendNode)]) }
+      def single_stable_declarations(declarations)
         declarations.group_by(&:method_name).transform_values do |calls|
           call = calls.fetch(0)
           next if !calls.one? || call.receiver

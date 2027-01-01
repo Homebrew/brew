@@ -97,6 +97,14 @@ module Homebrew
         hash[key.to_sym] = replace_placeholders(value)
       end
 
+      load_service_options(api_hash, hash)
+    end
+
+    sig {
+      params(api_hash: T::Hash[String, T.untyped], hash: T::Hash[Symbol, T.untyped])
+        .returns(T::Hash[Symbol, T.untyped])
+    }
+    private_class_method def self.load_service_options(api_hash, hash)
       %w[interval cron launch_only_once require_root restart_delay throttle_interval stop_timeout nice
          macos_legacy_timers].each do |key|
         next if (value = api_hash[key]).nil?

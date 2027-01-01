@@ -27,23 +27,7 @@ module Homebrew
       # TODO: remove this and check these there too.
       return if Homebrew::SimulateSystem.simulating_or_running_on_linux?
 
-      staging_formula = staging_formula_name
-
-      version_hash = Hash.new { |versions, name| versions[name] = Set.new }
-      version_conflicts = Set.new
-      formula.runtime_formula_dependencies(undeclared: false).each do |f|
-        name = f.name
-        unversioned_name = name.partition("@").first
-        next if unversioned_name == staging_formula
-        # Allow use of the full versioned name (e.g. `python@3.99`) or an unversioned alias (`python`).
-        next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, name
-        next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, unversioned_name
-
-        version_hash[unversioned_name] << name
-        next if version_hash[unversioned_name].length < 2
-
-        version_conflicts += version_hash[unversioned_name]
-      end
+      version_conflicts = conflicting_dependency_versions(formula, tap, staging_formula_name)
 
       return if version_conflicts.empty?
 
@@ -105,6 +89,26 @@ module Homebrew
     end
 
     private
+
+    sig { params(formula: Formula, tap: T.nilable(Tap), staging_formula: T.nilable(String)).returns(T::Set[String]) }
+    def conflicting_dependency_versions(formula, tap, staging_formula)
+      version_hash = Hash.new { |versions, name| versions[name] = Set.new }
+      version_conflicts = Set.new
+      formula.runtime_formula_dependencies(undeclared: false).each do |f|
+        name = f.name
+        unversioned_name = name.partition("@").first
+        next if unversioned_name == staging_formula
+        # Allow use of the full versioned name (e.g. `python@3.99`) or an unversioned alias (`python`).
+        next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, name
+        next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, unversioned_name
+
+        version_hash[unversioned_name] << name
+        next if version_hash[unversioned_name].length < 2
+
+        version_conflicts += version_hash[unversioned_name]
+      end
+      version_conflicts
+    end
 
     sig { returns(T.nilable(String)) }
     def staging_formula_name

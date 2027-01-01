@@ -134,16 +134,23 @@ module PyPI
       return @pypi_info if @pypi_info.present? && new_version.blank?
 
       new_version ||= version
-      if (resource_name = existing_resource&.name) && (url = existing_resource.url) &&
+      if existing_resource && (url = existing_resource.url) &&
          (checksum = existing_resource.checksum&.hexdigest) &&
          @reported_archive == [url, checksum] && existing_resource.version.to_s == new_version.to_s
-        return [resource_name, url, checksum, new_version.to_s]
+        return [existing_resource.name, url, checksum, new_version.to_s]
       end
 
       version_path = "/#{new_version}" if new_version.present?
       metadata_url = "https://pypi.org/pypi/#{name}#{version_path}/json"
       result = Utils::Curl.curl_output(metadata_url, "--location", "--fail")
 
+      parse_pypi_response(result, ignore_errors:)
+    end
+
+    private
+
+    sig { params(result: SystemCommand::Result, ignore_errors: T::Boolean).returns(T.nilable(T::Array[String])) }
+    def parse_pypi_response(result, ignore_errors:)
       return unless result.status.success?
 
       begin
@@ -176,10 +183,8 @@ module PyPI
       ]
     end
 
-    private
-
-    # Returns [name, [extras], version] for this package.
-    sig { returns(T.nilable(T.any(String, T::Array[String]))) }
+    # Populate the name, extras and version for this package.
+    sig { void }
     def basic_metadata
       if @is_pypi_url
         if (match = File.basename(@package_string).match(/^(.+)-([a-z\d.]+?)(?:.tar.gz|.zip)$/))
@@ -187,10 +192,6 @@ module PyPI
           version = match[2]
         end
         raise ArgumentError, "Package should be a valid PyPI URL" if name.nil? || version.nil?
-
-        @name ||= T.let(PyPI.normalize_python_package(name), T.nilable(String))
-        @extras ||= T.let([], T.nilable(T::Array[String]))
-        @version ||= T.let(version, T.nilable(String))
       elsif @is_url
         require "formula"
         Formula[@python_name].ensure_installed!
@@ -215,18 +216,19 @@ module PyPI
 
         metadata = JSON.parse(pip_output)["install"].first["metadata"]
 
-        @name ||= T.let(PyPI.normalize_python_package(metadata["name"]), T.nilable(String))
-        @extras ||= T.let([], T.nilable(T::Array[String]))
-        @version ||= T.let(metadata["version"], T.nilable(String))
+        name = metadata["name"]
+        version = metadata["version"]
       else
         name, _, version = @package_string.partition("==")
-        extras = name[/\[(.+)\]$/, 1]&.split(",") || []
+        extras = name[/\[(.+)\]$/, 1]&.split(",")
         name = name.sub(/\[.+\]$/, "")
-
-        @name ||= T.let(PyPI.normalize_python_package(name), T.nilable(String))
-        @extras ||= extras
-        @version ||= version.presence
+        version = version.presence
       end
+
+      @name ||= T.let(PyPI.normalize_python_package(name), T.nilable(String))
+      @extras ||= T.let(extras.to_a, T.nilable(T::Array[String]))
+      @version ||= T.let(version, T.nilable(String))
+      nil
     end
   end
 
@@ -275,8 +277,7 @@ module PyPI
     stable = formula.stable
     stable_url = stable&.url
     if package_name.present?
-      package_string = package_name
-      package_string += "==#{formula.version}" if version.blank? && formula.version.present?
+      package_string = inferred_package_name(package_name, version, formula)
       package = Package.new(package_string, python_name:)
       if stable && stable_url && package_string != package_name &&
          !stable_url.start_with?(PYTHONHOSTED_URL_PREFIX) && !stable.downloader.is_a?(VCSDownloadStrategy) &&
@@ -295,5 +296,13 @@ module PyPI
       Package.new(stable_url, is_url: true, python_name:,
                   resource: (stable.resource if stable.downloader.is_a?(VCSDownloadStrategy)))
     end
+  end
+
+  sig { params(package_name: String, version: T.nilable(String), formula: Formula).returns(String) }
+  private_class_method def self.inferred_package_name(package_name, version, formula)
+    package_string = package_name
+    package_string += "==#{formula.version}" if version.blank? && formula.version.present?
+
+    package_string
   end
 end

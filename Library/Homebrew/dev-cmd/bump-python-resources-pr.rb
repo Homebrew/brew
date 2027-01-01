@@ -71,14 +71,7 @@ module Homebrew
         keep_changes = false
 
         begin
-          formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
-          next_revision = formula.revision + 1
-          if formula.revision.zero?
-            formula_ast.add_stanza(:revision, next_revision)
-          else
-            formula_ast.replace_stanza(:revision, next_revision)
-          end
-          formula.path.atomic_write(formula_ast.process)
+          bump_revision(formula)
 
           begin
             PyPI.update_python_resources!(formula,
@@ -151,6 +144,18 @@ module Homebrew
         ensure
           formula.path.atomic_write(old_contents) unless keep_changes
         end
+      end
+
+      sig { params(formula: Formula).void }
+      def bump_revision(formula)
+        formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
+        next_revision = formula.revision + 1
+        if formula.revision.zero?
+          formula_ast.add_stanza(:revision, next_revision)
+        else
+          formula_ast.replace_stanza(:revision, next_revision)
+        end
+        formula.path.atomic_write(formula_ast.process)
       end
 
       sig { params(formula: Formula, packages: T::Array[String]).returns(T::Array[String]) }

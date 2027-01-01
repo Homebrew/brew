@@ -30,22 +30,10 @@ module Homebrew
       def run
         restore_editor_environment!
 
-        unless (HOMEBREW_REPOSITORY/".git").exist?
-          odie <<~EOS
-            Homebrew's Git repository has not been set up.
-            The first `brew update` discards local changes, so run it before `brew edit`.
-          EOS
-        end
+        check_repository!
 
         paths = if args.named.empty?
-          # Sublime requires opting into the project editing path,
-          # as opposed to VS Code which will infer from the .vscode path
-          if Utils::Editor.command(silent: true) == "subl"
-            ["--project", HOMEBREW_REPOSITORY/".sublime/homebrew.sublime-project"]
-          else
-            # If no formulae are listed, open the project root in an editor.
-            [HOMEBREW_REPOSITORY]
-          end
+          project_paths
         else
           install_missing_taps
           args.named.to_paths.each { |path| report_missing_path(path) unless path.exist? }
@@ -60,7 +48,7 @@ module Homebrew
 
         is_formula = T.let(false, T::Boolean)
         if !Homebrew::EnvConfig.no_env_hints? && paths.any? do |path|
-             next if path == "--project"
+             next unless path.is_a?(Pathname)
 
              is_formula = core_formula_path?(path)
              is_formula || core_cask_path?(path) || path == CoreTap.instance.path || core_cask_tap?(path)
@@ -75,6 +63,28 @@ module Homebrew
       end
 
       private
+
+      sig { returns(T::Array[T.any(String, Pathname)]) }
+      def project_paths
+        # Sublime requires opting into the project editing path,
+        # as opposed to VS Code which will infer from the .vscode path
+        if Utils::Editor.command(silent: true) == "subl"
+          ["--project", HOMEBREW_REPOSITORY/".sublime/homebrew.sublime-project"]
+        else
+          # If no formulae are listed, open the project root in an editor.
+          [HOMEBREW_REPOSITORY]
+        end
+      end
+
+      sig { void }
+      def check_repository!
+        return if (HOMEBREW_REPOSITORY/".git").exist?
+
+        odie <<~EOS
+          Homebrew's Git repository has not been set up.
+          The first `brew update` discards local changes, so run it before `brew edit`.
+        EOS
+      end
 
       sig { params(path: Pathname).void }
       def report_missing_path(path)

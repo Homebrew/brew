@@ -90,7 +90,7 @@ module Homebrew
             installed_on_request?:  installed_on_request != false,
             dependencies:           runtime_dependency_names(formula, tab),
             conflicts_with:         formula.conflicts.map(&:name),
-            pinned?:                formula.pinned? || false,
+            pinned?:                formula.pinned?,
             outdated?:              formula.outdated?,
             link?:                  link,
             bottle:                 bottle_hash || false,

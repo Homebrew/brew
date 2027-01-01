@@ -139,15 +139,7 @@ module RuboCop
             next if node_is_allowed?(if_node, allowed_methods:, allowed_blocks:)
 
             autocorrect = else_node.blank? && MACOS_VERSION_CONDITIONALS.key?(operator.to_s)
-            on_system_method_string = if recommend_on_system && operator == :<
-              "on_system"
-            elsif recommend_on_system && operator == :<=
-              "on_system :linux, macos: :#{macos_version_option}_or_older"
-            elsif operator != :== && MACOS_VERSION_CONDITIONALS.key?(operator.to_s)
-              "on_#{macos_version_option} :#{MACOS_VERSION_CONDITIONALS[operator.to_s]}"
-            else
-              "on_#{macos_version_option}"
-            end
+            on_system_method_string = recommended_conditional(macos_version_option, operator, recommend_on_system:)
 
             if_statement_problem(if_node, "if MacOS.version #{operator} :#{macos_version_option}",
                                  on_system_method_string, autocorrect:)
@@ -186,6 +178,19 @@ module RuboCop
       end
 
       private
+
+      sig { params(macos_version_option: Symbol, operator: Symbol, recommend_on_system: T::Boolean).returns(String) }
+      def recommended_conditional(macos_version_option, operator, recommend_on_system:)
+        if recommend_on_system && operator == :<
+          "on_system"
+        elsif recommend_on_system && operator == :<=
+          "on_system :linux, macos: :#{macos_version_option}_or_older"
+        elsif operator != :== && MACOS_VERSION_CONDITIONALS.key?(operator.to_s)
+          "on_#{macos_version_option} :#{MACOS_VERSION_CONDITIONALS[operator.to_s]}"
+        else
+          "on_#{macos_version_option}"
+        end
+      end
 
       sig {
         params(

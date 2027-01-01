@@ -60,25 +60,7 @@ module Homebrew
       }
       def self.install!(entries, global: false, file: nil, no_lock: false, no_upgrade: false, verbose: false,
                         force: false, quiet: false)
-        installable_entries = T.let([], T::Array[InstallableEntry])
-        failure = 0
-        entries.each do |entry|
-          next if Homebrew::Bundle::Skipper.skip? entry
-
-          name = entry.name
-          options = entry.options
-          type = entry.type
-          cls = Homebrew::Bundle.installable(type)
-          next if cls.nil? || !cls.install_supported?
-
-          installable_entries << InstallableEntry.new(
-            entry:, verb: cls.install_verb(name, options), cls:,
-            install_name: T.cast(options.fetch(:full_name, name), String)
-          )
-        rescue => e
-          report_install_error(entry.name, e)
-          failure += 1
-        end
+        installable_entries, failure = collect_installable_entries(entries)
 
         # Apply `trusted: true` Brewfile options before anything loads the entries.
         Homebrew::Bundle::Trust.entries(installable_entries.map(&:entry)).each do |type, name|
@@ -131,6 +113,31 @@ module Homebrew
         end
 
         true
+      end
+
+      sig { params(entries: T::Array[Homebrew::Bundle::Dsl::Entry]).returns([T::Array[InstallableEntry], Integer]) }
+      private_class_method def self.collect_installable_entries(entries)
+        installable_entries = T.let([], T::Array[InstallableEntry])
+        failure = 0
+        entries.each do |entry|
+          next if Homebrew::Bundle::Skipper.skip? entry
+
+          name = entry.name
+          options = entry.options
+          type = entry.type
+          cls = Homebrew::Bundle.installable(type)
+          next if cls.nil? || !cls.install_supported?
+
+          installable_entries << InstallableEntry.new(
+            entry:, verb: cls.install_verb(name, options), cls:,
+            install_name: T.cast(options.fetch(:full_name, name), String)
+          )
+        rescue => e
+          report_install_error(entry.name, e)
+          failure += 1
+        end
+
+        [installable_entries, failure]
       end
 
       sig { params(name: String, error: StandardError).void }

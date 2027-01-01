@@ -47,12 +47,7 @@ module Homebrew
 
       sig { override.void }
       def run
-        if args.named.present?
-          if args.dir.present? || args.file.present?
-            raise UsageError, "Cannot use `--dir` or `--file` when specifying a tap."
-          end
-          raise UsageError, "Cannot use `--fix` when specifying a tap." if args.fix?
-        end
+        validate_tap_options
 
         update = args.update? || args.update_all?
         groups = update ? Utils::GemSetup.valid_gem_groups : ["typecheck"]
@@ -189,6 +184,15 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def validate_tap_options
+        return if args.named.blank?
+        if args.dir.present? || args.file.present?
+          raise UsageError, "Cannot use `--dir` or `--file` when specifying a tap."
+        end
+        raise UsageError, "Cannot use `--fix` when specifying a tap." if args.fix?
+      end
 
       sig { params(srb_exec: T::Array[String]).void }
       def add_lsp_options(srb_exec)

@@ -16,12 +16,11 @@ module Homebrew
 
         affected_versions = T.let([], T::Array[PkgVersion])
         unaffected_versions = T.let([], T::Array[PkgVersion])
-        versions = if current_state == :affected
-          affected_versions
+        if current_state == :affected
+          affected_versions << formula.pkg_version
         else
-          unaffected_versions
+          unaffected_versions << formula.pkg_version
         end
-        versions << formula.pkg_version
         result = @history.walk(formula) do |old|
           case aggregate_state_at(old, hit)
           when :affected then affected_versions << old.pkg_version
@@ -36,7 +35,7 @@ module Homebrew
         return :history_unavailable unless introduced
 
         fixed = PkgVersion.parse(first_fixed) if first_fixed
-        return :history_unavailable if fixed && affected_versions.any? { |version| version >= fixed }
+        return :history_unavailable if affected_after_fix?(affected_versions, fixed)
 
         unaffected_versions -= affected_versions
         if unaffected_versions.any? { |version| version >= introduced && (!fixed || version < fixed) }
@@ -89,6 +88,13 @@ module Homebrew
         return result unless result.nil?
 
         transition_found ? first_affected : :not_reintroduced
+      end
+
+      private
+
+      sig { params(affected_versions: T::Array[PkgVersion], fixed: T.nilable(PkgVersion)).returns(T::Boolean) }
+      def affected_after_fix?(affected_versions, fixed)
+        fixed.present? && affected_versions.any? { |version| version >= fixed }
       end
     end
   end

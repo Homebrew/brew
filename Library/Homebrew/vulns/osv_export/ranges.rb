@@ -42,9 +42,7 @@ module Homebrew
       # (notably GIT commit ranges) are ignored.
       sig { params(ranges: T.untyped, introduced: String).returns(T::Boolean) }
       def self.reintroduction_follows?(ranges, introduced)
-        ecosystem_ranges = Array(ranges).select do |range|
-          range.is_a?(Hash) && (range["type"] || range[:type]) == "ECOSYSTEM"
-        end
+        ecosystem_ranges = select_ecosystem_ranges(Array(ranges))
         return false if ecosystem_ranges.empty?
 
         introduced_version = PkgVersion.parse(introduced)
@@ -75,6 +73,13 @@ module Homebrew
         end
       rescue ArgumentError
         false
+      end
+
+      sig { params(ranges: T::Array[Object]).returns(T::Array[T::Hash[String, Object]]) }
+      private_class_method def self.select_ecosystem_ranges(ranges)
+        ranges.grep(Hash).select do |range|
+          (range["type"] || range[:type]) == "ECOSYSTEM"
+        end
       end
 
       sig { params(ranges: T.untyped).returns(T::Boolean) }

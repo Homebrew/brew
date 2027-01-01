@@ -63,34 +63,7 @@ module Homebrew
           return
         end
 
-        taps.each_with_index do |tap, i|
-          puts unless i.zero?
-          unless tap.installed?
-            Homebrew.failed = true
-            puts "#{tap}: Not installed"
-            next
-          end
-
-          puts "#{tap}: Installed"
-          if Homebrew::EnvConfig.require_tap_trust?
-            require "trust"
-            puts(Homebrew::Trust.trusted_tap?(tap) ? "Trusted" : "Untrusted")
-          end
-          contents = tap.contents
-          puts(contents.blank? ? "No commands/casks/formulae" : contents.join(", "))
-          puts "Private" if tap.private?
-          puts "#{tap.path} (#{tap.path.abv})"
-          remote = tap.remote.presence || "N/A"
-          puts "From: #{remote}"
-          puts "origin: #{tap.remote}" if tap.remote != tap.default_remote
-          head = tap.git_head || "(none)"
-          puts "HEAD: #{head}"
-          last_commit = tap.git_last_commit || "never"
-          puts "last commit: #{last_commit}"
-          branch = tap.git_branch || "(none)"
-          puts "branch: #{branch}" if %w[main master].exclude?(branch)
-          print_tap_listings(tap)
-        end
+        print_tap_details(taps)
       end
 
       sig { params(taps: T::Array[Tap]).void }
@@ -166,6 +139,38 @@ module Homebrew
       end
 
       private
+
+      sig { params(taps: T::Array[Tap]).void }
+      def print_tap_details(taps)
+        taps.each_with_index do |tap, i|
+          puts unless i.zero?
+          unless tap.installed?
+            Homebrew.failed = true
+            puts "#{tap}: Not installed"
+            next
+          end
+
+          puts "#{tap}: Installed"
+          if Homebrew::EnvConfig.require_tap_trust?
+            require "trust"
+            puts(Homebrew::Trust.trusted_tap?(tap) ? "Trusted" : "Untrusted")
+          end
+          contents = tap.contents
+          puts(contents.blank? ? "No commands/casks/formulae" : contents.join(", "))
+          puts "Private" if tap.private?
+          puts "#{tap.path} (#{tap.path.abv})"
+          remote = tap.remote.presence || "N/A"
+          puts "From: #{remote}"
+          puts "origin: #{tap.remote}" if tap.remote != tap.default_remote
+          head = tap.git_head || "(none)"
+          puts "HEAD: #{head}"
+          last_commit = tap.git_last_commit || "never"
+          puts "last commit: #{last_commit}"
+          branch = tap.git_branch || "(none)"
+          puts "branch: #{branch}" if %w[main master].exclude?(branch)
+          print_tap_listings(tap)
+        end
+      end
 
       LISTING_LIMIT = 30
       private_constant :LISTING_LIMIT

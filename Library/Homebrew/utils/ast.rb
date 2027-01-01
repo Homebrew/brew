@@ -278,11 +278,7 @@ module Utils
         statements = ARCHES.keys.map do |arch|
           evaluated = arch_nodes(arch).map do |node|
             # Other code may depend on its order and on whether it is in an `on_arm` or `on_intel` block.
-            # Only `sha256` accepts values keyed by architecture.
-            if !node.is_a?(SendNode) || node.receiver || [:version, :sha256].exclude?(node.method_name) ||
-               !node.each_descendant.all? do |argument|
-                 argument.type?(:str, :sym) || (node.method?(:sha256) && argument.type?(:hash, :pair))
-               end
+            if !node.is_a?(SendNode) || !literal_release_stanza?(node)
               next [node.each_ancestor(:any_block).count, node]
             end
 
@@ -305,6 +301,16 @@ module Utils
       end
 
       private
+
+      sig { params(node: SendNode).returns(T::Boolean) }
+      def literal_release_stanza?(node)
+        return false if node.receiver || [:version, :sha256].exclude?(node.method_name)
+
+        # Only `sha256` accepts values keyed by architecture.
+        node.each_descendant.all? do |argument|
+          argument.type?(:str, :sym) || (node.method?(:sha256) && argument.type?(:hash, :pair))
+        end
+      end
 
       sig { returns(String) }
       attr_reader :cask_contents

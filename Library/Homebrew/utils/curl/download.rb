@@ -68,7 +68,7 @@ module Utils
 
       return result if result.success? || args.include?("--http1.1")
 
-      raise Timeout::Error, result.stderr.lines.fetch(-1).chomp if timeout && result.status.exitstatus == 28
+      check_curl_timeout(timeout, result)
 
       # Error in the HTTP2 framing layer
       if result.exit_status == 16
@@ -101,6 +101,12 @@ module Utils
 
       result
     end
+
+    sig { params(timeout: T.nilable(T.any(Integer, Float)), result: SystemCommand::Result).void }
+    module_function def check_curl_timeout(timeout, result)
+      raise Timeout::Error, result.stderr.lines.fetch(-1).chomp if timeout && result.status.exitstatus == 28
+    end
+    private_class_method :check_curl_timeout
 
     # `timeout` covers the resume probe and the download together.
     sig {

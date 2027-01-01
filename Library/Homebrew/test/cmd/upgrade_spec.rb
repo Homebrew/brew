@@ -886,7 +886,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
   def outdated_cask(token = "codex", installed_version: "0.117.0", version: "0.118.0")
     instance_double(
       Cask::Cask,
-      artifacts:         [],
+      manual_installer?: false,
       full_name:         token,
       installed_version:,
       token:,
