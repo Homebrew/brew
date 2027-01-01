@@ -4408,6 +4408,9 @@ class Formula # rubocop:disable Metrics/ClassLength
     #
     # pypi_packages extra_packages: "setuptools", exclude_packages: "numpy"
     #
+    # # Packages can include extras and version specifiers
+    # pypi_packages extra_packages: ["keyring[completion]", "setuptools<82"]
+    #
     # # Special case: empty `package_name` allows to skip resource updates for non-extra packages
     # pypi_packages package_name: "", extra_packages: "setuptools"
     # ```
