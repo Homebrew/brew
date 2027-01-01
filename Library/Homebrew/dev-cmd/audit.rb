@@ -145,7 +145,7 @@ module Homebrew
             SimulateSystem.with(os:, arch:) do
               odebug "Auditing Formula #{f} on os #{os} and arch #{arch}"
 
-              # Audit requires full Ruby source so disable API. We shouldn't do this for taps however so that we
+              # Audit requires full tap source so disable API. We shouldn't do this for taps however so that we
               # don't unnecessarily require a full Homebrew/core clone.
               fa = Homebrew::API.with_api_env(allow_api: !f.core_formula?) do
                 FormulaAuditor.new(
@@ -211,7 +211,7 @@ module Homebrew
           elsif args.no_named?
             [Formula.all, Cask::Cask.all]
           else
-            if args.named.any? { |named_arg| named_arg.end_with?(".rb") }
+            if args.named.any? { |named_arg| named_arg.end_with?(".rb", ".jsonc") }
               # This odisabled should probably stick around indefinitely,
               # until at least we have a way to exclude error on these in the CLI parser.
               odisabled "`brew audit [path ...]`",
@@ -293,12 +293,14 @@ module Homebrew
           .returns(T.nilable(Style::Offenses))
       }
       def check_style(new_formula:, strict:)
-        only_cops = args.only_cops
-        except_cops = if !only_cops && !new_formula
+        except_cops = if !args.only_cops && !new_formula
           args.except_cops || (%w[FormulaAuditStrict] unless strict)
         end
 
-        Style.check_style_json(args.named.to_paths, fix: args.fix?, except_cops:, only_cops:, debug: args.debug?,
+        paths = args.named.to_paths
+        return if paths.empty?
+
+        Style.check_style_json(paths, fix: args.fix?, except_cops:, only_cops: args.only_cops, debug: args.debug?,
                                verbose: args.verbose?)
       end
 
@@ -314,7 +316,7 @@ module Homebrew
         audit_casks = []
 
         Utils::Git.changed_files(tap.path).each do |file|
-          next unless file.end_with?(".rb")
+          next unless file.end_with?(".rb", ".jsonc")
 
           absolute_file = File.expand_path(file, tap.path)
           next unless File.exist?(absolute_file)
@@ -352,7 +354,7 @@ module Homebrew
       }
       def cask_for_audit(path, cask_audit_os, cask_audit_arch)
         if cask_audit_os == :linux
-          return if Utils::AST::CaskAST.new(Pathname(path).read).depends_on_macos?
+          return if File.extname(path) == ".rb" && Utils::AST::CaskAST.new(Pathname(path).read).depends_on_macos?
 
           cask = SimulateSystem.with(os: :macos, arch: cask_audit_arch) do
             loaded_cask = Cask::CaskLoader.from_path(path)

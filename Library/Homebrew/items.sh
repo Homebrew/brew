@@ -24,7 +24,7 @@ homebrew-items()
 
   items="$(homebrew-items-paths "${find_include_filter}" "${find_exclude_filter}" |
     sed "${sed_extended_regex_flag}" \
-      -e 's/\.rb//g' \
+      -e 's/\.(rb|jsonc)$//' \
       -e 's_.*/Taps/(.*)/(home|linux)brew-_\1/_' \
       -e "${sed_filter}")"
   [[ -n "${items}" ]] || return 0
@@ -50,7 +50,7 @@ homebrew-trusted-items()
   # shellcheck disable=SC2016
   local trust_filter='
     select(type == "string") |
-    capture(".*/Taps/(?<user>[^/]+)/(?:home|linux)brew-(?<tap>[^/]+)/" + $item_dir + "/(?:.*/)?(?<name>[^/]+)\\.rb$")? |
+    capture(".*/Taps/(?<user>[^/]+)/(?:home|linux)brew-(?<tap>[^/]+)/" + $item_dir + "/(?:.*/)?(?<name>[^/]+)\\.(?:rb|jsonc)$")? |
     select(. != null) |
     "\(.user)/\(.tap)/\(.name)" as $item |
     ($item | split("/") | .[0:2] | join("/")) as $tap |
@@ -66,7 +66,7 @@ homebrew-trusted-items()
   # shellcheck disable=SC2016
   local untrusted_tap_filter='
     select(type == "string") |
-    capture(".*/Taps/(?<user>[^/]+)/(?:home|linux)brew-(?<tap>[^/]+)/" + $item_dir + "/(?:.*/)?(?<name>[^/]+)\\.rb$")? |
+    capture(".*/Taps/(?<user>[^/]+)/(?:home|linux)brew-(?<tap>[^/]+)/" + $item_dir + "/(?:.*/)?(?<name>[^/]+)\\.(?:rb|jsonc)$")? |
     select(. != null) |
     "\(.user)/\(.tap)/\(.name)" as $item |
     ($item | split("/") | .[0:2] | join("/")) as $tap |
@@ -207,7 +207,7 @@ homebrew-items-paths()
     -name vendor -o \
     -name .git \
     \) \
-    -prune -false -o -path "${find_include_filter}"
+    -prune -false -o -regex "${find_include_filter}"
 }
 
 homebrew-tap-trust-required()

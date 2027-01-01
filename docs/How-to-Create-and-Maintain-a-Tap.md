@@ -73,6 +73,40 @@ After that, follow the [Adding Software to Homebrew](Adding-Software-to-Homebrew
 
 Finally, `git add`, `git commit` and `git push` your formula or cask to your tap and others can use it too.
 
+### JSONC package definitions
+
+Only homebrew/cask supports JSONC casks during the pilot.
+Use `Casks/<token>.jsonc` to define a cask without Ruby.
+JSONC allows comments and trailing commas.
+Homebrew ignores `.json` files when looking for packages in taps.
+Replace the Ruby file in the same commit and keep only one definition per token.
+Run `brew style --changed` to check the [cask schema](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/data/schemas/cask.json).
+
+#### Cask example
+
+A cask such as `Casks/anybar.jsonc` lists its artifacts in installation order.
+
+```jsonc
+{
+  "token": "anybar",
+  "version": "0.2.3",
+  "sha256": "c87dbc6aff5411676a471e84905d69c671b62b93b1210bd95c9d776d087de95c",
+  "url": "https://github.com/tonsky/AnyBar/releases/download/0.2.3/AnyBar-0.2.3.zip",
+  "name": ["AnyBar"],
+  "desc": "Menu bar status indicator",
+  "homepage": "https://github.com/tonsky/AnyBar",
+  "depends_on": {"macos": {}},
+  "artifacts": [{"app": ["AnyBar.app"]}, {"zap": []}],
+}
+```
+
+Use one relative source path per `app`, `binary`, `font` or `manpage` artifact.
+A binary inside an installed app may use the `$APPDIR/` prefix.
+An empty `zap` records that there are no extra files to remove.
+Casks can specify a boolean `auto_updates` and list dependencies under `formula` or `cask` in `depends_on`.
+Use `"linux": {}` for Linux-only casks.
+Keep casks that require installer scripts, flight blocks or custom removal steps in Ruby.
+
 ### Extracting a historical formula into your tap
 
 If you want to keep an older formula version in your tap, `brew extract` can copy a historical version from `homebrew/core` into it:

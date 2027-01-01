@@ -124,7 +124,7 @@ module Homebrew
       def self.changed_packages(tap, revisions, check_cask_paths: false)
         changes = Utils.safe_popen_read(
           Utils::Git.git, "-C", tap.path, "diff", "--no-renames", "--name-status", "-z", "--diff-filter=AMD",
-          revisions, "--", "*.rb"
+          revisions, "--", "*.rb", "*.jsonc"
         )
         packages = T.let({ formula: {}, cask: {} }, T::Hash[Symbol, T::Hash[String, T::Array[String]]])
         misplaced = []
@@ -136,7 +136,7 @@ module Homebrew
 
           if tap.cask_file?(file)
             by_status = packages.fetch(:cask)
-          elsif check_cask_paths && status != "D" && !file.start_with?("cmd/", ".github/actions/")
+          elsif check_cask_paths && misplaced_cask?(file, status)
             misplaced << file
             next
           elsif tap.formula_file?(file)
@@ -165,6 +165,11 @@ module Homebrew
           deleted = by_status.fetch("D", [])
           [added - deleted, by_status.fetch("M", []) | (added & deleted), deleted - added]
         end
+      end
+
+      sig { params(file: String, status: String).returns(T::Boolean) }
+      private_class_method def self.misplaced_cask?(file, status)
+        file.end_with?(".rb") && status != "D" && !file.start_with?("cmd/", ".github/actions/")
       end
 
       private

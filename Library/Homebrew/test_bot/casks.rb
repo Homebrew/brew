@@ -105,6 +105,11 @@ module Homebrew
           info_header "Skipping #{name} (disabled or unsupported on #{Utils::Bottles.tag})"
           return
         end
+        if cask.sourcefile_path&.extname == ".jsonc"
+          style = test("brew", "style", "--cask", name, report_analytics: true)
+          return unless style.passed?
+        end
+
         cask
       end
 

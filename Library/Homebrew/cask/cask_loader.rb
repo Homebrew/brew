@@ -100,7 +100,7 @@ module Cask
       end
 
       sig { params(pathname: Pathname, valid_extnames: T::Array[String]).returns(T::Boolean) }
-      def self.invalid_path?(pathname, valid_extnames: %w[.rb .json])
+      def self.invalid_path?(pathname, valid_extnames: %w[.rb .json .jsonc])
         return true if valid_extnames.exclude?(pathname.extname)
 
         @invalid_basenames ||= T.let(%w[INSTALL_RECEIPT.json sbom.spdx.json].freeze, T.nilable(T::Array[String]))
@@ -135,35 +135,13 @@ module Cask
         raise CaskUnavailableError.new(token, "'#{path}' is not readable.") unless path.readable?
         raise CaskUnavailableError.new(token, "'#{path}' is not a file.")   unless path.file?
 
-        source_tap = tap if path.extname == ".rb"
+        source_tap = tap if path.extname == ".rb" || !@from_installed_caskfile
         Homebrew::Trust.require_trusted_cask!(token, path, tap: source_tap)
 
         @content = path.read(encoding: "UTF-8")
         @config = config
 
-        if !self.class.invalid_path?(path, valid_extnames: %w[.json]) &&
-           (from_json = JSON.parse(@content)) &&
-           from_json.is_a?(Hash) &&
-           (@from_installed_caskfile || from_json.present?)
-          begin
-            from_internal_json = path.to_s.end_with?(".internal.json")
-            return FromAPILoader.new(
-              token,
-              from_json:,
-              path:,
-              from_installed_caskfile: @from_installed_caskfile,
-              from_internal_json:,
-              api_fallback:            @api_fallback,
-            ).load(config:)
-          rescue CaskInvalidError => e
-            if @from_installed_caskfile
-              error = CaskUnreadableError.new(token, e.reason)
-              error.set_backtrace e.backtrace
-              raise error
-            end
-            raise
-          end
-        end
+        return load_json(content, config:) if %w[.json .jsonc].include?(path.extname)
 
         begin
           ENV.clear_sensitive_environment_for_eval! do
@@ -185,6 +163,47 @@ module Cask
           end
           raise
         end
+      end
+
+      sig { params(content: String, config: T.nilable(Config)).returns(Cask) }
+      def load_json(content, config:)
+        source_tap = tap unless @from_installed_caskfile
+        if source_tap && path.extname == ".json"
+          raise CaskUnavailableError.new(token, "Tap cask definitions must use .rb or .jsonc.")
+        end
+
+        data = if path.extname == ".jsonc"
+          unless source_tap&.core_cask_tap?
+            raise CaskUnavailableError.new(token, "JSONC casks are only supported in homebrew/cask.")
+          end
+
+          require "cask/tap_json"
+
+          raise ArgumentError, "Reserved cask filename" if path.stem != token
+
+          TapJSON.parse(content, path:)
+        else
+          JSON.parse(content)
+        end
+        raise CaskUnreadableError.new(token, "Expected a JSON object") unless data.is_a?(Hash)
+
+        FromAPILoader.new(
+          token,
+          from_json:               data,
+          path:,
+          source_tap:,
+          from_installed_caskfile: @from_installed_caskfile,
+          from_internal_json:      source_tap.nil? && path.to_s.end_with?(".internal.json"),
+          api_fallback:            @api_fallback,
+        ).load(config:)
+      rescue CaskInvalidError => e
+        raise unless @from_installed_caskfile
+
+        raise CaskUnreadableError.new(token, e.reason), e.message, e.backtrace
+      rescue JSON::ParserError, KeyError, ArgumentError, TypeError => e
+        raise unless source_tap
+
+        raise CaskUnreadableError.new(token, "#{path}: #{e.message}")
       end
 
       private
@@ -292,12 +311,13 @@ module Cask
           token:                   String,
           from_json:               T.nilable(T::Hash[String, T.untyped]),
           path:                    T.nilable(Pathname),
+          source_tap:              T.nilable(Tap),
           from_installed_caskfile: T::Boolean,
           from_internal_json:      T::Boolean,
           api_fallback:            T::Boolean,
         ).void
       }
-      def initialize(token, from_json: nil, path: nil, from_installed_caskfile: false,
+      def initialize(token, from_json: nil, path: nil, source_tap: nil, from_installed_caskfile: false,
                      from_internal_json: false, api_fallback: true)
         @token = T.let(token.sub(%r{^homebrew/(?:homebrew-)?cask/}i, ""), String)
         sourcefile_path = if path
@@ -310,6 +330,7 @@ module Cask
         @sourcefile_path = T.let(sourcefile_path, Pathname)
         path ||= CaskLoader.default_path(@token)
         @path = T.let(path, Pathname)
+        @source_tap = source_tap
         @from_json = from_json
         @from_installed_caskfile = from_installed_caskfile
         @from_internal_json = from_internal_json
@@ -430,7 +451,7 @@ module Cask
       }
       def load_from_struct(config:, cask_struct:, api_source:, tap_git_head:, internal_api: false)
         cask_options = {
-          loaded_from_api:          true,
+          loaded_from_api:          @source_tap.nil?,
           loaded_from_internal_api: internal_api,
           loaded_from_metadata:     @from_installed_caskfile,
           api_source:,
@@ -440,7 +461,10 @@ module Cask
           loader:                   self,
         }
 
-        if @from_installed_caskfile && (installed_tap = CaskLoader.load_installed_tab(token).tap)
+        if @source_tap
+          cask_options.delete(:api_source)
+          cask_options[:tap] = @source_tap
+        elsif @from_installed_caskfile && (installed_tap = CaskLoader.load_installed_tab(token).tap)
           cask_options[:tap] = installed_tap
         elsif (tap_string = cask_struct.tap_string)
           cask_options[:tap] = Tap.fetch(tap_string)
@@ -472,7 +496,7 @@ module Cask
 
           loader.apply_install_stanzas(self, data)
         end
-        api_cask.populate_from_api!(cask_struct, tap_git_head:)
+        api_cask.populate_from_api!(cask_struct, tap_git_head:) unless @source_tap
         api_cask
       end
     end
@@ -635,9 +659,15 @@ module Cask
     end
 
     # @api private
-    # Evaluate explicitly supplied source. Homebrew/brew callers only.
-    sig { params(content: String, config: T.nilable(Config), tap: T.nilable(Tap)).returns(Cask) }
-    def self.from_content(content, config: nil, tap: nil)
+    # Read a historical blob using its original format, even after the path was removed.
+    sig {
+      params(content: String, config: T.nilable(Config), tap: T.nilable(Tap), path: T.nilable(Pathname)).returns(Cask)
+    }
+    def self.from_content(content, config: nil, tap: nil, path: nil)
+      if path && path.extname == ".jsonc"
+        return FromPathLoader.new(path).load_json(content, config:)
+      end
+
       FromContentLoader.new(content, tap:).load(config:)
     end
 
@@ -910,7 +940,7 @@ module Cask
         return tap.cask_dir/filename
       end
 
-      tap.cask_files_by_name.fetch(token, tap.cask_dir/filename)
+      tap.cask_files_by_name[token] || (tap.cask_dir/filename)
     end
   end
 end

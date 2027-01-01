@@ -34,7 +34,11 @@ module Homebrew
           .returns(PackageData)
       }
       def cask_data(tap, &_block)
-        tap.cask_files.to_h do |path|
+        files = tap.cask_files
+        files.group_by(&:stem).each do |token, paths|
+          raise "#{token} has both Ruby and JSON definitions." if paths.map(&:extname).uniq.length > 1
+        end
+        files.to_h do |path|
           cask = ::Cask::CaskLoader.from_path(path)
           data = cask.to_hash_with_variations
           yield cask.token, data if block_given?

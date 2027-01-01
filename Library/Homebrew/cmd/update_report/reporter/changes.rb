@@ -31,7 +31,7 @@ class Reporter
       status, *paths = line.split
       next if status.nil?
 
-      next unless paths.last&.end_with?(".rb")
+      next unless paths.last&.end_with?(".rb", ".jsonc")
 
       cask = paths.any? { |p| tap.cask_file?(p) }
       formula = formula_change?(paths, status)

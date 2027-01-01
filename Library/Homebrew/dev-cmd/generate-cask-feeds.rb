@@ -33,12 +33,14 @@ module Homebrew
         def read_builds(path, blob, source)
           cask = T.let(nil, T.nilable(Cask::Cask))
           @history.targets.each do |os, arch|
-            cask = Homebrew::SimulateSystem.with(os:, arch:) { Cask::CaskLoader.from_content(source) }
+            cask = Homebrew::SimulateSystem.with(os:, arch:) do
+              Cask::CaskLoader.from_content(source, path: CoreCaskTap.instance.path/path)
+            end
             break
           rescue Cask::CaskInvalidError, Cask::CaskUnreadableError
             next
           end
-          if cask.nil? || cask.token != File.basename(path, ".rb")
+          if cask.nil? || cask.token != File.basename(path, ".*")
             raise "Cannot read cask metadata for #{path} at #{blob}"
           end
 

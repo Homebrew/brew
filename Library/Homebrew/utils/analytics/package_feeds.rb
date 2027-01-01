@@ -110,7 +110,7 @@ module Utils
             end
             was_package = package_file?(old_path, old_mode)
             if status == "D" && was_package
-              deleted[[commit, File.basename(old_path)]] = [old_path, before]
+              deleted[[commit, File.basename(old_path, ".*")]] = [old_path, before]
             end
             next unless package_file?(path, mode)
 
@@ -146,7 +146,7 @@ module Utils
 
           feeds.fetch(feed) << {
             "id"       => "#{change.commit}:#{change.path}",
-            "name"     => File.basename(change.path, ".rb"),
+            "name"     => File.basename(change.path, ".*"),
             "date"     => Time.at(change.timestamp).utc.iso8601,
             "commit"   => change.commit,
             "versions" => after.values.filter_map do |build|
@@ -166,7 +166,7 @@ module Utils
       def reconcile_renames(result, deleted)
         result.each do |change|
           next unless change.added
-          next unless (previous = deleted[[change.commit, File.basename(change.path)]])
+          next unless (previous = deleted[[change.commit, File.basename(change.path, ".*")]])
 
           change.old_path, change.before = previous
           change.added = false

@@ -1102,6 +1102,9 @@ module Cask
       return unless (tap = cask.tap)&.core_cask_tap?
 
       expected_path = tap.new_cask_path(cask.token)
+      if (path = cask.sourcefile_path)
+        expected_path = expected_path.sub_ext(path.extname)
+      end
 
       return if cask.sourcefile_path.to_s.end_with?(expected_path.to_s)
 
@@ -1439,7 +1442,7 @@ module Cask
       require "utils/ast"
 
       sourcefile_path = cask.sourcefile_path
-      return false if sourcefile_path.nil? || !sourcefile_path.exist? || !sourcefile_path.writable?
+      return false if sourcefile_path.nil? || sourcefile_path.extname != ".rb" || !sourcefile_path.writable?
 
       old_contents = sourcefile_path.read
       cask_ast = ::Utils::AST::CaskAST.new(old_contents)

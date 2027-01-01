@@ -108,8 +108,10 @@ module Homebrew
           return cask.sourcefile_path.to_s if tap.blank? || tap.remote.blank?
 
           sourcefile_path = cask.sourcefile_path
-          if !sourcefile_path || sourcefile_path.extname != ".rb"
-            return "#{tap.default_remote}/blob/HEAD/#{tap.relative_cask_path(cask.token)}"
+          if !sourcefile_path || cask.loaded_from_api?
+            require "cask/info"
+
+            return Cask::Info.repo_url(cask).to_s
           end
 
           return sourcefile_path.to_s unless sourcefile_path.to_s.start_with?("#{tap.path}/")

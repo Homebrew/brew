@@ -79,7 +79,7 @@ Separate fetching from building and review network-enabled package manager opera
 
 - [x] `package-json` shares strict decoding, validation and style checks between the two official taps.
 - [x] `installed-formula-json` reads keg and bottle snapshots and runs tests from the current recipe.
-- [ ] `json-tap-casks` adds cask discovery, loading, API generation and schema checks in test-bot.
+- [x] `json-tap-casks` adds cask discovery, loading, API generation and schema checks in test-bot.
 - [ ] `json-tap-formulae` adds formula discovery, builds, post-install steps, tests and schema checks.
 - [ ] `json-tap-tools` supports bottle publication and hidden authoring templates.
 - [ ] `prism-package-loaders` reads Ruby declarations into Homebrew's existing formula and cask models.

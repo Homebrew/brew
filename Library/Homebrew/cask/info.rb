@@ -204,7 +204,9 @@ module Cask
       if tap.custom_remote? && !tap.remote.nil?
         tap.remote
       else
-        "#{tap.default_remote}/blob/HEAD/#{tap.relative_cask_path(cask.token)}"
+        path = cask.ruby_source_path
+        path = tap.relative_cask_path(cask.token) unless path&.end_with?(".jsonc")
+        "#{tap.default_remote}/blob/HEAD/#{path}"
       end
     end
 
