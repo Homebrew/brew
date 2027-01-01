@@ -58,7 +58,7 @@ module Homebrew
         end
 
         target = if args.changed?
-          changed_ruby_or_shell_files
+          changed_style_files
         elsif args.no_named?
           nil
         else
@@ -87,13 +87,14 @@ module Homebrew
       end
 
       sig { returns(T::Array[Pathname]) }
-      def changed_ruby_or_shell_files
+      def changed_style_files
         repository = Utils.popen_read("git", "rev-parse", "--show-toplevel").chomp
         odie "`brew style --changed` must be run inside a git repository!" unless $CHILD_STATUS.success?
 
         Utils::Git.changed_files(repository).filter_map do |file|
           path = Pathname(file).expand_path(repository)
-          next if !file.end_with?(".rb", ".sh", ".yml", ".rbi") && Style.shell_scripts.exclude?(path)
+          next if !file.end_with?(".rb", ".sh", ".yml", ".rbi") && !Style.package_schema(path) &&
+                  Style.shell_scripts.exclude?(path)
 
           path
         end.select(&:exist?)

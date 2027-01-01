@@ -26,7 +26,7 @@ RSpec.describe Homebrew::DevCmd::StyleCmd do
                                                                                        "README.md"])
 
         Dir.chdir(repository) do
-          expect(described_class.new(["--changed"]).changed_ruby_or_shell_files).to eq([repository/file])
+          expect(described_class.new(["--changed"]).changed_style_files).to eq([repository/file])
         end
       end
     end
@@ -48,6 +48,15 @@ RSpec.describe Homebrew::DevCmd::StyleCmd do
     it "rejects named arguments with --changed" do
       expect { described_class.new(["--changed", "foo.rb"]).run }
         .to raise_error(UsageError, /`--changed` and named arguments are mutually exclusive!/)
+    end
+
+    it "checks only changed JSONC definitions" do
+      allow(CoreTap.instance).to receive(:path).and_return(repository)
+      files = %w[Formula/a/app.jsonc Formula/release.json Casks/app.jsonc]
+      files.each { |file| write_test_file(repository/file, "{}") }
+      expect(Homebrew::Style).to receive(:check_style_and_print).with([repository/files.first],
+                                                                      anything).and_return(true)
+      check_changed(files)
     end
 
     it "checks the changed Ruby files that still exist" do

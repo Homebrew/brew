@@ -10,6 +10,7 @@ require "timeout"
 require "utils/output"
 require "style/check"
 require "style/linters"
+require "style/packages"
 require "style/rubocop"
 require "style/shell"
 
