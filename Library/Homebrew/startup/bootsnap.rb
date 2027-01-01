@@ -1,4 +1,4 @@
-# typed: true
+# typed: strict
 # frozen_string_literal: true
 
 module Homebrew
@@ -17,12 +17,15 @@ module Homebrew
     ].freeze
     private_constant :CORE_GEM_NAMES
 
+    #: -> Array[String]
     def self.core_gem_names = CORE_GEM_NAMES
 
+    #: -> Array[String]
     private_class_method def self.gem_directories
       Dir.children(File.join(Gem.paths.path, "gems")).sort
     end
 
+    #: -> String
     def self.key
       @key ||= begin
         require "digest/sha2"
@@ -35,9 +38,10 @@ module Homebrew
         checksum << gem_directories.join(",")
 
         checksum.hexdigest
-      end
+      end #: String?
     end
 
+    #: -> String
     private_class_method def self.cache_dir
       cache = ENV.fetch("HOMEBREW_CACHE", nil) || ENV.fetch("HOMEBREW_DEFAULT_CACHE", nil)
       raise "Needs `$HOMEBREW_CACHE` or `$HOMEBREW_DEFAULT_CACHE`!" if cache.nil? || cache.empty?
@@ -45,10 +49,12 @@ module Homebrew
       File.join(cache, "bootsnap", key)
     end
 
+    #: -> String
     private_class_method def self.load_path_cache
       File.join(cache_dir, "bootsnap/load-path-cache")
     end
 
+    #: -> Array[String]
     private_class_method def self.ignore_directories
       # We never do `require "vendor/bundle/ruby/..."` or `require "vendor/portable-ruby/..."`,
       # so let's slim the cache a bit by excluding them.
@@ -59,10 +65,12 @@ module Homebrew
       ]
     end
 
+    #: -> bool
     private_class_method def self.enabled?
       !ENV["HOMEBREW_BOOTSNAP_GEM_PATH"].to_s.empty? && ENV["HOMEBREW_NO_BOOTSNAP"].nil?
     end
 
+    #: (?compile_cache: bool) -> void
     def self.load!(compile_cache: true)
       return unless enabled?
 
@@ -107,6 +115,7 @@ module Homebrew
       )
     end
 
+    #: -> void
     def self.reset!
       return unless enabled?
 
@@ -123,6 +132,7 @@ module Homebrew
     # Compile caches for the load graphs of common commands in a detached
     # background process, so the next `brew` command doesn't pay the cost of
     # compiling caches for Ruby files changed by e.g. `brew update`.
+    #: -> void
     def self.prewarm!
       return unless enabled?
       return if ENV["HOMEBREW_TESTS"]

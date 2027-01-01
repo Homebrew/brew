@@ -30,6 +30,7 @@ module Homebrew
 
           # Ignore non-documentation comments.
           content = content.sub(/\A(?:typed|.*rubocop):.*/m, "")
+          content = content.gsub(/^@requires_ancestor: .*\n?/, "")
         end
 
         content = super

@@ -1181,12 +1181,13 @@ module YARD::Handlers::RBS; end
 class YARD::Handlers::RBS::AliasHandler < ::YARD::Handlers::RBS::Base; end
 
 class YARD::Handlers::RBS::AttributeHandler < ::YARD::Handlers::RBS::Base
+  include ::YARD::Handlers::RBS::SignatureTagMethods
+
   private
 
-  def apply_tag_types(obj, tag_name, types, tag_param_name = T.unsafe(nil)); end
   def register_existing_attribute_method(attr_name, meth_name, type, scope); end
-  def register_reader(name, types, scope); end
-  def register_writer(name, types, scope); end
+  def register_reader(name, rbs_type, scope); end
+  def register_writer(name, rbs_type, scope); end
 end
 
 class YARD::Handlers::RBS::Base < ::YARD::Handlers::Base
@@ -1198,40 +1199,56 @@ class YARD::Handlers::RBS::Base < ::YARD::Handlers::Base
 end
 
 class YARD::Handlers::RBS::ConstantHandler < ::YARD::Handlers::RBS::Base
-  private
-
-  def rbs_types(type_str); end
+  include ::YARD::Handlers::RBS::SignatureTagMethods
 end
 
 class YARD::Handlers::RBS::MethodHandler < ::YARD::Handlers::RBS::Base
-  private
-
-  def add_overload_tag(obj, meth_name, sig); end
-  def add_param_return_tags(obj, sig); end
-  def add_yield_tags(obj, blk); end
-  def apply_signature_tags(obj, sigs); end
-  def extract_type_and_name(str); end
-  def find_matching(str, start, open, close); end
-  def parse_block_type(inner); end
-  def parse_function_type(sig); end
-  def parse_params_list(str); end
-  def parse_single_param(param); end
-  def split_by_comma(str); end
+  include ::YARD::Handlers::RBS::SignatureTagMethods
 
   class << self
     def bracket_depth(str); end
+    def rbs_generic_to_yard(name, args); end
+    def rbs_record_to_yard(fields); end
+    def rbs_single_type_to_yard(rbs); end
     def rbs_type_to_yard_types(rbs); end
-    def split_on_pipe(str); end
+    def rbs_types_to_yard(types, sep); end
+    def split_on(str, sep); end
+    def wrapped_in?(str, open, close); end
+    def yard_group(types); end
   end
 end
 
+YARD::Handlers::RBS::MethodHandler::KEYWORD_TYPES = T.let(T.unsafe(nil), Hash)
 class YARD::Handlers::RBS::MixinHandler < ::YARD::Handlers::RBS::Base; end
 class YARD::Handlers::RBS::NamespaceHandler < ::YARD::Handlers::RBS::Base; end
+
+module YARD::Handlers::RBS::SignatureTagMethods
+  private
+
+  def add_overload_tag(obj, meth_name, sig, param_names = T.unsafe(nil)); end
+  def add_param_return_tags(obj, sig, param_names = T.unsafe(nil)); end
+  def add_yield_tags(obj, blk); end
+  def apply_signature_tags(obj, meth_name, sigs, param_names = T.unsafe(nil)); end
+  def apply_tag_types(obj, tag_name, rbs_type, tag_param_name = T.unsafe(nil)); end
+  def extract_type_and_name(str); end
+  def find_matching(str, start, open, close); end
+  def keep_rbs(tag, rbs); end
+  def parse_block_type(inner); end
+  def parse_function_type(sig, param_names = T.unsafe(nil)); end
+  def parse_params_list(str); end
+  def parse_single_param(param); end
+  def rbs_tag(tag_name, text, rbs, name = T.unsafe(nil)); end
+  def split_by_comma(str); end
+end
+
 class YARD::Handlers::RBS::VisibilityHandler < ::YARD::Handlers::RBS::Base; end
 module YARD::Handlers::Ruby; end
 class YARD::Handlers::Ruby::AliasHandler < ::YARD::Handlers::Ruby::Base; end
 
 class YARD::Handlers::Ruby::AttributeHandler < ::YARD::Handlers::Ruby::Base
+  include ::YARD::Handlers::RBS::SignatureTagMethods
+  include ::YARD::Handlers::Ruby::InlineRBSHandlerMethods
+
   protected
 
   def validated_attribute_names(params); end
@@ -1278,6 +1295,8 @@ class YARD::Handlers::Ruby::CommentHandler < ::YARD::Handlers::Ruby::Base; end
 
 class YARD::Handlers::Ruby::ConstantHandler < ::YARD::Handlers::Ruby::Base
   include ::YARD::Handlers::Ruby::StructHandlerMethods
+  include ::YARD::Handlers::RBS::SignatureTagMethods
+  include ::YARD::Handlers::Ruby::InlineRBSHandlerMethods
 
   private
 
@@ -1337,6 +1356,26 @@ class YARD::Handlers::Ruby::HandlesExtension
   def name; end
 end
 
+module YARD::Handlers::Ruby::InlineRBSHandlerMethods
+  include ::YARD::Handlers::RBS::SignatureTagMethods
+
+  def register_docstring(object, docstring = T.unsafe(nil), stmt = T.unsafe(nil)); end
+
+  private
+
+  def add_rbs_return_tag(obj, text, rbs); end
+  def apply_inline_rbs_method(obj); end
+  def apply_param_annotation(obj, prefix, name, rbs, text); end
+  def find_parameter(obj, prefix, name); end
+  def inline_param_names(obj); end
+  def signature_end; end
+  def trailing_comment?(stmt); end
+  def trailing_rbs_type(index); end
+end
+
+YARD::Handlers::Ruby::InlineRBSHandlerMethods::COLON_LINE = T.let(T.unsafe(nil), Regexp)
+YARD::Handlers::Ruby::InlineRBSHandlerMethods::METHOD_TYPE_START = T.let(T.unsafe(nil), Regexp)
+YARD::Handlers::Ruby::InlineRBSHandlerMethods::PARAM_ANNOTATION = T.let(T.unsafe(nil), Regexp)
 module YARD::Handlers::Ruby::Legacy; end
 class YARD::Handlers::Ruby::Legacy::AliasHandler < ::YARD::Handlers::Ruby::Legacy::Base; end
 class YARD::Handlers::Ruby::Legacy::AttributeHandler < ::YARD::Handlers::Ruby::Legacy::Base; end
@@ -1442,6 +1481,8 @@ class YARD::Handlers::Ruby::MethodConditionHandler < ::YARD::Handlers::Ruby::Bas
 
 class YARD::Handlers::Ruby::MethodHandler < ::YARD::Handlers::Ruby::Base
   include ::YARD::Handlers::Common::MethodHandler
+  include ::YARD::Handlers::RBS::SignatureTagMethods
+  include ::YARD::Handlers::Ruby::InlineRBSHandlerMethods
 
   def format_args; end
 end
@@ -1449,6 +1490,7 @@ end
 class YARD::Handlers::Ruby::MixinHandler < ::YARD::Handlers::Ruby::Base
   protected
 
+  def constant_reference(const); end
   def process_mixin(mixin); end
   def recipient(mixin); end
 end
@@ -2772,6 +2814,7 @@ end
 YARD::Parser::Ruby::RipperParser::AST_TOKENS = T.let(T.unsafe(nil), Array)
 YARD::Parser::Ruby::RipperParser::COMMENT_SKIP_NODE_TYPES = T.let(T.unsafe(nil), Array)
 YARD::Parser::Ruby::RipperParser::MAPPINGS = T.let(T.unsafe(nil), Hash)
+YARD::Parser::Ruby::RipperParser::PERCENT_LITERAL_TYPES = T.let(T.unsafe(nil), Array)
 YARD::Parser::Ruby::RipperParser::REV_MAPPINGS = T.let(T.unsafe(nil), Hash)
 
 class YARD::Parser::Ruby::RubyParser < ::YARD::Parser::Base
@@ -3569,6 +3612,7 @@ class YARD::Tags::Library
   def parse_directive(tag, parser); end
   def private_tag(text); end
   def raise_tag(text); end
+  def rbs_tag(text); end
   def return_tag(text); end
   def scope_directive(tag, parser); end
   def see_tag(text); end
@@ -3700,6 +3744,8 @@ class YARD::Tags::Tag
   def name=(_arg0); end
   def object; end
   def object=(_arg0); end
+  def rbs; end
+  def rbs=(_arg0); end
   def tag_name; end
   def tag_name=(_arg0); end
   def text; end

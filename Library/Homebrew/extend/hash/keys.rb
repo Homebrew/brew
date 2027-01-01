@@ -14,11 +14,13 @@ class Hash
   # hash.deep_transform_keys{ |key| key.to_s.upcase }
   # # => {"PERSON"=>{"NAME"=>"Rob", "AGE"=>"28"}}
   # ```
+  #: [Out] { (K) -> Out } -> Hash[Out, V]
   def deep_transform_keys(&block) = _deep_transform_keys_in_object(self, &block)
 
   # Destructively converts all keys by using the block operation.
   # This includes the keys from the root hash and from all
   # nested hashes and arrays.
+  #: [Out] { (K) -> Out } -> Hash[Out, V]
   def deep_transform_keys!(&block) = _deep_transform_keys_in_object!(self, &block)
 
   # Returns a new hash with all keys converted to strings.
@@ -33,6 +35,7 @@ class Hash
   # hash.deep_stringify_keys
   # # => {"person"=>{"name"=>"Rob", "age"=>"28"}}
   # ```
+  #: -> Hash[String, V]
   def deep_stringify_keys
     deep_transform_keys do |key|
       case key
@@ -54,6 +57,7 @@ class Hash
   # hash.deep_symbolize_keys
   # # => {:person=>{:name=>"Rob", :age=>"28"}}
   # ```
+  #: -> Hash[Symbol | K, V]
   def deep_symbolize_keys
     deep_transform_keys do |key|
       case key

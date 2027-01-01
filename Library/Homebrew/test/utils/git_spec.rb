@@ -18,7 +18,7 @@ RSpec.describe Utils::Git do
   end
 
   before do
-    git = HOMEBREW_SHIMS_PATH/"shared/git"
+    git = "#{HOMEBREW_SHIMS_PATH}/shared/git"
 
     HOMEBREW_CACHE.cd do
       system git, "init"
@@ -94,7 +94,7 @@ RSpec.describe Utils::Git do
 
   describe "::changed_files" do
     it "diffs against the `origin/HEAD` merge-base, ignoring a stale local default branch" do
-      git = HOMEBREW_SHIMS_PATH/"shared/git"
+      git = "#{HOMEBREW_SHIMS_PATH}/shared/git"
       HOMEBREW_CACHE.cd do
         system git, "checkout", "--quiet", "-b", "feature"
         system git, "update-ref", "refs/remotes/origin/HEAD", "HEAD" # up-to-date upstream
@@ -115,7 +115,7 @@ RSpec.describe Utils::Git do
     test_each(%w[test.tar test.tar.gz]) do |filename|
       it "reads the commit from a git archive named #{filename}" do
         archive = mktmpdir/filename
-        system HOMEBREW_SHIMS_PATH/"shared/git", "-C", HOMEBREW_CACHE.to_s, "archive", "-o", archive.to_s, commit
+        system "#{HOMEBREW_SHIMS_PATH}/shared/git", "-C", HOMEBREW_CACHE.to_s, "archive", "-o", archive.to_s, commit
 
         expect(described_class.get_tar_commit_id(archive)).to eq(commit)
       end
@@ -325,7 +325,7 @@ RSpec.describe Utils::Git do
       end
 
       it "returns true when git remote exists", :needs_network do
-        git = HOMEBREW_SHIMS_PATH/"shared/git"
+        git = "#{HOMEBREW_SHIMS_PATH}/shared/git"
         url = "https://github.com/Homebrew/homebrew.github.io"
         repo = HOMEBREW_CACHE/"hey"
         repo.mkpath

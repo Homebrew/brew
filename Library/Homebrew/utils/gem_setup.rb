@@ -15,26 +15,28 @@ module Utils
     VENDOR_VERSION = 9
     private_constant :VENDOR_VERSION
 
-    RUBY_BUNDLE_VENDOR_DIRECTORY = (HOMEBREW_LIBRARY_PATH/"vendor/bundle/ruby").freeze
+    RUBY_BUNDLE_VENDOR_DIRECTORY = (HOMEBREW_LIBRARY_PATH/"vendor/bundle/ruby").freeze #: Pathname
     private_constant :RUBY_BUNDLE_VENDOR_DIRECTORY
 
     # This is tracked across Ruby versions.
-    GEM_GROUPS_FILE = (RUBY_BUNDLE_VENDOR_DIRECTORY/".homebrew_gem_groups").freeze
+    GEM_GROUPS_FILE = (RUBY_BUNDLE_VENDOR_DIRECTORY/".homebrew_gem_groups").freeze #: Pathname
     private_constant :GEM_GROUPS_FILE
 
     # This is tracked per Ruby version.
     VENDOR_VERSION_FILE = (
       RUBY_BUNDLE_VENDOR_DIRECTORY/"#{RbConfig::CONFIG["ruby_version"]}/.homebrew_vendor_version"
-    ).freeze
+    ).freeze #: Pathname
     private_constant :VENDOR_VERSION_FILE
 
     module Environment
       include Kernel
 
+      #: -> String
       def ruby_bindir
         "#{RbConfig::CONFIG["prefix"]}/bin"
       end
 
+      #: (String) -> void
       def ohai_if_defined(message)
         if Homebrew.respond_to?(:ohai)
           Homebrew.ohai message
@@ -43,6 +45,7 @@ module Utils
         end
       end
 
+      #: (String) -> void
       def opoo_if_defined(message)
         if Homebrew.respond_to?(:opoo)
           Homebrew.opoo message
@@ -51,6 +54,7 @@ module Utils
         end
       end
 
+      #: (String) -> bot
       def odie_if_defined(message)
         if Homebrew.respond_to?(:odie)
           Homebrew.odie message
@@ -60,6 +64,7 @@ module Utils
         end
       end
 
+      #: (?setup_path: bool) -> void
       def setup_gem_environment!(setup_path: true)
         require "rubygems"
         raise "RubyGems too old!" if Gem::Version.new(Gem::VERSION) < Gem::Version.new("2.2.0")
@@ -100,11 +105,14 @@ module Utils
       # front of `$LOAD_PATH`, including development gems that are only installed
       # on demand. Ruby searches every load path for each statically linked
       # extension it requires, so leave out the gems that are not installed.
+      #: (Integer) -> void
       def remove_missing_bundler_load_paths!(count)
-        @bundler_load_paths = $LOAD_PATH.shift(count)
-        $LOAD_PATH.unshift(*@bundler_load_paths.select { File.directory?(it) })
+        bundler_load_paths = $LOAD_PATH.shift(count)
+        @bundler_load_paths = bundler_load_paths #: Array[String]?
+        $LOAD_PATH.unshift(*bundler_load_paths.select { File.directory?(it) })
       end
 
+      #: -> void
       def add_installed_bundler_load_paths!
         bundler_load_paths = @bundler_load_paths
         return if bundler_load_paths.nil?
@@ -114,6 +122,7 @@ module Utils
         $LOAD_PATH.insert(index, *bundler_load_paths.select { File.directory?(it) })
       end
 
+      #: (String, ?version: String?, ?setup_gem_environment: bool) -> void
       def install_gem!(name, version: nil, setup_gem_environment: true)
         setup_gem_environment! if setup_gem_environment
 
@@ -146,6 +155,7 @@ module Utils
     module Groups
       include Kernel
 
+      #: -> Array[String]
       def valid_gem_groups
         require "bundler"
 
@@ -157,6 +167,7 @@ module Utils
         end
       end
 
+      #: -> void
       def forget_user_gem_groups!
         GEM_GROUPS_FILE.truncate(0) if GEM_GROUPS_FILE.exist?
         @user_gem_groups = []
@@ -164,28 +175,33 @@ module Utils
 
       private
 
+      #: -> String
       def gemfile
         File.join(ENV.fetch("HOMEBREW_LIBRARY"), "Homebrew", "Gemfile")
       end
 
+      #: -> Bundler::Definition
       def bundler_definition
-        @bundler_definition ||= Bundler::Definition.build(Bundler.default_gemfile, Bundler.default_lockfile, false)
+        @bundler_definition ||= Bundler::Definition.build(Bundler.default_gemfile, Bundler.default_lockfile, false) #: Bundler::Definition?
       end
 
+      #: (String) -> String?
       def find_in_path(executable)
         ENV.fetch("PATH").split(":").find do |path|
           File.executable?(File.join(path, executable))
         end
       end
 
+      #: -> Array[String]
       def user_gem_groups
         @user_gem_groups ||= if GEM_GROUPS_FILE.exist?
           GEM_GROUPS_FILE.readlines(chomp: true)
         else
           []
-        end
+        end #: Array[String]?
       end
 
+      #: (Array[String]) -> void
       def write_user_gem_groups(groups)
         return if @user_gem_groups == groups && GEM_GROUPS_FILE.exist?
 
@@ -208,18 +224,22 @@ module Utils
         @user_gem_groups = groups
       end
 
+      #: -> Integer
       def user_vendor_version
         @user_vendor_version ||= if VENDOR_VERSION_FILE.exist?
           VENDOR_VERSION_FILE.read.to_i
         else
           0
-        end
+        end #: Integer?
       end
     end
     extend Groups
 
+    @bundle_installed_groups = nil #: Array[String]?
+
     private_constant :Environment, :Groups
 
+    #: (?only_warn_on_failure: bool, ?setup_path: bool, ?groups: Array[String]) -> void
     def self.install_bundler_gems!(only_warn_on_failure: false, setup_path: true, groups: [])
       old_path = ENV.fetch("PATH", nil)
       old_gem_path = ENV.fetch("GEM_PATH", nil)
@@ -296,6 +316,7 @@ module Utils
       end
     end
 
+    #: -> Integer
     private_class_method def self.remove_incomplete_gem_specs
       # Check if the install is intact. This is useful if any gems are added to gitignore.
       # Count every removal so all incomplete gems are reinstalled together.

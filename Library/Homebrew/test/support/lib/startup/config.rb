@@ -47,10 +47,10 @@ HOMEBREW_TEMP          = Pathname(
 ).freeze
 HOMEBREW_TAP_DIRECTORY = (HOMEBREW_LIBRARY/"Taps").freeze
 HOMEBREW_RUBY_EXEC_ARGS = [
-  RUBY_PATH,
+  RUBY_PATH.to_s,
   ENV.fetch("HOMEBREW_RUBY_WARNINGS"),
   ENV.fetch("HOMEBREW_RUBY_DISABLE_OPTIONS"),
-  "-I", HOMEBREW_LIBRARY_PATH/"test/support/lib"
+  "-I", "#{HOMEBREW_LIBRARY_PATH}/test/support/lib"
 ].freeze
 
 TEST_FIXTURE_DIR = (HOMEBREW_LIBRARY_PATH/"test/support/fixtures").freeze

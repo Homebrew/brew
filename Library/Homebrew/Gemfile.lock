@@ -159,7 +159,7 @@ GEM
       unicode-emoji (~> 4.3)
     unicode-emoji (4.3.0)
     vernier (1.13.1)
-    yard (0.9.47)
+    yard (0.9.49)
     yard-sorbet (0.9.0)
       sorbet-runtime
       yard
@@ -281,7 +281,7 @@ CHECKSUMS
   unicode-display_width (3.3.0) sha256=4b7aa66a4b11db50f6f7e98411215cd0dd10eaecb665d36eec5bcacb3fa0b613
   unicode-emoji (4.3.0) sha256=11c02fa73290378c066bb0562cd4c87d8e1b706fbbe0059ca12746a4244de8ce
   vernier (1.13.1) sha256=6a27c51452fa4639923a578ed3f5d737ea5a9867c5d8b74d15b653ee5f01c781
-  yard (0.9.47) sha256=5da92c42b3846ba34185dc70c78d3be5396d2d62f59521b59674e65a1c33af1f
+  yard (0.9.49) sha256=f231d927b3349e42271b0fc76d8458df9ff14ff40f0bae28ad13d960a43a147d
   yard-sorbet (0.9.0) sha256=03d1aa461b9e9c82b886919a13aa3e09fcf4d1852239d2967ed97e92723ffe21
 
 RUBY VERSION

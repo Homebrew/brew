@@ -2843,7 +2843,8 @@ class Formula # rubocop:disable Metrics/ClassLength
     @alias_full_names ||= core_aliases + tap_aliases
   end
 
-  # Its `sig` is in `formula.rbi` so that a name that is not a string is unavailable, not a `TypeError`.
+  # Its type is a comment so that a name that is not a string is unavailable, not a `TypeError`.
+  #: (String) -> Formula
   def self.[](name)
     Formulary.factory(name)
   end

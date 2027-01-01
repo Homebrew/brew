@@ -23,8 +23,11 @@ module Homebrew
       require "rubocop"
 
       require "rubocops/all"
-      # Filters are checked before RuboCop loads the plugin from `.rubocop.yml`.
+      # Filters are checked before RuboCop loads the plugins from `.rubocop.yml`.
       require "rubocop/cop/internal_affairs"
+      require "rubocop-performance"
+      require "rubocop-sorbet"
+      require "rubocop/test_prof"
 
       args = %w[
         --force-exclusion
@@ -56,8 +59,8 @@ module Homebrew
         system cache_env, *rubocop_command, *args, chdir: base_dir
         $CHILD_STATUS.success?
       else
-        result = system_command rubocop_command.shift,
-                                args:  [*rubocop_command, "--format", "json", *args],
+        result = system_command rubocop_command.fetch(0),
+                                args:  [*rubocop_command.drop(1), "--format", "json", *args],
                                 env:   cache_env,
                                 chdir: base_dir
         json = json_result!(result)

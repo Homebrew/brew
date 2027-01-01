@@ -5,6 +5,7 @@ module RuboCop
   module Cop
     module Cask
       # Common functionality for checking url stanzas.
+      # @requires_ancestor: RuboCop::Cop::Cask::Url
       module OnUrlStanza
         extend Forwardable
         include CaskHelp

@@ -1,4 +1,4 @@
-# typed: true
+# typed: strict
 # frozen_string_literal: true
 
 raise "HOMEBREW_BREW_FILE was not exported! Please call bin/brew directly!" unless ENV["HOMEBREW_BREW_FILE"]
@@ -28,7 +28,7 @@ HOMEBREW_CACHE = Pathname.new(ENV.fetch("HOMEBREW_CACHE")).freeze
 HOMEBREW_TEMP = Pathname(ENV.fetch("HOMEBREW_TEMP")).then do |tmp|
   tmp.mkpath unless tmp.exist?
   tmp.realpath
-end.freeze
+end.freeze #: Pathname
 
 # Where `.git` is found
 HOMEBREW_REPOSITORY = Pathname.new(ENV.fetch("HOMEBREW_REPOSITORY")).freeze
@@ -37,7 +37,7 @@ HOMEBREW_REPOSITORY = Pathname.new(ENV.fetch("HOMEBREW_REPOSITORY")).freeze
 HOMEBREW_LIBRARY = Pathname.new(ENV.fetch("HOMEBREW_LIBRARY")).freeze
 
 # Where shim scripts for various build and SCM tools are stored
-HOMEBREW_SHIMS_PATH = (HOMEBREW_LIBRARY/"Homebrew/shims").freeze
+HOMEBREW_SHIMS_PATH = (HOMEBREW_LIBRARY/"Homebrew/shims").freeze #: Pathname
 
 # Where external data that has been incorporated into Homebrew is stored
 HOMEBREW_DATA_PATH = Pathname.new(HOMEBREW_LIBRARY/"Homebrew/data").freeze
@@ -74,10 +74,10 @@ HOMEBREW_TAP_DIRECTORY = Pathname.new(HOMEBREW_LIBRARY/"Taps").freeze
 
 # The Ruby path and args to use for forked Ruby calls
 HOMEBREW_RUBY_EXEC_ARGS = [
-  RUBY_PATH,
+  RUBY_PATH.to_s,
   ENV.fetch("HOMEBREW_RUBY_WARNINGS"),
   ENV.fetch("HOMEBREW_RUBY_DISABLE_OPTIONS"),
-].freeze
+].freeze #: Array[String]
 
 # Location for `brew alias` and `brew unalias` commands.
 #
@@ -89,4 +89,4 @@ HOMEBREW_ALIASES = if (path = Pathname.new("~/.config/brew-aliases").expand_path
   path.realpath
 else
   path
-end.freeze
+end.freeze #: Pathname

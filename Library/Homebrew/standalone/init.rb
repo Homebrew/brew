@@ -1,8 +1,8 @@
-# typed: true
+# typed: strict
 # frozen_string_literal: true
 
 # This file is included before any other files.
-# It intentionally has typing disabled and uses `Homebrew::FastBootRequire`
+# It intentionally has no runtime typing and uses `Homebrew::FastBootRequire`
 # or `require_relative` to load all files
 # (except "rbconfig" which is needed by `Homebrew::FastBootRequire`)
 
@@ -36,13 +36,15 @@ require "rbconfig"
 
 module Homebrew
   module FastBootRequire
-    ARCHDIR    = RbConfig::CONFIG["archdir"].freeze
-    RUBYLIBDIR = RbConfig::CONFIG["rubylibdir"].freeze
+    ARCHDIR    = RbConfig::CONFIG["archdir"].freeze #: String
+    RUBYLIBDIR = RbConfig::CONFIG["rubylibdir"].freeze #: String
 
+    #: (String | Symbol) -> bool
     def self.from_archdir(feature)
       require(File.join(ARCHDIR, feature.to_s))
     end
 
+    #: (String | Symbol) -> bool
     def self.from_rubylibdir(feature)
       require(File.join(RUBYLIBDIR, "#{feature}.rb"))
     end
@@ -56,9 +58,9 @@ $LOAD_PATH.reject! { |path| path.start_with?(RbConfig::CONFIG["sitedir"]) }
 Homebrew::FastBootRequire.from_rubylibdir("pathname")
 dir = __dir__ || raise("__dir__ is not defined")
 HOMEBREW_LIBRARY_PATH = Pathname.new(File.realpath("..", dir)).freeze
-HOMEBREW_USING_PORTABLE_RUBY = RbConfig.ruby.include?("/vendor/portable-ruby/").freeze
+HOMEBREW_USING_PORTABLE_RUBY = RbConfig.ruby.include?("/vendor/portable-ruby/").freeze #: bool
 
-HOMEBREW_BUNDLER_VERSION = ENV.fetch("HOMEBREW_BUNDLER_VERSION").freeze
+HOMEBREW_BUNDLER_VERSION = ENV.fetch("HOMEBREW_BUNDLER_VERSION").freeze #: String
 
 require_relative "../utils/gem_setup"
 Utils::GemSetup.setup_gem_environment!(setup_path: false)

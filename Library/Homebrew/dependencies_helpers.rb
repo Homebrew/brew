@@ -4,7 +4,10 @@
 require "cask_dependent"
 
 # Helper functions for dependencies.
+# @requires_ancestor: Kernel
 module DependenciesHelpers
+  # This type is an RBS comment to avoid both circular dependencies and unnecessary requires.
+  #: (Homebrew::Cmd::Deps::Args | Homebrew::Cmd::Uses::Args) -> [Array[Symbol], Array[Symbol]]
   def args_includes_ignores(args)
     includes = [:required?, :recommended?] # included by default
     includes << :implicit? if args.include_implicit?

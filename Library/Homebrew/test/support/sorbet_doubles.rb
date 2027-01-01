@@ -5,7 +5,7 @@
 # text can hide unrelated errors in collections, especially when truncated.
 module SorbetDoubles
   # Runtime checks here could re-enter the error handler for a double that stubs is_a?.
-  T::Sig::WithoutRuntime.sig { params(type: T::Types::Base, value: Object).returns(T::Boolean) }
+  #: (T::Types::Base, Object) -> bool
   def self.valid?(type, value)
     return true if type.valid?(value)
 
@@ -32,7 +32,7 @@ module SorbetDoubles
     valid_collection?(type, value)
   end
 
-  T::Sig::WithoutRuntime.sig { params(type: T::Types::Base, value: Object).returns(T::Boolean) }
+  #: (T::Types::Base, Object) -> bool
   private_class_method def self.valid_collection?(type, value)
     case type
     when T::Types::FixedArray
