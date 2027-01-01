@@ -82,7 +82,7 @@ Separate fetching from building and review network-enabled package manager opera
 - [x] `json-tap-casks` adds cask discovery, loading, API generation and schema checks in test-bot.
 - [x] `json-tap-formulae` adds formula discovery, builds, post-install steps, tests and schema checks.
 - [x] `json-tap-tools` supports bottle publication and hidden authoring templates.
-- [ ] `prism-package-loaders` reads Ruby declarations into Homebrew's existing formula and cask models.
+- [x] `prism-package-loaders` reads Ruby declarations into Homebrew's existing formula and cask models.
 - [ ] `json-test-bot` compares historical recipes and checks rewritten bottles across formats.
 - [ ] `core-bottle-json` writes installed metadata for eligible stable core builds and bottles.
 - [ ] `migrate-installed-formulae` converts existing core kegs conservatively during updates.

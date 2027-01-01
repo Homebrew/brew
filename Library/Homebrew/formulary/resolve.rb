@@ -130,7 +130,9 @@ module Formulary
       else
         begin
           factory("#{tap}/#{formula_name}", spec, alias_path:, warn: false, force_bottle:, flags:)
-        rescue FormulaUnavailableError
+        rescue FormulaUnavailableError => e
+          raise if Context.current.metadata_only? && e.is_a?(TapFormulaUnreadableError)
+
           # During untap, prefer the keg's own copy to a namesake from another tap.
           raise if Context.current.tolerate_formula_load_errors?
 
@@ -138,8 +140,9 @@ module Formulary
           factory(formula_name, spec, alias_path:, warn: false, force_bottle:, flags:)
         end
       end
-    rescue FormulaUnavailableError
+    rescue FormulaUnavailableError => e
       raise if from_cache
+      raise if Context.current.metadata_only? && e.is_a?(FormulaUnreadableErrorModule)
 
       from_path(Formulary.keg_formula_path(keg, keg.name), spec, alias_path:, force_bottle:, flags:)
     end

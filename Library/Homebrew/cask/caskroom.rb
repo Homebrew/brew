@@ -136,6 +136,10 @@ module Cask
         rescue
           nil
         end
+      rescue CaskUnreadableError
+        raise if Context.current.metadata_only?
+
+        nil
       rescue
         # Don't blow up because of a single unavailable cask.
         nil

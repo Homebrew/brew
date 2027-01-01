@@ -1,26 +1,18 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "prism"
+require "ruby_metadata"
 
 module Homebrew
   module Vulns
     # Proves independence of the metadata read by Match, not of installation.
     # Unknown Ruby or DSL is deliberately evaluated separately on each platform.
     module PlatformIndependence
-      SOURCE_CALLS = [:url, :mirror, :version, :sha256, :sha1, :md5].freeze
-      formula_calls = (SOURCE_CALLS + [
-        :desc, :homepage, :head, :revision, :version_scheme, :license, :depends_on,
-        :uses_from_macos, :keg_only, :conflicts_with, :option, :deprecated_option,
-        :deprecate!, :disable!, :pypi_packages
-      ])
-      FORMULA_CALLS = T.let(formula_calls.freeze, T::Array[Symbol])
-
       allowed_calls = {
-        formula:  FORMULA_CALLS,
-        source:   SOURCE_CALLS + [:depends_on, :uses_from_macos, :option],
-        resource: SOURCE_CALLS,
-        patch:    SOURCE_CALLS + [:resolves, :apply],
+        formula:  RubyMetadata::FORMULA_CALLS,
+        source:   RubyMetadata::SOURCE_CALLS + [:depends_on, :uses_from_macos, :option],
+        resource: RubyMetadata::SOURCE_CALLS,
+        patch:    RubyMetadata::SOURCE_CALLS + [:resolves, :apply],
         bottle:   [:sha256, :sha1, :root_url, :cellar, :prefix, :rebuild],
       }
       ALLOWED_CALLS = T.let(allowed_calls.freeze, T::Hash[Symbol, T::Array[Symbol]])
@@ -35,18 +27,10 @@ module Homebrew
 
       sig { params(source: String).returns(T::Boolean) }
       def self.source?(source)
-        parsed = Prism.parse(source)
-        return false unless parsed.success?
-
-        statements = parsed.value.statements.body
-        definition = statements.first
-        return false if !statements.one? || !definition.is_a?(Prism::ClassNode)
-        return false unless definition.constant_path.is_a?(Prism::ConstantReadNode)
-
-        parent = definition.superclass
-        return false if !parent.is_a?(Prism::ConstantReadNode) || parent.name != :Formula
-
+        definition = RubyMetadata.formula_class(source)
         body?(definition.body, :formula)
+      rescue ArgumentError
+        false
       end
 
       sig { params(body: T.nilable(Prism::Node), context: Symbol).returns(T::Boolean) }
@@ -70,11 +54,9 @@ module Homebrew
       private_class_method def self.allowed_call?(node, context)
         arguments = node.arguments&.arguments || []
         block = node.block
-        if context == :formula && node.name == :include && block.nil?
-          # This mixin defines installation helpers only, with no included hook.
-          return arguments.one? && arguments.fetch(0).location.slice == "Language::Python::Virtualenv"
-        end
-        return false unless arguments.all? { |argument| literal?(argument) }
+        return true if context == :formula && RubyMetadata.virtualenv?(node)
+
+        arguments.each { |argument| RubyMetadata.literal(argument) }
 
         return ALLOWED_CALLS.fetch(context, []).include?(node.name) unless block
 
@@ -106,23 +88,7 @@ module Homebrew
         end
       end
 
-      sig { params(node: Prism::Node).returns(T::Boolean) }
-      def self.literal?(node)
-        case node
-        when Prism::StringNode, Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode,
-             Prism::TrueNode, Prism::FalseNode, Prism::NilNode
-          true
-        when Prism::ArrayNode
-          node.elements.all? { |element| literal?(element) }
-        when Prism::HashNode, Prism::KeywordHashNode
-          node.elements.all? do |element|
-            element.is_a?(Prism::AssocNode) && literal?(element.key) && literal?(element.value)
-          end
-        else
-          false
-        end
-      end
-      private_class_method :body?, :block_context, :literal?
+      private_class_method :body?, :block_context
     end
   end
 end

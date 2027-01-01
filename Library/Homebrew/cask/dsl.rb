@@ -6,6 +6,7 @@ require "deprecate_disable/dsl"
 require "homepage/dsl"
 require "locale"
 require "livecheck/dsl"
+require "ruby_metadata/fields"
 require "utils/output"
 require "utils/path"
 
@@ -41,6 +42,7 @@ module Cask
     include DeprecateDisable::DSL
     include Homepage::DSL
     include Livecheck::DSL
+    include Homebrew::RubyMetadata::Fields
 
     ORDINARY_ARTIFACT_CLASSES = [
       Artifact::Installer,
