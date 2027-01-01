@@ -210,8 +210,7 @@ module RuboCop
         # Debian has many secure mirrors so don't use the insecure one.
         audit_urls(urls, %r{^http://http\.debian\.net/debian/(.*)}i) do |match, _|
           problem <<~EOS
-            Please use a secure mirror for Debian URLs.
-            We recommend:
+            Use a secure Debian mirror, e.g.
               https://deb.debian.org/debian/#{match[1]}
           EOS
         end

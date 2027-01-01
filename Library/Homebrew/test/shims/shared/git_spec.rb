@@ -9,7 +9,7 @@ RSpec.describe "shims/shared/git", type: :system do
 
   sig { params(tool: String).returns(String) }
   def missing_tool_message(tool)
-    "Homebrew could not run #{tool}. To install it, run `brew install #{tool}`.\n"
+    "Could not run #{tool}. To install it, run `brew install #{tool}`.\n"
   end
 
   it "does not exec itself from outside shims/shared" do
@@ -78,7 +78,7 @@ RSpec.describe "shims/shared/git", type: :system do
       ENV["HOMEBREW_SVN"] = (HOMEBREW_SHIMS_PATH/"shared/svn").to_s
 
       expect(SystemCommand.run(shim, timeout: 2).stderr)
-        .to eq("Homebrew could not run Subversion. To install it, run `brew install subversion`.\n")
+        .to eq("Could not run Subversion. To install it, run `brew install subversion`.\n")
     end
   end
 

@@ -1843,10 +1843,10 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     allow(Homebrew::Settings).to receive(:read).and_return("true")
 
     expect { described_class.new([]).initial_messages }.to output(<<~EOS).to_stdout
-      ==> Homebrew's analytics have entirely moved to our InfluxDB instance in the EU.
-      We gather less data than before and have destroyed all Google Analytics data:
+      ==> Analytics have moved to Homebrew's InfluxDB instance in the EU.
+      Homebrew collects less data than before and has deleted all Google Analytics data.
         https://docs.brew.sh/Analytics
-      Please reconsider re-enabling analytics to help our volunteer maintainers with:
+      To help Homebrew's volunteer maintainers, consider re-enabling analytics:
         brew analytics on
     EOS
   end

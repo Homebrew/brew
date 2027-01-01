@@ -44,7 +44,13 @@ RSpec.describe Homebrew::Cmd::Doctor do
       (HOMEBREW_PREFIX/"Cellar").mkpath
       cellar = Regexp.escape(HOMEBREW_CELLAR.to_s)
       expect { described_class.new(["check_multiple_cellars", "--json"]).run }
-        .to output(/using #{cellar} and.*"commands": \[\s*"ls #{cellar}",\s*"rm -rf #{cellar}"\s*\]/m).to_stdout
+        .to output(/Using #{cellar} and.*"commands": \[\s*"ls #{cellar}",\s*"rm -rf #{cellar}"\s*\]/m).to_stdout
+    end
+
+    it "explains how to switch to the prefix Cellar" do
+      (HOMEBREW_PREFIX/"Cellar").mkpath
+      expect { described_class.new(["check_multiple_cellars"]).run }
+        .to output(a_string_including("Delete #{HOMEBREW_CELLAR} to use #{HOMEBREW_PREFIX}/Cellar.")).to_stderr
     end
 
     it "ignores two paths to the same Cellar" do

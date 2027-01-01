@@ -68,7 +68,7 @@ module Homebrew
         if failed_fetch_dirs.present?
           failed_taps = failed_fetch_dirs.map { |dir| Tap.from_path(dir) }.join("\n  ")
           ofail <<~EOS
-            Homebrew could not find the configured remote branches for these taps:
+            Could not find the configured remote branches for these taps:
               #{failed_taps}
             The branches may have been renamed or deleted. Run `brew tap --repair`.
           EOS

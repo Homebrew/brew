@@ -99,9 +99,9 @@ module Homebrew
       # Also allow LINUX_GLIBC_NEXT_CI_VERSION for when we're upgrading.
       return if [OS::LINUX_GLIBC_CI_VERSION, OS::LINUX_GLIBC_NEXT_CI_VERSION].include?(formula.version.to_s)
 
-      problem "The glibc version must be #{OS::LINUX_GLIBC_CI_VERSION}, as needed by our CI on Linux. " \
-              "The glibc formula is for users who have a system glibc with a lower version, " \
-              "which allows them to use our Linux bottles, which were compiled against system glibc on CI."
+      problem "The glibc version must match the system glibc used to build Linux bottles in CI " \
+              "(#{OS::LINUX_GLIBC_CI_VERSION}). " \
+              "The glibc formula lets users with older versions use these bottles."
     end
 
     private

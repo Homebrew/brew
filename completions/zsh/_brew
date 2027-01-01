@@ -2097,7 +2097,7 @@ _brew_pr_automerge() {
 # brew pr-publish
 _brew_pr_publish() {
   _arguments \
-    '--autosquash[If supported on the target tap, automatically reformat and reword commits to our preferred format]' \
+    '--autosquash[If supported on the target tap, automatically reformat and reword commits to Homebrew'\''s preferred format]' \
     '--branch[Branch to use the workflow from (default: `main`)]' \
     '--debug[Display any debugging information]' \
     '--help[Show this message]' \
@@ -2112,7 +2112,7 @@ _brew_pr_publish() {
 _brew_pr_pull() {
   _arguments \
     '--artifact-pattern[Download artifacts with the specified pattern (default: `bottles{,_*}`)]' \
-    '(--clean)--autosquash[Automatically reformat and reword commits in the pull request to our preferred format]' \
+    '(--clean)--autosquash[Automatically reformat and reword commits in the pull request to Homebrew'\''s preferred format]' \
     '--branch-okay[Do not warn if pulling to a branch besides the repository default (useful for testing)]' \
     '(--autosquash)--clean[Do not amend the commits from pull requests]' \
     '--debug[Display any debugging information]' \

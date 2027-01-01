@@ -92,8 +92,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls, :config do
     }, {
       "url" => "http://http.debian.net/debian/dists/foo/",
       "msg" => <<~EOS,
-        Please use a secure mirror for Debian URLs.
-        We recommend:
+        Use a secure Debian mirror, e.g.
           https://deb.debian.org/debian/dists/foo/
       EOS
       "col" => 2,

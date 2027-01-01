@@ -65,7 +65,7 @@ module Homebrew
         retry_count += 1
         skip_download = false
         if retry_count > Homebrew::EnvConfig.curl_retries.to_i
-          odie "Homebrew could not read valid JSON from #{url}."
+          odie "Could not read valid JSON from #{url}."
         end
 
         retry

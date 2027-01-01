@@ -31,11 +31,11 @@ RSpec.describe DevelopmentTools do
       it "recommends installing #{package} when curl handling most certificates is #{handles_certificates}" do
         allow(development_tools).to receive(:curl_handles_most_https_certificates?).and_return(handles_certificates)
 
-        expect(development_tools.insecure_download_warning("the bottle")).to eq(
-          "Using `--insecure` with curl to download the bottle because we need it to run " \
-          "`brew install #{package}` in order to download securely from now on. " \
-          "Checksums will still be verified.",
-        )
+        expect(development_tools.insecure_download_warning("the bottle")).to eq(<<~EOS.chomp)
+          Using `--insecure` with curl to download the bottle.
+          `brew install #{package}` needs this file to enable secure downloads.
+          Checksums will still be verified.
+        EOS
       end
     end
   end

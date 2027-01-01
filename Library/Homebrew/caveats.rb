@@ -325,7 +325,7 @@ class Caveats
 
     # Brew services only works with these two tools
     return <<~EOS if !Utils::Service.systemctl? && !Utils::Service.launchctl? && formula.service.command?
-      #{Formatter.warning("Warning:")} Homebrew could not find `launchctl` or `systemctl`.
+      #{Formatter.warning("Warning:")} Could not find `launchctl` or `systemctl`.
       To start #{formula.name} manually, run:
         #{formula.service.manual_command}
     EOS

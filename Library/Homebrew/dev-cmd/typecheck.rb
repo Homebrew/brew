@@ -293,7 +293,7 @@ module Homebrew
           trim_rubocop_rbi
 
           if args.suggest_typed?
-            ohai "Checking if we can bump Sorbet `typed` sigils..."
+            ohai "Checking which Sorbet `typed` sigils can be raised..."
             # --sorbet needed because of https://github.com/Shopify/spoom/issues/488
             #
             # Use the native sorbet binary directly to avoid Ruby version conflicts.

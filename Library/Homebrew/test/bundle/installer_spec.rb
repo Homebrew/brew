@@ -945,8 +945,10 @@ RSpec.describe Homebrew::Bundle::Installer do
       allow(Homebrew::API).to receive(:formula_name?).and_raise("API offline")
       formula = installable(Homebrew::Bundle::Brew, "private-tool")
 
-      expect { expect(tap_dependencies(formula)).to eq(["thirdparty/tap"]) }
-        .to output(/Treating `private-tool` as dependent on Brewfile taps .* API metadata: API offline/).to_stderr
+      expect { expect(tap_dependencies(formula)).to eq(["thirdparty/tap"]) }.to output(<<~EOS).to_stderr
+        Warning: Could not check API metadata: API offline
+        Treating `private-tool` as dependent on Brewfile taps.
+      EOS
     end
   end
 end

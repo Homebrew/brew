@@ -213,7 +213,10 @@ RSpec.describe OS::Linux::Diagnostic::Checks do
 
     it "warns that a newer glibc will be installed" do
       expect(checks.check_glibc_version).to have_attributes(
-        text: "Your system glibc 2.35 is too old.\nWe will need to automatically install a newer version.\n",
+        text: <<~EOS,
+          Your system glibc 2.35 is too old.
+          Homebrew will install a newer version automatically.
+        EOS
         tier: 2,
       )
     end

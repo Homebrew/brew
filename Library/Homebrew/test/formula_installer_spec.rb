@@ -4007,7 +4007,7 @@ RSpec.describe FormulaInstaller do
       installer = installer_for_built_keg("homebrew-bottle-postinstall", build_bottle: true)
 
       expect { installer.finish }.to output(a_string_including(<<~EOS)).to_stdout
-        Not running 'post_install' as we're building a bottle
+        Skipping 'post_install' while building a bottle
         You can run it manually using:
           brew postinstall homebrew-bottle-postinstall
       EOS
@@ -4084,7 +4084,7 @@ RSpec.describe FormulaInstaller do
       installer = described_class.new(f)
 
       expect { installer.link(keg) }
-        .to output("Error: Homebrew could not link homebrew-link-keg into #{HOMEBREW_PREFIX}.\n").to_stderr
+        .to output("Error: Could not link homebrew-link-keg into #{HOMEBREW_PREFIX}.\n").to_stderr
         .and output("bin is not writable\n\nYou can try again using:\n  brew link homebrew-link-keg\n").to_stdout
       expect(installer.show_summary_heading?).to be(true)
     end
@@ -4097,7 +4097,7 @@ RSpec.describe FormulaInstaller do
 
       it "lists the conflicting files when the formula may not overwrite them", :aggregate_failures do
         expect { described_class.new(f).link(keg) }
-          .to output("Error: Homebrew could not link homebrew-link-keg into #{HOMEBREW_PREFIX}.\n").to_stderr
+          .to output("Error: Could not link homebrew-link-keg into #{HOMEBREW_PREFIX}.\n").to_stderr
           .and output(/\nPossible conflicting files are:\n#{Regexp.escape(linked_file.to_s)}\n/).to_stdout
         expect(linked_file.read).to eq("in the way")
       end

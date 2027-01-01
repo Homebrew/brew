@@ -119,36 +119,33 @@ module OS
           return if ENV["HOMEBREW_INTEGRATION_TEST"]
 
           tier = 2
-          who = +"We"
           version = MacOS.version
-          what = if OS::Mac.version.outdated_release?
+          message = if OS::Mac.version.outdated_release?
             tier = 3
-            who << " (and Apple)"
-            "old version."
+            "Homebrew and Apple no longer support this version."
           elsif ::Hardware::CPU.intel?
             tier = 3
             version = "on Intel x86_64"
             <<~EOS
-              platform (as-of September 2026, announced August 2025).
+              Homebrew does not support this platform as of September 2026
+              (announced in August 2025).
 
               Apple have stopped selling Intel Macs and dropped Intel x86_64 support
               in macOS Golden Gate (27).
               GitHub Actions are dropping macOS Intel x86_64 runners in 2027.
               Homebrew is a non-profit project run entirely by volunteers, not employees.
-              As macOS and CI support for Intel x86_64 goes away, we cannot keep
-              building or testing for it.
+              As macOS and CI support for Intel x86_64 ends, Homebrew cannot
+              continue building or testing for it.
             EOS
           elsif OS::Mac.version.prerelease?
-            "pre-release version."
+            "Homebrew does not support this pre-release version."
           end
-          return if what.blank?
-
-          who.freeze
+          return if message.blank?
 
           ::Homebrew::Diagnostic::Finding.new(
             <<~EOS,
               You are using macOS #{version}.
-              #{who} do not provide support for this #{what.chomp}
+              #{message.chomp}
             EOS
             tier:,
             remediation: macos_bottle_remediation(MacOS.version, intel: ::Hardware::CPU.intel?),

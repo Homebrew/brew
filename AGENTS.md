@@ -59,6 +59,7 @@ This is a Ruby repository with Bash scripts for faster execution that provides t
 - Prefer self-documenting code through strings and variable names to new explanatory comments.
 - Avoid magic numbers; use self-explanatory intermediate variables or constants to make their meaning clear.
 - Use UK spelling and punctuation; avoid em dashes and Oxford commas.
+- Follow the [Prose Style Guidelines](docs/Prose-Style-Guidelines.md#command-line-messages) for command output, including `--help` text, progress messages, warnings and errors.
 - Wrap human-written user-facing terminal output at around 80 characters; generated output and code are exempt.
 - Update `docs/` when the behaviour it describes changes. Do not add to or refine it (e.g. `docs/FAQ.md`) for small code changes or edge cases.
 

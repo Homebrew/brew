@@ -602,12 +602,13 @@ module Homebrew
         Finding.new(
           <<~EOS,
             There are two Cellars.
-            Homebrew is using #{repository_cellar} and ignoring #{prefix_cellar}.
+            Using #{repository_cellar} and ignoring #{prefix_cellar}.
           EOS
           remediation: Finding::Remediation.new(
             text:     append_indented_list(commands, <<~EOS),
-              You should delete #{repository_cellar} so Homebrew uses #{prefix_cellar}.
-              This deletes the formulae Homebrew is using now, so list them first and reinstall any you still need afterwards:
+              Delete #{repository_cellar} to use #{prefix_cellar}.
+              This removes the formulae in the current Cellar. List them first and
+              reinstall any you still need afterwards:
             EOS
             commands:,
           ),
@@ -764,7 +765,7 @@ module Homebrew
           end
 
           Finding.new(<<~EOS)
-            Homebrew could not find a working #{tool} after refreshing its cached selection.
+            Could not find a working #{tool} after refreshing its cached selection.
             Minimum required version: #{minimum}
             Initial executable: #{ENV.fetch("HOMEBREW_#{tool.upcase}", tool)}
           EOS

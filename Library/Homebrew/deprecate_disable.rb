@@ -17,7 +17,7 @@ module DeprecateDisable
     checksum_mismatch:   "was built with an initially released source file that had " \
                          "a different checksum than the current one. " \
                          "Upstream's repository might have been compromised. " \
-                         "We can re-package this once upstream has confirmed that they retagged their release",
+                         "Homebrew can repackage this once upstream confirms they retagged the release",
   }.freeze, T::Hash[Symbol, String])
 
   CASK_DEPRECATE_DISABLE_REASONS = T.let({

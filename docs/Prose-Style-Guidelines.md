@@ -7,9 +7,11 @@ last_review_date: 2025-05-22
 <!-- vale off -->
 <!-- Disable vale linting for the whole of the style guide, because it contains deliberately bad examples. -->
 
-This is a set of style and usage guidelines for Homebrew's prose documentation aimed at users, contributors, and maintainers (as opposed to executable computer code). It applies to documents like those in `docs` in the `Homebrew/brew` repository, announcement emails, and other communications with the Homebrew community.
+These guidelines apply to Homebrew's documentation, command-line messages, announcement emails and other communications with users, contributors and maintainers.
 
-This does not apply to any Ruby or other computer code. You can use it to inform technical documentation extracted from computer code, like embedded man pages, but it's just a suggestion there.
+They cover the text that `brew` displays, even when it's written in Ruby or shell scripts.
+This includes `--help` text used to generate the man page.
+They don't apply to the code itself and are optional for other technical documentation extracted from code.
 
 ## Goals and audience
 
@@ -38,6 +40,17 @@ We prefer:
 * "e.g." and "i.e.": Go ahead and use "e.g." or "i.e." instead of spelling them out. Don't worry about putting a comma after them.
   * "e.g." means "for example"; "i.e." means "that is"
 * Offset nontrivial subordinate clauses with commas
+
+### Command-line messages
+
+* Omit the subject when it's clear that `brew` is doing the work.
+  * Start progress messages with the `-ing` form of the verb, e.g. "Using `sudo` to create the Caskroom directory."
+  * In errors, say what failed, e.g. "Could not authenticate with InfluxDB!"
+* End errors with an exclamation mark.
+  End warnings and progress messages with a full stop.
+* Use "Homebrew" as the subject when it clarifies who acts, e.g. "Homebrew will trust and load this formula."
+  Avoid "I", "we" and "our" when referring to `brew`.
+* Use the imperative for actions the user should take, e.g. "Run `brew update` and try again."
 
 ### Personal pronouns
 

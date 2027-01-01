@@ -139,13 +139,18 @@ module Cask
           Quarantine.inherit_user_approval!(download_path: artifact.target)
         rescue CaskQuarantineReleaseError => e
           odebug e
-          opoo "Homebrew couldn't inherit #{new_cask.token}'s quarantine approval so macOS may prompt at " \
-               "next launch."
+          opoo <<~EOS.chomp
+            Could not inherit #{new_cask.token}'s quarantine approval.
+            macOS may prompt at next launch.
+          EOS
         end
       when :signer_changed
         opoo "#{new_cask.token}'s signer changed so macOS may prompt at next launch."
       when :signer_unverified
-        opoo "Homebrew couldn't verify #{new_cask.token}'s signer so macOS may prompt at next launch."
+        opoo <<~EOS.chomp
+          Could not verify #{new_cask.token}'s signer.
+          macOS may prompt at next launch.
+        EOS
       when :unapproved
         message = "#{new_cask.token} wasn't quarantine approved so not approving now. " \
                   "macOS may prompt at next launch."
