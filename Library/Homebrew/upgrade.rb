@@ -81,6 +81,7 @@ module Homebrew
       end
       return upgraded_formula_installers unless dry_run
 
+      mark_source_built_dependencies(dependency_summary, upgraded_formula_installers)
       formulae_to_clean = Cleanup.install_cleanup_formulae(upgraded_formula_installers.map(&:formula))
       if formulae_to_clean.present? &&
          Cleanup.printed_dry_run_output?(Cleanup.dry_run_output(formulae: formulae_to_clean), ohai: true)
@@ -105,9 +106,22 @@ module Homebrew
           formula_version_change(f)
         end
       end
+      mark_source_built_dependencies(dependency_summary, formula_installers)
       dependency_summary
     end
     private_class_method :planned_dependency_summary
+
+    sig {
+      params(dependency_summary: T.nilable(Install::DependencySummary), formula_installers: T::Array[FormulaInstaller])
+        .void
+    }
+    def self.mark_source_built_dependencies(dependency_summary, formula_installers)
+      return if dependency_summary.nil?
+
+      source_builds = Install.source_build_formulae(formula_installers)
+      dependency_summary.transform_values! { |changes| Install.mark_source_builds(changes, source_builds) }
+    end
+    private_class_method :mark_source_built_dependencies
 
     sig { params(formula: Formula).returns(T::Array[Keg]) }
     def self.outdated_kegs(formula)

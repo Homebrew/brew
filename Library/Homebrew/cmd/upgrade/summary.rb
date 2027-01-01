@@ -28,7 +28,6 @@ module Homebrew
         version_changes ||= formula_version_changes(upgrade_formulae, include_sizes:)
         dependent_version_changes ||= formula_version_changes(dependent_formulae, include_sizes:)
         source_builds = Install.source_build_formulae(formulae_installer)
-        summary.dependencies.transform_values! { |changes| Install.mark_source_builds(changes, source_builds) }
         summary.version_changes.concat(Install.mark_source_builds(version_changes, source_builds))
         summary.dependent_version_changes.concat(Install.mark_source_builds(dependent_version_changes, source_builds))
         summary.pinned_formulae.concat(unchanged_versions(context.pinned_formulae + context.dependants.pinned))
