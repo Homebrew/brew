@@ -438,7 +438,6 @@ RSpec.describe Sandbox do
       allow(sandbox).to receive(:sandbox_command) { |args, _tmpdir| args }
       allow(sandbox).to receive(:ensure_child_tty_available)
       allow(sandbox).to receive(:apply!)
-      allow(sandbox).to receive(:record_sandbox_log)
     end
 
     context "with a private writable socket directory" do

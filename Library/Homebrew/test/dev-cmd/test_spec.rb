@@ -108,13 +108,6 @@ RSpec.describe Homebrew::DevCmd::Test do
       allow(Sandbox).to receive(:run_or_fork).and_yield(sandbox)
     end
 
-    it "records the sandbox log with the formula's logs" do
-      foo = installed_formula
-      expect(sandbox).to receive(:record_log).with(foo.logs/"test.sandbox.log")
-
-      cmd.test_formula(foo)
-    end
-
     it "denies the test read access to the home directory" do
       expect(sandbox).to receive(:deny_read_home)
 

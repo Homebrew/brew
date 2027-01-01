@@ -232,20 +232,6 @@ RSpec.describe Sandbox, :needs_macos do
     end
   end
 
-  describe "#record_log", :no_sandbox_run do
-    it "writes the denials logged while the sandbox ran to the given file" do
-      denial = "kernel[0]: Sandbox: deny(1) file-write-create /foo\n"
-      allow(Utils).to receive(:safe_fork)
-      allow(Utils).to receive(:popen_read).and_call_original
-      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(denial)
-      sandbox.record_log(file)
-
-      sandbox.run("true", passthrough_stdin: false)
-
-      expect(file.read).to start_with(denial)
-    end
-  end
-
   describe "#run without `sandbox-exec`", :no_sandbox_run do
     before do
       allow(described_class).to receive(:ruby_command) do |_file, _sandbox_exec, _flag, _profile, *command|
@@ -262,13 +248,7 @@ RSpec.describe Sandbox, :needs_macos do
     end
 
     it "complains on failure", :fork_coverage do
-      ENV["HOMEBREW_VERBOSE"] = "1"
-
-      allow(Utils).to receive(:popen_read).and_call_original
-      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return("foo")
-
-      expect { sandbox.run "false" }
-        .to raise_error(ErrorDuringExecution).and output(/foo/).to_stdout
+      expect { sandbox.run "false" }.to raise_error(ErrorDuringExecution)
     end
   end
 
@@ -781,22 +761,6 @@ RSpec.describe Sandbox, :needs_macos do
       Dir.chdir(denied) do
         expect { sandbox.run "/bin/pwd" }.not_to raise_error
       end
-    end
-
-    it "ignores bogus Python error" do
-      ENV["HOMEBREW_VERBOSE"] = "1"
-
-      with_bogus_error = <<~EOS
-        foo
-        Mar 17 02:55:06 sandboxd[342]: Python(49765) deny file-write-unlink /System/Library/Frameworks/Python.framework/Versions/2.7/lib/python2.7/distutils/errors.pyc
-        bar
-      EOS
-      allow(Utils).to receive(:popen_read).and_call_original
-      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(with_bogus_error)
-
-      expect { sandbox.run "false" }
-        .to raise_error(ErrorDuringExecution)
-        .and output(a_string_matching(/foo/).and(matching(/bar/).and(not_matching(/Python/)))).to_stdout
     end
   end
 

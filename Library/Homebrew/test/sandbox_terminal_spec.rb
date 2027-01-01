@@ -22,7 +22,7 @@ RSpec.describe Sandbox do
     sig { returns(NilClass) }
     subject(:run_in_terminal) do
       sandbox = described_class.new
-      allow(sandbox).to receive_messages(sandbox_command: [], record_sandbox_log: nil)
+      allow(sandbox).to receive(:sandbox_command).and_return([])
       PTY.open do |_controller, terminal|
         $stdin.reopen(terminal)
         # IO#echo= also enables ECHONL, which GNU stty raw does not clear.
