@@ -1117,11 +1117,12 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     outdated
   end
 
-  def stub_upgrade_context(cmd, *installers, dependants: [])
+  def stub_upgrade_context(cmd, *installers, dependants: [], **options)
     context = Homebrew::Cmd::UpgradeCmd::FormulaeUpgradeContext.new(
       formulae_to_install: installers.map(&:formula),
       formulae_installer:  installers,
       dependants:          Homebrew::Upgrade::Dependents.new(upgradeable: dependants, pinned: [], skipped: []),
+      **options,
     )
     allow(cmd).to receive(:formulae_upgrade_context).and_return(context)
   end
@@ -2009,6 +2010,38 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         version_changes:           contain_exactly(version_change("testball", "0.1", "0.2").with(from_source: true)),
         dependent_version_changes: contain_exactly(version_change("upgraded-dependent", "0.1", "0.2")),
       )
+    end
+  end
+
+  context "with a dependant that does not pour its bottle" do
+    let(:cmd) { described_class.new(["testball"]) }
+
+    before do
+      formula_installer = FormulaInstaller.new(outdated_formula("testball"))
+      dependant_installers = %w[poured-dependant source-dependant].map do |name|
+        FormulaInstaller.new(outdated_formula(name))
+      end
+      allow(dependant_installers.first).to receive(:pour_bottle?).and_return(true)
+      dependants = dependant_installers.map(&:formula)
+
+      stub_upgrade_context(cmd, formula_installer, dependants:, dependent_formulae_installer: dependant_installers)
+      allow(Homebrew::Upgrade)
+        .to receive_messages(upgrade_formulae: [formula_installer], upgrade_dependents: dependants)
+
+      cmd.upgrade_outdated_formulae!([])
+      [formula_installer, *dependant_installers].each do |installer|
+        Homebrew.messages.package_installed(installer.formula.name, 0.0)
+      end
+    end
+
+    it "marks only that dependant as built from source in the final summary" do
+      expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
+        ==> Upgraded 1 requested outdated package
+        testball          0.1 -> 0.2  (from source)
+        ==> Upgraded 2 dependents
+        poured-dependant  0.1 -> 0.2
+        source-dependant  0.1 -> 0.2  (from source)
+      EOS
     end
   end
 

@@ -28,6 +28,8 @@ module Homebrew
         version_changes ||= formula_version_changes(upgrade_formulae, include_sizes:)
         dependent_version_changes ||= formula_version_changes(dependent_formulae, include_sizes:)
         source_builds = Install.source_build_formulae(formulae_installer)
+        source_built_dependants = context.dependent_formulae_installer.reject(&:pour_bottle?)
+        source_builds += source_built_dependants.map { |installer| installer.formula.full_specified_name }
         summary.version_changes.concat(Install.mark_source_builds(version_changes, source_builds))
         summary.dependent_version_changes.concat(Install.mark_source_builds(dependent_version_changes, source_builds))
         summary.pinned_formulae.concat(unchanged_versions(context.pinned_formulae + context.dependants.pinned))
