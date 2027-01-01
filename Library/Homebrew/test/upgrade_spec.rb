@@ -434,6 +434,45 @@ RSpec.describe Homebrew::Upgrade do
           .to output(warnings).to_stderr.and output("installed-dependent 2.0\n").to_stdout
       end
     end
+
+    context "with a dependant whose upgrade installs dependencies" do
+      sig { returns(Homebrew::Install::DependencySummary) }
+      let(:dependency_summary) { { install: [], upgrade: [] } }
+
+      sig { returns(Formula) }
+      let(:dependant_dependency) { formula("dependant-dependency", url: "https://brew.sh/dependant-dependency-2.0") }
+
+      before { allow(Homebrew::Install).to receive(:install_formula) }
+
+      sig { returns(T::Array[Formula]) }
+      def upgrade_dependant
+        installer = instance_double(
+          FormulaInstaller,
+          formula:                         dependant,
+          bottle_tab_runtime_dependencies: {},
+          compute_dependencies:            [instance_double(Dependency, to_formula: dependant_dependency)],
+        )
+        dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [dependant], pinned: [], skipped: [])
+        described_class.upgrade_dependents(dependants, [], flags: [], cleanup: false,
+                                           prefetched_formula_installers: [installer], dependency_summary:)
+      end
+
+      it "records them" do
+        upgrade_dependant
+
+        expect(dependency_summary).to eq(
+          install: [VersionChange.new(name: "dependant-dependency", new_version: "2.0")],
+          upgrade: [],
+        )
+      end
+
+      it "leaves out those that an earlier upgrade installed" do
+        FormulaInstaller.installed << dependant_dependency
+        upgrade_dependant
+
+        expect(dependency_summary).to eq(install: [], upgrade: [])
+      end
+    end
   end
 
   describe "::upgrade_dependents after upgrading a formula outside homebrew/core" do
@@ -586,7 +625,7 @@ RSpec.describe Homebrew::Upgrade do
     it "installs them without fetching again", :aggregate_failures do
       expect(described_class).not_to receive(:formula_installers)
       expect_filtered_installers([formula_installer])
-      expect(described_class).to receive(:upgrade_formulae).with([formula_installer], **options)
+      expect(described_class).to receive(:upgrade_formulae).with([formula_installer], hash_including(options))
                                                            .and_return([formula_installer])
       expect(upgrade_dependents(cleanup: false)).to eq([dependant])
     end

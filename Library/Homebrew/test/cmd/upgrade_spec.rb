@@ -1181,7 +1181,10 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       allow(Homebrew::Install).to receive(:install_formula) do |formula_installer, **|
         Homebrew.messages.package_installed(formula_installer.formula.name, 0.0)
       end
-      allow(Homebrew::Upgrade).to receive(:upgrade_dependents).and_return([])
+      allow(Homebrew::Upgrade).to receive(:upgrade_dependents) do |*, dependency_summary:, **|
+        dependency_summary.fetch(:install) << VersionChange.new(name: "dependant-dependency", new_version: "1.0")
+        []
+      end
     end
 
     it "lists them in the summary after the upgrade" do
@@ -1189,8 +1192,9 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         test_cmd.upgrade_outdated_formulae!([])
         test_cmd.show_final_upgrade_summary
       end.to output(<<~EOS).to_stdout
-        ==> Installed 1 dependency
+        ==> Installed 2 dependencies
         fresh-dependency      1.0
+        dependant-dependency  1.0
         ==> Upgraded 1 dependency
         installed-dependency  1.0 -> 2.0
         ==> Upgraded 2 outdated packages

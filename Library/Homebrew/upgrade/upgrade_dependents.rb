@@ -11,13 +11,15 @@ module Homebrew
              verbose: T::Boolean, skip_formula_names: T::Array[String], cleanup: T::Boolean,
              show_pinned_summary: T::Boolean,
              prefetched_formula_installers: T.nilable(T::Array[FormulaInstaller]),
-             planned_version_changes: T::Array[VersionChange]).returns(T::Array[Formula])
+             planned_version_changes: T::Array[VersionChange],
+             dependency_summary: T.nilable(Install::DependencySummary)).returns(T::Array[Formula])
     }
     def self.upgrade_dependents(deps, formulae, flags:, dry_run: false, installed_on_request: false,
                                 force_bottle: false, build_from_source_formulae: [], interactive: false,
                                 keep_tmp: false, debug_symbols: false, force: false, debug: false, quiet: false,
                                 verbose: false, skip_formula_names: [], cleanup: true, show_pinned_summary: true,
-                                prefetched_formula_installers: nil, planned_version_changes: [])
+                                prefetched_formula_installers: nil, planned_version_changes: [],
+                                dependency_summary: nil)
       return [] if deps.blank?
 
       report_skipped_dependents(deps, show_pinned_summary:)
@@ -40,8 +42,8 @@ module Homebrew
       report_upgradeable_dependents(upgradeable, formulae, dry_run:, planned_version_changes:)
 
       if dependent_installers.present?
-        upgraded = upgrade_formulae(dependent_installers, verbose:, cleanup:,
-                                    fetch: prefetched_formula_installers.nil?)
+        upgraded = upgrade_formulae(dependent_installers, verbose:, cleanup:, skip_formula_names:,
+                                    dependency_summary:, fetch: prefetched_formula_installers.nil?)
         upgraded_formulae.concat(upgraded.map(&:formula))
       end
 

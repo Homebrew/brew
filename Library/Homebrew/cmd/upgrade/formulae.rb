@@ -56,6 +56,7 @@ module Homebrew
           show_pinned_summary:           false,
           prefetched_formula_installers: prefetched_dependent_formulae_installer,
           skip_formula_names:,
+          dependency_summary:            final_upgrade_summary.dependencies,
           **upgrade_options
         )
 

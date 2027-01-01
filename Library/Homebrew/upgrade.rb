@@ -94,10 +94,12 @@ module Homebrew
         .returns(T::Hash[FormulaInstaller, Install::DependencySummary])
     }
     def self.planned_dependency_summaries(formula_installers, skip_formula_names:)
+      installed_earlier_names = FormulaInstaller.installed.map(&:full_name)
       formula_installers.to_h do |formula_installer|
         dependency_summary = { install: [], upgrade: [] }
         Install.print_dry_run_dependencies(formula_installer.formula, formula_installer.compute_dependencies,
-                                           skip_formula_names:, dependency_summary:) do |f|
+                                           skip_formula_names: skip_formula_names + installed_earlier_names,
+                                           dependency_summary:) do |f|
           formula_version_change(f)
         end
         [formula_installer, dependency_summary]
