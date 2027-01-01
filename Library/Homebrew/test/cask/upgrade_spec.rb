@@ -105,8 +105,20 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(Homebrew).to be_failed
     end
 
-    context "with an installed outdated cask" do
-      before { InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))) }
+    context "with an installed outdated cask and one without a fixed version" do
+      before do
+        InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
+        InstallHelper.stub_cask_installation(Cask::CaskLoader.load("version-latest"))
+      end
+
+      it "suggests --greedy when no self-updating cask is upgraded" do
+        expect { described_class.upgrade_pairs([local_caffeine], args:) }
+          .to output(<<~EOS).to_stdout
+            Some self-updating apps and casks without a fixed version may require
+            `--greedy`, `HOMEBREW_UPGRADE_GREEDY` or `HOMEBREW_UPGRADE_GREEDY_CASKS`.
+            Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+          EOS
+      end
 
       it "suggests --greedy-latest when only self-updating casks are included" do
         expect { described_class.upgrade_pairs([local_caffeine], args:, greedy_auto_updates: true) }
@@ -115,7 +127,43 @@ RSpec.describe Cask::Upgrade, :cask do
 
       it "suggests --greedy-auto-updates when only casks without a fixed version are included" do
         expect { described_class.upgrade_pairs([local_caffeine], args:, greedy_latest: true) }
-          .to output(/Some self-updating apps may still require `--greedy-auto-updates`\./).to_stdout
+          .to output(/Some self-updating apps may require `--greedy-auto-updates`\./).to_stdout
+      end
+
+      it "only suggests --greedy-latest when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set" do
+        allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(false)
+
+        expect { described_class.upgrade_pairs([local_caffeine], args:) }
+          .to output(<<~EOS).to_stdout
+            To include casks without a fixed version, pass `--greedy-latest`.
+            Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+          EOS
+      end
+
+      it "prints no hints for --greedy-latest when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set" do
+        allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(false)
+
+        expect { described_class.upgrade_pairs([local_caffeine], args:, greedy_latest: true) }
+          .not_to output.to_stdout
+      end
+    end
+
+    context "with an installed outdated cask and none without a fixed version" do
+      before { InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))) }
+
+      it "only suggests --greedy-auto-updates" do
+        expect { described_class.upgrade_pairs([local_caffeine], args:) }
+          .to output(<<~EOS).to_stdout
+            Some self-updating apps may require `--greedy-auto-updates`.
+            Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+          EOS
+      end
+
+      it "prints no hints when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set" do
+        allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(false)
+
+        expect { described_class.upgrade_pairs([local_caffeine], args:) }
+          .not_to output.to_stdout
       end
     end
   end
