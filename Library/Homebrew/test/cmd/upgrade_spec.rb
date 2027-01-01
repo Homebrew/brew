@@ -1847,6 +1847,22 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     EOS
   end
 
+  it "omits dependencies from the summary after a single package change" do
+    cmd = described_class.new([])
+    summary = Homebrew::Cmd::UpgradeCmd::FinalUpgradeSummary.new(
+      dependencies: { install: [version_change("fresh-dependency", "1.0")], upgrade: [] },
+      deprecated:   ["oldball"],
+    )
+
+    allow(cmd).to receive(:final_upgrade_summary).and_return(summary)
+    Homebrew.messages.package_installed("fresh-dependency", 0.0)
+
+    expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
+      ==> 1 Deprecated or disabled package
+      oldball (deprecated)
+    EOS
+  end
+
   it "marks a pinned cask that shares a name with a pinned formula" do
     cmd = described_class.new([])
     summary = Homebrew::Cmd::UpgradeCmd::FinalUpgradeSummary.new(

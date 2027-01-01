@@ -622,18 +622,17 @@ RSpec.describe Homebrew::Install do
       sig { returns(Tap) }
       let(:other_tap) { Tap.fetch("other", "tap") }
 
-      it "marks the source build of a formula its tap has a bottle for" do
-        bottled = formula("tapped", tap: other_tap, url: "https://brew.sh/tapped-2.0") do
+      it "marks a formula its tap only has a bottle for on another system" do
+        bottled_elsewhere = formula("tapped", tap: other_tap, url: "https://brew.sh/tapped-2.0") do
           T.bind(self, T.class_of(Formula))
 
           bottle do
-            sha256 cellar: :any_skip_relocation, all: "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97"
+            sha256 arm64_sequoia: "deadbeef" * 8
           end
         end
-        source_installer = FormulaInstaller.new(bottled, ignore_deps:                true,
-                                                         build_from_source_formulae: [bottled.full_name])
+        allow(bottled_elsewhere).to receive(:bottle_tag?).and_return(false)
 
-        expect { described_class.install_formulae([source_installer], dry_run: true) }.to output(<<~EOS).to_stdout
+        expect { print_install_plan(bottled_elsewhere) }.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
           other/tap/tapped 2.0 (from source)
         EOS
