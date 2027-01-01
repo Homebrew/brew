@@ -55,10 +55,7 @@ module Homebrew
         named = args.named.present?
         version_changes = named ? summary.version_changes : summary.all_version_changes
         action = dry_run ? "Would upgrade" : "Upgraded"
-        sections = T.let([], T::Array[[String, T::Array[VersionChange]]])
-        if show_upgrade_summary && !dry_run
-          sections.concat(upgraded_dependency_sections(summary.dependencies))
-        end
+        sections = upgraded_dependency_sections(summary.dependencies, dry_run:, show_upgrade_summary:)
         if show_upgrade_summary && version_changes.present?
           version_change_count = version_changes.uniq.count
           requested_prefix = named ? "requested " : ""
@@ -112,8 +109,13 @@ module Homebrew
         )
       end
 
-      sig { params(dependencies: Install::DependencySummary).returns(T::Array[Install::VersionChangeSection]) }
-      def upgraded_dependency_sections(dependencies)
+      sig {
+        params(dependencies: Install::DependencySummary, dry_run: T::Boolean, show_upgrade_summary: T::Boolean)
+          .returns(T::Array[Install::VersionChangeSection])
+      }
+      def upgraded_dependency_sections(dependencies, dry_run:, show_upgrade_summary:)
+        return [] if dry_run || !show_upgrade_summary
+
         { install: "Installed", upgrade: "Upgraded" }.filter_map do |verb, dependency_action|
           version_changes = dependencies.fetch(verb).uniq
           next if version_changes.empty?
