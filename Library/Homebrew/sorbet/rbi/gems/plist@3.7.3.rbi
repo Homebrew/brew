@@ -129,6 +129,10 @@ class Plist::StreamParser
   private
 
   def parse_encoding_from_xml_declaration(xml_declaration); end
+
+  class << self
+    def tag_patterns; end
+  end
 end
 
 Plist::StreamParser::CDATA = T.let(T.unsafe(nil), Regexp)
