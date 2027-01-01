@@ -74,6 +74,8 @@ module Utils
       return if not_this_run? || disabled?
 
       command = command_instance.class.command_name
+      sampled = SAMPLED_COMMANDS.include?(command) && !debug_reporting?
+      return if sampled && Random.rand(COMMAND_SAMPLE_RATE).positive?
 
       options_array = command_instance.args.options_only.to_a.compact
 
@@ -105,6 +107,7 @@ module Utils
 
       # Fields can have high cardinality.
       fields = { options: }
+      fields[:sample_rate] = COMMAND_SAMPLE_RATE.to_s if sampled
 
       report_influx(:command_run, tags, fields)
     end

@@ -427,9 +427,17 @@ module Utils
         additional_where += dimensions.where if dimensions.where.present?
         additional_where += " AND on_request = 'true'" if category == :formula_install_on_request
 
+        count = if dimensions.bucket == :command_run
+          # Anyone can send events so only trust the sample rate `brew` uses.
+          sample_rate = Utils::Analytics::COMMAND_SAMPLE_RATE
+          "SUM(CASE WHEN \"sample_rate\" = '#{sample_rate}' THEN #{sample_rate} ELSE 1 END)"
+        else
+          "COUNT(*)"
+        end
+
         sql_groups = dimensions.groups.map { |e| "\"#{e}\"" }.join(",")
         <<~EOS
-          SELECT #{sql_groups}, COUNT(*) AS "count" FROM "#{dimensions.bucket}" WHERE time >= now() - INTERVAL '#{days_ago} day'#{additional_where} GROUP BY #{sql_groups}
+          SELECT #{sql_groups}, #{count} AS "count" FROM "#{dimensions.bucket}" WHERE time >= now() - INTERVAL '#{days_ago} day'#{additional_where} GROUP BY #{sql_groups}
         EOS
       end
     end
