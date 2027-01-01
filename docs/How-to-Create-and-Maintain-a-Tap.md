@@ -140,7 +140,8 @@ Go, Rust and Zig fetch dependencies in a separate phase.
 
 Use the usual `brew install --build-bottle`, `brew bottle --json` and `brew bottle --merge --write` workflow.
 Homebrew manages the `bottle` object.
-Rebuild bottles on migration so each keg contains the JSONC recipe.
+Rebuild bottles on migration so newly installed kegs no longer carry the old Ruby recipe.
+Eligible stable `homebrew/core` bottles use an [installed metadata snapshot](Bottles.md#format).
 
 #### Cask example
 

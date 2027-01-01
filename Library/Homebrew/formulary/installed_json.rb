@@ -2,12 +2,69 @@
 # frozen_string_literal: true
 
 require "package_json"
+require "utils/interrupts"
 
 module Formulary
   # A platform-specific snapshot of a stable keg. It cannot build or test a formula.
   module InstalledJSON
     JSONData = Homebrew::PackageJSON
     private_constant :JSONData
+
+    # Called under the formula lock, both after a build and when bottling older builds.
+    sig { params(formula: Formula, keg: Keg).returns(T.nilable(Pathname)) }
+    def self.store(formula, keg)
+      return unless formula.tap&.core_tap?
+      return if formula.head? || formula.post_install_defined?
+      # A platform-specific snapshot would give an architecture-independent bottle different checksums.
+      return if formula.bottle_specification.tag?(Utils::Bottles.tag(:all))
+
+      directory = keg/".brew"
+      target = directory/"#{formula.name}.json"
+      if (source = installed_recipe(formula, directory))
+        contents = source.read
+        if source == target
+          installed = Formulary.from_contents(keg.name, target, contents, from_metadata: true, tap: keg.tab.tap)
+          raise "Installed formula version does not match #{keg}" if installed.pkg_version != keg.version
+
+          return target
+        end
+
+        # Do not replace an older recipe with unrelated metadata from today's tap.
+        expected = Utils::Bottles.without_bottle_stanza(formula.path.read, Formulary.class_s(formula.name),
+                                                        json: formula.path.extname != ".rb")
+        raise "Stored recipe for #{formula} differs from the tap. Rebuild before bottling." if contents != expected
+      end
+
+      directory.mkpath
+      replace(source, target, generate(formula))
+      target
+    end
+
+    sig { params(formula: Formula, directory: Pathname).returns(T.nilable(Pathname)) }
+    private_class_method def self.installed_recipe(formula, directory)
+      paths = %w[rb json jsonc].map { |ext| directory/"#{formula.name}.#{ext}" }
+      raise "Unexpected symlink in #{directory}" if directory.symlink? || paths.any?(&:symlink?)
+
+      sources = paths.select(&:file?)
+      raise "Multiple installed recipes for #{formula}" if sources.size > 1
+
+      sources.first
+    end
+
+    sig { params(source: T.nilable(Pathname), target: Pathname, contents: String).void }
+    private_class_method def self.replace(source, target, contents)
+      Utils::Interrupts.ignore do
+        target.atomic_write(contents)
+        next unless source
+
+        begin
+          source.unlink
+        rescue
+          target.unlink
+          raise
+        end
+      end
+    end
 
     sig { params(formula: Formula).returns(String) }
     def self.generate(formula)

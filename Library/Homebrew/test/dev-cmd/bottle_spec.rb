@@ -1140,6 +1140,49 @@ RSpec.describe Homebrew::DevCmd::Bottle do
           .dig("testball", "bottle", "tags", Utils::Bottles.tag.to_s)
     end
 
+    it "archives only JSON metadata for a stable core formula", :aggregate_failures do
+      f = install_keg(write_testball('test { raise "test code" }'))
+      write_test_file(f.prefix/".brew/testball.rb", f.path.read)
+      expect { bottle_testball("--no-rebuild") }.to output(/bottle\.tar\.gz/).to_stdout
+
+      bottle = directory.glob("testball--0.1.*.bottle.tar.gz").fetch(0)
+      files = Utils.popen_read("tar", "-tf", bottle).lines(chomp: true)
+      expect(files.grep(%r{/\.brew/testball\.})).to eq(["testball/0.1/.brew/testball.json"])
+      expect(Utils::Bottles.formula_contents(bottle, name: f.name)).not_to include("test code")
+      expect(Formulary.from_bottle(bottle).pkg_version).to eq(f.pkg_version)
+    end
+
+    it "keeps the portable recipe when bottling an all bottle" do
+      f = install_keg(write_testball(%Q(bottle { sha256 cellar: :any_skip_relocation, all: "#{"a" * 64}" })))
+      source = write_test_file(f.prefix/".brew/testball.rb",
+                               Utils::Bottles.without_bottle_stanza(f.path.read, "Testball"))
+      bottle_testball("--no-rebuild")
+      expect(source).to exist
+    end
+
+    it "refuses to archive installed JSON for another version" do
+      f = install_keg(write_testball)
+      data = JSON.parse(Formulary::InstalledJSON.generate(f))
+      write_test_file(f.prefix/".brew/testball.json", data.merge("version" => "2.0").to_json)
+
+      expect { bottle_testball("--no-rebuild") }.to raise_error(/Installed formula version/)
+    end
+
+    it "refuses to archive conflicting installed recipes", :aggregate_failures do
+      f = install_keg(write_testball)
+      ruby = write_test_file(f.prefix/".brew/testball.rb", f.path.read)
+      json = write_test_file(ruby.sub_ext(".json"), '{"installed_formula":1}')
+      expect { bottle_testball("--no-rebuild") }.to raise_error(/Multiple installed recipes/)
+      expect([ruby, json]).to all(exist)
+    end
+
+    it "refuses to replace an older installed recipe with a different build", :aggregate_failures do
+      f = install_keg(write_testball)
+      source = write_test_file(f.prefix/".brew/testball.rb", f.path.read.sub("0.1", "0.0"))
+      expect { bottle_testball("--no-rebuild") }.to raise_error(/Rebuild before bottling/)
+      expect(source.read).to include("0.0")
+    end
+
     it "fails for a formula that is not installed", :aggregate_failures do
       write_testball
 
