@@ -120,7 +120,7 @@ RSpec.describe Homebrew::DevCmd::Cat do
   it "prints the content of a given Formula and Cask", :cask, :integration_test do
     formula_file = setup_test_formula "testball"
 
-    cask_source = Regexp.escape(cask_path("local-caffeine").read)
+    cask_source = Regexp.escape((CoreCaskTap.instance.cask_dir/"local-caffeine.rb").read)
     expect { brew "cat", "testball", "local-caffeine" }
       .to output(/#{Regexp.escape(formula_file.read)}.*#{cask_source}/m).to_stdout
       .and not_to_output.to_stderr

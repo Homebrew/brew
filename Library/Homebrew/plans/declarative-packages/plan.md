@@ -87,7 +87,7 @@ Separate fetching from building and review network-enabled package manager opera
 - [x] `core-bottle-json` writes installed metadata for eligible stable core builds and bottles.
 - [x] `prism-core-metadata` reads compiler constraints, conditional dependencies and install helper declarations.
 - [x] `migrate-installed-formulae` converts existing core kegs conservatively during updates.
-- [ ] `prism-previews` reads formula options and plans dry runs without executing tap Ruby.
+- [x] `prism-previews` reads formula options and plans dry runs without executing tap Ruby.
 - [ ] `prism-tap-metadata` makes static reading the command default and identifies temporary exceptions.
 
 Start the isolation work in parallel with the first PRs.

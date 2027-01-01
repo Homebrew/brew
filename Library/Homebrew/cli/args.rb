@@ -111,9 +111,9 @@ module Homebrew
         flag_with_value.delete_prefix(arg_prefix)
       end
 
-      sig { returns(Context::ContextStruct) }
-      def context
-        Context::ContextStruct.new(debug: debug?, quiet: quiet?, verbose: verbose?)
+      sig { params(metadata_only: T::Boolean).returns(Context::ContextStruct) }
+      def context(metadata_only: Context.current.metadata_only?)
+        Context::ContextStruct.new(debug: debug?, quiet: quiet?, verbose: verbose?, metadata_only:)
       end
 
       sig { returns(T.nilable(Symbol)) }

@@ -14,9 +14,9 @@ module Homebrew
           argv = [*remaining, "--", *non_options]
           unless option_passed?("cask")
             option_formulae = if formula
-              [formula]
+              [[formula.name, formula.options]]
             else
-              formulae(argv, help: ignore_invalid_options || args.help?)
+              options_by_formula(argv, help: ignore_invalid_options || args.help?)
             end
             add_formula_options(option_formulae)
           end
@@ -52,13 +52,14 @@ module Homebrew
       }
       def finalise_args(named_args, remaining, non_options, ignore_invalid_options:)
         named_args = parse_subcommand(named_args) if @subcommands.present?
-        @args.freeze_named_args!(named_args, cask_options: @cask_options, without_api: @named_args_without_api)
         remaining_args = non_options.empty? ? remaining : [*remaining, "--", *non_options]
         @args.freeze_remaining_args!(remaining_args)
         @args.freeze_processed_options!(
           @processed_options,
           env_options: @switch_sources.filter_map { |name, source| name if source == :env },
         )
+        # NamedArgs captures the selected build flags when it is created.
+        @args.freeze_named_args!(named_args, cask_options: @cask_options, without_api: @named_args_without_api)
         @args.freeze
 
         @args_parsed = T.let(true, T.nilable(TrueClass))
@@ -71,12 +72,12 @@ module Homebrew
         @args
       end
 
-      sig { params(option_formulae: T::Array[Formula]).void }
+      sig { params(option_formulae: T::Array[[String, Options]]).void }
       def add_formula_options(option_formulae)
-        option_formulae.each do |f|
-          f.options.each do |o|
+        option_formulae.each do |formula_name, options|
+          options.each do |o|
             name = o.flag
-            description = "`#{f.name}`: #{o.description}"
+            description = "`#{formula_name}`: #{o.description}"
             if name.end_with? "="
               flag(name, description:)
             else

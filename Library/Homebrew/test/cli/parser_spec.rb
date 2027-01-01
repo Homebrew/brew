@@ -465,6 +465,15 @@ RSpec.describe Homebrew::CLI::Parser do
       allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(false)
     end
 
+    it "registers options from the supplied formula" do
+      supplied = formula "foo", url: "https://brew.sh/foo-1.0.tar.gz" do
+        T.bind(self, T.class_of(Formula))
+        option "with-extra"
+      end
+
+      expect(parser.parse(["--with-extra"], formula: supplied).flags_only).to include("--with-extra")
+    end
+
     it "does not inflate API-backed formulae" do
       (api_cache/"formula_names.txt").write("foo\n")
 
@@ -531,8 +540,8 @@ RSpec.describe Homebrew::CLI::Parser do
 
     it "inflates other formulae to parse their options" do
       allow(Homebrew::API::Internal).to receive(:formula_hashes_cached?).and_return(false)
-      option = instance_double(Option, flag: "--with-foo", description: "Build with foo")
-      formula = instance_double(Formula, name: "foo", options: [option])
+      options = Options.create(["--with-foo"])
+      formula = instance_double(Formula, name: "foo", options:)
 
       expect(Formulary).to receive(:factory).and_return(formula)
       parser.parse(%w[foo --with-foo])
@@ -540,15 +549,15 @@ RSpec.describe Homebrew::CLI::Parser do
 
     it "accepts a formula option that takes a value" do
       allow(Homebrew::API::Internal).to receive(:formula_hashes_cached?).and_return(false)
-      option = instance_double(Option, flag: "--with-foo=", description: "Build with foo")
-      allow(Formulary).to receive(:factory).and_return(instance_double(Formula, name: "foo", options: [option]))
+      options = Options.create(["--with-foo="])
+      allow(Formulary).to receive(:factory).and_return(instance_double(Formula, name: "foo", options:))
 
       expect(parser.parse(%w[foo --with-foo=bar])).to have_attributes(with_foo: "bar")
     end
 
     it "inflates the head spec of formulae when `--HEAD` is not a declared option" do
       allow(Homebrew::API::Internal).to receive(:formula_hashes_cached?).and_return(false)
-      formula = instance_double(Formula, name: "foo", options: [])
+      formula = instance_double(Formula, name: "foo", options: Options.new)
 
       expect(Formulary).to receive(:factory).with("foo", :head, flags: ["--HEAD"]).and_return(formula)
       parser.parse(%w[--HEAD foo], ignore_invalid_options: true)
@@ -556,7 +565,7 @@ RSpec.describe Homebrew::CLI::Parser do
 
     it "inflates formulae when API installs are disabled" do
       allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(true)
-      formula = instance_double(Formula, name: "foo", options: [])
+      formula = instance_double(Formula, name: "foo", options: Options.new)
 
       expect(Formulary).to receive(:factory).and_return(formula)
       parser.parse(["foo"])
