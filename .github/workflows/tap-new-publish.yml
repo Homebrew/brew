@@ -37,13 +37,13 @@ jobs:
       pull-requests: write
     steps:
       - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up git
         id: git_setup
-        uses: Homebrew/actions/git-user-config@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/git-user-config@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
 
       - name: Pull bottles
         id: pull_bottles
@@ -95,6 +95,6 @@ jobs:
         run: brew pr-upload --debugTAP_NEW_ATTESTATION_BUNDLE_ARGUMENT
 
       - name: Push commits
-        uses: Homebrew/actions/git-try-push@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/git-try-push@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           branch: TAP_NEW_BRANCH
