@@ -55,12 +55,13 @@ module Cask
       upgraded_casks: nil,
       prefetched_cask_installers: nil
     )
+      latest_casks = T.let([], T::Array[Cask])
       outdated_casks =
         self.outdated_casks(casks, args:, greedy:, greedy_latest:, greedy_auto_updates:, force:, quiet:,
-                                   summary_pinned:, summary_disabled:, refresh_metadata: !dry_run)
+                                   summary_pinned:, summary_disabled:, latest_casks:, refresh_metadata: !dry_run)
 
       upgradable_casks = upgrade_pairs(outdated_casks, args:, named: casks.any?, greedy:, greedy_auto_updates:,
-                                                       greedy_latest:)
+                                                       greedy_latest:, latest_cask_installed: latest_casks.any?)
       return false if upgradable_casks.empty?
 
       # Report each failure as it happens and carry on with the other casks,

@@ -35,17 +35,18 @@ module Cask
         greedy_auto_updates: T.nilable(T::Boolean),
         summary_pinned:      T.nilable(T::Array[VersionChange]),
         summary_disabled:    T.nilable(T::Array[String]),
+        latest_casks:        T.nilable(T::Array[Cask]),
         refresh_metadata:    T::Boolean,
       ).returns(T::Array[Cask])
     }
     def self.outdated_casks(casks, args:, force:, quiet:,
                             greedy: false, greedy_latest: false, greedy_auto_updates: false,
-                            summary_pinned: nil, summary_disabled: nil, refresh_metadata: false)
+                            summary_pinned: nil, summary_disabled: nil, latest_casks: nil, refresh_metadata: false)
       greedy = true if Homebrew::EnvConfig.upgrade_greedy?
       on_self_update = ->(cask, installed) { Installer.new(cask).refresh_self_update(installed) } if refresh_metadata
 
       named = casks.any?
-      candidates = named ? casks : Caskroom.casks(config: Config.from_args(args))
+      candidates = named ? casks : installed_casks(args, latest_casks:)
       outdated_casks = candidates.select do |cask|
         raise CaskNotInstalledError, cask if named && !cask.installed? && !force
 
@@ -65,6 +66,14 @@ module Cask
 
       exclude_pinned_casks(outdated_casks, summary_pinned:, quiet:, named:)
     end
+
+    sig { params(args: Homebrew::CLI::Args, latest_casks: T.nilable(T::Array[Cask])).returns(T::Array[Cask]) }
+    def self.installed_casks(args, latest_casks:)
+      casks = Caskroom.casks(config: Config.from_args(args))
+      latest_casks&.concat(casks.select { |cask| cask.version&.latest? })
+      casks
+    end
+    private_class_method :installed_casks
 
     sig {
       params(cask: Cask, quiet: T.nilable(T::Boolean),

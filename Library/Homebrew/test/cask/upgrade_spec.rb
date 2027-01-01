@@ -105,11 +105,8 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(Homebrew).to be_failed
     end
 
-    context "with an installed outdated cask and one without a fixed version" do
-      before do
-        InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
-        InstallHelper.stub_cask_installation(Cask::CaskLoader.load("version-latest"))
-      end
+    context "with an installed outdated cask" do
+      before { InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))) }
 
       it "suggests --greedy when no self-updating cask is upgraded" do
         expect { described_class.upgrade_pairs([local_caffeine], args:) }
@@ -146,24 +143,37 @@ RSpec.describe Cask::Upgrade, :cask do
         expect { described_class.upgrade_pairs([local_caffeine], args:, greedy_latest: true) }
           .not_to output.to_stdout
       end
-    end
 
-    context "with an installed outdated cask and none without a fixed version" do
-      before { InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))) }
+      it "prints no hints for HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS when no installed cask is version :latest" do
+        allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(false)
 
-      it "only suggests --greedy-auto-updates" do
-        expect { described_class.upgrade_pairs([local_caffeine], args:) }
+        expect { described_class.upgrade_pairs([local_caffeine], args:, latest_cask_installed: false) }
+          .not_to output.to_stdout
+      end
+
+      it "only suggests --greedy-auto-updates when no installed cask is version :latest" do
+        expect { described_class.upgrade_casks!(dry_run: true, args:) }
           .to output(<<~EOS).to_stdout
             Some self-updating apps may require `--greedy-auto-updates`.
             Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+            ==> Would upgrade 1 outdated package:
+            local-caffeine 1.2.2 -> 1.2.3
           EOS
       end
 
-      it "prints no hints when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set" do
-        allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(false)
+      it "suggests --greedy for a cask that became version :latest after it was installed" do
+        installed_version_latest = Cask::CaskLoader.load("version-latest")
+        allow(installed_version_latest).to receive(:version).and_return(Cask::DSL::Version.new("1.0"))
+        InstallHelper.stub_cask_installation(installed_version_latest)
 
-        expect { described_class.upgrade_pairs([local_caffeine], args:) }
-          .not_to output.to_stdout
+        expect { described_class.upgrade_casks!(dry_run: true, args:) }
+          .to output(<<~EOS).to_stdout
+            Some self-updating apps and casks without a fixed version may require
+            `--greedy`, `HOMEBREW_UPGRADE_GREEDY` or `HOMEBREW_UPGRADE_GREEDY_CASKS`.
+            Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+            ==> Would upgrade 1 outdated package:
+            local-caffeine 1.2.2 -> 1.2.3
+          EOS
       end
     end
   end
