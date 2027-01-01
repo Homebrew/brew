@@ -686,7 +686,7 @@ RSpec.describe Homebrew::Cleanup do
           ==> Autoremoving 1 unneeded formula:
           foo
           Software built outside Homebrew may have used these formulae.
-          To restore one, run `brew install <formula>`.
+          To restore one and protect it from autoremoval, run `brew install <formula>`.
           Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
         EOS
       end
