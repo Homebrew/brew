@@ -658,6 +658,31 @@ RSpec.describe Cask::Artifact::App, :cask do
       expect(source_path).to be_a_directory
     end
 
+    it "backs up read-only apps without sudo when renaming needs write access", :aggregate_failures do
+      install_phase
+      FileUtils.chmod 0544, target_path
+      # Changing parents needs write access everywhere, like any directory rename before macOS 26.4.
+      allow_any_instance_of(Pathname).to receive(:rename).and_wrap_original do |rename, destination|
+        moved = mktmpdir/"backup"
+        File.rename(rename.receiver, moved)
+        File.rename(moved, destination)
+      end
+      expect(command).not_to receive(:run).with(anything, hash_including(sudo: true))
+
+      uninstall_phase
+
+      expect(source_path.stat.mode & 0777).to eq(0544)
+    end
+
+    it "backs up apps when only sudo can rename them" do
+      install_phase
+      allow_any_instance_of(Pathname).to receive(:rename).and_raise(Errno::EACCES)
+
+      uninstall_phase
+
+      expect(source_path/"Contents/Info.plist").to exist
+    end
+
     it "uses clonefile copy arguments on supported macOS versions", :needs_macos do
       install_phase
 

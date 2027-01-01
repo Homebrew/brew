@@ -227,7 +227,7 @@ module Cask
         source.dirname.mkpath
 
         backup_dir = Pathname(Dir.mktmpdir(".homebrew-backup-", source.dirname.to_s))
-        # A read-only directory can only be renamed within the same parent without sudo.
+        # Keep the same parent, as renaming a directory to another one always needs write access to it.
         backup = target.lstat.directory? ? backup_dir : backup_dir.join(target.basename)
         copied = false
         begin
@@ -235,12 +235,26 @@ module Cask
           copied = true
           delete(target, force:, successor:, command:)
           source.unlink if linked
-          backup.rename(source.to_s)
+          rename_backup(backup, command:)
         rescue => e
           rollback_backup(backup, backup_dir, copied:, linked:, command:)
           raise e
         end
         backup_dir.rmdir if backup != backup_dir
+      end
+
+      # Before macOS 26.4, renaming a directory needs write access to it, even within the same parent.
+      sig { params(backup: Pathname, command: T.class_of(SystemCommand)).void }
+      def rename_backup(backup, command:)
+        stat = backup.lstat
+        original_mode = stat.mode if stat.directory? && stat.owned? && !stat.writable?
+        backup.chmod(original_mode | 0200) if original_mode
+        backup.rename(source.to_s)
+      rescue Errno::EACCES
+        # The backup belongs to another user if `cp` needed sudo to copy their app.
+        command.run!("/bin/mv", args: [backup, source], sudo: true)
+      ensure
+        (source.exist? ? source : backup).chmod(original_mode) if original_mode
       end
 
       sig {
