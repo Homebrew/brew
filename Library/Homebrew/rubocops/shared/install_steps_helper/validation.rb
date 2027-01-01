@@ -58,10 +58,7 @@ module RuboCop
 
       sig { params(send_node: RuboCop::AST::Node).returns(T.nilable(RuboCop::AST::Node)) }
       def invalid_step_argument_node(send_node)
-        invalid_argument_node = send_node.each_descendant.find do |descendant|
-          !allowed_step_argument_node?(descendant)
-        end
-        T.cast(invalid_argument_node, T.nilable(RuboCop::AST::Node))
+        send_node.each_descendant.find { |descendant| !allowed_step_argument_node?(descendant) }
       end
 
       sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }

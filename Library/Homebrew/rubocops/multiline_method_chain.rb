@@ -41,7 +41,8 @@ module RuboCop
             next unless dot.same_line?(pair.fetch(0))
             # A newline after a heredoc opener would put the call inside the string.
             next if processed_source.ast&.each_node(:any_str)&.any? do |str|
-              str.heredoc? && str.first_line == dot.line && str.source_range.begin_pos < dot.begin_pos
+              range = str.source_range
+              range && str.heredoc? && str.first_line == dot.line && range.begin_pos < dot.begin_pos
             end
 
             add_offense(dot) do |corrector|

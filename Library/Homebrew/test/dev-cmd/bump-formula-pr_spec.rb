@@ -730,8 +730,8 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(["stable do", "head do", 'resource "foo" do', "if OS.linux?"].map do |opening|
         source = "class Foo < Formula\n#{opening}\n#{patch}\nend\nend\n"
         ast = Utils::AST::FormulaAST.new(source)
-        node = ast.children.fetch(0).each_node(:block).find { |block| block.method_name == :patch }
-        ast.patches_for_removal(node) { true }
+        blocks = ast.children.fetch(0).each_node(:block).grep(Utils::AST::BlockNode)
+        ast.patches_for_removal(blocks.select { |block| block.method_name == :patch }.fetch(0)) { true }
       end).to all(be_empty)
     end
   end

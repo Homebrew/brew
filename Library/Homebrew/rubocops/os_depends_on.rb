@@ -65,7 +65,7 @@ module RuboCop
           oldest_macos = MacOSVersion::SYMBOLS.values.map { |release| MacOSVersion.new(release) }.min
           return unless oldest_macos
 
-          os_block = node.each_ancestor(:any_block).any? do |ancestor|
+          os_block = node.each_ancestor(:any_block).grep(RuboCop::AST::BlockNode).any? do |ancestor|
             RuboCop::Cask::Constants::OS_BLOCK_METHODS.include?(ancestor.method_name)
           end
           sibling_macos = sibling_depends_on_calls(node).any? { |sibling| bare_os_depends_on?(sibling, :macos) }

@@ -27,7 +27,7 @@ module RuboCop
         def on_send(node)
           node.each_descendant(:str) do |str|
             DISALLOWED_PATTERNS.each do |disallowed|
-              next unless str.source.include?(disallowed.fetch(:pattern))
+              next unless str.source&.include?(disallowed.fetch(:pattern))
 
               add_offense(str, message: disallowed.fetch(:reason))
             end

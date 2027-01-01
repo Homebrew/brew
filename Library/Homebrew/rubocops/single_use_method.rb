@@ -100,7 +100,7 @@ module RuboCop
           return if node.block_argument? || unmovable?(node)
 
           namespace = node.each_ancestor(:class, :module).first
-          return if namespace.nil?
+          return if !namespace.is_a?(RuboCop::AST::ClassNode) && !namespace.is_a?(RuboCop::AST::ModuleNode)
           return if FORMULA_HOOK_METHODS.include?(node.method_name) && formula_class?(namespace)
 
           call = single_call(node)
@@ -117,7 +117,7 @@ module RuboCop
           # `Naming/RescuedExceptionsVariableName` stops renaming a rescued variable the caller already uses.
           caller_scope = call.each_ancestor(:any_def, :any_block).to_a.last
           if caller_scope
-            caller_names = caller_scope.each_descendant(:lvasgn, :argument).map(&:name)
+            caller_names = caller_scope.each_descendant(:lvasgn, :argument).map { |variable| variable.children.first }
             return if caller_names.intersect?(rescued_variable_names(node).to_a)
           end
 
@@ -132,9 +132,10 @@ module RuboCop
         sig { params(call: RuboCop::AST::SendNode).returns(T::Boolean) }
         def in_condition?(call)
           [call, *call.each_ancestor].each_cons(2)
-                                     .take_while { |_, parent| !parent.type?(:any_def, :any_block) }
-                                     .any? do |child, parent|
-            parent.operator_keyword? || (parent.conditional? && parent.children.first.equal?(child))
+                                     .take_while { |nodes| !nodes.fetch(1).type?(:any_def, :any_block) }
+                                     .any? do |nodes|
+            parent = nodes.fetch(1)
+            parent.operator_keyword? || (parent.conditional? && parent.children.first.equal?(nodes.fetch(0)))
           end
         end
 
@@ -143,11 +144,12 @@ module RuboCop
           # Inlining should not push any enclosing method or block over an enabled `Metrics` limit
           # that would then need suppressing.
           return true if call.each_ancestor(:any_def, :any_block).any? do |scope|
-            if scope.any_block_type?
-              next !scope.class_constructor? && inlining_exceeds_limit?("Metrics/BlockLength", scope, node)
+            case scope
+            when RuboCop::AST::BlockNode
+              !scope.class_constructor? && inlining_exceeds_limit?("Metrics/BlockLength", scope, node)
+            when RuboCop::AST::DefNode
+              METHOD_METRICS.any? { |cop| inlining_exceeds_limit?(cop, scope, node) }
             end
-
-            METHOD_METRICS.any? { |cop| inlining_exceeds_limit?(cop, scope, node) }
           end
 
           max_nesting = config.for_enabled_cop("Metrics/BlockNesting")["Max"]
@@ -172,9 +174,10 @@ module RuboCop
 
             # Matching raises on string literals with invalid byte sequences, hence `scrub`.
             case reference.type
-            when :send, :csend, :def then reference.method?(name)
-            when :sym then reference.value == name
-            when :str then reference.value.scrub.scan(IDENTIFIER_PATTERN).include?(name.to_s)
+            when :send, :csend, :def
+              reference.is_a?(RuboCop::AST::MethodIdentifierPredicates) && reference.method?(name)
+            when :sym then reference.children.first == name
+            when :str then reference.children.first.scrub.scan(IDENTIFIER_PATTERN).include?(name.to_s)
             else
               # `send(:"format_#{type}")` may call any method starting with `format_`.
               first = reference.children.first

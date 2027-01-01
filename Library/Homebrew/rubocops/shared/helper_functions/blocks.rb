@@ -11,7 +11,7 @@ module RuboCop
       def find_block(node, block_name)
         return if node.nil?
 
-        node.each_child_node(:block) do |block_node|
+        node.each_child_node(:block).grep(RuboCop::AST::BlockNode).each do |block_node|
           next unless block_node.method?(block_name)
 
           @offensive_node = block_node
@@ -29,7 +29,9 @@ module RuboCop
       def find_blocks(node, block_name)
         return [] if node.nil?
 
-        node.each_child_node(:block).select { |block_node| block_name == block_node.method_name }
+        node.each_child_node(:block)
+            .grep(RuboCop::AST::BlockNode)
+            .select { |block_node| block_name == block_node.method_name }
       end
 
       # Returns an array of block nodes of any depth below node in AST.
@@ -44,7 +46,9 @@ module RuboCop
       def find_all_blocks(node, block_name, &_block)
         return [] if node.nil?
 
-        blocks = node.each_descendant(:block).select { |block_node| block_name == block_node.method_name }
+        blocks = node.each_descendant(:block)
+                     .grep(RuboCop::AST::BlockNode)
+                     .select { |block_node| block_name == block_node.method_name }
         return blocks unless block_given?
 
         blocks.each do |block_node|
@@ -87,8 +91,8 @@ module RuboCop
       # Check if a block method is called inside a block.
       sig { params(node: RuboCop::AST::BlockNode, method_name: Symbol).returns(T::Boolean) }
       def block_method_called_in_block?(node, method_name)
-        node.body&.each_child_node do |call_node|
-          next unless call_node.type?(:block, :send)
+        node.body&.each_child_node(:block, :send) do |call_node|
+          next unless call_node.is_a?(RuboCop::AST::MethodIdentifierPredicates)
           next unless call_node.method?(method_name)
 
           @offensive_node = call_node
@@ -105,7 +109,7 @@ module RuboCop
           offending_node(node)
           return true
         end
-        node.each_child_node(:send) do |call_node|
+        node.each_child_node(:send).grep(RuboCop::AST::SendNode).each do |call_node|
           next unless call_node.method?(method_name)
 
           offending_node(call_node)

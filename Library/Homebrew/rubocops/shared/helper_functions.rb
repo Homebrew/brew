@@ -34,7 +34,7 @@ module RuboCop
           @descendant_send_nodes_by_method_name.clear
         end
 
-        @descendant_send_nodes[node] ||= node.each_descendant(:send).to_a
+        @descendant_send_nodes[node] ||= node.each_descendant(:send).grep(RuboCop::AST::SendNode)
       end
 
       sig {

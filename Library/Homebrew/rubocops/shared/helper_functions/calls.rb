@@ -9,7 +9,7 @@ module RuboCop
       def find_node_method_by_name(node, method_name)
         return if node.nil?
 
-        node.each_child_node(:send) do |method_node|
+        node.each_child_node(:send).grep(RuboCop::AST::SendNode).each do |method_node|
           next unless method_node.method?(method_name)
 
           @offensive_node = method_node
@@ -27,7 +27,9 @@ module RuboCop
       def find_method_calls_by_name(node, method_name)
         return [] if node.nil?
 
-        nodes = node.each_child_node(:send).select { |method_node| method_name == method_node.method_name }
+        nodes = node.each_child_node(:send)
+                    .grep(RuboCop::AST::SendNode)
+                    .select { |method_node| method_name == method_node.method_name }
 
         # The top level node can be a method
         nodes << node if node.is_a?(RuboCop::AST::SendNode) && node.method?(method_name)

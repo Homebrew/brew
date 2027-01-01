@@ -67,7 +67,7 @@ module Utils
             next if OnSystem::BLOCK_NAMES.include?(node.method_name)
 
             if node.method?(:patch)
-              scope = [position, node.each_ancestor(:block).map { |parent| parent.send_node.source }]
+              scope = [position, node.each_ancestor(:block).grep(BlockNode).map { |parent| parent.send_node.source }]
               (groups[scope] ||= []) << node
               next
             end
@@ -83,7 +83,7 @@ module Utils
       sig { params(patch: BlockNode, candidate: String).returns(T.nilable(T::Array[BlockNode])) }
       def prepared_patch_branches(patch, candidate)
         branches = patches_for_removal(patch) do |_urls, branch|
-          branch.each_node(:block).none? { |part| candidate.include?(part.source) }
+          branch.each_node(:block).none? { |part| candidate.include?(part.source.to_s) }
         end
         return if branches.empty? || branches.first.equal?(patch)
 

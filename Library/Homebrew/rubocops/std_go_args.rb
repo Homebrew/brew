@@ -16,7 +16,7 @@ module RuboCop
             next unless arguments.pairs.any? do |pair|
               node_equals?(pair.key, :ldflags) && node_equals?(pair.value, :goreleaser)
             end
-            next unless method.each_ancestor(:block).any? do |block|
+            next unless method.each_ancestor(:block).grep(RuboCop::AST::BlockNode).any? do |block|
               block.method?(:stage) && block.receiver && !block.receiver.self_type?
             end
 
