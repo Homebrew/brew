@@ -98,7 +98,6 @@ module Homebrew
               debug:                args.debug?,
             ) do |sandbox|
               formula.logs.mkpath
-              sandbox.record_log(formula.logs/"test.sandbox.log")
               sandbox.allow_write_temp_and_cache
               sandbox.allow_write_log(formula)
               sandbox.allow_write_xcode

@@ -1172,7 +1172,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     #    the easiest way to do this
     with_env(HOMEBREW_BUILD_STAGING_PATH: staging_path, HOMEBREW_BUILD_FETCH_PHASE: nil) do
       Sandbox.run_or_fork(*build_args(formula_path), step: "building", retain_tmp:, debug: debug?) do |sandbox|
-        add_build_sandbox_rules(sandbox, formula_path, log_name: "build")
+        add_build_sandbox_rules(sandbox, formula_path)
         if interactive?
           sandbox.allow_write_path(Dir.home)
         else
@@ -1232,7 +1232,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     retain_tmp = retain_build_tmp?
     with_env(HOMEBREW_BUILD_FETCH_PHASE: "1", HOMEBREW_BUILD_STAGING_PATH: staging_path) do
       Sandbox.run_or_fork(*build_args(formula_path), step: "fetching", retain_tmp:, debug: debug?) do |sandbox|
-        add_build_sandbox_rules(sandbox, formula_path, log_name: "fetch")
+        add_build_sandbox_rules(sandbox, formula_path)
         sandbox.deny_read_home
         sandbox.allow_write_temp_and_cache
         sandbox.allow_write_path(staging_path) if staging_path
@@ -1254,13 +1254,12 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     ["nice", *Sandbox.ruby_command("build.rb", formula_path, *build_argv)]
   end
 
-  sig { params(sandbox: Sandbox, formula_path: Pathname, log_name: String).void }
-  def add_build_sandbox_rules(sandbox, formula_path, log_name:)
+  sig { params(sandbox: Sandbox, formula_path: Pathname).void }
+  def add_build_sandbox_rules(sandbox, formula_path)
     sandbox.allow_read_if_exists path: formula_path
     require "trust"
     sandbox.allow_read_if_exists path: Homebrew::Trust.trust_file
     formula.logs.mkpath
-    sandbox.record_log(formula.logs/"#{log_name}.sandbox.log")
     sandbox.allow_write_log(formula)
     sandbox.allow_cvs
     sandbox.allow_fossil
@@ -1480,7 +1479,6 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       Sandbox.run_or_fork("nice", *Sandbox.ruby_command("postinstall.rb", *source_args),
                           step: "running post-install", debug: debug?) do |sandbox|
         formula.logs.mkpath
-        sandbox.record_log(formula.logs/"postinstall.sandbox.log")
         sandbox.allow_write_log(formula)
         sandbox.allow_write_xcode
         sandbox.allow_write_cellar(formula)

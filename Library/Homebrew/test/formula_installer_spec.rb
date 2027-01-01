@@ -3713,7 +3713,7 @@ RSpec.describe FormulaInstaller do
 
         allow(installer).to receive(:build_argv).and_return([])
         allow(Sandbox).to receive_messages(available?: true, avoid_nested_sandboxing?: false, new: sandbox)
-        allow(sandbox).to receive_messages(record_log: nil, allow_read_if_exists: nil,
+        allow(sandbox).to receive_messages(allow_read_if_exists: nil,
                                            allow_write_temp_and_cache: nil, allow_write_log: nil, allow_cvs: nil,
                                            allow_fossil: nil,
                                            allow_write_xcode: nil, allow_write_cellar: nil, deny_read_home: nil,
