@@ -12,11 +12,10 @@ module Homebrew
                            .lines
                            .filter_map do |line|
         relative_path = line.chomp
-        next unless relative_path.end_with?(".rb")
+        next unless tap.formula_file?(relative_path)
 
         absolute_path = tap.path/relative_path
         next unless absolute_path.exist?
-        next unless absolute_path.to_s.start_with?(tap.formula_dir.to_s)
 
         absolute_path
       end
@@ -24,7 +23,7 @@ module Homebrew
 
       expected_paths = only_names.filter_map do |name|
         formula_name = name.to_s.delete_prefix("#{tap.name}/")
-        formula_name = formula_name.delete_suffix(".rb")
+        formula_name = formula_name.sub(/\.(?:rb|jsonc)\z/, "")
         tap.formula_files_by_name[formula_name]&.expand_path
       end.map(&:to_s)
 

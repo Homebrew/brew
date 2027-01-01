@@ -37,15 +37,11 @@ module Formulary
       mod.const_set(:BUILD_FLAGS, flags)
       mod.const_set(:LOADED_FROM_METADATA, true) if from_metadata
       if json
-        raise ArgumentError, "Expected an installed formula snapshot" unless from_metadata
-
-        require "formulary/installed_json"
-
-        mod.const_set(class_s(name), InstalledJSON.load(Homebrew::PackageJSON.decode(contents, jsonc: false), path:))
+        mod.const_set(class_s(name), load_json_formula(contents, path:, from_metadata:))
       else
         mod.module_eval(contents, path.to_s)
       end
-    rescue NameError, JSON::ParserError, ArgumentError, ScriptError, MethodDeprecatedError, MacOSVersion::Error => e
+    rescue NameError, ArgumentError, ScriptError, MethodDeprecatedError, MacOSVersion::Error => e
       remove_const(namespace)
       raise FormulaUnreadableError.new(name, e)
     end
@@ -100,6 +96,30 @@ module Formulary
       warning += message
     end
     opoo warning
+  end
+
+  sig { params(contents: String, path: Pathname, from_metadata: T::Boolean).returns(T.class_of(Formula)) }
+  private_class_method def self.load_json_formula(contents, path:, from_metadata:)
+    require "package_json"
+
+    if path.extname == ".json"
+      raise ArgumentError, "Expected an installed formula snapshot" unless from_metadata
+
+      require "formulary/installed_json"
+
+      InstalledJSON.load(Homebrew::PackageJSON.decode(contents, jsonc: false), path:)
+    else
+      tap = Tap.from_path(path) || Homebrew::API.tap_from_source_download(path)
+      if !tap&.core_tap? && !(from_metadata && tap.nil?)
+        raise ArgumentError, "JSONC formulae are only supported in homebrew/core."
+      end
+
+      require "formulary/tap_json"
+
+      TapJSON.load(Homebrew::PackageJSON.decode(contents, jsonc: true), path:)
+    end
+  rescue JSON::ParserError => e
+    raise ArgumentError, e.message
   end
 
   # Replace a formula's namespace so reloading does not retain constants from an older definition.

@@ -102,6 +102,6 @@ module Formulary
       return tap.formula_dir/tap.new_formula_subdirectory(name)/"#{name.downcase}.rb"
     end
 
-    tap.formula_files_by_name.fetch(name, tap.formula_dir/filename)
+    tap.formula_files_by_name[name] || (tap.formula_dir/filename)
   end
 end

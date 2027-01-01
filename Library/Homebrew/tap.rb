@@ -904,7 +904,8 @@ class Tap # rubocop:disable Metrics/ClassLength
         # Sharding is only supported in Formula/ and HomebrewFormula/.
         Pathname.glob(formula_dir/"*.rb")
       else
-        Pathname.glob(formula_dir/"**/*.rb").sort_by(&:to_s)
+        glob = core_tap? ? "**/*.{rb,jsonc}" : "**/*.rb"
+        Pathname.glob(formula_dir/glob).sort_by(&:to_s)
       end
     else
       []
@@ -937,7 +938,7 @@ class Tap # rubocop:disable Metrics/ClassLength
   # accepts the relative path of a file from {Tap}'s path
   sig { params(file: String).returns(T::Boolean) }
   def formula_file?(file)
-    file.match?(formula_file_regex)
+    (core_tap? || file.end_with?(".rb")) && file.match?(formula_file_regex)
   end
 
   # accepts the relative path of a file from {Tap}'s path
@@ -1380,13 +1381,13 @@ class Tap # rubocop:disable Metrics/ClassLength
     remote.blank? || self.class.same_remote?(remote, default_remote)
   end
 
-  RUBY_FILE_NAME_REGEX = %r{[^/]+\.rb}
-  private_constant :RUBY_FILE_NAME_REGEX
+  PACKAGE_FILE_NAME_REGEX = %r{[^/]+\.(?:rb|jsonc)}
+  private_constant :PACKAGE_FILE_NAME_REGEX
 
   ZERO_OR_MORE_SUBDIRECTORIES_REGEX = %r{(?:[^/]+/)*}
   private_constant :ZERO_OR_MORE_SUBDIRECTORIES_REGEX
 
-  CASK_FILE_REGEX = %r{^Casks/#{ZERO_OR_MORE_SUBDIRECTORIES_REGEX.source}[^/]+\.(?:rb|jsonc)$}
+  CASK_FILE_REGEX = %r{^Casks/#{ZERO_OR_MORE_SUBDIRECTORIES_REGEX.source}#{PACKAGE_FILE_NAME_REGEX.source}$}
   private_constant :CASK_FILE_REGEX
 
   alias eql? ==
@@ -1634,11 +1635,11 @@ class Tap # rubocop:disable Metrics/ClassLength
   def formula_file_regex
     @formula_file_regex ||= case formula_dir
     when path/"Formula"
-      %r{^Formula/#{ZERO_OR_MORE_SUBDIRECTORIES_REGEX.source}#{RUBY_FILE_NAME_REGEX.source}$}o
+      %r{^Formula/#{ZERO_OR_MORE_SUBDIRECTORIES_REGEX.source}#{PACKAGE_FILE_NAME_REGEX.source}$}o
     when path/"HomebrewFormula"
-      %r{^HomebrewFormula/#{ZERO_OR_MORE_SUBDIRECTORIES_REGEX.source}#{RUBY_FILE_NAME_REGEX.source}$}o
+      %r{^HomebrewFormula/#{ZERO_OR_MORE_SUBDIRECTORIES_REGEX.source}#{PACKAGE_FILE_NAME_REGEX.source}$}o
     when path
-      /^#{RUBY_FILE_NAME_REGEX.source}$/o
+      %r{^[^/]+\.rb$}
     else
       # Unreachable: `formula_dir` is always one of the `potential_formula_dirs` handled above.
       # simplecov:disable

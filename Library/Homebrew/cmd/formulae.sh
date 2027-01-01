@@ -6,8 +6,8 @@ source "${HOMEBREW_LIBRARY}/Homebrew/items.sh"
 
 homebrew-formulae()
 {
-  local find_include_filter='.*\.rb'
-  local sed_filter='s|/Formula/(.+/)?|/|'
+  local find_include_filter='.*\.rb|.*/Taps/homebrew/homebrew-core/Formula/.*\.jsonc'
+  local sed_filter='s|/(Homebrew)?Formula/(.+/)?|/|'
   local grep_filter='^homebrew/core'
 
   if homebrew-tap-trust-required

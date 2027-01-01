@@ -62,6 +62,7 @@ module Homebrew
             hash["pour_bottle_args"] = { only_if: condition.to_sym }
           end
 
+          hash["source_extension"] = "jsonc" if hash["ruby_source_path"].to_s.end_with?(".jsonc")
           hash["ruby_source_checksum"] = hash.dig("ruby_source_checksum", "sha256")
 
           if (service = hash["service"])

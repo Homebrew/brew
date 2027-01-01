@@ -39,6 +39,18 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaFeeds do
       .to output(/Generated 1 new and 0 updated formula entries/).to_stdout
   end
 
+  it "identifies new JSONC formulae and ignores format-only conversions" do
+    path.unlink
+    recipe = JSON.generate(url: "https://example.test/example-1.0.tar.gz", version: "1.0",
+                           sha256: "a" * 64, install: ["configure", "make install"])
+    path.sub_ext(".jsonc").write(recipe)
+    (path.dirname/"new-formula.jsonc").write(recipe)
+    commit "Convert formula and add another"
+    described_class.new(arguments).run
+    expect(JSON.parse(output_path.read))
+      .to include("new" => [include("name" => "new-formula"), include("name" => "example")], "updated" => [])
+  end
+
   it "writes stable JSON for origin/HEAD" do
     revision = Utils.safe_popen_read("git", "-C", repository, "rev-parse", "origin/HEAD").strip
     described_class.new(arguments).run

@@ -26,10 +26,9 @@ module Homebrew
         unversioned_formula = begin
           Formulary.factory(full_name).path
         rescue FormulaUnavailableError, TapFormulaAmbiguityError
-          Pathname.new formula.path.to_s.gsub(/@.*\.rb$/, ".rb")
+          formula.path.dirname/"#{unversioned_name}#{formula.path.extname}"
         end
         unless unversioned_formula.exist?
-          unversioned_name = unversioned_formula.basename(".rb")
           problem "#{formula} is versioned but no #{unversioned_name} formula exists"
         end
       elsif formula.stable? && !@versioned_formula
@@ -39,7 +38,7 @@ module Homebrew
 
       return unless formula.core_formula?
 
-      expected_path = formula.tap!.new_formula_path(formula.name)
+      expected_path = formula.tap!.new_formula_path(formula.name).sub_ext(formula.path.extname)
       return if formula.path == expected_path
 
       problem <<~EOS
@@ -57,6 +56,8 @@ module Homebrew
 
     sig { void }
     def audit_text
+      return if formula.path.extname == ".jsonc"
+
       require "utils/ast"
 
       bin_names = [formula.name, *formula.aliases].to_set

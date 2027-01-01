@@ -980,6 +980,13 @@ RSpec.describe Formulary do
         )
       end
 
+      it "preserves JSONC source paths from the API" do
+        allow(Homebrew::API::Formula).to receive(:all_formulae)
+          .and_return formula_json_contents("ruby_source_path" => "Formula/t/#{formula_name}.jsonc")
+        path = CoreTap.instance.formula_dir/"t/#{formula_name}.jsonc"
+        expect(described_class.factory(formula_name)).to have_attributes(path:, tap_path: path)
+      end
+
       it "loads the bottle for a formula without a head spec" do
         expect(api_formula.bottle_specification.tag?(Utils::Bottles.tag)).to be(true)
       end

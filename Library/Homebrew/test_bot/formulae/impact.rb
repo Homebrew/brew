@@ -29,13 +29,13 @@ module Homebrew
             raise unless e.instance_of?(FormulaUnavailableError)
             raise if Utils.tap_from_full_name(name).present?
 
-            path = previous_formula_paths.values.find { |previous_path| previous_path.basename(".rb").to_s == name }
+            path = previous_formula_paths.values.find { |previous_path| previous_path.stem == name }
             raise if path.nil?
           end
         end
 
         @previous_dependency_formulae[[path, spec]] ||= Formulary.from_contents(
-          path.basename(".rb").to_s, path,
+          path.stem, path,
           Utils.safe_popen_read(
             git.to_s, "-C", repository, "show", "origin/HEAD:#{path.relative_path_from(repository)}"
           ),
