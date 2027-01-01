@@ -217,6 +217,19 @@ RSpec.describe Utils::Analytics::Influx do
           .to output(/Analytics are only retained for 1 year/).to_stderr
         expect(queries).to contain_exactly(a_string_including("INTERVAL '365 day'"))
       end
+
+      it "counts each sampled command as many times as its sample rate" do
+        command.query(categories: [:command_run])
+
+        count = %q(SUM(CASE WHEN "sample_rate" = '10' THEN 10 ELSE 1 END) AS "count")
+        expect(queries).to contain_exactly(a_string_including("#{count} FROM \"command_run\""))
+      end
+
+      it "counts other events once" do
+        command.query(categories: [:test_bot_test])
+
+        expect(queries).to contain_exactly(a_string_including('COUNT(*) AS "count" FROM "test_bot_test"'))
+      end
     end
 
     context "without preloaded tap classes" do
