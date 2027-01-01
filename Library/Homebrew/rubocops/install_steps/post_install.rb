@@ -31,18 +31,7 @@ module RuboCop
             add_mysql_step_nodes(direct_nodes, formula_body, step_nodes)
           end
           add_mysql_data_step_nodes(direct_nodes, step_nodes, MARIADB_INITIALISE_SOURCE, :mariadb)
-          direct_nodes.each do |node|
-            case normalised_install_step_source(node)
-            when POSTGRESQL_LINK_DIR_SOURCE
-              step_nodes[node] = [
-                "symlink_tree \"include/postgresql\", \"include/{{formula_name}}\"",
-                "symlink_tree \"lib/postgresql\", \"lib/{{formula_name}}\"",
-                "symlink_tree \"share/postgresql\", \"share/{{formula_name}}\"",
-              ]
-            when POSTGRESQL_LINK_CHILDREN_SOURCE
-              step_nodes[node] = ["symlink_children \"bin\", suffix: \"-{{version.major}}\""]
-            end
-          end
+          add_postgresql_link_steps(direct_nodes, step_nodes)
           add_certificate_step_nodes(direct_nodes, step_nodes)
           unless step_nodes.empty?
             step_lines = step_nodes.sort_by { |node, _| start_column(node) }.flat_map(&:last)
@@ -91,6 +80,25 @@ module RuboCop
             )
           end
           true
+        end
+
+        sig {
+          params(direct_nodes: T::Array[RuboCop::AST::Node], step_nodes: T::Hash[RuboCop::AST::Node, T::Array[String]])
+            .void
+        }
+        def add_postgresql_link_steps(direct_nodes, step_nodes)
+          direct_nodes.each do |node|
+            case normalised_install_step_source(node)
+            when POSTGRESQL_LINK_DIR_SOURCE
+              step_nodes[node] = [
+                "symlink_tree \"include/postgresql\", \"include/{{formula_name}}\"",
+                "symlink_tree \"lib/postgresql\", \"lib/{{formula_name}}\"",
+                "symlink_tree \"share/postgresql\", \"share/{{formula_name}}\"",
+              ]
+            when POSTGRESQL_LINK_CHILDREN_SOURCE
+              step_nodes[node] = ["symlink_children \"bin\", suffix: \"-{{version.major}}\""]
+            end
+          end
         end
 
         sig {

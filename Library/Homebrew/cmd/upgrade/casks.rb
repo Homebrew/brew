@@ -34,12 +34,9 @@ module Homebrew
         )
         return true if outdated_casks.empty?
 
-        manual_installer_casks = outdated_casks.select do |cask|
-          cask.artifacts.any? do |artifact|
-            artifact.is_a?(Cask::Artifact::Installer) && artifact.manual_install
-          end
+        outdated_casks = outdated_casks.reject do |cask|
+          cask.artifacts.grep(Cask::Artifact::Installer).any?(&:manual_install)
         end
-        outdated_casks -= manual_installer_casks
         return false if outdated_casks.empty?
 
         require "cask/installer"

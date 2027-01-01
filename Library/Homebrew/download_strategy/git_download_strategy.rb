@@ -212,24 +212,29 @@ class GitDownloadStrategy < VCSDownloadStrategy
       remote_uri = URI.parse(remote_url)
       next if !cli_token_lookup || !remote_uri.is_a?(URI::HTTPS) || remote_uri.port != URI::HTTPS::DEFAULT_PORT
 
-      host = remote_uri.host.to_s.downcase
-      # `gh` looks up its default host when given an empty one.
-      next if host.empty?
-
-      # `gh` reads `GH_TOKEN` for these hosts and `GH_ENTERPRISE_TOKEN` for GitHub Enterprise Server hosts.
-      github_host = host == "github.com" || host.end_with?(".github.com", ".ghe.com")
-      # An explicit token is usually for `github.com`, so a `ghe.com` tenant's own `gh` token wins.
-      next if token && github_host && !host.end_with?(".ghe.com")
-
-      credential_timeout = 10
-      next unless (cli_token = GitHub::API.github_cli_token(executable: gh, hostname: host,
-                                                            timeout: credential_timeout))
-
-      # `gh` offers `GH_ENTERPRISE_TOKEN` to any host Git asks about during the command, not only this one.
-      env[github_host ? "GH_TOKEN" : "GH_ENTERPRISE_TOKEN"] = cli_token
+      set_github_cli_token(env, remote_uri, gh, token)
     rescue URI::InvalidURIError, Timeout::Error
       nil
     end
+  end
+
+  sig { params(env: T::Hash[String, String], remote_uri: URI::HTTPS, gh_path: Pathname, token: T.nilable(String)).void }
+  def set_github_cli_token(env, remote_uri, gh_path, token)
+    host = remote_uri.host.to_s.downcase
+    # `gh` looks up its default host when given an empty one.
+    return if host.empty?
+
+    # `gh` reads `GH_TOKEN` for these hosts and `GH_ENTERPRISE_TOKEN` for GitHub Enterprise Server hosts.
+    github_host = host == "github.com" || host.end_with?(".github.com", ".ghe.com")
+    # An explicit token is usually for `github.com`, so a `ghe.com` tenant's own `gh` token wins.
+    return if token && github_host && !host.end_with?(".ghe.com")
+
+    credential_timeout = 10
+    return unless (cli_token = GitHub::API.github_cli_token(executable: gh_path, hostname: host,
+                                                            timeout: credential_timeout))
+
+    # `gh` offers `GH_ENTERPRISE_TOKEN` to any host Git asks about during the command, not only this one.
+    env[github_host ? "GH_TOKEN" : "GH_ENTERPRISE_TOKEN"] = cli_token
   end
 
   sig { params(env: T::Hash[String, String]).returns(T.nilable(String)) }

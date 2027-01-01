@@ -26,7 +26,7 @@ module Homebrew
       params(source: T.any(Formula, Cask::Cask, Resource), package: T.any(Formula, Cask::Cask, Resource),
              reference: T.nilable(::Livecheck))
         .returns([Options, T.nilable(T.any(Symbol, String)), T::Array[String], T.nilable(Symbol),
-                  T.nilable(Resource)])
+                  T.nilable(Resource), T.nilable(Cask::Cask)])
     }
     def self.version_sources(source, package, reference)
       livecheck = package.livecheck
@@ -42,7 +42,8 @@ module Homebrew
         checkable_urls(source).dup
       end
       url_symbol = url_spec if url_spec.is_a?(Symbol)
-      [options, url_spec, urls, url_symbol, parent]
+      cask = package if package.is_a?(Cask::Cask)
+      [options, url_spec, urls, url_symbol, parent, cask]
     end
     private_class_method :version_sources
 
@@ -70,12 +71,10 @@ module Homebrew
     def self.find_versions(package, source: package, reference: nil, formula_latest: nil, json: false,
                            full_name: false, quiet: false, debug: false, verbose: false, include_meta: true, &_block)
       livecheck = package.livecheck
-      options, url_spec, remaining_urls, url_symbol, parent = version_sources(source, package, reference)
+      options, url_spec, remaining_urls, url_symbol, parent, cask = version_sources(source, package, reference)
       url_options = options.url_options.compact
       regex, strategy_block, livecheck_strategy = matching_options(livecheck, reference)
       checked_urls = []
-      cask = package if package.is_a?(Cask::Cask)
-
       while (original_url = remaining_urls.shift)
         begin
           candidate = url_strategies(original_url, checked_urls, formula_latest:, livecheck_strategy:, regex:,

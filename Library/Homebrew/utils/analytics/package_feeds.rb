@@ -19,6 +19,11 @@ module Utils
         prop :old_path, String
         prop :before, T.nilable(String)
         prop :added, T::Boolean
+
+        sig { returns(String) }
+        def feed
+          added ? "new" : "updated"
+        end
       end
 
       Entry = T.type_alias { T::Hash[String, T.any(String, T::Array[String])] }
@@ -56,13 +61,12 @@ module Utils
           break if changes.nil?
 
           selected = changes.select do |change|
-            feed = change.added ? "new" : "updated"
-            feeds.fetch(feed).length < LIMITS.fetch(feed)
+            feeds.fetch(change.feed).length < LIMITS.fetch(change.feed)
           end
           blobs = selected.flat_map { |change| [change.before, change.after] }.compact.uniq
           sources = blobs.empty? ? {} : @history.sources(blobs)
           selected.each do |change|
-            feed = change.added ? "new" : "updated"
+            feed = change.feed
             next if feeds.fetch(feed).length >= LIMITS.fetch(feed)
 
             after = builds(change.path, change.after, sources)
@@ -128,17 +132,17 @@ module Utils
             after = metadata.fetch(3)
             status = metadata.fetch(4)
             old_path = tokens.shift || raise("Missing package path")
-            path = if status.start_with?("R", "C")
-              tokens.shift || raise("Missing renamed package path")
-            else
-              old_path
+            path = old_path
+            if status.start_with?("R", "C")
+              path = tokens.shift || raise("Missing renamed package path")
             end
-            if status == "D" && %w[100644 100755].include?(old_mode) && package_path?(old_path)
+            was_package = %w[100644 100755].include?(old_mode) && package_path?(old_path)
+            if status == "D" && was_package
               deleted[[commit, File.basename(old_path)]] = [old_path, before]
             end
             next if %w[100644 100755].exclude?(mode) || !package_path?(path)
 
-            added = %w[100644 100755].exclude?(old_mode) || !package_path?(old_path)
+            added = !was_package
             result << Change.new(commit:, timestamp:, path:, old_path:, before: added ? nil : before, after:, added:)
           end
         end

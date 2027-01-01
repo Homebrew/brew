@@ -569,8 +569,8 @@ class Tap # rubocop:disable Metrics/ClassLength
     end
 
     # Redirect targets must pass the same allow/forbid checks as requested remotes.
-    if (reason = redirect_target.remote_restriction(remote: redirected_remote))
-      raise TapRedirectNotAllowedError, "#{old_name} was redirected to #{redirected_remote} but #{reason}"
+    if (reason = redirect_target.installation_restriction(remote: redirected_remote))
+      raise TapRedirectNotAllowedError, "#{old_name} was redirected to #{redirected_remote} but this tap\n#{reason}"
     end
 
     require "trust"
@@ -608,17 +608,13 @@ class Tap # rubocop:disable Metrics/ClassLength
 
     trust_invalidated = Homebrew::Trust.invalidate_tap_references!(old_name, remote: old_remote)
 
-    update_redirected_receipts(old_name, old_path) if update_receipts && old_name != name
+    update_redirected_receipts(old_name, old_path) if update_receipts
 
     return if quiet
 
-    $stderr.ohai(
-      if old_name == name
-        "Redirected tap #{name} remote to #{redirected_remote}"
-      else
-        "Redirected tap #{old_name} to tap #{name}"
-      end,
-    )
+    message = "Redirected tap #{old_name} to tap #{name}"
+    message = "Redirected tap #{name} remote to #{redirected_remote}" if old_name == name
+    $stderr.ohai(message)
     trust_status = trust_invalidated ? "Untrusted" : "Not trusted"
     $stderr.puts "#{trust_status} tap: #{old_name}"
   end
@@ -658,8 +654,7 @@ class Tap # rubocop:disable Metrics/ClassLength
     require "readall"
     require "trust"
 
-    check_deprecated_tap!
-    raise TapNoCustomRemoteError, name if custom_remote && clone_target.nil?
+    check_tap_installation!(custom_remote:, clone_target:)
 
     requested_remote = (clone_target || default_remote).to_s
 
@@ -668,8 +663,8 @@ class Tap # rubocop:disable Metrics/ClassLength
       raise TapAlreadyTappedError, name unless shallow?
     end
 
-    if (reason = remote_restriction(remote: requested_remote))
-      odie "The installation of the #{full_name} was requested but #{reason}"
+    if (reason = installation_restriction(remote: requested_remote))
+      odie "The installation of the #{full_name} was requested but this tap\n#{reason}"
     end
 
     # ensure git is installed
@@ -1128,6 +1123,20 @@ class Tap # rubocop:disable Metrics/ClassLength
     end
   end
 
+  # A migration can specify a full name, just the new tap or just the new name.
+  sig { params(name: String, destination: String, cask: T::Boolean).returns([Tap, String]) }
+  def migration_destination(name, destination, cask: false)
+    package = if cask
+      Tap.with_cask_token(destination)
+    else
+      Tap.with_formula_name(destination)
+    end
+    return package if package
+    return [Tap.fetch(destination), name] if destination.include?("/")
+
+    [self, destination]
+  end
+
   sig { returns(T::Hash[String, T::Array[String]]) }
   def reverse_tap_migrations_renames
     @reverse_tap_migrations_renames ||= tap_migrations.each_with_object({}) do |(old_name, new_name), hash|
@@ -1348,6 +1357,21 @@ class Tap # rubocop:disable Metrics/ClassLength
     self.class.forbidden_taps.any? { |reference| matches_reference?(reference, remote:) }
   end
 
+  # Explain why this tap cannot be used for installation under the configured tap policy.
+  sig { params(remote: T.nilable(String)).returns(T.nilable(String)) }
+  def installation_restriction(remote: self.remote)
+    owner = Homebrew::EnvConfig.forbidden_owner
+    reasons = []
+    reasons << "was not allowed by #{owner} in `$HOMEBREW_ALLOWED_TAPS`" unless allowed_by_env?(remote:)
+    reasons << "was forbidden by #{owner} in `$HOMEBREW_FORBIDDEN_TAPS`" if forbidden_by_env?(remote:)
+    return if reasons.empty?
+
+    contact = Homebrew::EnvConfig.forbidden_owner_contact.presence
+    message = "#{reasons.join(" and\n")}."
+    message << "\n#{contact}" if contact
+    message
+  end
+
   # Whether to implicitly allow/trust this tap as an official one without it appearing in an
   # allow/trust list. Only when its formulae come from the API or it is a Git checkout of an
   # official remote, so an official-named tap on an untrusted custom remote is not implicitly trusted.
@@ -1380,23 +1404,6 @@ class Tap # rubocop:disable Metrics/ClassLength
   private_constant :CASK_FILE_REGEX
 
   alias eql? ==
-
-  protected
-
-  sig { params(remote: String).returns(T.nilable(String)) }
-  def remote_restriction(remote:)
-    owner = Homebrew::EnvConfig.forbidden_owner
-    reasons = []
-    reasons << "was not allowed by #{owner} in `$HOMEBREW_ALLOWED_TAPS`" unless allowed_by_env?(remote:)
-    reasons << "was forbidden by #{owner} in `$HOMEBREW_FORBIDDEN_TAPS`" if forbidden_by_env?(remote:)
-    return if reasons.empty?
-
-    message = "this tap\n#{reasons.join(" and\n")}."
-    if (contact = Homebrew::EnvConfig.forbidden_owner_contact.presence)
-      message << "\n#{contact}"
-    end
-    message
-  end
 
   private
 
@@ -1469,6 +1476,8 @@ class Tap # rubocop:disable Metrics/ClassLength
 
   sig { params(old_name: String, old_path: Pathname).void }
   def update_redirected_receipts(old_name, old_path)
+    return if old_name == name
+
     require "cask/cask"
     require "cask/caskroom"
     require "formula"
@@ -1514,8 +1523,8 @@ class Tap # rubocop:disable Metrics/ClassLength
     ]
   end
 
-  sig { void }
-  def check_deprecated_tap!
+  sig { params(custom_remote: T::Boolean, clone_target: T.nilable(T.any(String, Pathname))).void }
+  def check_tap_installation!(custom_remote:, clone_target:)
     if official? && DEPRECATED_OFFICIAL_TAPS.include?(repository)
       odie "#{name} was deprecated. This tap is now empty and all its contents were either deleted or migrated."
     elsif user == "caskroom" || name == "phinze/cask"
@@ -1526,6 +1535,8 @@ class Tap # rubocop:disable Metrics/ClassLength
       end
       odie "#{name} was moved. Tap homebrew/#{new_repository} instead."
     end
+
+    raise TapNoCustomRemoteError, name if custom_remote && clone_target.nil?
   end
 
   sig { params(requested_remote: String, quiet: T::Boolean).void }

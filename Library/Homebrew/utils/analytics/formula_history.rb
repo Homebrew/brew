@@ -170,9 +170,7 @@ module Utils
 
           build_change(old, build)
         end
-        if (version_change = (%w[major minor patch other] & changed).first)
-          events << version_change
-        end
+        events.concat((%w[major minor patch other] & changed).take(1))
         events.concat(changed & %w[revision_bumps bottle_rebuilds])
         if current.values.any?(&:error)
           events << "unreadable"

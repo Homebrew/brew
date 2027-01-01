@@ -237,21 +237,32 @@ module Cask
           source.unlink if linked
           backup.rename(source.to_s)
         rescue => e
-          begin
-            # A recursive removal can fail after deleting some files. Restore just the missing ones.
-            if copied && !target.symlink?
-              result = command.run("/bin/cp", args: ["-n", *backup_copy_args(backup, target)], sudo: nil)
-              # On macOS, `cp -n` silently exits with status 1 when it skips existing files.
-              result.assert_success! if result.exit_status != 1 || !result.stderr.empty?
-            end
-            File.symlink(target, source) if linked && !Utils.path_occupied?(source)
-            Utils.gain_permissions_remove(backup_dir, command:)
-          rescue => rollback_error
-            opoo "Could not roll back the backup at '#{backup}': #{rollback_error}"
-          end
+          rollback_backup(backup, backup_dir, copied:, linked:, command:)
           raise e
         end
         backup_dir.rmdir if backup != backup_dir
+      end
+
+      sig {
+        params(
+          backup:     Pathname,
+          backup_dir: Pathname,
+          copied:     T::Boolean,
+          linked:     T::Boolean,
+          command:    T.class_of(SystemCommand),
+        ).void
+      }
+      def rollback_backup(backup, backup_dir, copied:, linked:, command:)
+        # A recursive removal can fail after deleting some files. Restore just the missing ones.
+        if copied && !target.symlink?
+          result = command.run("/bin/cp", args: ["-n", *backup_copy_args(backup, target)], sudo: nil)
+          # On macOS, `cp -n` silently exits with status 1 when it skips existing files.
+          result.assert_success! if result.exit_status != 1 || !result.stderr.empty?
+        end
+        File.symlink(target, source) if linked && !Utils.path_occupied?(source)
+        Utils.gain_permissions_remove(backup_dir, command:)
+      rescue => e
+        opoo "Could not roll back the backup at '#{backup}': #{e}"
       end
 
       sig {

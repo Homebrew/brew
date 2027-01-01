@@ -9,7 +9,10 @@ module Homebrew
     module Formula
       # Methods for generating FormulaStruct instances from API data.
       module FormulaStructGenerator
-        sig { params(hash: T::Hash[String, T.untyped], bottle_tag: Utils::Bottles::Tag).returns(FormulaStruct) }
+        FormulaHash = T.type_alias { T::Hash[String, T.untyped] }
+        private_constant :FormulaHash
+
+        sig { params(hash: FormulaHash, bottle_tag: Utils::Bottles::Tag).returns(FormulaStruct) }
         def self.generate_formula_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag)
           hash = Homebrew::API.merge_variations(hash, bottle_tag:).deep_stringify_keys
 
@@ -65,6 +68,13 @@ module Homebrew
             process_service(hash, service)
           end
 
+          process_formula_dependencies(hash, bottle_tag:)
+
+          FormulaStruct.from_hash(hash)
+        end
+
+        sig { params(hash: FormulaHash, bottle_tag: Utils::Bottles::Tag).void }
+        private_class_method def self.process_formula_dependencies(hash, bottle_tag:)
           # Do dependency processing last because it's more involved and depends on other fields
           requirements = hash["requirements"]
           hash["requirements_array"] = requirements
@@ -87,8 +97,6 @@ module Homebrew
             requirement = DependencyCollector.new.build(args)
             requirement.required? && !requirement.platform_supported?(bottle_tag)
           end
-
-          FormulaStruct.from_hash(hash)
         end
 
         sig { params(hash: T::Hash[String, Object], service: T::Hash[String, Object]).void }

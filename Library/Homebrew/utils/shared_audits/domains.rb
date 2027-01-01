@@ -15,17 +15,10 @@ module SharedAudits
     domain = url_domain(homepage)
     return if domain.nil? || git_forge_domain?(domain)
 
-    @rdap_services ||= begin
-      result = Utils::Curl.curl_output(RDAP_BOOTSTRAP_URL, max_time: RDAP_TIMEOUT_SECONDS)
-      (JSON.parse(result.stdout).fetch("services") if result.status.success?) || []
-    rescue JSON::ParserError, KeyError, TypeError
-      []
-    end
-
     registered_domain = domain
     registered_on = T.let(nil, T.nilable(Date))
     tld = domain.split(".").last
-    rdap_urls = @rdap_services.find { |tlds, _| tlds.include?(tld) }&.fetch(1)
+    rdap_urls = rdap_services.find { |tlds, _| tlds.include?(tld) }&.fetch(1)
     if rdap_urls.present?
       rdap_base_url = (rdap_urls.find { |url| url.start_with?("https://") } || rdap_urls.fetch(0)).delete_suffix("/")
       # Registries answer 4xx for subdomains, so walk up to the registered domain.
@@ -58,6 +51,16 @@ module SharedAudits
 
     "`homepage` domain `#{registered_domain}` was registered on #{registered_on}: " \
       "homepages should exist for at least #{NEW_DOMAIN_THRESHOLD_DAYS} days before inclusion"
+  end
+
+  sig { returns(RdapServices) }
+  private_class_method def self.rdap_services
+    @rdap_services ||= begin
+      result = Utils::Curl.curl_output(RDAP_BOOTSTRAP_URL, max_time: RDAP_TIMEOUT_SECONDS)
+      (JSON.parse(result.stdout).fetch("services") if result.status.success?) || []
+    rescue JSON::ParserError, KeyError, TypeError
+      []
+    end
   end
 
   sig { params(body: String).returns(T.nilable(Date)) }

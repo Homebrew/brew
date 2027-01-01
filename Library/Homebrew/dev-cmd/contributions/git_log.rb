@@ -54,15 +54,15 @@ module Homebrew
           author = identity_users[source_owner] || commit_authors[source_commit]
           if author
             increment_contribution_count(counts.fetch(author), :merged_pr_author)
-            authored_pull_requests&.fetch(author)&.add(pull_request_id)
+            authored_pull_requests.fetch(author) << pull_request_id if authored_pull_requests
           end
           if merger
             increment_contribution_count(counts.fetch(merger), :merged_pr_merger)
-            merger_pull_requests&.fetch(merger)&.add(pull_request_id)
+            merger_pull_requests.fetch(merger) << pull_request_id if merger_pull_requests
           end
           [author, merger].compact.uniq.each do |user|
             increment_contribution_count(counts.fetch(user), :merged_pr)
-            merged_pull_requests&.fetch(user)&.add(pull_request_id)
+            merged_pull_requests.fetch(user) << pull_request_id if merged_pull_requests
           end
         end
 

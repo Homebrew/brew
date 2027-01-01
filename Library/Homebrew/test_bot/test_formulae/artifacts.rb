@@ -19,7 +19,7 @@ module Homebrew
 
         pr_labels = GitHub.pull_request_labels(owner, repo, pull_number)
         # Also disable bottle cache for PRs modifying workflows to avoid cache poisoning.
-        return if pr_labels.include?("CI-no-bottle-cache") || pr_labels.include?("workflows")
+        return if pr_labels.intersect?(%w[CI-no-bottle-cache workflows])
 
         variables = {
           owner:,

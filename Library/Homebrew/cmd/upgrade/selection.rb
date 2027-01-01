@@ -9,13 +9,7 @@ module Homebrew
                dry_run: T::Boolean).returns(T.nilable(FormulaeUpgradeContext))
       }
       def formulae_upgrade_context(formulae, show_upgrade_summary: true, dry_run: args.dry_run?)
-        if args.build_from_source?
-          unless DevelopmentTools.installed?
-            raise BuildFlagsError.new(["--build-from-source"], bottled: formulae.all?(&:bottled?))
-          end
-
-          Install.warn_on_build_from_source
-        end
+        Install.check_build_flags(formulae) if args.build_from_source?
 
         quiet = args.quiet? || (dry_run && !args.dry_run?)
         outdated = outdated_formulae(formulae, quiet:)

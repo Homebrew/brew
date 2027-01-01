@@ -93,13 +93,7 @@ module Homebrew
 
         check_release_interval(latest_version) if major_or_minor
 
-        new_version = if args.major?
-          Version.new "#{latest_version.major.to_i.succ}.0.0"
-        elsif args.minor?
-          Version.new "#{latest_version.major}.#{latest_version.minor.to_i.succ}.0"
-        else
-          Version.new "#{latest_version.major}.#{latest_version.minor}.#{latest_version.patch.to_i.succ}"
-        end.to_s
+        new_version = next_version(latest_version)
 
         print_blog_notes(latest_version, new_version) if major_or_minor
 
@@ -240,6 +234,17 @@ module Homebrew
       end
 
       private
+
+      sig { params(latest_version: Version).returns(String) }
+      def next_version(latest_version)
+        if args.major?
+          Version.new "#{latest_version.major.to_i.succ}.0.0"
+        elsif args.minor?
+          Version.new "#{latest_version.major}.#{latest_version.minor.to_i.succ}.0"
+        else
+          Version.new "#{latest_version.major}.#{latest_version.minor}.#{latest_version.patch.to_i.succ}"
+        end.to_s
+      end
 
       sig { params(latest_version: Version).void }
       def check_release_interval(latest_version)

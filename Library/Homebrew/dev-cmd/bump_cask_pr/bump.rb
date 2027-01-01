@@ -96,11 +96,9 @@ module Homebrew
         )
         return if url.blank?
 
-        if args.no_browse?
-          puts url
-        else
-          Utils::Browser.open url
-        end
+        return puts url if args.no_browse?
+
+        Utils::Browser.open url
       end
 
       private

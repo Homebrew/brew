@@ -64,7 +64,7 @@ module Homebrew
           Homebrew::Bootsnap.prewarm!
         end
 
-        failed_fetch_dirs = ENV["HOMEBREW_MISSING_REMOTE_REF_DIRS"]&.split("\n")
+        failed_fetch_dirs = ENV["HOMEBREW_MISSING_REMOTE_REF_DIRS"].to_s.split("\n")
         if failed_fetch_dirs.present?
           failed_taps = failed_fetch_dirs.map { |dir| Tap.from_path(dir) }.join("\n  ")
           ofail <<~EOS

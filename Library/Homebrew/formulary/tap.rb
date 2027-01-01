@@ -39,16 +39,7 @@ module Formulary
       new_name = tap.core_tap? ? name : "#{tap}/#{name}"
       type = :rename
     elsif (new_tap_name = tap.tap_migrations[name].presence)
-      new_tap, new_name = Tap.with_formula_name(new_tap_name)
-      unless new_tap
-        if new_tap_name.include?("/")
-          new_tap = Tap.fetch(new_tap_name)
-          new_name = name
-        else
-          new_tap = tap
-          new_name = new_tap_name
-        end
-      end
+      new_tap, new_name = tap.migration_destination(name, new_tap_name)
       new_tapped_name = "#{new_tap}/#{new_name}"
 
       if tapped_name != new_tapped_name

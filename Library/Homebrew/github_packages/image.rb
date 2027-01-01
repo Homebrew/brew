@@ -29,11 +29,7 @@ class GitHubPackages
     source = "https://github.com/#{source_org_repo}/blob/#{revision}/#{git_path}"
 
     formula_core_tap = formula_full_name.exclude?("/")
-    documentation = if formula_core_tap
-      "https://formulae.brew.sh/formula/#{formula_name}"
-    elsif remote&.start_with?("https://github.com/")
-      remote
-    end
+    documentation = documentation_url(formula_name, remote, formula_core_tap:)
 
     license = formula["license"].to_s
     created_date = bottle["date"]
@@ -148,6 +144,18 @@ class GitHubPackages
   end
 
   private
+
+  sig {
+    params(formula_name: String, remote: T.nilable(String), formula_core_tap: T::Boolean)
+      .returns(T.nilable(String))
+  }
+  def documentation_url(formula_name, remote, formula_core_tap:)
+    if formula_core_tap
+      "https://formulae.brew.sh/formula/#{formula_name}"
+    elsif remote&.start_with?("https://github.com/")
+      remote
+    end
+  end
 
   sig {
     params(root: Pathname, blobs: Pathname, version_rebuild: String, annotations: T::Hash[String, Object],

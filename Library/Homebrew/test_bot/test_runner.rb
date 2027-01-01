@@ -44,7 +44,8 @@ module Homebrew
         @skipped_or_failed_formulae_output_path = T.let(skipped_or_failed_formulae_output_path,
                                                         T.nilable(Pathname))
 
-        if full_run?(args) || args.only_formulae?
+        test_formulae = full_run?(args) || args.only_formulae?
+        if test_formulae
           ensure_blank_file_exists!(bottle_output_path)
           ensure_blank_file_exists!(linkage_output_path)
           ensure_blank_file_exists!(skipped_or_failed_formulae_output_path)
@@ -66,6 +67,7 @@ module Homebrew
           current_tests = build_tests(argument, tap:,
                                                 git:,
                                                 output_paths:,
+                                                test_formulae:,
                                                 skip_setup:,
                                                 skip_cleanup_before:,
                                                 skip_cleanup_after:,
@@ -107,8 +109,7 @@ module Homebrew
         steps_output_path.unlink if steps_output_path.exist?
         steps_output_path.write(steps_output)
 
-        if args.junit? && (full_run?(args) || args.only_casks? ||
-                           args.only_formulae? || args.only_formulae_dependents?)
+        if args.junit? && (test_formulae || args.only_casks? || args.only_formulae_dependents?)
           junit_filters = %w[audit test]
           junit = Junit.new(tests)
           junit.build(filters: junit_filters)
@@ -142,16 +143,16 @@ module Homebrew
           tap:                 T.nilable(Tap),
           git:                 String,
           output_paths:        T::Hash[Symbol, Pathname],
+          test_formulae:       T::Boolean,
           skip_setup:          T::Boolean,
           skip_cleanup_before: T::Boolean,
           skip_cleanup_after:  T::Boolean,
           args:                Homebrew::Cmd::TestBotCmd::Args,
         ).returns(TestRunnerTypes)
       }
-      def self.build_tests(argument, tap:, git:, output_paths:, skip_setup:,
+      def self.build_tests(argument, tap:, git:, output_paths:, test_formulae:, skip_setup:,
                            skip_cleanup_before:, skip_cleanup_after:, args:)
         full_run = full_run?(args)
-        test_formulae = full_run || args.only_formulae?
         test_casks = full_run || args.only_casks?
 
         options = { dry_run: args.dry_run?, fail_fast: args.fail_fast?, verbose: args.verbose? }

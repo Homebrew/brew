@@ -43,15 +43,7 @@ module Homebrew
 
       sig { params(formula: Formula).void }
       def test_formula(formula)
-        # The API resolves aliases, but the Ruby test block lives in the installed keg.
-        if formula.loaded_from_api? && (tab = formula.build).is_a?(Tab) && (tabfile = tab.tabfile)
-          raise NoSuchKegError.new(formula.name, tap: formula.tap) if tab.tap && tab.tap != formula.tap
-
-          keg = Keg.new(tabfile.dirname)
-          formula = Formulary.resolve_from_path(
-            keg/".brew/#{keg.name}.rb", spec: (:head if args.HEAD?), flags: args.flags_only
-          )
-        end
+        formula = installed_test_formula(formula)
 
         full_name = formula.full_name
         # Cannot test uninstalled formulae
@@ -136,6 +128,21 @@ module Homebrew
       end
 
       private
+
+      sig { params(formula: Formula).returns(Formula) }
+      def installed_test_formula(formula)
+        # The API resolves aliases, but the Ruby test block lives in the installed keg.
+        if formula.loaded_from_api? && (tab = formula.build).is_a?(Tab) && (tabfile = tab.tabfile)
+          raise NoSuchKegError.new(formula.name, tap: formula.tap) if tab.tap && tab.tap != formula.tap
+
+          keg = Keg.new(tabfile.dirname)
+          Formulary.resolve_from_path(
+            keg/".brew/#{keg.name}.rb", spec: (:head if args.HEAD?), flags: args.flags_only
+          )
+        else
+          formula
+        end
+      end
 
       sig { params(formula: Formula).returns(T::Boolean) }
       def retry_test?(formula)

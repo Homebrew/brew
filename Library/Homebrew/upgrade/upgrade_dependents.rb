@@ -20,20 +20,16 @@ module Homebrew
                                 prefetched_formula_installers: nil, planned_version_changes: [])
       return [] if deps.blank?
 
-      upgradeable = deps.upgradeable.dup
       report_skipped_dependents(deps, show_pinned_summary:)
 
       installed_formulae = FormulaInstaller.installed
+      installed, upgradeable = deps.upgradeable.partition { |f| installed_formulae.include?(f) }
       upgraded_formulae = T.let([], T::Array[Formula])
-      unless dry_run
+      if dry_run
+        upgradeable.reject! { |f| skip_formula_names.include?(f.full_name) }
+      else
         primary_formula_names = formulae.map(&:full_name)
-        upgraded_formulae.concat(upgradeable.select do |f|
-          installed_formulae.include?(f) && primary_formula_names.exclude?(f.full_name)
-        end)
-      end
-
-      upgradeable.reject! do |f|
-        installed_formulae.include?(f) || (dry_run && skip_formula_names.include?(f.full_name))
+        upgraded_formulae = installed.reject { |f| primary_formula_names.include?(f.full_name) }
       end
 
       return upgraded_formulae if upgradeable.blank?
@@ -54,7 +50,7 @@ module Homebrew
 
       report_upgradeable_dependents(upgradeable, formulae, dry_run:, planned_version_changes:)
 
-      if !dry_run && dependent_installers.present?
+      if dependent_installers.present?
         upgraded = upgrade_formulae(dependent_installers, verbose:, cleanup:,
                                     fetch: prefetched_formula_installers.nil?)
         upgraded_formulae.concat(upgraded.map(&:formula))

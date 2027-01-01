@@ -69,8 +69,8 @@ module Utils
       if retries && (!use_homebrew_curl || HOMEBREW_BREWED_CURL_PATH.exist?) &&
          curl_version(use_homebrew_curl:).major_minor == Version.new(HOMEBREW_CURL_RETRY_BUG_VERSION)
         args << "--retry" << 0
-      elsif retries&.positive?
-        args << "--retry" << retries
+      elsif retries.to_i.positive?
+        args << "--retry" << retries.to_s
       end
 
       args << "--retry-max-time" << retry_max_time.round if retry_max_time.present?

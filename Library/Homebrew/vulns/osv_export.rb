@@ -125,14 +125,13 @@ module Homebrew
           record[:published] = existing_published
         end
         affected_records = Array(record[:affected])
-        # Complete histories are not single boundary transitions. Only an
-        # initial repair may copy their events into unreviewed ranges.
-        if close_open_ranges && !initial_introduction &&
-           affected_records.any? { |affected| multiple_intervals?(affected[:ranges]) }
-          return
-        end
-
         if close_open_ranges
+          # Complete histories are not single boundary transitions. Only an
+          # initial repair may copy their events into unreviewed ranges.
+          if !initial_introduction && affected_records.any? { |affected| multiple_intervals?(affected[:ranges]) }
+            return
+          end
+
           affected_records.each_with_index do |affected, index|
             existing_ranges = existing.dig("affected", index, "ranges")
             next unless existing_ranges

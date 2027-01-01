@@ -22,14 +22,7 @@ module Homebrew
         formula = Utils::Bottles.formula_from_bottle_metadata(formula_name, formula_metadata.fetch("path"))
 
         old_bottle_spec = formula.bottle_specification
-        if formula.tap
-          old_pkg_version = FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
-        end
-        old_pkg_version ||= formula.pkg_version
-        pkg_version = formula_metadata["pkg_version"]
-        old_bottle_spec_matches = old_pkg_version.to_s == pkg_version &&
-                                  bottle.root_url == old_bottle_spec.root_url &&
-                                  old_bottle_spec.collector.tags.present?
+        old_bottle_spec_matches = bottle_spec_matches?(formula, bottle, formula_metadata["pkg_version"])
 
         tag_hashes = metadata["tags"].values
         all_bottle = !args.no_all_checks? &&
@@ -63,6 +56,18 @@ module Homebrew
         return if no_bottle_changes
 
         write_bottle(formula, formula_name, bottle_hash, bottle)
+      end
+
+      sig { params(formula: Formula, bottle: BottleSpecification, pkg_version: String).returns(T::Boolean) }
+      def bottle_spec_matches?(formula, bottle, pkg_version)
+        old_bottle_spec = formula.bottle_specification
+        if formula.tap
+          old_pkg_version = FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
+        end
+        old_pkg_version ||= formula.pkg_version
+        old_pkg_version.to_s == pkg_version &&
+          bottle.root_url == old_bottle_spec.root_url &&
+          old_bottle_spec.collector.tags.present?
       end
 
       sig {

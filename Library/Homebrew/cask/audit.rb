@@ -223,8 +223,7 @@ module Cask
         }.compact
 
         Homebrew::Install.perform_preinstall_checks_once
-        formula_installers = primary_container.dependencies.filter_map do |dep|
-          next unless dep.is_a?(Formula)
+        formula_installers = primary_container.dependencies.grep(Formula).filter_map do |dep|
           next if dep.linked?
 
           FormulaInstaller.new(
@@ -776,10 +775,6 @@ module Cask
       extract_artifacts do |artifacts, tmpdir|
         is_container = artifacts.any? { |a| a.is_a?(Artifact::App) || a.is_a?(Artifact::Pkg) }
 
-        mentions_rosetta = cask.caveats_object.invoked?(:requires_rosetta) ||
-                           cask.caveats.to_s.include?("requires Rosetta 2")
-        requires_intel = cask.depends_on.arch&.any? { |arch| arch[:type] == :intel }
-
         artifacts_to_test = artifacts.grep(Artifact::App)
         artifacts_to_test = artifacts.grep(Artifact::Binary) unless is_container
         next if artifacts_to_test.empty?
@@ -791,17 +786,7 @@ module Cask
           requires_rosetta
         end
 
-        if any_requires_rosetta
-          if new_cask?
-            add_error "New casks must not require Rosetta 2!", location: url.location
-          elsif !mentions_rosetta && !requires_intel
-            add_error "At least one artifact requires Rosetta 2 but this is not indicated by the caveats!",
-                      location: url.location
-          end
-        elsif mentions_rosetta && !unknown_architecture
-          add_error "No artifacts require Rosetta 2 but the caveats say otherwise!",
-                    location: url.location
-        end
+        check_rosetta_caveats(url, any_requires_rosetta:, unknown_architecture:)
       end
     end
 
@@ -1171,6 +1156,25 @@ module Cask
     end
 
     private
+
+    sig { params(url: URL, any_requires_rosetta: T::Boolean, unknown_architecture: T::Boolean).void }
+    def check_rosetta_caveats(url, any_requires_rosetta:, unknown_architecture:)
+      mentions_rosetta = cask.caveats_object.invoked?(:requires_rosetta) ||
+                         cask.caveats.to_s.include?("requires Rosetta 2")
+      requires_intel = cask.depends_on.arch&.any? { |arch| arch[:type] == :intel }
+
+      if any_requires_rosetta
+        if new_cask?
+          add_error "New casks must not require Rosetta 2!", location: url.location
+        elsif !mentions_rosetta && !requires_intel
+          add_error "At least one artifact requires Rosetta 2 but this is not indicated by the caveats!",
+                    location: url.location
+        end
+      elsif mentions_rosetta && !unknown_architecture
+        add_error "No artifacts require Rosetta 2 but the caveats say otherwise!",
+                  location: url.location
+      end
+    end
 
     sig {
       params(artifacts: T::Array[T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)], tmpdir: Pathname,

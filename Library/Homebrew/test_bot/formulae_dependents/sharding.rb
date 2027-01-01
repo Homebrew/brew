@@ -41,11 +41,11 @@ module Homebrew
         groups = T.let([], T::Array[T::Array[DependentWithDependencies]])
         max_group_size = (dependents.size + shard_count - 1) / shard_count
 
-        dependents.map(&:first).each do |dependent|
-          next if seen.include?(dependent.full_name)
+        dependents_by_name.each_key do |dependent_name|
+          next if seen.include?(dependent_name)
 
           group = T.let([], T::Array[DependentWithDependencies])
-          queue = T.let([dependent.full_name], T::Array[String])
+          queue = T.let([dependent_name], T::Array[String])
 
           until queue.empty?
             name = queue.fetch(0)
@@ -65,11 +65,7 @@ module Homebrew
         shards = Array.new(shard_count) { T.let([], T::Array[DependentWithDependencies]) }
         groups.sort_by { |group| [-group.count, group.map { |dependent, _| dependent.full_name }.min.to_s] }
               .each do |group|
-          group_shard_index = 0
-          shards.each_with_index do |current_shard, index|
-            group_shard_index = index if current_shard.count < shards.fetch(group_shard_index).count
-          end
-          shards.fetch(group_shard_index).concat(group)
+          shards.min_by(&:length).concat(group)
         end
 
         shards.fetch(shard_index - 1).sort_by { |dependent, _| dependent.full_name }

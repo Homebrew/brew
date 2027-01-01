@@ -35,7 +35,33 @@ module Homebrew
         removed_dependency_names = (previous_dependency_names - current_dependency_names).sort
         return if added_dependency_names.empty? && removed_dependency_names.empty?
 
-        size_changes = dependency_size_changes(added_dependency_names, removed_dependency_names)
+        message = dependency_change_message(added_dependency_names, removed_dependency_names)
+        puts GitHub::Actions::Annotation.new(
+          :warning,
+          message,
+          file:  formula.path.to_s.delete_prefix("#{repository}/"),
+          line:,
+          title: "#{formula}: dependency impact",
+        )
+      rescue => e
+        opoo "Failed to determine dependency impact for #{formula.full_name}: #{e}"
+      end
+
+      private
+
+      sig {
+        params(added_dependency_names: T::Array[String], removed_dependency_names: T::Array[String])
+          .returns(String)
+      }
+      def dependency_change_message(added_dependency_names, removed_dependency_names)
+        size_changes = (added_dependency_names + removed_dependency_names).map do |formula_name|
+          size = dependency_installed_size(formula_name)
+          next if size.nil?
+
+          added_dependency_names.include?(formula_name) ? size : -size
+        rescue DownloadError, FormulaUnavailableError, Resource::BottleManifest::Error
+          nil
+        end
         dependency_change = added_dependency_names.count - removed_dependency_names.count
         message = "Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
                   "#{added_dependency_names.count} added, #{removed_dependency_names.count} removed " \
@@ -56,32 +82,7 @@ module Homebrew
         message << "."
         message << " Added: `#{added_dependency_names.join("`, `")}`." if added_dependency_names.present?
         message << " Removed: `#{removed_dependency_names.join("`, `")}`." if removed_dependency_names.present?
-        puts GitHub::Actions::Annotation.new(
-          :warning,
-          message,
-          file:  formula.path.to_s.delete_prefix("#{repository}/"),
-          line:,
-          title: "#{formula}: dependency impact",
-        )
-      rescue => e
-        opoo "Failed to determine dependency impact for #{formula.full_name}: #{e}"
-      end
-
-      private
-
-      sig {
-        params(added_dependency_names: T::Array[String], removed_dependency_names: T::Array[String])
-          .returns(T::Array[T.nilable(Integer)])
-      }
-      def dependency_size_changes(added_dependency_names, removed_dependency_names)
-        (added_dependency_names + removed_dependency_names).map do |formula_name|
-          size = dependency_installed_size(formula_name)
-          next if size.nil?
-
-          added_dependency_names.include?(formula_name) ? size : -size
-        rescue DownloadError, FormulaUnavailableError, Resource::BottleManifest::Error
-          nil
-        end
+        message
       end
 
       sig { params(formula_name: String).returns(T.nilable(Integer)) }

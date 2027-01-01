@@ -47,10 +47,11 @@ module Homebrew
 
       sig { override.void }
       def run
-        if (args.dir.present? || args.file.present?) && args.named.present?
-          raise UsageError, "Cannot use `--dir` or `--file` when specifying a tap."
-        elsif args.fix? && args.named.present?
-          raise UsageError, "Cannot use `--fix` when specifying a tap."
+        if args.named.present?
+          if args.dir.present? || args.file.present?
+            raise UsageError, "Cannot use `--dir` or `--file` when specifying a tap."
+          end
+          raise UsageError, "Cannot use `--fix` when specifying a tap." if args.fix?
         end
 
         update = args.update? || args.update_all?

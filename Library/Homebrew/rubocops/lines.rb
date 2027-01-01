@@ -615,12 +615,7 @@ module RuboCop
         def audit_formula(formula_nodes)
           return if (body_node = formula_nodes.body_node).nil?
 
-          python_versions = find_every_method_call_by_name(body_node, :depends_on).filter_map do |dep|
-            first_param = parameters(dep).first
-            first_param = first_param.keys.first if first_param.is_a?(RuboCop::AST::HashNode)
-            match = string_content(first_param).rpartition("/").last.match(PYTHON_VERSION_REFERENCE_REGEX)
-            match[2] if match && match[1]
-          end.uniq
+          python_versions = python_dependency_versions(body_node)
           return if python_versions.size != 1
 
           python_version = python_versions.fetch(0)
@@ -662,6 +657,18 @@ module RuboCop
               corrector.replace(str, "\"#{fix}\"")
             end
           end
+        end
+
+        private
+
+        sig { params(body_node: RuboCop::AST::Node).returns(T::Array[String]) }
+        def python_dependency_versions(body_node)
+          find_every_method_call_by_name(body_node, :depends_on).filter_map do |dep|
+            first_param = parameters(dep).first
+            first_param = first_param.keys.first if first_param.is_a?(RuboCop::AST::HashNode)
+            match = string_content(first_param).rpartition("/").last.match(PYTHON_VERSION_REFERENCE_REGEX)
+            match[2] if match && match[1]
+          end.uniq
         end
 
         def_node_search :hardcoded_python_assignment, <<~PATTERN
@@ -859,14 +866,17 @@ module RuboCop
                                 Symbol]))
         }
         def single_shell_call(call)
-          options = call.last_argument
+          *arguments, options = call.arguments
           return if call.receiver || !call.parent&.begin_type? || !options.is_a?(RuboCop::AST::HashNode)
           return if options.braces? || options.children.any?(&:kwsplat_type?)
 
           pair = options.pairs.find { |option| symbol_key(option) == :shells }
-          shells = pair&.value
-          return if !pair || !shells.is_a?(RuboCop::AST::ArrayNode) || !shells.values.one?
-          return unless call.arguments[0...-1]&.all? { |arg| literal_command_argument?(arg) }
+          return unless pair
+
+          shells = pair.value
+          return unless shells.is_a?(RuboCop::AST::ArrayNode)
+          return unless shells.values.one?
+          return unless arguments.all? { |arg| literal_command_argument?(arg) }
 
           other_pairs = options.pairs - [pair]
           return unless other_pairs.all? { |option| option.key.sym_type? && option.value.basic_literal? }
@@ -970,25 +980,7 @@ module RuboCop
             audit_compiler(parameters(method).fetch(1))
           end
 
-          # Prefer formula path shortcuts in strings
-          formula_path_strings(body_node, :share) do |p|
-            next unless (match = regex_match_group(p, %r{^(/(man))/?}))
-
-            problem "`\#{share}#{match[1]}` should be `\#{#{match[2]}}`"
-          end
-
-          formula_path_strings(body_node, :prefix) do |p|
-            if (match = regex_match_group(p, %r{^(/share/(info|man))$}))
-              problem ["`#", "{prefix}", match[1], '` should be `#{', match[2], "}`"].join
-            end
-            if (match = regex_match_group(p, %r{^(/share/man/(man[1-8]))}))
-              problem ["`#", "{prefix}", match[1], '` should be `#{', match[2], "}`"].join
-            end
-            if (match = regex_match_group(p, %r{^(/(bin|include|libexec|lib|sbin|share|Frameworks))}i)) &&
-               (dir = match[2])
-              problem ["`#", "{prefix}", match[1], '` should be `#{', dir.downcase, "}`"].join
-            end
-          end
+          audit_path_shortcuts(body_node)
 
           find_every_method_call_by_name(body_node, :depends_on).each do |method|
             key, value = destructure_hash(parameters(method).fetch(0))
@@ -1054,6 +1046,29 @@ module RuboCop
         EOS
 
         private
+
+        sig { params(body_node: RuboCop::AST::Node).void }
+        def audit_path_shortcuts(body_node)
+          # Prefer formula path shortcuts in strings
+          formula_path_strings(body_node, :share) do |p|
+            next unless (match = regex_match_group(p, %r{^(/(man))/?}))
+
+            problem "`\#{share}#{match[1]}` should be `\#{#{match[2]}}`"
+          end
+
+          formula_path_strings(body_node, :prefix) do |p|
+            if (match = regex_match_group(p, %r{^(/share/(info|man))$}))
+              problem ["`#", "{prefix}", match[1], '` should be `#{', match[2], "}`"].join
+            end
+            if (match = regex_match_group(p, %r{^(/share/man/(man[1-8]))}))
+              problem ["`#", "{prefix}", match[1], '` should be `#{', match[2], "}`"].join
+            end
+            if (match = regex_match_group(p, %r{^(/(bin|include|libexec|lib|sbin|share|Frameworks))}i)) &&
+               (dir = match[2])
+              problem ["`#", "{prefix}", match[1], '` should be `#{', dir.downcase, "}`"].join
+            end
+          end
+        end
 
         sig { params(body_node: RuboCop::AST::Node).void }
         def audit_deprecated_usage(body_node)

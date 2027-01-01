@@ -21,8 +21,7 @@ module Homebrew
                                    .uniq
                                    .select do |f|
           keg = f.any_installed_keg
-          next unless keg
-          next unless keg.directory?
+          next unless keg&.directory?
 
           LinkageChecker.new(
             keg,
@@ -34,20 +33,15 @@ module Homebrew
         if dry_run
           ohai "No currently broken dependents found."
           opoo "If they are broken by the upgrade they will also be upgraded or reinstalled."
-        else
-          ohai "No broken dependents found."
+          return
         end
+        ohai "No broken dependents found."
         return
       end
 
-      reinstallable_broken_dependents =
-        broken_dependents.reject(&:outdated?)
-                         .reject(&:pinned?)
-                         .sort { |a, b| depends_on(a, b) }
-      outdated_pinned_broken_dependents =
-        broken_dependents.select(&:outdated?)
-                         .select(&:pinned?)
-                         .sort { |a, b| depends_on(a, b) }
+      outdated, current = broken_dependents.partition(&:outdated?)
+      reinstallable_broken_dependents = current.reject(&:pinned?).sort { |a, b| depends_on(a, b) }
+      outdated_pinned_broken_dependents = outdated.select(&:pinned?).sort { |a, b| depends_on(a, b) }
 
       # Print the pinned dependents.
       if outdated_pinned_broken_dependents.present?

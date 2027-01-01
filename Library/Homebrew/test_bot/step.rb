@@ -260,31 +260,32 @@ module Homebrew
         # ActiveSupport can barf on some Unicode so don't use .present?
         if output.empty?
           puts if @verbose
-          exit 1 if fail_fast && failed?
-          return
-        end
-
-        output.force_encoding(Encoding::UTF_8)
-        unless output.valid_encoding?
-          output.encode!(Encoding::UTF_16, invalid: :replace)
-          output.encode!(Encoding::UTF_8)
-        end
-        @output = output
-
-        return if passed?
-
-        puts_full_output
-
-        if GitHub::Actions.env_set?
-          annotate_failures(@output)
         else
-          puts
+          normalise_output_encoding(output)
+          @output = output
+          return if passed?
+
+          puts_full_output
+          if GitHub::Actions.env_set?
+            annotate_failures(@output)
+          else
+            puts
+          end
         end
 
         exit 1 if fail_fast && failed?
       end
 
       private
+
+      sig { params(output: String).void }
+      def normalise_output_encoding(output)
+        output.force_encoding(Encoding::UTF_8)
+        return if output.valid_encoding?
+
+        output.encode!(Encoding::UTF_16, invalid: :replace)
+        output.encode!(Encoding::UTF_8)
+      end
 
       sig { params(output: String).void }
       def annotate_failures(output)

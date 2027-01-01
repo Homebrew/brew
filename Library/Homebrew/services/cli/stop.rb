@@ -42,11 +42,7 @@ module Homebrew
 
         service.reset_cache!
 
-        service_still_loaded = if System.systemctl?
-          !(no_wait && stopped) && (service.loaded? || service.pid?)
-        else # System.launchctl?
-          loaded_service_names.any? { |service_name| System.launchctl_service_running?(service_name) }
-        end
+        service_still_loaded = service_still_loaded?(service, loaded_service_names, no_wait:, stopped:)
 
         if !keep && !service_still_loaded
           remove_service_files(service, disabled_units:)
@@ -61,6 +57,22 @@ module Homebrew
         end
 
         ohai "Successfully stopped `#{service.name}` (label: #{labels})"
+      end
+
+      sig {
+        params(
+          service:              Services::FormulaWrapper,
+          loaded_service_names: T::Array[String],
+          no_wait:              T::Boolean,
+          stopped:              T::Boolean,
+        ).returns(T::Boolean)
+      }
+      private_class_method def self.service_still_loaded?(service, loaded_service_names, no_wait:, stopped:)
+        if System.systemctl?
+          !(no_wait && stopped) && (service.loaded? || service.pid?)
+        else # System.launchctl?
+          loaded_service_names.any? { |service_name| System.launchctl_service_running?(service_name) }
+        end
       end
 
       sig { params(service: Services::FormulaWrapper, keep: T::Boolean).void }

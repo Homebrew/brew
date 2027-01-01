@@ -39,12 +39,7 @@ module Homebrew
           return
         end
 
-        installed_tap_formulae, installed_tap_casks = if Homebrew::EnvConfig.no_install_from_api? ||
-                                                         (!tap.core_tap? && !tap.core_cask_tap?)
-          [installed_formulae_for(tap:), installed_casks_for(tap:)]
-        else
-          [{}, []]
-        end
+        installed_tap_formulae, installed_tap_casks = installed_tap_packages(tap)
 
         named_args = installed_tap_formulae.keys + installed_tap_casks.map(&:full_name)
         if named_args.empty?
@@ -135,6 +130,13 @@ module Homebrew
       end
 
       private
+
+      sig { params(tap: Tap).returns([T::Hash[String, T::Array[Keg]], T::Array[Cask::Cask]]) }
+      def installed_tap_packages(tap)
+        return [{}, []] if !Homebrew::EnvConfig.no_install_from_api? && (tap.core_tap? || tap.core_cask_tap?)
+
+        [installed_formulae_for(tap:), installed_casks_for(tap:)]
+      end
 
       sig { params(tap: Tap, installed_package_types: String, installed_names: String).returns(T::Boolean) }
       def confirm_uninstall?(tap, installed_package_types, installed_names)

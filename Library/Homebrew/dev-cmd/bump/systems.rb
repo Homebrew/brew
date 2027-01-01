@@ -34,7 +34,7 @@ module Homebrew
               next if tag.macos? && !loaded_cask.supports_macos?
               next if tag.linux? && !loaded_cask.supports_linux?
 
-              supported_archs = loaded_cask.depends_on.arch&.filter_map { |dep| dep[:type] }&.uniq
+              supported_archs = loaded_cask.depends_on.arch.to_a.filter_map { |dep| dep[:type] }
               next if supported_archs.present? && supported_archs.exclude?(arch)
               next unless (loaded_version = loaded_cask.version)
 

@@ -54,16 +54,7 @@ module Homebrew
           odebug "name from github: #{name}"
         end
       elsif name.blank?
-        stem = Pathname.new(url).stem
-        name = if stem.start_with?("index.cgi") && stem.include?("=")
-          # special cases first
-          # gitweb URLs e.g. http://www.codesrc.com/gitweb/index.cgi?p=libzipper.git;a=summary
-          stem.rpartition("=").last
-        else
-          # e.g. http://digit-labs.org/files/tools/synscan/releases/synscan-5.02.tar.gz
-          pathver = Version.parse(stem).to_s
-          stem.sub(/[-_.]?#{Regexp.escape(pathver)}$/, "")
-        end
+        name = name_from_url(url)
         odebug "name from url: #{name}"
       end
       @name = T.let(name, String)
@@ -335,6 +326,20 @@ module Homebrew
     end
 
     private
+
+    sig { params(url: String).returns(String) }
+    def name_from_url(url)
+      stem = Pathname.new(url).stem
+      if stem.start_with?("index.cgi") && stem.include?("=")
+        # special cases first
+        # gitweb URLs e.g. http://www.codesrc.com/gitweb/index.cgi?p=libzipper.git;a=summary
+        stem.rpartition("=").last
+      else
+        # e.g. http://digit-labs.org/files/tools/synscan/releases/synscan-5.02.tar.gz
+        pathver = Version.parse(stem).to_s
+        stem.sub(/[-_.]?#{Regexp.escape(pathver)}$/, "")
+      end
+    end
 
     sig { params(user: String, repository: String).void }
     def use_latest_github_release(user, repository)

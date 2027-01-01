@@ -76,11 +76,7 @@ module Homebrew
 
         json = args.json?
         disabled_formulae = []
-        bottles = if tap
-          tap_bottles(tap, disabled_formulae)
-        else
-          requested_bottles
-        end
+        bottles = tap ? tap_bottles(tap, disabled_formulae) : requested_bottles
 
         download_queue = Homebrew::DownloadQueue.new(force: args.force?)
         manifests_fetched = 0
@@ -106,8 +102,7 @@ module Homebrew
                  Homebrew::Attestation::MissingAttestationError,
                  Homebrew::Attestation::InvalidAttestationError,
                  Resource::BottleManifest::Error, ChecksumMismatchError => e
-            if e.is_a?(Homebrew::Attestation::MissingAttestationError) &&
-               !Homebrew::Attestation.required?(bottle.tag, bottle)
+            if optional_attestation_missing?(e, bottle)
               unattested << bottle.filename.to_s
               if tap.nil?
                 opoo "#{bottle.filename} has no attestation, " \
@@ -153,6 +148,12 @@ module Homebrew
       end
 
       private
+
+      sig { params(error: StandardError, bottle: ::Bottle).returns(T::Boolean) }
+      def optional_attestation_missing?(error, bottle)
+        error.is_a?(Homebrew::Attestation::MissingAttestationError) &&
+          !Homebrew::Attestation.required?(bottle.tag, bottle)
+      end
 
       sig { returns(T.nilable(Tap)) }
       def verification_tap

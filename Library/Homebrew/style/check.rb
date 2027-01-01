@@ -89,7 +89,7 @@ module Homebrew
           T.cast(shellcheck_result, T::Array[T::Hash[String, T.untyped]]),
         )
       else
-        !!(rubocop_result && shellcheck_result && shfmt_result && actionlint_result)
+        [rubocop_result, shellcheck_result, shfmt_result, actionlint_result].all?
       end
     end
 

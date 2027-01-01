@@ -148,9 +148,7 @@ module Homebrew
             uninstall("cask", casks, zap:)
             uninstall("formula", formulae)
 
-            if taps.any? && !Kernel.system(HOMEBREW_BREW_FILE, "untap", *taps)
-              ofail "Failed to untap. Some taps may have been removed."
-            end
+            untap(taps)
 
             cleanup_extensions.each do |extension, items|
               extension.cleanup!(items)
@@ -230,6 +228,12 @@ module Homebrew
           end
         end
 
+        sig { params(taps: T::Array[String]).void }
+        private_class_method def self.untap(taps)
+          return if taps.none? || Kernel.system(HOMEBREW_BREW_FILE, "untap", *taps)
+
+          ofail "Failed to untap. Some taps may have been removed."
+        end
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.casks_to_uninstall(global: false, file: nil)
           raise ArgumentError, "@dsl is unset!" unless @dsl

@@ -15,7 +15,7 @@ module Homebrew
         return if emitter.alias_protected?(record_id)
 
         reviewed_state = emitter.reviewed_range_state(record_id)
-        if reviewed_state && !status && matcher.current_prerelease_boundary?(hit)
+        if prerelease_boundary?(matcher, hit, status, reviewed_state)
           opoo "#{record_id}: prerelease_boundary in current version; leaving reviewed record unchanged"
           return
         end
@@ -46,6 +46,18 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(
+          matcher:        Homebrew::Vulns::Match,
+          hit:            Homebrew::Vulns::Match::Hit,
+          status:         T.nilable(Homebrew::Vulns::Vulnerability::RangeStatus),
+          reviewed_state: T.nilable(Symbol),
+        ).returns(T::Boolean)
+      }
+      def prerelease_boundary?(matcher, hit, status, reviewed_state)
+        !reviewed_state.nil? && !status && matcher.current_prerelease_boundary?(hit)
+      end
 
       sig {
         params(matcher: Homebrew::Vulns::Match, formula: Formula, hit: Homebrew::Vulns::Match::Hit, emitter: Emitter,

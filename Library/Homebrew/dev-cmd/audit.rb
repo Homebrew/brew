@@ -404,12 +404,10 @@ module Homebrew
       def report_problems(tap_problems, formula_problems, cask_problems)
         [tap_problems, formula_problems, cask_problems].each do |results|
           results.each do |(name, path), problems|
-            problem_lines = problems.map { |problem| format_problem(problem) }
-
-            if args.display_filename?
-              problem_lines.each { |line| puts "#{path}: #{line}" }
-            else
-              puts name, problem_lines.map { |l| l.dup.prepend("  ") }
+            puts name unless args.display_filename?
+            problems.each do |problem|
+              line = format_problem(problem)
+              puts args.display_filename? ? "#{path}: #{line}" : "  #{line}"
             end
           end
         end

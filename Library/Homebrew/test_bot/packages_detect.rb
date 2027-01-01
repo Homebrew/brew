@@ -87,20 +87,9 @@ module Homebrew
 
         github_sha = ENV.fetch("GITHUB_SHA", nil)
         if github_repository.blank? || github_sha.blank? || github_ref.blank?
-          missing = %w[GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF].select { |key| ENV[key].blank? }
-          docker_flags = missing.map { |key| "--env #{key}" }.join(" ")
-          if GitHub::Actions.env_set?
-            odie <<~EOS
-              Missing GitHub Actions environment variables: #{missing.join(", ")}
-              If running in a container, pass them through to it:
-                docker run #{docker_flags}
-            EOS
-          elsif ENV["CI"]
-            onoe <<~EOS
-              Unknown CI provider.
-              If this is GitHub Actions in a container, pass its variables through to it:
-                docker run #{docker_flags}
-            EOS
+          github_actions = GitHub::Actions.env_set?
+          if github_actions || ENV["CI"]
+            report_missing_github_environment(github_actions:)
           elsif @tap
             if @tap.git_repository.origin_branch_name
               diff_start_sha1 = rev_parse(origin_ref)
@@ -184,6 +173,25 @@ module Homebrew
 
       private
 
+      sig { params(github_actions: T::Boolean).void }
+      def report_missing_github_environment(github_actions:)
+        missing = %w[GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF].select { |key| ENV[key].blank? }
+        docker_flags = missing.map { |key| "--env #{key}" }.join(" ")
+        if github_actions
+          odie <<~EOS
+            Missing GitHub Actions environment variables: #{missing.join(", ")}
+            If running in a container, pass them through to it:
+              docker run #{docker_flags}
+          EOS
+        else
+          onoe <<~EOS
+            Unknown CI provider.
+            If this is GitHub Actions in a container, pass its variables through to it:
+              docker run #{docker_flags}
+          EOS
+        end
+      end
+
       sig { params(github_repository: T.nilable(String), github_ref: T.nilable(String)).returns(T.nilable(String)) }
       def pull_request_checks_url(github_repository, github_ref)
         return if github_ref.blank? || github_repository.blank?
@@ -252,25 +260,7 @@ module Homebrew
         # Remove all duplicates.
         @testing_formulae.uniq!
 
-        # We only need to do a fetch test on formulae that have had a change in the pkg version or bottle block.
-        # These fetch tests only happen in merge queues.
-        @formulae_to_fetch = if diff_start_sha1 == diff_end_sha1 || ENV["GITHUB_EVENT_NAME"] != "merge_group"
-          []
-        else
-          require "formula_versions"
-
-          @testing_formulae.reject do |formula_name|
-            latest_formula = Formula[formula_name]
-
-            # nil = formula not found, false = bottles changed, true = bottles not changed
-            equal_bottles = FormulaVersions.new(latest_formula).formula_at_revision(diff_start_sha1) do |old_formula|
-              old_formula.pkg_version == latest_formula.pkg_version &&
-                old_formula.bottle_specification == latest_formula.bottle_specification
-            end
-
-            equal_bottles # only exclude the true case (bottles not changed)
-          end
-        end
+        @formulae_to_fetch = formulae_needing_fetch(diff_start_sha1, diff_end_sha1)
 
         summary = {
           testing_formulae:  @testing_formulae,
@@ -353,6 +343,25 @@ module Homebrew
       sig { returns(String) }
       def current_sha1
         rev_parse("HEAD")
+      end
+
+      sig { params(diff_start_sha1: String, diff_end_sha1: String).returns(T::Array[String]) }
+      def formulae_needing_fetch(diff_start_sha1, diff_end_sha1)
+        # We only need to do a fetch test on formulae that have had a change in the pkg version or bottle block.
+        # These fetch tests only happen in merge queues.
+        return [] if diff_start_sha1 == diff_end_sha1 || ENV["GITHUB_EVENT_NAME"] != "merge_group"
+
+        require "formula_versions"
+
+        @testing_formulae.reject do |formula_name|
+          latest_formula = Formula[formula_name]
+
+          # Only exclude unchanged bottles. A missing formula returns nil.
+          FormulaVersions.new(latest_formula).formula_at_revision(diff_start_sha1) do |old_formula|
+            old_formula.pkg_version == latest_formula.pkg_version &&
+              old_formula.bottle_specification == latest_formula.bottle_specification
+          end
+        end
       end
     end
   end

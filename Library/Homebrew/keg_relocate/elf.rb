@@ -56,8 +56,9 @@ class Keg
         # `/old/prefix/libfoo.so` never yields the dead prefix before it.
         referenced_offsets.each do |offset|
           stream.pos = offset
-          referenced = stream.gets("\0")&.delete_suffix("\0")
-          strings << [offset, referenced] if referenced
+          next unless (referenced = stream.gets("\0"))
+
+          strings << [offset, referenced.delete_suffix("\0")]
         end
       end
 

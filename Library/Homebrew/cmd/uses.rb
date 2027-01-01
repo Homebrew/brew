@@ -124,42 +124,42 @@ module Homebrew
             )
           end
 
-          deps
-        else
-          names, tokens = recursive_core_dependents(used_formulae) if recursive && !args.installed?
-
-          if show_formulae
-            formulae = if args.installed?
-              Formula.installed
-            else
-              core_names = names || core_names_naming(used_formulae, recursive, CoreTap.instance) do |texts|
-                Homebrew::API::Internal.formula_names_including(texts)
-              end
-              core_names ||= Formula.core_names
-              Formula.all(core_names:)
-            end
-            deps.concat(formulae)
-          end
-          if show_casks
-            casks = if args.installed?
-              Cask::Caskroom.casks
-            else
-              core_tokens = tokens || core_names_naming(used_formulae, recursive, CoreCaskTap.instance) do |texts|
-                Homebrew::API::Internal.cask_tokens_including(texts)
-              end
-              core_tokens ||= CoreCaskTap.instance.cask_tokens
-              Cask::Cask.all(core_tokens:)
-            end
-            deps.concat(casks)
-          end
-
-          if args.missing?
-            deps.reject!(&:any_version_installed?)
-            ignores.delete(:satisfied?)
-          end
-
-          select_used_dependents(dependents(deps), used_formulae, recursive, includes, ignores)
+          return deps
         end
+
+        names, tokens = recursive_core_dependents(used_formulae) if recursive && !args.installed?
+
+        if show_formulae
+          formulae = if args.installed?
+            Formula.installed
+          else
+            core_names = names || core_names_naming(used_formulae, recursive, CoreTap.instance) do |texts|
+              Homebrew::API::Internal.formula_names_including(texts)
+            end
+            core_names ||= Formula.core_names
+            Formula.all(core_names:)
+          end
+          deps.concat(formulae)
+        end
+        if show_casks
+          casks = if args.installed?
+            Cask::Caskroom.casks
+          else
+            core_tokens = tokens || core_names_naming(used_formulae, recursive, CoreCaskTap.instance) do |texts|
+              Homebrew::API::Internal.cask_tokens_including(texts)
+            end
+            core_tokens ||= CoreCaskTap.instance.cask_tokens
+            Cask::Cask.all(core_tokens:)
+          end
+          deps.concat(casks)
+        end
+
+        if args.missing?
+          deps.reject!(&:any_version_installed?)
+          ignores.delete(:satisfied?)
+        end
+
+        select_used_dependents(dependents(deps), used_formulae, recursive, includes, ignores)
       end
 
       sig { params(used_formulae: T::Array[Formula]).returns(T::Array[Formula]) }

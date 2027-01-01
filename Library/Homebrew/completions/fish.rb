@@ -34,7 +34,9 @@ module Homebrew
       subcommands = Commands.command_subcommands(command)
       return generate_fish_nested_subcommand_completion(command, subcommands) if subcommands.present?
 
-      options = command_options(command).sort.filter_map do |opt, desc|
+      options = command_options(command)
+      supports_both = options.key?("--formula") && options.key?("--cask")
+      options = options.sort.filter_map do |opt, desc|
         arg_line = "__fish_brew_complete_arg '#{command}' -l #{opt.sub(/^-+/, "")}"
         arg_line += " -d '#{format_description desc, fish: true}'" if desc.present?
         arg_line
@@ -51,12 +53,9 @@ module Homebrew
           named_arg_function = FISH_NAMED_ARGS_COMPLETION_FUNCTION_MAPPING[type]
           named_arg_prefix = "__fish_brew_complete_arg '#{command}; and not __fish_seen_argument"
 
-          formula_option = command_options(command).key?("--formula")
-          cask_option = command_options(command).key?("--cask")
-
-          named_args << if formula_option && cask_option && type.to_s.end_with?("formula")
+          named_args << if supports_both && type.to_s.end_with?("formula")
             "#{named_arg_prefix} -l cask -l casks' -a '(#{named_arg_function})'"
-          elsif formula_option && cask_option && type.to_s.end_with?("cask")
+          elsif supports_both && type.to_s.end_with?("cask")
             "#{named_arg_prefix} -l formula -l formulae' -a '(#{named_arg_function})'"
           else
             "__fish_brew_complete_arg '#{command}' -a '(#{named_arg_function})'"

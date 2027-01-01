@@ -129,11 +129,13 @@ module CPAN
       name, url, checksum, new_version = info
       current_version = package.current_version
 
-      if current_version && new_version && current_version != new_version
-        ohai "\"#{resource.name}\": #{current_version} -> #{new_version}" if show_info
-        updated_count += 1
-      elsif show_info
-        ohai "\"#{resource.name}\": already up to date (#{current_version})" if current_version
+      if current_version
+        if new_version && current_version != new_version
+          ohai "\"#{resource.name}\": #{current_version} -> #{new_version}" if show_info
+          updated_count += 1
+        elsif show_info
+          ohai "\"#{resource.name}\": already up to date (#{current_version})"
+        end
       end
 
       new_resource_blocks += resource_block(resource, existing_blocks[name], url:, checksum:, dropped_patches:)
@@ -141,8 +143,7 @@ module CPAN
 
     opoo "Patches not kept for resources: #{dropped_patches.join(", ")}" if dropped_patches.any?
 
-    package_errors += "\n" if package_errors.present?
-    resource_section = "#{package_errors}#{new_resource_blocks}"
+    resource_section = [package_errors.presence, new_resource_blocks].compact.join("\n")
 
     if print_only
       puts resource_section.chomp

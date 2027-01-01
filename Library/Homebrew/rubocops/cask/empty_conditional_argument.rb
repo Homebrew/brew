@@ -46,24 +46,11 @@ module RuboCop
           return unless (hash = node.first_argument).is_a?(RuboCop::AST::HashNode)
 
           pairs = hash.pairs
-          return if pairs.none? { |pair| empty_string_value?(pair) }
+          empty_count = pairs.count { |pair| empty_string_value?(pair) }
+          return if empty_count.zero?
 
-          if SYSTEM_STANZAS.include?(stanza) && pairs.all? { |pair| empty_string_value?(pair) }
-            add_offense(node, message: format(MSG_STANZA, stanza:)) do |corrector|
-              corrector.remove(range_by_whole_lines(node.source_range, include_final_newline: true))
-            end
-            return
-          elsif ON_CONDITIONAL_STANZAS.include?(stanza) && pairs.all? { |pair| empty_string_value?(pair) }
-            parent = node.parent
-            if parent && conditional_variable?(parent)
-              add_offense(parent, message: format(MSG_STANZA, stanza:)) do |corrector|
-                corrector.remove(range_by_whole_lines(parent.source_range, include_final_newline: true))
-              end
-            else
-              add_offense(node, message: format(MSG_STANZA, stanza:)) do |corrector|
-                corrector.replace(node, '""')
-              end
-            end
+          if empty_count == pairs.size
+            correct_empty_stanza(node)
             return
           end
 
@@ -93,6 +80,26 @@ module RuboCop
         sig { params(pair: RuboCop::AST::PairNode).returns(T::Boolean) }
         def empty_string_value?(pair)
           pair.value.str_content == ""
+        end
+
+        sig { params(node: RuboCop::AST::SendNode).void }
+        def correct_empty_stanza(node)
+          stanza = node.method_name
+          parent = node.parent
+          if SYSTEM_STANZAS.include?(stanza)
+            target = node
+          elsif parent && conditional_variable?(parent)
+            target = parent
+          else
+            add_offense(node, message: format(MSG_STANZA, stanza:)) do |corrector|
+              corrector.replace(node, '""')
+            end
+            return
+          end
+
+          add_offense(target, message: format(MSG_STANZA, stanza:)) do |corrector|
+            corrector.remove(range_by_whole_lines(target.source_range, include_final_newline: true))
+          end
         end
 
         stanza_names = ON_CONDITIONAL_STANZAS.map(&:inspect).join(" ")

@@ -52,11 +52,10 @@ module Utils
       responses = parsed_output[:responses]
 
       final_url = curl_response_last_location(responses)
-      headers = if responses.last.present?
-        status_code = responses.last[:status_code]
-        responses.last[:headers]
-      else
-        {}
+      headers = {}
+      if (response = responses.last).present?
+        status_code = response[:status_code]
+        headers = response[:headers]
       end
       etag_header = Array(headers["etag"]).last
       etag = etag_header[ETAG_VALUE_REGEX, 1] if etag_header.present?

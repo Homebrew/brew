@@ -77,5 +77,8 @@ module Utils
 
     sig { params(only_warn_on_failure: T::Boolean, setup_path: T::Boolean, groups: T::Array[String]).void }
     def self.install_bundler_gems!(only_warn_on_failure: false, setup_path: true, groups: []); end
+
+    sig { returns(Integer) }
+    private_class_method def self.remove_incomplete_gem_specs; end
   end
 end

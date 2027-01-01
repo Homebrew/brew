@@ -28,17 +28,13 @@ module Homebrew
 
       insecure_download = DevelopmentTools.ca_file_substitution_required? ||
                           DevelopmentTools.curl_substitution_required?
-      skip_download = skip_download?(target:, stale_seconds:)
+      jws = endpoint.end_with?(".jws.json")
       if enqueue
-        unless skip_download
-          require "download_queue"
-          require "api/json_download"
-          download_queue ||= Homebrew::DownloadQueue.default
-          download = Homebrew::API::JSONDownload.new(endpoint, target:, stale_seconds:)
-          download_queue.enqueue(download)
-        end
+        enqueue_json_download(endpoint, target:, stale_seconds:, download_queue:)
         return [{}, false]
       end
+
+      skip_download = skip_download?(target:, stale_seconds:)
 
       json_data, from_payload_cache = begin
         unless skip_download
@@ -52,7 +48,7 @@ module Homebrew
           url, target, endpoint:, primary_url:, insecure_download:, skip_download:, retry_count:
         )
 
-        payload_data = cached_jws_payload(target) if endpoint.end_with?(".jws.json") && !download_succeeded
+        payload_data = cached_jws_payload(target) if jws && !download_succeeded
         if payload_data
           [payload_data, true]
         else
@@ -75,7 +71,7 @@ module Homebrew
         retry
       end
 
-      if endpoint.end_with?(".jws.json") && !from_payload_cache
+      if jws && !from_payload_cache
         success, data = verify_and_parse_jws(json_data)
         unless success
           target.unlink unless read_only_cache
@@ -97,6 +93,20 @@ module Homebrew
       end
     ensure
       download_lock&.unlock
+    end
+
+    sig {
+      params(endpoint: String, target: Pathname, stale_seconds: T.nilable(Integer), download_queue: DownloadQueueType)
+        .void
+    }
+    private_class_method def self.enqueue_json_download(endpoint, target:, stale_seconds:, download_queue:)
+      return if skip_download?(target:, stale_seconds:)
+
+      require "download_queue"
+      require "api/json_download"
+      download_queue ||= Homebrew::DownloadQueue.default
+      download = Homebrew::API::JSONDownload.new(endpoint, target:, stale_seconds:)
+      download_queue.enqueue(download)
     end
 
     sig { params(target: Pathname).returns(T::Boolean) }

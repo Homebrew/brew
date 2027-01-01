@@ -257,38 +257,7 @@ module Utils
       bundle_install_required = bundle_check_failed || bundle_check_output.include?("Install missing gems")
 
       if user_vendor_version != VENDOR_VERSION
-        # Check if the install is intact. This is useful if any gems are added to gitignore.
-        # We intentionally map over everything and then call `any?` so that we remove the spec of each bad gem.
-        specs = bundler_definition.resolve.materialize(bundler_definition.locked_dependencies)
-        vendor_reinstall_required = specs.map do |spec|
-          spec_file = "#{Gem.dir}/specifications/#{spec.full_name}.gemspec"
-          next false unless File.exist?(spec_file)
-
-          cache_file = "#{Gem.dir}/cache/#{spec.full_name}.gem"
-          if File.exist?(cache_file)
-            require "rubygems/package"
-            package = Gem::Package.new(cache_file)
-
-            package_install_intact = begin
-              contents = package.contents
-
-              # If the gem has contents, ensure we have every file installed it contains.
-              contents&.all? do |gem_file|
-                File.exist?("#{Gem.dir}/gems/#{spec.full_name}/#{gem_file}")
-              end
-            rescue Gem::Package::Error, Gem::Security::Exception
-              # Malformed, assume broken
-              File.unlink(cache_file)
-              false
-            end
-
-            next false if package_install_intact
-          end
-
-          # Mark gem for reinstallation
-          File.unlink(spec_file)
-          true
-        end.any?
+        vendor_reinstall_required = remove_incomplete_gem_specs.positive?
 
         VENDOR_VERSION_FILE.dirname.mkpath
         VENDOR_VERSION_FILE.write(VENDOR_VERSION.to_s)
@@ -324,6 +293,41 @@ module Utils
         ENV["BUNDLE_GEMFILE"] = old_bundle_gemfile
         ENV["BUNDLE_WITH"] = old_bundle_with
         ENV["BUNDLE_FROZEN"] = old_bundle_frozen
+      end
+    end
+
+    private_class_method def self.remove_incomplete_gem_specs
+      # Check if the install is intact. This is useful if any gems are added to gitignore.
+      # Count every removal so all incomplete gems are reinstalled together.
+      specs = bundler_definition.resolve.materialize(bundler_definition.locked_dependencies)
+      specs.count do |spec|
+        spec_file = "#{Gem.dir}/specifications/#{spec.full_name}.gemspec"
+        next false unless File.exist?(spec_file)
+
+        cache_file = "#{Gem.dir}/cache/#{spec.full_name}.gem"
+        if File.exist?(cache_file)
+          require "rubygems/package"
+          package = Gem::Package.new(cache_file)
+
+          package_install_intact = begin
+            contents = package.contents
+
+            # If the gem has contents, ensure we have every file installed it contains.
+            contents&.all? do |gem_file|
+              File.exist?("#{Gem.dir}/gems/#{spec.full_name}/#{gem_file}")
+            end
+          rescue Gem::Package::Error, Gem::Security::Exception
+            # Malformed, assume broken
+            File.unlink(cache_file)
+            false
+          end
+
+          next false if package_install_intact
+        end
+
+        # Mark gem for reinstallation
+        File.unlink(spec_file)
+        true
       end
     end
   end

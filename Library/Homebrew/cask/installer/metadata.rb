@@ -49,10 +49,7 @@ module Cask
       return if old_metadata_path != timestamp_dir.dirname
       return if installed.url&.only_path != cask.url&.only_path
 
-      install_artifacts = cask.artifacts_list(install_only: true)
-      # Ruby flight blocks have no serialisable body to compare.
-      return if install_artifacts.any? { |artifact| artifact.value?(nil) }
-      return unless Caskroom.artifacts_equivalent?(installed.artifacts_list(install_only: true), install_artifacts)
+      return unless same_install_artifacts?(installed)
 
       tab = cask.tab.dup
       return if tab.tap && tab.tap != cask.tap
@@ -95,6 +92,15 @@ module Cask
     end
 
     private
+
+    sig { params(installed: Cask).returns(T::Boolean) }
+    def same_install_artifacts?(installed)
+      install_artifacts = cask.artifacts_list(install_only: true)
+      # Ruby flight blocks have no serialisable body to compare.
+      return false if install_artifacts.any? { |artifact| artifact.value?(nil) }
+
+      Caskroom.artifacts_equivalent?(installed.artifacts_list(install_only: true), install_artifacts)
+    end
 
     sig { params(installed: Cask, old_stage: Pathname, stage: Pathname, links: T::Hash[Pathname, Pathname]).void }
     def relink_self_update(installed, old_stage, stage, links)

@@ -12,15 +12,14 @@ module Homebrew
         if @formula_options
           remaining, non_options = parse_remaining(argv, ignore_invalid_options: true)
           argv = [*remaining, "--", *non_options]
-        end
-
-        if @formula_options && !option_passed?("cask")
-          option_formulae = if formula
-            [formula]
-          else
-            formulae(argv, help: ignore_invalid_options || args.help?)
+          unless option_passed?("cask")
+            option_formulae = if formula
+              [formula]
+            else
+              formulae(argv, help: ignore_invalid_options || args.help?)
+            end
+            add_formula_options(option_formulae)
           end
-          add_formula_options(option_formulae)
         end
 
         remaining, non_options = parse_remaining(argv, ignore_invalid_options:)
@@ -45,11 +44,7 @@ module Homebrew
 
         named_args = parse_subcommand(named_args) if @subcommands.present?
         @args.freeze_named_args!(named_args, cask_options: @cask_options, without_api: @named_args_without_api)
-        remaining_args = if non_options.empty?
-          remaining
-        else
-          [*remaining, "--", *non_options]
-        end
+        remaining_args = non_options.empty? ? remaining : [*remaining, "--", *non_options]
         @args.freeze_remaining_args!(remaining_args)
         @args.freeze_processed_options!(
           @processed_options,

@@ -36,20 +36,16 @@ module Homebrew
 
         ignores = check_repository_references(keg, formula, bottle_path)
 
-        is_usr_local_prefix = prefix == "/usr/local"
-        prefix_check = is_usr_local_prefix ? "#{prefix}/opt" : prefix
-
         relocatable = T.let(true, T::Boolean)
-        if args.skip_relocation?
-          skip_relocation = true
-        else
-          [prefix_check, cellar, HOMEBREW_LIBRARY.to_s].each do |path|
+        skip_relocation = args.skip_relocation?
+        unless skip_relocation
+          [relocation_prefix(prefix), cellar, HOMEBREW_LIBRARY.to_s].each do |path|
             relocatable = false if keg_contain?(
               path, keg, ignores, runtime_names,
               binary_relocation_files:, binary_relocation_diagnostics:
             )
           end
-          if is_usr_local_prefix
+          if prefix == "/usr/local"
             relocatable &= usr_local_relocatable?(
               formula, keg, tap, ignores, binary_relocation_files:, binary_relocation_diagnostics:
             )
@@ -78,6 +74,13 @@ module Homebrew
       end
 
       private
+
+      sig { params(prefix: String).returns(String) }
+      def relocation_prefix(prefix)
+        return prefix if prefix != "/usr/local"
+
+        "#{prefix}/opt"
+      end
 
       sig { params(keg: Keg, formula: Formula, bottle_path: Pathname).returns(T::Array[Regexp]) }
       def check_repository_references(keg, formula, bottle_path)

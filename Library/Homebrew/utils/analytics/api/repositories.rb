@@ -122,11 +122,8 @@ module Utils
           end
 
           from = "#{period}-01-01"
-          to = if period == today.year.to_s
-            today.iso8601
-          else
-            "#{period.to_i.succ}-01-01"
-          end
+          to = "#{period.to_i.succ}-01-01"
+          to = today.iso8601 if period == today.year.to_s
           activity = if legacy
             { "pull_requests_opened" => 0, "issues_opened" => 0 }
           else

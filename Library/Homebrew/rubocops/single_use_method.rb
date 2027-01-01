@@ -114,12 +114,7 @@ module RuboCop
           # A method-level `rescue` or `ensure` needs a `begin` block once inlined, which reads badly in a condition.
           return if node.body&.type?(:rescue, :ensure) && in_condition?(call)
 
-          # `Naming/RescuedExceptionsVariableName` stops renaming a rescued variable the caller already uses.
-          caller_scope = call.each_ancestor(:any_def, :any_block).to_a.last
-          if caller_scope
-            caller_names = caller_scope.each_descendant(:lvasgn, :argument).map { |variable| variable.children.first }
-            return if caller_names.intersect?(rescued_variable_names(node).to_a)
-          end
+          return if rescue_variable_conflict?(call, node)
 
           return if !formula_class?(namespace) && !single_use_in_project_index?(namespace, name)
           return if inlining_exceeds_metrics?(call, node)
@@ -128,6 +123,16 @@ module RuboCop
         end
 
         private
+
+        sig { params(call: RuboCop::AST::SendNode, node: RuboCop::AST::DefNode).returns(T::Boolean) }
+        def rescue_variable_conflict?(call, node)
+          # `Naming/RescuedExceptionsVariableName` stops renaming a rescued variable the caller already uses.
+          caller_scope = call.each_ancestor(:any_def, :any_block).to_a.last
+          return false unless caller_scope
+
+          caller_names = caller_scope.each_descendant(:lvasgn, :argument).map { |variable| variable.children.first }
+          caller_names.intersect?(rescued_variable_names(node).to_a)
+        end
 
         sig { params(call: RuboCop::AST::SendNode).returns(T::Boolean) }
         def in_condition?(call)

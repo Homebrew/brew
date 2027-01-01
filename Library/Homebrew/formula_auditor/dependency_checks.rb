@@ -51,13 +51,9 @@ module Homebrew
         problem "Dependency '#{dep.name}' is an alias; use the canonical name '#{dep_f.full_name}'."
       end
 
-      if dep.tags.intersect?([:recommended, :optional])
-        problem "Formulae in homebrew/core should not have optional or recommended dependencies"
-      end
+      return unless dep.tags.intersect?([:recommended, :optional])
 
-      return if dep.name != "libomp" || !Homebrew::SimulateSystem.simulating_or_running_on_linux?
-
-      problem "Formulae in homebrew/core should not use 'libomp' on Linux"
+      problem "Formulae in homebrew/core should not have optional or recommended dependencies"
     end
 
     private
@@ -131,6 +127,10 @@ module Homebrew
         Dependency '#{dep.name}' has a #{os_req} requirement. Either move the
         dependency inside an `on_#{os_req.downcase}` block or add `depends_on :#{os_req.downcase}`.
       EOS
+
+      return if dep.name != "libomp" || !Homebrew::SimulateSystem.simulating_or_running_on_linux?
+
+      problem "Formulae in homebrew/core should not use 'libomp' on Linux"
     end
   end
 end
