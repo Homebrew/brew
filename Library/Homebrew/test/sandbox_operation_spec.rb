@@ -5,6 +5,7 @@ require "sandbox"
 require "unpack_strategy"
 require "patch"
 require "formula_installer"
+require "test/support/fixtures/testball_bottle"
 
 RSpec.describe Sandbox do
   let!(:directory) { mktmpdir }
@@ -134,6 +135,16 @@ RSpec.describe Sandbox do
     it "rejects the symlink before granting access" do
       expect { strategy.extract_nestedly(to: mktmpdir) }.to raise_error(/Extraction directory is a symlink/)
     end
+  end
+
+  it "unpacks a bottle in one worker" do
+    bottle = TestballBottle.new.bottle || raise("Missing bottle")
+    bottle.fetch
+    expect(sandbox).to receive(:capture).once.and_call_original
+
+    directory.cd { bottle.stage }
+  ensure
+    bottle&.clear_cache
   end
 
   it "isolates patch validation" do
