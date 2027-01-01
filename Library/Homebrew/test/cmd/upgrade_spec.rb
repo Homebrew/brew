@@ -1863,6 +1863,23 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     EOS
   end
 
+  it "lists the dependencies that failed upgrades installed when nothing was upgraded" do
+    cmd = described_class.new([])
+    dependency_names = %w[fresh-dependency other-dependency]
+    summary = Homebrew::Cmd::UpgradeCmd::FinalUpgradeSummary.new(
+      dependencies: { install: dependency_names.map { |name| version_change(name, "1.0") }, upgrade: [] },
+    )
+
+    allow(cmd).to receive(:final_upgrade_summary).and_return(summary)
+    dependency_names.each { |name| Homebrew.messages.package_installed(name, 0.0) }
+
+    expect { cmd.show_final_upgrade_summary }.to output(<<~EOS).to_stdout
+      ==> Installed 2 dependencies
+      fresh-dependency  1.0
+      other-dependency  1.0
+    EOS
+  end
+
   it "marks a pinned cask that shares a name with a pinned formula" do
     cmd = described_class.new([])
     summary = Homebrew::Cmd::UpgradeCmd::FinalUpgradeSummary.new(

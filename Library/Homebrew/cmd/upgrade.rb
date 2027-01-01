@@ -26,6 +26,7 @@ module Homebrew
         sig { returns(T::Boolean) }
         def empty?
           version_changes.empty? && dependent_version_changes.empty? &&
+            dependencies.values.all?(&:empty?) &&
             pinned_formulae.empty? && pinned_casks.empty? &&
             deprecated.empty? && disabled.empty?
         end
