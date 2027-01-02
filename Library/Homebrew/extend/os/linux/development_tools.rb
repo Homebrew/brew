@@ -1,6 +1,9 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "os/linux/glibc"
+require "os/linux/libstdcxx"
+
 module OS
   module Linux
     module DevelopmentTools

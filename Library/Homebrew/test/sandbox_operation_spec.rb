@@ -38,7 +38,7 @@ RSpec.describe Sandbox do
     end
   end
 
-  it "extracts archives without loading Formula" do
+  it "extracts archives without loading Formula", :every_os do
     check = mktmpdir/"check.rb"
     check.write <<~RUBY
       at_exit { abort "Formula was loaded" if $LOADED_FEATURES.include?("#{HOMEBREW_LIBRARY_PATH}/formula.rb") }

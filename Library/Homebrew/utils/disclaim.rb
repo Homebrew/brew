@@ -1,8 +1,7 @@
-# typed: true
+# typed: strict
 # frozen_string_literal: true
 
-# Every sandboxed command starts with this script, so it only loads what it needs.
-# Its signatures are in `disclaim.rbi` as `sorbet-runtime` is slow to load.
+# Every sandboxed command starts with this script, so it does not load `sorbet-runtime`.
 require "fiddle"
 
 module Utils
@@ -11,6 +10,7 @@ module Utils
     POSIX_SPAWN_SETEXEC = 0x0040
 
     # Replaces this process, preserving its PID, environment and inherited descriptors.
+    #: (Array[String]) -> void
     def self.exec(args)
       args.each do |arg|
         raise ArgumentError, "Argument contains null byte" if arg.include?("\0")
@@ -56,6 +56,7 @@ module Utils
       end
     end
 
+    #: (Array[String]) -> void
     def self.exec_without_disclaim(args)
       warn "Warning: macOS privacy permission isolation is unavailable.\n" \
            "Continuing with the existing sandbox restrictions."
