@@ -103,6 +103,46 @@ A root-owned prefix is rejected; directory ownership is not changed.
 User services, caches and personal configuration belong to the managing account.
 Run `brew doctor` as that account and check group permissions and access control lists before sharing the installation.
 
+#### Automatic account switching
+
+To install as a dedicated non-admin account, run the downloaded [installer](https://github.com/Homebrew/install/blob/HEAD/install.sh) as an administrator.
+
+```sh
+/bin/bash install.sh --as-brew-user --setup-sudo
+```
+
+`--as-brew-user` creates or uses `homebrew` on macOS or `linuxbrew` on Linux.
+Select an existing account with `--as-brew-user=brewer` or `HOMEBREW_PKG_USER=brewer`.
+The installer refuses to change an existing prefix's owner.
+
+After `brew shellenv` in each caller's Bash or Zsh profile, choose one of these lines.
+
+```sh
+export PATH="$HOMEBREW_REPOSITORY/Library/Homebrew/shims/as-brew-user:$PATH"
+# For interactive shells only
+alias brew='"$HOMEBREW_REPOSITORY/Library/Homebrew/shims/as-brew-user/brew"'
+```
+
+The shim runs package management, updates, `doctor` and `bundle install` as the owner.
+Queries, services and unknown commands run as the caller.
+`bundle check` and `bundle exec` run as the caller unless you pass Bundle's `--install`, which runs the whole command as the owner.
+Use `brew as-brew-user` to force a switch or `"$HOMEBREW_PREFIX/bin/brew"` to bypass the shim.
+The shim leaves the caller's home for `/` when switching, except for Bundle and local paths.
+
+#### Passwordless switching
+
+Omit `--setup-sudo` to leave sudoers unchanged and print setup instructions.
+Run `/bin/bash install.sh --setup-sudo` at any time to grant access to administrators (`%admin` on macOS, `%sudo` or `%wheel` on Linux).
+Use `--setup-sudo=alice` to grant access to a named account and repeat any custom `HOMEBREW_PKG_USER` and `--path` settings.
+Only grant access to trusted users who may run arbitrary code as the owner and change software for everyone.
+To revoke access, remove the matching rules with `sudo visudo -f /etc/sudoers.d/homebrew`.
+
+#### Removing a dedicated installation
+
+Preview the [uninstaller](https://github.com/Homebrew/install#uninstall-homebrew) with `/bin/bash uninstall.sh --dry-run`.
+It removes matching grants and the caller's exact shell setup lines for this prefix.
+After the last installation, it also removes an unchanged installer-created account and home unless you pass `--skip-cache-and-logs`.
+
 #### Casks requiring sudo
 
 `as-brew-user` and `as-console-user` run Homebrew and its subsequent sudo calls as the selected account, including when installing or upgrading casks through `brew bundle`.

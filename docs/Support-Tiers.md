@@ -24,6 +24,8 @@ Users can expect:
 - help with setup questions, such as how to configure your `PATH`, in [Homebrew Discussions](https://github.com/orgs/Homebrew/discussions)
 - pull requests to be blocked if they fail on Tier 1 systems
 
+Homebrew's [automatic account switching](Installation.md#automatic-account-switching) shim and alias are supported on Tier 1 systems.
+
 ### macOS
 
 To qualify as Tier 1, a macOS configuration must meet all of the following:
@@ -102,7 +104,7 @@ Tier 3 configurations include:
 - Systems that build official packages from source despite available bottles
 - Homebrew installed outside the default prefix with a prefix or Cellar longer in bytes than the platform's defaults, or with build prefix relocation disabled
 - Homebrew installations managed by another package manager
-- Homebrew invoked through a provisioning tool or a third-party wrapper (wrappers are deprecated)
+- Homebrew invoked through a provisioning tool or a third-party wrapper (third-party wrappers are deprecated)
 - Installing formulae using `--HEAD`
 - Installing deprecated or disabled formulae
 - Intel x86_64 systems running macOS, regardless of prefix (the default is `/usr/local`, 10 bytes)

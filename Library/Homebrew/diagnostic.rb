@@ -619,6 +619,7 @@ module Homebrew
       def check_brew_path
         brew = which("brew", paths)
         return if brew.nil? || File.identical?(brew, HOMEBREW_BREW_FILE)
+        return if File.identical?(brew, HOMEBREW_SHIMS_PATH/"as-brew-user/brew")
 
         Finding.new(
           <<~EOS,
