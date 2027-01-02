@@ -73,6 +73,13 @@ After that, follow the [Adding Software to Homebrew](Adding-Software-to-Homebrew
 
 Finally, `git add`, `git commit` and `git push` your formula or cask to your tap and others can use it too.
 
+### Reading Ruby package metadata
+
+Homebrew uses Prism to discover formula options and plan `brew install --dry-run` without evaluating tap Ruby.
+Declare options with literal names and descriptions so Homebrew can find them even when another field is dynamic.
+Unsupported declarations can prevent a dry run.
+A real installation may still evaluate the complete recipe, so only install from taps you trust.
+
 ### JSONC package definitions
 
 During the pilot, only homebrew/core supports JSONC formulae and only homebrew/cask supports JSONC casks.

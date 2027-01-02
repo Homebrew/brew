@@ -144,6 +144,8 @@ begin
 
       require "utils/analytics"
       Utils::Analytics.report_command_run(command_instance)
+      # Threads without a local override inherit the command's package loading policy.
+      Context.current = args.context(metadata_only: command_instance.metadata_only?)
       command_instance.run
     else
       Utils::Output.odie "Unknown command: brew #{cmd}"

@@ -142,6 +142,11 @@ module Formulary
       super name, Formulary.path(full_name), tap:
     end
 
+    sig { returns(T.nilable(String)) }
+    def ruby_source
+      Utils::Bottles.formula_contents(@bottle_path, name:) if @cellar_formula_path.extname == ".rb"
+    end
+
     sig {
       override.params(
         spec:          Symbol,
@@ -157,7 +162,7 @@ module Formulary
         Formulary.from_contents(name, @cellar_formula_path, contents, spec,
                                 tap:, force_bottle:, flags:, ignore_errors:, from_metadata: true)
       rescue FormulaUnreadableError => e
-        raise if @cellar_formula_path.extname != ".rb"
+        raise if @cellar_formula_path.extname != ".rb" || Context.current.metadata_only?
 
         opoo <<~EOS
           Unreadable formula in #{@bottle_path}:

@@ -17,6 +17,35 @@ RSpec.describe Homebrew::AbstractCommand do
       stub_const("TestCat", test_cat)
     end
 
+    it "does not let actions override an outer metadata context", :aggregate_failures do
+      require "cmd/install"
+      install = Homebrew::Cmd::InstallCmd.new(["demo"])
+      expect(install.metadata_only?).to be(false)
+      Formulary.with_context(metadata_only: true) { expect(install.metadata_only?).to be(true) }
+    end
+
+    it "keeps livecheck constraints when previewing a version bump", :aggregate_failures do
+      require "dev-cmd/bump-cask-pr"
+      require "dev-cmd/bump-formula-pr"
+
+      [Homebrew::DevCmd::BumpCaskPr, Homebrew::DevCmd::BumpFormulaPr].each do |command|
+        preview = command.new(["--dry-run", "--version=1.2.3", "demo"])
+        expect(preview.metadata_only?).to be(false)
+        Formulary.with_context(metadata_only: true) { expect(preview.metadata_only?).to be(true) }
+      end
+    end
+
+    it "uses the full loaders to preview API publication", :aggregate_failures do
+      require "dev-cmd/generate-cask-api"
+      require "dev-cmd/generate-formula-api"
+
+      [Homebrew::DevCmd::GenerateCaskApi, Homebrew::DevCmd::GenerateFormulaApi].each do |command|
+        preview = command.new(["--dry-run"])
+        expect(preview.metadata_only?).to be(false)
+        Formulary.with_context(metadata_only: true) { expect(preview.metadata_only?).to be(true) }
+      end
+    end
+
     describe "parsing args" do
       it "parses valid args" do
         expect { TestCat.new(["--foo"]).run }.not_to raise_error

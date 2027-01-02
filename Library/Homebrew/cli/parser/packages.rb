@@ -22,8 +22,8 @@ module Homebrew
 
       private
 
-      sig { params(argv: T::Array[String], help: T::Boolean).returns(T::Array[Formula]) }
-      def formulae(argv, help:)
+      sig { params(argv: T::Array[String], help: T::Boolean).returns(T::Array[[String, Options]]) }
+      def options_by_formula(argv, help:)
         argv, non_options = split_non_options(argv)
 
         install_command, flags = install_command_options(argv, help:)
@@ -52,7 +52,7 @@ module Homebrew
           raise
         rescue FormulaUnavailableError, FormulaSpecificationError
           nil
-        end.uniq(&:name)
+        end.uniq(&:first)
       end
 
       sig { params(argv: T::Array[String], help: T::Boolean).returns([T::Boolean, T::Array[String]]) }
@@ -67,17 +67,37 @@ module Homebrew
         [install_command, flags]
       end
 
-      sig { params(arg: String, spec: Symbol, flags: T::Array[String], install_command: T::Boolean).returns(Formula) }
+      sig {
+        params(arg: String, spec: Symbol, flags: T::Array[String], install_command: T::Boolean)
+          .returns(T.nilable([String, Options]))
+      }
       def formula_for_options(arg, spec, flags:, install_command:)
-        if @formula_options_bottles && HOMEBREW_BOTTLES_EXTNAME_REGEX.match?(arg)
-          Formulary.from_bottle(arg, spec, flags:)
-        elsif install_command && !option_passed?("dry_run")
-          Homebrew::Trust.with_formula_options(arg, ask: !option_passed?("no_ask")) do
+        bottle = Formulary::FromBottleLoader.from_path(arg) if @formula_options_bottles
+        installing = install_command && !option_passed?("dry_run")
+        formula = Formulary.with_context(metadata_only: true) do
+          if bottle
+            bottle.get_formula(spec, flags:)
+          elsif installing
+            Homebrew::Trust.with_formula_options(arg, ask: !option_passed?("no_ask")) do
+              Formulary.factory(arg, spec, flags:)
+            end
+          else
             Formulary.factory(arg, spec, flags:)
           end
-        else
-          Formulary.factory(arg, spec, flags:)
         end
+        [formula.name, formula.options]
+      rescue FormulaUnreadableErrorModule
+        require "formulary/from_prism_loader"
+
+        options = Formulary::FromPrismLoader.literal_options(bottle || Formulary.loader_for(arg, warn: false))
+        return options if bottle || !installing || Context.current.metadata_only? || Homebrew::EnvConfig.disable_load_formula?
+        return options if options && (flags - options.last.as_flags).empty?
+
+        # Computed options require the trusted install loader, outside temporary option-parsing trust.
+        return options unless Homebrew::Trust.trusted?(:formula, arg)
+
+        formula = Formulary.factory(arg, spec, flags:)
+        [formula.name, formula.options]
       end
 
       sig { returns(T.nilable(T::Array[String])) }

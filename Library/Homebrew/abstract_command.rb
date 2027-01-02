@@ -24,6 +24,22 @@ module Homebrew
 
     abstract!
 
+    # Apply the same restrictions when a command runs inside another command or a test.
+    module PackageContext
+      extend T::Helpers
+      include Context
+
+      requires_ancestor { AbstractCommand }
+
+      sig { void }
+      def run
+        return super unless metadata_only?
+
+        with_context(metadata_only: true) { super }
+      end
+    end
+    private_constant :PackageContext
+
     class << self
       sig { returns(T.nilable(T.class_of(CLI::Args))) }
       attr_reader :args_class
@@ -73,6 +89,20 @@ module Homebrew
     def initialize(argv = ARGV.freeze, formula: nil)
       parsed_args = self.class.parser.parse(argv, formula:)
       @args = T.let(parsed_args, CLI::Args)
+      extend PackageContext
+    end
+
+    sig { returns(T::Boolean) }
+    def metadata_only?
+      return true if Context.current.metadata_only?
+
+      # These previews need the same livecheck blocks and platform variations as a real run.
+      return false if %w[
+        bump-cask-pr bump-formula-pr bump-unversioned-casks
+        generate-formula-api generate-cask-api generate-internal-api
+      ].include?(self.class.command_name)
+
+      args.flags_only.include?("--dry-run")
     end
 
     # This method will be invoked when the command is run.

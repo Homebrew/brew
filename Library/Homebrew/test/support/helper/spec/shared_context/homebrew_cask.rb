@@ -39,9 +39,23 @@ if OS.linux?
   end
 end
 
+TEST_CASK_FIXTURE_DIR = (Pathname(TEST_TMPDIR)/"fixture-casks").freeze
+
 # These shared contexts starting with `when` don't make sense.
 RSpec.shared_context "Homebrew Cask" do # rubocop:disable RSpec/ContextWording
   T.bind(self, T.class_of(RSpec::Core::ExampleGroup))
+
+  # Expand test constants once so queries can read literal URLs without executing Ruby.
+  unless TEST_CASK_FIXTURE_DIR.directory?
+    source_dir = TEST_FIXTURE_DIR/"cask/Casks"
+    source_dir.glob("**/*.rb").each do |path|
+      next if path.dirname.basename.to_s == "outdated"
+
+      target = TEST_CASK_FIXTURE_DIR/path.relative_path_from(source_dir)
+      target.dirname.mkpath
+      target.write(path.read.gsub("\#{TEST_FIXTURE_DIR}") { TEST_FIXTURE_DIR.to_s })
+    end
+  end
 
   around do |example|
     third_party_tap = Tap.fetch("third-party", "tap")
@@ -50,13 +64,8 @@ RSpec.shared_context "Homebrew Cask" do # rubocop:disable RSpec/ContextWording
       Cask::Config::DEFAULT_DIRS_PATHNAMES.each_value(&:mkpath)
 
       CoreCaskTap.instance.tap do |tap|
-        fixture_cask_dir = TEST_FIXTURE_DIR/"cask/Casks"
-        fixture_cask_dir.glob("**/*.rb").group_by(&:dirname).each do |dir, paths|
-          # These are only used manually in tests since they
-          # would otherwise conflict with other casks.
-          next if dir.basename.to_s == "outdated"
-
-          FileUtils.ln_sf paths, (tap.cask_dir/dir.relative_path_from(fixture_cask_dir)).tap(&:mkpath)
+        TEST_CASK_FIXTURE_DIR.glob("**/*.rb").group_by(&:dirname).each do |dir, paths|
+          FileUtils.ln_sf paths, (tap.cask_dir/dir.relative_path_from(TEST_CASK_FIXTURE_DIR)).tap(&:mkpath)
         end
 
         tap.clear_cache
