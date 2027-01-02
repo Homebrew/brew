@@ -53,6 +53,7 @@ RSpec.describe "package postinstall", type: :system do
       }
       stat() {
         case "$2" in
+          '%HT %u %Lp %l') echo 'Regular File 0 600 1' ;;
           '%u %Sp') if [[ "$3" == "#{prefix.parent}" ]]; then echo '0 #{parent_mode}'; else echo '0 drwxr-xr-x'; fi ;;
           '%u') echo #{prefix_uid} ;;
           *) return 1 ;;
@@ -132,9 +133,88 @@ RSpec.describe "package postinstall", type: :system do
       (test_root/file.basename).write(script)
     end
     (test_root/"macos_user.sh").append_lines <<~SH
-      homebrew-package-user() { echo pkg-user; }
+      homebrew-console-user() { echo pkg-user; }
+      plutil() { cat "#{test_root}/$2"; }
       homebrew-user-home() { echo "#{test_root}"; }
     SH
+    (test_root/"install-launcher").write <<~SH
+      #!/bin/bash
+      echo "$1" >> "#{test_root}/launcher-owners"
+    SH
+    (test_root/"install-launcher").chmod(0755)
+  end
+
+  it "can run the launcher installer directly and refuses a root owner" do
+    script = HOMEBREW_LIBRARY_PATH.parent.parent/"package/scripts/install-launcher"
+    _, stderr, status = Open3.capture3(script.to_s, "root")
+    expect([status.success?, stderr]).to match([false, /Run as root on macOS|The owner must not be root/])
+  end
+
+  it "embeds the package's sudoers script in the standalone shell installer" do
+    package = HOMEBREW_LIBRARY_PATH.parent.parent/"package"
+    installer = test_root/"install.sh"
+    installer.write("before <<'SETUP_SUDO'\nold\nSETUP_SUDO\nafter\n")
+    2.times { Utils.safe_popen_read(package/"update-sudoers", installer) }
+    policy = (package/"scripts/setup-sudo").read
+    expect(installer.read).to eq("before <<'SETUP_SUDO'\n#{policy}SETUP_SUDO\nafter\n")
+  end
+
+  context "with optional package sudoers settings" do
+    before do
+      (test_root/"setup-sudo").write <<~SH
+        #!/bin/bash
+        echo "$*" >> "#{test_root}/grants"
+      SH
+      (test_root/"setup-sudo").chmod(0755)
+      (test_root/"HOMEBREW_PKG_USER").write("pkg-user")
+    end
+
+    it "leaves sudoers alone by default" do
+      _, stderr, status = result(install_groups: "staff")
+      expect([status.success?, stderr, (test_root/"grants").exist?]).to eq([true, "", false])
+    end
+
+    it "uses only the packaged script and requires a separate opt-in for reverse sudo" do
+      (prefix/"setup-sudo").write("#!/bin/bash\nexit 1\n")
+      (prefix/"setup-sudo").chmod(0755)
+      (test_root/"HOMEBREW_PKG_SETUP_SUDO").write("true")
+      2.times do
+        stage_payload
+        _, stderr, status = result(install_groups: "staff")
+        raise stderr unless status.success?
+
+        (test_root/"HOMEBREW_PKG_SETUP_REVERSE_SUDO").write("true")
+      end
+      expect((test_root/"grants").read.lines(chomp: true)).to eq(["pkg-user", "pkg-user --setup-reverse-sudo"])
+    end
+
+    it "rejects reverse sudo without a switching grant" do
+      (test_root/"HOMEBREW_PKG_SETUP_REVERSE_SUDO").write("true")
+      %w[preinstall postinstall].each do |script|
+        _, stderr, status = result(script, install_groups: "staff")
+        expect([status.success?, stderr]).to match([false, /requires HOMEBREW_PKG_SETUP_SUDO/])
+      end
+    end
+
+    it "never grants access to a fallback console user" do
+      (test_root/"HOMEBREW_PKG_USER").unlink
+      (test_root/"HOMEBREW_PKG_SETUP_SUDO").write("true")
+      %w[preinstall postinstall].each do |script|
+        _, stderr, status = result(script, install_groups: "staff")
+        expect([status.success?, stderr]).to match([false, /requires HOMEBREW_PKG_USER/])
+      end
+    end
+  end
+
+  it "provisions the management launcher from the package scripts on install and reinstall" do
+    (prefix/"install-launcher").write "#!/bin/bash\nexit 1\n"
+    (prefix/"install-launcher").chmod(0755)
+    2.times do
+      stage_payload
+      _, stderr, status = result(developer_tools: false)
+      raise stderr unless status.success?
+    end
+    expect((test_root/"launcher-owners").read.lines(chomp: true)).to eq([Process.uid.to_s] * 2)
   end
 
   context "when upgrading a package that owned .git" do
@@ -691,6 +771,11 @@ RSpec.describe "package postinstall", type: :system do
   end
 
   context "when the install user is not an administrator" do
+    it "leaves group-writable custom installations without a management launcher" do
+      _, stderr, status = result(install_groups: "brew-users", primary_group: "brew-users")
+      expect([status.exitstatus, (test_root/"launcher-owners").exist?]).to eq([0, false]), stderr
+    end
+
     it "uses the install user's custom primary group" do
       result(install_groups: "brew-users other-group", primary_group: "brew-users")
 

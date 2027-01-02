@@ -44,7 +44,7 @@ For Linux, follow [Homebrew on Linux](Homebrew-on-Linux.md) and run jobs as the 
 Use the same jobs with any management system that can deliver packages and run scripts as root:
 
 1. Complete [account and installer provisioning](Homebrew-for-Mac-Admins.md#initial-provisioning), [central configuration](Homebrew-Package-Policies.md#set-central-configuration-with-brewenv) and [Brewfile deployment](#install-default-software-for-each-team).
-2. Assign the baseline and maintenance scripts to a pilot device group, using `as-brew-user` for Homebrew commands.
+2. Assign the baseline and maintenance scripts to a pilot device group, using the management launcher for Homebrew commands.
 3. Store short results in custom inventory fields and retain full reports separately.
    Keep failed collection and offline devices visible.
 4. Schedule approved updates and refresh inventory afterwards.
@@ -61,18 +61,18 @@ Consult your provider's documentation for its script runner, inventory fields an
    Make the file readable by the managing account and writable only by administrators, including its parent directories.
 4. Run the installation job below, then retain its check result before assigning more devices.
 
-The job uses [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) to execute Homebrew as the prefix owner from a root management job:
+The job uses [the management launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) to execute Homebrew as the prefix owner from a root management job:
 
 ```bash
 #!/bin/bash
 set -euo pipefail
 
-test -x /opt/homebrew/bin/brew
+test -x /Library/PrivilegedHelperTools/brew
 test -r /Library/Management/Homebrew/Brewfile
-/opt/homebrew/bin/brew as-brew-user update
-/opt/homebrew/bin/brew as-brew-user bundle install \
+/Library/PrivilegedHelperTools/brew update
+/Library/PrivilegedHelperTools/brew bundle install \
   --no-upgrade --file=/Library/Management/Homebrew/Brewfile
-/opt/homebrew/bin/brew as-brew-user bundle check \
+/Library/PrivilegedHelperTools/brew bundle check \
   --no-upgrade --file=/Library/Management/Homebrew/Brewfile
 ```
 
@@ -81,21 +81,21 @@ test -r /Library/Management/Homebrew/Brewfile
 ## Provide self-service software and approvals
 
 1. Review a requested package and its source using the following commands.
-   [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) selects the managing account, including from a root job:
+   [The management launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) selects the managing account, including from a root job:
 
 ```sh
-/opt/homebrew/bin/brew as-brew-user search shellcheck
-/opt/homebrew/bin/brew as-brew-user info shellcheck
+/Library/PrivilegedHelperTools/brew search shellcheck
+/Library/PrivilegedHelperTools/brew info shellcheck
 ```
 
 2. Publish a fixed action in your MDM's self-service catalogue.
-   [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) runs the approved installation as the prefix owner:
+   [The management launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) runs the approved installation as the prefix owner:
 
 ```sh
-/opt/homebrew/bin/brew as-brew-user install --yes shellcheck
+/Library/PrivilegedHelperTools/brew install --yes shellcheck
 ```
 
-The MDM authorises the action and runs it as root; `as-brew-user` switches to the prefix owner.
+The MDM authorises the action and runs it as root; the launcher switches to the prefix owner.
 It does not grant standard users the ability to impersonate that account.
 Use reviewed package arguments rather than passing arbitrary user input to a privileged script.
 
@@ -112,15 +112,15 @@ Homebrew's automatic metadata refresh does not schedule unattended package upgra
 
 1. Preview the intended upgrade and review services, pins and exceptions.
 2. Assign this job to a pilot group.
-   [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) switches the root job to the prefix owner for each operation:
+   [The management launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) switches the root job to the prefix owner for each operation:
 
 ```bash
 #!/bin/bash
 set -euo pipefail
 
-/opt/homebrew/bin/brew as-brew-user update
-/opt/homebrew/bin/brew as-brew-user upgrade --yes --formula
-/opt/homebrew/bin/brew as-brew-user info --json=v2 --installed
+/Library/PrivilegedHelperTools/brew update
+/Library/PrivilegedHelperTools/brew upgrade --yes --formula
+/Library/PrivilegedHelperTools/brew info --json=v2 --installed
 ```
 
 3. Review the new inventory and application checks before assigning the wider group.
@@ -129,8 +129,8 @@ set -euo pipefail
 Assign one job at a time to each prefix.
 Use separate pilot and general deployment groups; available versions can change between runs because Homebrew is a rolling-release package manager.
 
-For a preview, run `/opt/homebrew/bin/brew as-brew-user upgrade --dry-run --formula`.
-Use `/opt/homebrew/bin/brew as-brew-user upgrade --vulnerable --severity=high --dry-run` to preview updates for formulae with high or critical findings.
+For a preview, run `/Library/PrivilegedHelperTools/brew upgrade --dry-run --formula`.
+Use `/Library/PrivilegedHelperTools/brew upgrade --vulnerable --severity=high --dry-run` to preview updates for formulae with high or critical findings.
 For an approved version threshold, use `--minimum-version`; see [vulnerability selection and remediation](Homebrew-Vulnerability-Management.md#select-vulnerable-upgrade-candidates).
 Pins, services and packages without an available fix need explicit exception handling.
 
@@ -149,12 +149,12 @@ Use reviewed pull requests, checksummed releases and [bottle builds](Bottles.md)
 Your organisation maintains the internal packages and their hosting.
 
 2. Provision read access for the managing account, then replace the example repository and package names below.
-   [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) selects that account and its credentials:
+   [The management launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) selects that account and its credentials:
 
 ```sh
-/opt/homebrew/bin/brew as-brew-user tap example/tools git@github.com:example/homebrew-tools.git
-/opt/homebrew/bin/brew as-brew-user trust --formula example/tools/internal-cli
-/opt/homebrew/bin/brew as-brew-user install --yes example/tools/internal-cli
+/Library/PrivilegedHelperTools/brew tap example/tools git@github.com:example/homebrew-tools.git
+/Library/PrivilegedHelperTools/brew trust --formula example/tools/internal-cli
+/Library/PrivilegedHelperTools/brew install --yes example/tools/internal-cli
 ```
 
 Git credentials must be available to the selected account; another user's SSH agent or login keychain may be unavailable during unattended execution.
@@ -163,15 +163,15 @@ See the [private Git download guidance](FAQ.md#how-do-i-authenticate-private-git
 
 Use a credential helper or managed SSH credentials; `brew.env`, Brewfiles and command URLs are not secret stores.
 Provision read-only credentials for the managing account through your existing credential-management system, including host verification for SSH.
-`as-brew-user` starts with a clean environment, so do not assume a token exported by the root job reaches Homebrew.
+The launcher starts with a clean environment, so do not assume a token exported by the root job reaches Homebrew.
 Keep tokens out of script output and disable shell tracing around secret retrieval; credentials used on a device are accessible to the account that uses them and to root.
 
 3. Test repository access and artefact downloads separately.
-   [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) reproduces the account used by unattended jobs:
+   [The management launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) reproduces the account used by unattended jobs:
 
 ```sh
-/opt/homebrew/bin/brew as-brew-user update
-/opt/homebrew/bin/brew as-brew-user fetch --formula example/tools/internal-cli
+/Library/PrivilegedHelperTools/brew update
+/Library/PrivilegedHelperTools/brew fetch --formula example/tools/internal-cli
 ```
 
 A token that authenticates Git or the GitHub API does not automatically authenticate arbitrary release URLs.
@@ -182,7 +182,7 @@ When retiring a tap, remove it from the deployed Brewfile and review its install
 ## Reporting and administrator access
 
 1. Collect [inventory and audit evidence](Homebrew-Inventory-and-SBOM.md) through your MDM.
-   Run linked collection examples with the absolute `brew` path and [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) from root jobs.
+   Run linked collection examples with [the management launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) from root jobs.
    Store short summaries in custom fields and full JSON or SBOMs through your existing collector.
    Keep failed collection, incomplete scans and stale devices separate from successful zero-result checks, recording the last successful collection time.
    Use reporting tools for fleet searches, exports and notifications, keeping notification credentials on the reporting service.

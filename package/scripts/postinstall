@@ -17,6 +17,14 @@ then
   "${user_command[@]}" /bin/bash -p -s -- --as-install-user "${homebrew_directory}" "${payload_directory}" \
     "${homebrew_pkg_group}" "$(umask)" "${developer_dir}" "${install_uid}" "${directories[@]}" <"${script_dir}/postinstall"
   rm -rfx "${payload_directory}"
+  # Custom primary groups retain write access to bin.
+  if [[ "${homebrew_pkg_group}" == admin || "${homebrew_pkg_group}" == staff ]]
+  then
+    "${script_dir}/install-launcher" "${install_uid}"
+  else
+    echo "Skipping the management launcher for a group-writable installation." >&2
+  fi
+  [[ "${#homebrew_pkg_sudo_args[@]}" == 0 ]] || "${script_dir}/setup-sudo" "${homebrew_pkg_sudo_args[@]}"
   exit 0
 fi
 

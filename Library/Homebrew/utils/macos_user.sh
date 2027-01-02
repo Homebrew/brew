@@ -43,39 +43,42 @@ homebrew-console-user()
   printf '%s\n' "${console_user}"
 }
 
-# Print a user's home directory from the local account database.
+# The management launcher also pins the name and UID from registration.
 homebrew-user-home()
 {
-  local user_record
-  user_record="$(id -P "$1" 2>/dev/null)" || return 1
-  user_record="${user_record%:*}"
-  user_record="${user_record##*:}"
-  [[ -n "${user_record}" ]] || return 1
-
-  printf '%s\n' "${user_record}"
+  local record name user_id home
+  record="$(id -P "${2:-$1}" 2>/dev/null)" || return 1
+  IFS=: read -r name _ user_id _ _ _ _ _ home _ <<<"${record}"
+  [[ -z "${2-}" || ("${name}" == "$1" && "${user_id}" == "$2") ]] || return 1
+  [[ "${home}" == /* && "${home}" != / ]] || return 1
+  printf '%s\n' "${home}"
 }
 
-# Print the package install user, preferring MDM's plist override.
-homebrew-package-user()
+homebrew-package-setting()
 {
   local homebrew_pkg_user_plist="${HOMEBREW_PKG_USER_PLIST:-/var/tmp/.homebrew_pkg_user.plist}"
   # Only honour an override plist that is securely managed by an administrator:
   # a single-link regular file, owned by root, mode 0600 and free of ACLs.
-  # Otherwise fall back to the console user below. Read ownership and mode from
-  # `stat` so extended attributes are ignored, and detect ACLs with `ls -led`,
+  # Use stat to ignore extended attributes and detect ACLs with ls -led,
   # which prints an extra line per ACL entry (its "@"/"+" mode suffix is not
   # reliable as "@" for extended attributes masks "+" for ACLs).
   # shellcheck disable=SC2012
   if [[ "$(LC_ALL=C stat -f '%HT %u %Lp %l' "${homebrew_pkg_user_plist}" 2>/dev/null)" == "Regular File 0 600 1" ]] &&
     [[ "$(ls -led "${homebrew_pkg_user_plist}" 2>/dev/null | wc -l)" -eq 1 ]]
   then
-    local homebrew_pkg_user
-    if homebrew_pkg_user="$(plutil -extract HOMEBREW_PKG_USER raw -expect string -o - -- "${homebrew_pkg_user_plist}" 2>/dev/null)" &&
-      [[ -n "${homebrew_pkg_user}" ]]
-    then
-      printf '%s\n' "${homebrew_pkg_user}"
-      return
-    fi
+    plutil -extract "$1" raw -expect "$2" -o - -- "${homebrew_pkg_user_plist}" 2>/dev/null
+  else
+    return 1
+  fi
+}
+
+homebrew-package-user()
+{
+  local homebrew_pkg_user
+  if homebrew_pkg_user="$(homebrew-package-setting HOMEBREW_PKG_USER string)" && [[ -n "${homebrew_pkg_user}" ]]
+  then
+    printf '%s\n' "${homebrew_pkg_user}"
+    return
   fi
 
   # Fall back to the active console user when MDM has not specified one.
@@ -112,9 +115,23 @@ homebrew-package-setup()
   homebrew_pkg_user="$(homebrew-package-user)" && [[ -n "${homebrew_pkg_user}" && "${homebrew_pkg_user}" != [-#]* ]] &&
     install_uid="$(id -u "${homebrew_pkg_user}")" && [[ "${install_uid}" =~ ^[1-9][0-9]*$ ]] ||
     homebrew-package-abort "A non-root Homebrew installation user is required."
-  user_home_dir="$(homebrew-user-home "${homebrew_pkg_user}")"
-  [[ "${user_home_dir}" == /* && "${user_home_dir}" != / ]] ||
+  user_home_dir="$(homebrew-user-home "${homebrew_pkg_user}")" ||
     homebrew-package-abort "The Homebrew installation user requires a home directory."
+
+  # Validate both options before preinstall moves an existing checkout.
+  homebrew_pkg_sudo_args=()
+  if [[ "$(homebrew-package-setting HOMEBREW_PKG_SETUP_SUDO bool)" == true ]]
+  then
+    [[ "$(homebrew-package-setting HOMEBREW_PKG_USER string)" == "${homebrew_pkg_user}" ]] ||
+      homebrew-package-abort "HOMEBREW_PKG_SETUP_SUDO requires HOMEBREW_PKG_USER."
+    homebrew_pkg_sudo_args=("${homebrew_pkg_user}")
+  fi
+  if [[ "$(homebrew-package-setting HOMEBREW_PKG_SETUP_REVERSE_SUDO bool)" == true ]]
+  then
+    [[ "${#homebrew_pkg_sudo_args[@]}" -gt 0 ]] ||
+      homebrew-package-abort "HOMEBREW_PKG_SETUP_REVERSE_SUDO requires HOMEBREW_PKG_SETUP_SUDO."
+    homebrew_pkg_sudo_args+=(--setup-reverse-sudo)
+  fi
 
   if [[ -z "${HOMEBREW_NO_SUDO:-}" ]] && command -v sudo &>/dev/null
   then

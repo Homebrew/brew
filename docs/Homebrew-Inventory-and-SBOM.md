@@ -11,7 +11,7 @@ Homebrew also records software bills of materials (SBOMs) for formula installati
 These are package records, not a complete device SBOM.
 
 Run these commands as the Homebrew owner on macOS or Linux, with `brew` and any required tools on `PATH`.
-For root management jobs, use the absolute path with [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner), for example `/opt/homebrew/bin/brew as-brew-user` in place of `brew` on Apple Silicon.
+For root management jobs, use [the management launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner), for example `/Library/PrivilegedHelperTools/brew` in place of `brew` on Apple Silicon.
 
 - Table of Contents
 {:toc}

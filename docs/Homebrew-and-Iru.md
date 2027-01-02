@@ -22,15 +22,15 @@ Start with an Apple Silicon Mac in a `Homebrew Pilot` Blueprint or Assignment Ma
 
 1. Create a **Custom Script** Library Item named `Homebrew baseline` and choose **Run daily** for a recurring baseline check.
    In **Audit Script**, use the following check after deploying the Brewfile.
-   [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) switches Iru's root script to the prefix owner and its home directory:
+   [The management launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) runs Homebrew as the prefix owner from Iru's root script:
 
    ```bash
    #!/bin/bash
    set -euo pipefail
 
-   test -x /opt/homebrew/bin/brew
+   test -x /Library/PrivilegedHelperTools/brew
    test -r /Library/Management/Homebrew/Brewfile
-   /opt/homebrew/bin/brew as-brew-user bundle check \
+   /Library/PrivilegedHelperTools/brew bundle check \
      --no-upgrade --file=/Library/Management/Homebrew/Brewfile
    ```
 
@@ -43,8 +43,8 @@ Start with an Apple Silicon Mac in a `Homebrew Pilot` Blueprint or Assignment Ma
 ## Collect inventory and security reports
 
 1. Add a **Custom Script** Library Item for the [inventory collection job](Homebrew-Inventory-and-SBOM.md#export-installed-software-as-json), with daily execution and pilot assignment.
-   Replace `brew` in shared examples with `/opt/homebrew/bin/brew as-brew-user`: [this wrapper](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) runs Homebrew as its owner from Iru's root script.
-   Use `/opt/homebrew/bin/jq` when processing JSON and include `jq` in the baseline.
+   Replace `brew` in shared examples with `/Library/PrivilegedHelperTools/brew`: [the launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) runs Homebrew as its owner from Iru's root script.
+   Process JSON using trusted system tools or on the collection server.
 2. Collect a [vulnerability scan with its diagnostics and status](Homebrew-Vulnerability-Management.md#capture-findings-without-losing-errors) and inspect the item's recorded output.
    A non-zero scan status can indicate findings or an operational failure; inspect both the report and its coverage.
 3. Upload full JSON and available [SBOMs](Homebrew-Inventory-and-SBOM.md#collect-formula-software-bills-of-materials) through your organisation's collector with device identity and collection time.

@@ -31,6 +31,17 @@ RSpec.describe Homebrew::Cmd::AsBrewUser do
     let(:macos) { false }
   end
 
+  it "checks the registered account name and UID when resolving the launcher's home" do
+    stdout, = run_as_brew_user_shell(<<~SH)
+      source "#{HOMEBREW_LIBRARY_PATH}/utils/macos_user.sh"
+      id() { echo 'brewer:*:503:20::0:0:Brewer:/Users/brewer:/bin/zsh'; }
+      homebrew-user-home brewer 503
+      homebrew-user-home former 503
+      homebrew-user-home brewer 501
+    SH
+    expect(stdout).to eq("/Users/brewer\n")
+  end
+
   it "selects the prefix owner instead of the console user" do
     stdout, = run_as_brew_user_shell(
       <<~SH,
