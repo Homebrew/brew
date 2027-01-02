@@ -133,6 +133,13 @@ module Utils
           end
         end
 
+        insert_resources_before_install(resource_section)
+      end
+
+      private
+
+      sig { params(resource_section: String).returns(T.nilable(Symbol)) }
+      def insert_resources_before_install(resource_section)
         install_node = children.find { |child| child.def_type? && T.cast(child, DefNode).method_name == :install }
         install_node = T.cast(install_node, T.nilable(DefNode))
         raise "Could not find 'install' method!" if install_node.blank?
@@ -140,8 +147,6 @@ module Utils
         tree_rewriter.insert_before(whole_line_range(node_range(install_node)), resource_section)
         nil
       end
-
-      private
 
       sig { params(preserve_livecheck: T::Boolean).returns(T::Array[BlockNode]) }
       def replaceable_resources(preserve_livecheck:)

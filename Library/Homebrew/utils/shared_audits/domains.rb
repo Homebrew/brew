@@ -15,6 +15,18 @@ module SharedAudits
     domain = url_domain(homepage)
     return if domain.nil? || git_forge_domain?(domain)
 
+    registered_domain, registered_on = rdap_registration(domain)
+
+    registered_on ||= whois_registration_date(domain)
+    return if registered_on.nil?
+    return if (Date.today - registered_on) >= NEW_DOMAIN_THRESHOLD_DAYS
+
+    "`homepage` domain `#{registered_domain}` was registered on #{registered_on}: " \
+      "homepages should exist for at least #{NEW_DOMAIN_THRESHOLD_DAYS} days before inclusion"
+  end
+
+  sig { params(domain: String).returns([String, T.nilable(Date)]) }
+  private_class_method def self.rdap_registration(domain)
     registered_domain = domain
     registered_on = T.let(nil, T.nilable(Date))
     tld = domain.split(".").last
@@ -44,13 +56,7 @@ module SharedAudits
         break
       end
     end
-
-    registered_on ||= whois_registration_date(domain)
-    return if registered_on.nil?
-    return if (Date.today - registered_on) >= NEW_DOMAIN_THRESHOLD_DAYS
-
-    "`homepage` domain `#{registered_domain}` was registered on #{registered_on}: " \
-      "homepages should exist for at least #{NEW_DOMAIN_THRESHOLD_DAYS} days before inclusion"
+    [registered_domain, registered_on]
   end
 
   sig { returns(RdapServices) }

@@ -48,18 +48,7 @@ module Superenv
       Hardware::CPU.arch_flag(effective_arch)
     end
     self["HOMEBREW_MAKE_JOBS"] = make_jobs
-    set_existing_paths("CMAKE_PREFIX_PATH",
-                       Superenv.bin&.parent,
-                       keg_only_deps.map(&:opt_prefix),
-                       HOMEBREW_PREFIX)
-    set_existing_paths("CMAKE_FRAMEWORK_PATH",
-                       deps.map(&:opt_frameworks),
-                       homebrew_extra_cmake_frameworks_paths)
-    set_existing_paths("CMAKE_INCLUDE_PATH", homebrew_extra_cmake_include_paths)
-    set_existing_paths("CMAKE_LIBRARY_PATH", homebrew_extra_cmake_library_paths)
-    set_existing_paths("ACLOCAL_PATH",
-                       keg_only_deps.map { |d| d.opt_share/"aclocal" },
-                       HOMEBREW_PREFIX/"share/aclocal")
+    setup_build_tool_paths
     self["M4"] = "#{HOMEBREW_PREFIX}/opt/m4/bin/m4" if deps.any? { |d| d.name == "libtool" }
     set_existing_paths("HOMEBREW_ISYSTEM_PATHS",
                        HOMEBREW_PREFIX/"include",
@@ -113,6 +102,22 @@ module Superenv
   end
 
   private
+
+  sig { void }
+  def setup_build_tool_paths
+    set_existing_paths("CMAKE_PREFIX_PATH",
+                       Superenv.bin&.parent,
+                       keg_only_deps.map(&:opt_prefix),
+                       HOMEBREW_PREFIX)
+    set_existing_paths("CMAKE_FRAMEWORK_PATH",
+                       deps.map(&:opt_frameworks),
+                       homebrew_extra_cmake_frameworks_paths)
+    set_existing_paths("CMAKE_INCLUDE_PATH", homebrew_extra_cmake_include_paths)
+    set_existing_paths("CMAKE_LIBRARY_PATH", homebrew_extra_cmake_library_paths)
+    set_existing_paths("ACLOCAL_PATH",
+                       keg_only_deps.map { |d| d.opt_share/"aclocal" },
+                       HOMEBREW_PREFIX/"share/aclocal")
+  end
 
   sig { returns(T.nilable(String)) }
   def determine_path

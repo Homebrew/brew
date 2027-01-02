@@ -60,15 +60,7 @@ class SystemCommand
 
     raw_wait_thr.value
   rescue Interrupt
-    if raw_wait_thr && !sudo?
-      # The forked child may not have created its process group before sandbox setup.
-      [-raw_wait_thr.pid, raw_wait_thr.pid].each do |target|
-        Process.kill("INT", target)
-        break
-      rescue Errno::ESRCH
-        next
-      end
-    end
+    interrupt_process(raw_wait_thr.pid) if raw_wait_thr && !sudo?
     raise Interrupt
   ensure
     raw_stdin&.close
@@ -80,6 +72,17 @@ class SystemCommand
     end
     raw_stdout&.close
     raw_stderr&.close
+  end
+
+  sig { params(pid: Integer).void }
+  def interrupt_process(pid)
+    # The forked child may not have created its process group before sandbox setup.
+    [-pid, pid].each do |target|
+      Process.kill("INT", target)
+      break
+    rescue Errno::ESRCH
+      next
+    end
   end
 
   sig { params(sources: T::Array[IO], _block: T.proc.params(type: Symbol, line: String).void).void }

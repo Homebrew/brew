@@ -97,7 +97,7 @@ module Test
           "HOMEBREW_ASK"                    => nil,
           "HOMEBREW_USE_RUBY_FROM_PATH"     => ENV.fetch("HOMEBREW_USE_RUBY_FROM_PATH", nil),
           "HOMEBREW_NO_INSTALL_FROM_API"    => ENV.fetch("HOMEBREW_NO_INSTALL_FROM_API", nil),
-          "HOMEBREW_SORBET_RUNTIME"         => nil,
+          "HOMEBREW_SORBET_RUNTIME"         => env["HOMEBREW_SORBET_RUNTIME"],
           "HOMEBREW_SORBET_RECURSIVE"       => nil,
           "GEM_HOME"                        => nil,
         )

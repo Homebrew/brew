@@ -15,6 +15,20 @@ module Homebrew
           ranges = existing.dig("affected", 0, "ranges")
           return if !ranges.is_a?(Array) || ranges.empty?
 
+          intervals_for_ranges(ranges)
+        end
+
+        sig { params(ranges: T.untyped).returns(T::Array[T.untyped]) }
+        def homebrew_ranges(ranges)
+          Array(ranges).select do |range|
+            range.is_a?(Hash) && range["type"] == "ECOSYSTEM"
+          end
+        end
+
+        private
+
+        sig { params(ranges: T::Array[Object]).returns(T.nilable(T::Array[Homebrew::Vulns::Match::Interval])) }
+        def intervals_for_ranges(ranges)
           intervals = T.let([], T::Array[Homebrew::Vulns::Match::Interval])
           ranges.each do |range|
             return nil if !range.is_a?(Hash) || range["type"] != "ECOSYSTEM"
@@ -25,12 +39,9 @@ module Homebrew
 
             previous_fixed = T.let(nil, T.nilable(String))
             events.each_slice(2) do |introduced, fixed|
-              return nil if !introduced.is_a?(Hash) || introduced.keys != ["introduced"]
-              return nil if !fixed.is_a?(Hash) || fixed.keys != ["fixed"]
-
-              first = introduced["introduced"]
-              last = fixed["fixed"]
-              return nil if !first.is_a?(String) || !last.is_a?(String)
+              first = event_version(introduced, "introduced")
+              last = event_version(fixed, "fixed")
+              return nil if !first || !last
 
               interval = Homebrew::Vulns::Match::Interval.new(introduced: first, fixed: last)
               return nil unless interval.valid?
@@ -43,14 +54,13 @@ module Homebrew
           Homebrew::Vulns::Match::Interval.union(intervals)
         end
 
-        sig { params(ranges: T.untyped).returns(T::Array[T.untyped]) }
-        def homebrew_ranges(ranges)
-          Array(ranges).select do |range|
-            range.is_a?(Hash) && range["type"] == "ECOSYSTEM"
-          end
-        end
+        sig { params(event: Object, key: String).returns(T.nilable(String)) }
+        def event_version(event, key)
+          return if !event.is_a?(Hash) || event.keys != [key]
 
-        private
+          value = event[key]
+          value if value.is_a?(String)
+        end
 
         sig {
           params(existing: T::Hash[String, T.anything], candidate: T::Hash[Symbol, T.anything], revalidated: T::Boolean)

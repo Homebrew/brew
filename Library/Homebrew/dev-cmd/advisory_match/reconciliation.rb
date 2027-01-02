@@ -23,7 +23,7 @@ module Homebrew
 
         outcomes = candidates.transform_values { T.let([], T::Array[Homebrew::Vulns::Match::ReconciledHistory]) }
         each_platform(matcher, formula, hits, outcomes, latest_macos:,
-resource_hits:) do |view, platform_hits, pending|
+                      resource_hits:) do |view, platform_hits, pending|
           pending.each do |id|
             record = candidates.fetch(id)
             family = platform_hits.select { |hit| hit.identifiers.intersect?(record.fetch(:upstream)) }
@@ -33,12 +33,7 @@ resource_hits:) do |view, platform_hits, pending|
               )
             else
               hit = family.fetch(0)
-              result = if resource_records.any? { |stored| stored.upstream.intersect?(hit.identifiers) }
-                matcher.reconcile_history(view, hit, require_resource_presence: true)
-              else
-                matcher.reconcile_history(view, hit)
-              end
-              emitter.record_history_walk if result.state != :preserved
+              result = reconcile_platform_history(matcher, emitter, view, hit, resource_records)
             end
             outcomes.fetch(id) << result
           end
@@ -96,6 +91,21 @@ resource_hits:) do |view, platform_hits, pending|
       private
 
       sig {
+        params(matcher: Homebrew::Vulns::Match, emitter: Emitter, view: Formula, hit: Homebrew::Vulns::Match::Hit,
+               resource_records: T::Array[Homebrew::Vulns::Match::ResourceRecord])
+          .returns(Homebrew::Vulns::Match::ReconciledHistory)
+      }
+      def reconcile_platform_history(matcher, emitter, view, hit, resource_records)
+        result = if resource_records.any? { |stored| stored.upstream.intersect?(hit.identifiers) }
+          matcher.reconcile_history(view, hit, require_resource_presence: true)
+        else
+          matcher.reconcile_history(view, hit)
+        end
+        emitter.record_history_walk if result.state != :preserved
+        result
+      end
+
+      sig {
         params(
           resource_records: T::Array[Homebrew::Vulns::Match::ResourceRecord],
           hits:             T::Array[Homebrew::Vulns::Match::Hit],
@@ -123,7 +133,7 @@ resource_hits:) do |view, platform_hits, pending|
 
       sig {
         params(matcher: Homebrew::Vulns::Match, formula: Formula, hits: T::Array[Homebrew::Vulns::Match::Hit],
-               emitter: DirEmitter).returns(T::Boolean)
+               emitter: Emitter).returns(T::Boolean)
       }
       def prepare_aliases?(matcher, formula, hits, emitter)
         groups = hits.to_h do |hit|

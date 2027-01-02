@@ -19,11 +19,7 @@ module Utils
         edits.to_a.each do |location, replacement|
           next unless (line_heredocs = heredocs[location.start_line])
 
-          body_end = line_heredocs.filter_map do |heredoc|
-            next if heredoc.start_offset >= location.start_offset || heredoc.end_offset > location.end_offset
-
-            heredoc.end_offset
-          end.max
+          body_end = last_heredoc_offset(location, line_heredocs)
           next unless body_end
 
           edits.delete(location)
@@ -43,6 +39,15 @@ module Utils
         end
       end
       result
+    end
+
+    sig { params(location: Prism::Location, line_heredocs: T::Array[Prism::Location]).returns(T.nilable(Integer)) }
+    private_class_method def self.last_heredoc_offset(location, line_heredocs)
+      line_heredocs.filter_map do |heredoc|
+        next if heredoc.start_offset >= location.start_offset || heredoc.end_offset > location.end_offset
+
+        heredoc.end_offset
+      end.max
     end
 
     sig {

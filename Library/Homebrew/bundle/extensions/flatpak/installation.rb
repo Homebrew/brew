@@ -112,14 +112,14 @@ module Homebrew
             # .flatpakref files - install directly (Flatpak handles single-app remote natively)
             puts "Installing #{name} Flatpak from #{remote}. It is not currently installed." if verbose
             return install_flatpakref!(flatpak, name, remote, verbose:)
-          else
-            # Tier 2: URL only - create single-app remote
-            actual_remote = generate_single_app_remote_name(name)
-            if verbose
-              puts "Installing #{name} Flatpak from #{actual_remote} (#{remote}). It is not currently installed."
-            end
-            ensure_single_app_remote_exists!(flatpak, actual_remote, remote, verbose:)
           end
+
+          # Tier 2: URL only - create single-app remote
+          actual_remote = generate_single_app_remote_name(name)
+          if verbose
+            puts "Installing #{name} Flatpak from #{actual_remote} (#{remote}). It is not currently installed."
+          end
+          ensure_single_app_remote_exists!(flatpak, actual_remote, remote, verbose:)
         else
           # Tier 1: Named remote (default: flathub)
           puts "Installing #{name} Flatpak from #{remote}. It is not currently installed." if verbose

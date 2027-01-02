@@ -133,10 +133,7 @@ class Build
     }
 
     with_env(new_env) do
-      if args.debug? && !Homebrew::EnvConfig.disable_debrew?
-        require "debrew"
-        formula.extend(Debrew::Formula)
-      end
+      configure_debugger
 
       formula.update_head_version
 
@@ -204,6 +201,14 @@ class Build
   end
 
   private
+
+  sig { void }
+  def configure_debugger
+    return if !args.debug? || Homebrew::EnvConfig.disable_debrew?
+
+    require "debrew"
+    formula.extend(Debrew::Formula)
+  end
 
   sig { params(staging: ResourceStageContext, staged: T::Boolean).void }
   def build_staged_formula(staging, staged:)

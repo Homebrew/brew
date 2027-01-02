@@ -54,14 +54,7 @@ module Cask
 
       return if formula_installers.empty?
 
-      Homebrew::Install.perform_preinstall_checks_once
-      formula_installers = Homebrew::Install.fetch_formulae(formula_installers) unless @dependencies_enqueued
-      formula_installers.each do |formula_installer|
-        next if formula_installer.formula.any_version_installed? && formula_installer.formula.optlinked?
-
-        formula_installer.install
-        formula_installer.finish
-      end
+      install_formula_dependencies(formula_installers)
     end
 
     sig {
@@ -112,6 +105,20 @@ module Cask
     sig { void }
     def record_caveats
       self.class.record_caveats(@cask)
+    end
+
+    private
+
+    sig { params(formula_installers: T::Array[FormulaInstaller]).void }
+    def install_formula_dependencies(formula_installers)
+      Homebrew::Install.perform_preinstall_checks_once
+      formula_installers = Homebrew::Install.fetch_formulae(formula_installers) unless @dependencies_enqueued
+      formula_installers.each do |formula_installer|
+        next if formula_installer.formula.any_version_installed? && formula_installer.formula.optlinked?
+
+        formula_installer.install
+        formula_installer.finish
+      end
     end
   end
 end

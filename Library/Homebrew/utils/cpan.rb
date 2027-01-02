@@ -95,9 +95,7 @@ module CPAN
       resource.url.to_s.start_with?(METACPAN_URL_PREFIX)
     end
 
-    odie "\"#{formula.name}\" has no CPAN resources to update." if cpan_resources.empty?
-
-    validate_resources!(formula, cpan_resources, other_resources) unless print_only
+    validate_resources!(formula, cpan_resources, other_resources, print_only:)
 
     show_info = !print_only && !quiet
 
@@ -127,16 +125,7 @@ module CPAN
       end
 
       name, url, checksum, new_version = info
-      current_version = package.current_version
-
-      if current_version
-        if new_version && current_version != new_version
-          ohai "\"#{resource.name}\": #{current_version} -> #{new_version}" if show_info
-          updated_count += 1
-        elsif show_info
-          ohai "\"#{resource.name}\": already up to date (#{current_version})"
-        end
-      end
+      updated_count += 1 if resource_updated?(resource, package, new_version, show_info:)
 
       new_resource_blocks += resource_block(resource, existing_blocks[name], url:, checksum:, dropped_patches:)
     end
@@ -153,6 +142,23 @@ module CPAN
     write_updated_resources(formula, resource_section, quiet:, updated_count:, errors: package_errors.present?)
 
     true
+  end
+
+  sig {
+    params(resource: Resource, package: Package, new_version: T.nilable(String), show_info: T::Boolean)
+      .returns(T::Boolean)
+  }
+  private_class_method def self.resource_updated?(resource, package, new_version, show_info:)
+    current_version = package.current_version
+    return false unless current_version
+
+    if new_version && current_version != new_version
+      ohai "\"#{resource.name}\": #{current_version} -> #{new_version}" if show_info
+      return true
+    end
+
+    ohai "\"#{resource.name}\": already up to date (#{current_version})" if show_info
+    false
   end
 
   sig {
@@ -189,8 +195,14 @@ module CPAN
   end
   private_class_method :existing_resource_blocks
 
-  sig { params(formula: Formula, cpan_resources: T::Array[Resource], other_resources: T::Array[Resource]).void }
-  def self.validate_resources!(formula, cpan_resources, other_resources)
+  sig {
+    params(formula: Formula, cpan_resources: T::Array[Resource], other_resources: T::Array[Resource],
+           print_only: T::Boolean).void
+  }
+  def self.validate_resources!(formula, cpan_resources, other_resources, print_only:)
+    odie "\"#{formula.name}\" has no CPAN resources to update." if cpan_resources.empty?
+    return if print_only
+
     non_cpan_resource_names = other_resources.map(&:name)
     livecheck_resource_names = cpan_resources.select(&:livecheck_defined?).map(&:name)
     odie <<~EOS unless non_cpan_resource_names.empty?

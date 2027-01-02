@@ -60,36 +60,13 @@ module Homebrew
           subcommand_for_name(arg) unless arg.start_with?("-")
         end.first)
           usage = "Usage:"
-          parts = T.let([], T::Array[String])
-          parts << (subcommand.usage_banner || "`brew #{@command_name} #{subcommand.name}`")
-          option_summaries = option_summaries_text(subcommand.name)
-          parts << option_summaries if option_summaries.present?
-          parts.join("\n\n")
+          banner = subcommand.usage_banner || "`brew #{@command_name} #{subcommand.name}`"
+          [banner, option_summaries_text(subcommand.name)].compact_blank.join("\n\n")
         else
-          parts = T.let([], T::Array[String])
-          usage_banner = @usage_banner
-          description = @description
-          parts << usage_banner if usage_banner.present?
-          parts << description if description.present?
-
-          subcommand_lines = @subcommands.filter_map do |subcommand|
-            next if subcommand.hidden
-
-            subcommand_summary = if (usage_banner = subcommand.usage_banner)
-              usage_banner.lines.drop(1).map(&:strip).find(&:present?)
-            end
-            subcommand_summary ||= subcommand.description
-            if subcommand_summary.present?
-              "  `#{subcommand.name}`: #{subcommand_summary}"
-            else
-              "  `#{subcommand.name}`"
-            end
-          end
-          parts << "Subcommands:\n#{subcommand_lines.join("\n")}"
-
-          option_summaries = option_summaries_text(nil)
-          parts << option_summaries if option_summaries.present?
-          parts.join("\n\n")
+          subcommand_lines = subcommand_help
+          [@usage_banner, @description, "Subcommands:\n#{subcommand_lines.join("\n")}", option_summaries_text(nil)]
+            .compact_blank
+            .join("\n\n")
         end
 
         Formatter.format_help_text(help_text, width: Formatter::COMMAND_DESC_WIDTH)
@@ -100,6 +77,25 @@ module Homebrew
                  .gsub(/\*.*?\*|<.*?>/m) do |underlined|
                    underlined[1...-1].to_s.gsub(/^(\s*)(.*?)$/, "\\1#{Tty.underline}\\2#{Tty.reset}")
                  end
+      end
+
+      private
+
+      sig { returns(T::Array[String]) }
+      def subcommand_help
+        @subcommands.filter_map do |subcommand|
+          next if subcommand.hidden
+
+          subcommand_summary = if (usage_banner = subcommand.usage_banner)
+            usage_banner.lines.drop(1).map(&:strip).find(&:present?)
+          end
+          subcommand_summary ||= subcommand.description
+          if subcommand_summary.present?
+            "  `#{subcommand.name}`: #{subcommand_summary}"
+          else
+            "  `#{subcommand.name}`"
+          end
+        end
       end
     end
   end

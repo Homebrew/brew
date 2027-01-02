@@ -85,13 +85,7 @@ class Cleaner
     # [1]: https://github.com/Homebrew/brew/pull/11597
     # [2]: https://github.com/Homebrew/homebrew-core/issues/100190
     # [3]: https://github.com/Homebrew/brew/pull/13215
-    @formula.info.glob("**/dir").each do |info_dir_file|
-      next unless info_dir_file.file?
-      next if info_dir_file == @formula.info/@formula.name/"dir"
-      next if @formula.skip_clean?(info_dir_file)
-
-      observe_file_removal info_dir_file
-    end
+    remove_info_directory_files
 
     rewrite_shebangs
 
@@ -101,6 +95,17 @@ class Cleaner
   end
 
   private
+
+  sig { void }
+  def remove_info_directory_files
+    @formula.info.glob("**/dir").each do |info_dir_file|
+      next unless info_dir_file.file?
+      next if info_dir_file == @formula.info/@formula.name/"dir"
+      next if @formula.skip_clean?(info_dir_file)
+
+      observe_file_removal info_dir_file
+    end
+  end
 
   sig { void }
   def clean_language_packages

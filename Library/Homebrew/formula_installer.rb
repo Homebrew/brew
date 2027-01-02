@@ -283,22 +283,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     return false if bottle.nil?
 
     unless bottle.compatible_locations?
-      if output_warning
-        cellar = bottle.built_cellar.to_s
-        prefix = Pathname(cellar).parent
-        cause = if Homebrew::EnvConfig.no_relocate_build_prefix?
-          "`HOMEBREW_NO_RELOCATE_BUILD_PREFIX` disables bottle build-prefix relocation."
-        else
-          "Your prefix `#{HOMEBREW_PREFIX}` is #{HOMEBREW_PREFIX.to_s.length} characters long, but this bottle " \
-            "can only be relocated to a prefix with a maximum length of #{prefix.to_s.length} characters."
-        end
-        opoo <<~EOS
-          Building #{formula.full_name} from source as the bottle needs:
-          - `HOMEBREW_CELLAR=#{cellar}` (yours is #{HOMEBREW_CELLAR})
-          - `HOMEBREW_PREFIX=#{prefix}` (yours is #{HOMEBREW_PREFIX})
-          #{cause}
-        EOS
-      end
+      warn_about_bottle_locations(bottle, output_warning:)
       return false
     end
 
@@ -529,17 +514,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     raise UnbottledError, [formula] if !pour_bottle? && !DevelopmentTools.installed?
 
-    unless ignore_deps?
-      deps = compute_dependencies(use_cache: false)
-      if ((pour_bottle? && !DevelopmentTools.installed?) || build_bottle?) &&
-         (unbottled = unbottled_dependencies(deps)).presence
-        # Check that each dependency in deps has a bottle available, terminating
-        # abnormally with a UnbottledError if one or more don't.
-        raise UnbottledError, unbottled
-      end
-
-      install_dependencies(deps)
-    end
+    install_required_dependencies
 
     return if only_deps?
 
@@ -688,21 +663,18 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
         build = effective_build_options_for(dependent)
         install_bottle_for_dependent = install_bottle_for?(dependent, build)
 
-        keep_build_test = false
-        keep_build_test ||= runtime_requirements.include?(req)
+        keep_build_test = runtime_requirements.include?(req)
         keep_build_test ||= req.test? && include_test? && dependent == f
         keep_build_test ||= req.build? && !install_bottle_for_dependent && !dependent.latest_version_installed?
 
-        if req.prune_from_option?(build) ||
-           req.satisfied?(env: @env, cc: @cc, build_bottle: @build_bottle, bottle_arch: @bottle_arch) ||
-           ((req.build? || req.test?) && !keep_build_test) ||
+        if prune_requirement?(req, build, keep_build_test:) ||
            formula_deps_map[dependent.name]&.build? ||
            (only_deps? && f == dependent)
           next Dependable::PRUNE
-        else
-          unsatisfied_reqs[dependent] << req
-          nil # Return nil to satisfy T.nilable(Symbol) block sig (Array from << would violate it).
         end
+
+        unsatisfied_reqs[dependent] << req
+        nil # Return nil to satisfy T.nilable(Symbol) block sig (Array from << would violate it).
       end
     end
 
@@ -753,15 +725,11 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       next if unkeepable_dependencies.include?(dep_formula.full_name)
       next unless dep.satisfied?(minimum_compatibility_version: dep_formula.compatibility_version)
 
-      # `Build` expands the current formula's runtime dependencies, so they must all be installed.
-      next if !dep.build? && dep_formula.runtime_dependencies(read_from_tab: false, undeclared: false)
-                                        .any? { |runtime_dep| !runtime_dep.to_formula.opt_prefix.exist? }
-
-      runtime_dependencies = dep_formula.any_installed_keg&.runtime_dependencies
-      next if runtime_dependencies.nil?
+      runtime_names = installed_runtime_dependencies(dep, dep_formula)
+      next unless runtime_names
 
       # Keep the installed dependency as-is, including the dependencies it was built against.
-      kept_dependencies[dep_formula] = runtime_dependencies.map { |runtime_dep| runtime_dep["full_name"] }
+      kept_dependencies[dep_formula] = runtime_names
       Dependable::PRUNE
     end
   end
@@ -960,12 +928,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     action = upgrading ? "Upgrading" : "Installing"
     oh1 "#{action} #{formula.full_name} dependency: #{Formatter.identifier(dep.name)} " \
         "(#{upgrade_from}#{dep_formula.pkg_version})"
-    # prelude only needed to populate bottle_tab_runtime_dependencies, fetching has already been done.
-    fi.download_queue = download_queue if report_analytics
-    fi.prelude
-    Utils::Analytics.report_installs(formulae: [fi]) if report_analytics && verified_dependency?(fi)
-    fi.install
-    fi.finish(defer_signal: true)
+    run_dependency_installer(fi, report_analytics:)
   # Handle all possible exceptions installing deps.
   rescue Exception => e # rubocop:disable Lint/RescueException
     Utils::Interrupts.ignore do
@@ -1038,23 +1001,9 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     Homebrew::Install.global_post_install
 
     if build_bottle? || skip_post_install?
-      unless quiet?
-        if build_bottle?
-          ohai "Skipping 'post_install' while building a bottle"
-        else
-          ohai "Skipping 'post_install' on request"
-        end
-        puts "You can run it manually using:"
-        puts "  brew postinstall #{formula.full_name}"
-      end
+      report_skipped_post_install unless quiet?
     else
-      formula.install_etc_var
-      begin
-        post_install if formula.post_install_steps_defined? || formula.post_install_defined?
-      # The keg is already installed and linked, so finish it before stopping.
-      rescue SignalException => e
-        @deferred_signal = e
-      end
+      install_etc_var_and_run_post_install
     end
 
     keg.prepare_debug_symbols if debug_symbols?
@@ -1121,11 +1070,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       args << "--build-from-source"
     end
 
-    if @env.present?
-      args << "--env=#{@env}"
-    elsif formula.env&.std? || formula.deps.select(&:build?).any? { |d| d.name == "scons" }
-      args << "--env=std"
-    end
+    append_environment_args(args)
 
     args << "--HEAD" if formula.head?
 
@@ -1170,34 +1115,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     # 1. formulae can modify ENV, so we must ensure that each
     #    installation has a pristine ENV when it starts, forking now is
     #    the easiest way to do this
-    with_env(HOMEBREW_BUILD_STAGING_PATH: staging_path, HOMEBREW_BUILD_FETCH_PHASE: nil) do
-      Sandbox.run_or_fork(*build_args(formula_path), step: "building", retain_tmp:, debug: debug?) do |sandbox|
-        add_build_sandbox_rules(sandbox, formula_path)
-        if interactive?
-          sandbox.allow_write_path(Dir.home)
-        else
-          sandbox.deny_read_home
-        end
-        sandbox.allow_write_xcode
-        sandbox.allow_write_cellar(formula)
-        if staging_path
-          # `fetch` has already downloaded everything, so `install` stays
-          # offline and off the download cache apart from the package manager
-          # caches, which their offline modes still write to. System temporary
-          # directories stay writable: macOS tooling (`mktemp`, clang's module
-          # cache, Xcode's build service) writes to the per-user
-          # `/private/var/folders` dirs via `confstr(3)`, ignoring `TMPDIR`.
-          sandbox.allow_write_system_temp
-          sandbox.allow_write_path(staging_path)
-          Homebrew::PackageManagerCache.paths.each { |path| sandbox.allow_write_path(path) }
-          sandbox.deny_all_network
-        else
-          sandbox.allow_write_temp_and_cache
-          sandbox.deny_all_network unless formula.network_access_allowed?(:build)
-        end
-        sandbox.protect_homebrew_state
-      end
-    end
+    build_in_sandbox(staging_path, retain_tmp:)
 
     formula.update_head_version
 
@@ -1354,12 +1272,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       raise
     end
 
-    pinned_siblings.each do |sibling|
-      next if sibling.linked?
-      next unless (warning = Caveats.new(sibling).pinned_sibling_text)
-
-      opoo warning
-    end
+    warn_about_pinned_siblings(pinned_siblings)
 
     return if link_overwrite_backup.empty?
 
@@ -1576,11 +1489,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     downloadable_object = T.let(nil, T.nilable(Downloadable))
     check_attestation = T.let(false, T::Boolean)
     local_bottle_path = formula.local_bottle_path
-    bottle_install = !only_deps? && local_bottle_path.nil? && pour_bottle?(output_warning: true)
-    # We skip bottle installs from local bottle paths, as these are done in CI
-    # as part of the build lifecycle before attestations are produced.
-    bottle_download = @enqueued_bottle_download
-    bottle_download = enqueue_bottle_download(stage: false) if bottle_download.nil? && bottle_install && @ran_prelude
+    bottle_install, bottle_download = prepare_bottle_download(local_bottle_path)
 
     fetch_dependencies
 
@@ -1713,16 +1622,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     return if relocatable
 
-    prefix = tab.built_prefix || Pathname(cellar.to_s).parent.to_s
-    build_cellar = tab.built_prefix ? "#{prefix}/Cellar" : cellar.to_s
-    return if build_cellar == HOMEBREW_CELLAR.to_s && prefix == HOMEBREW_PREFIX.to_s
-
-    return if Homebrew::EnvConfig.no_relocate_build_prefix?
-
-    tab.relocated_build_prefix = prefix
-    tab.relocated_files = keg.relocate_build_prefix(keg, prefix, HOMEBREW_PREFIX,
-                                                    files: tab.binary_relocation_files)
-    tab.write
+    relocate_bottle_prefix(tab, keg, cellar, build_cellar, build_prefix)
   end
 
   sig { override.params(output: T.nilable(String)).void }
@@ -1846,11 +1746,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     end
 
     unless only_deps?
-      formula_name = if forbidden_formulae.include?(formula.name)
-        formula.name
-      elsif forbidden_formulae.include?(formula.full_name)
-        formula.full_name
-      end
+      formula_name = [formula.name, formula.full_name].find { |name| forbidden_formulae.include?(name) }
 
       if formula_name
         raise CannotInstallFormulaError, <<~EOS
@@ -1882,6 +1778,169 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  sig { void }
+  def install_required_dependencies
+    return if ignore_deps?
+
+    deps = compute_dependencies(use_cache: false)
+    if (!DevelopmentTools.installed? || build_bottle?) &&
+       (unbottled = unbottled_dependencies(deps)).presence
+      # Check that each dependency in deps has a bottle available, terminating
+      # abnormally with a UnbottledError if one or more don't.
+      raise UnbottledError, unbottled
+    end
+
+    install_dependencies(deps)
+  end
+
+  sig { params(req: Requirement, build: BuildOptions, keep_build_test: T::Boolean).returns(T::Boolean) }
+  def prune_requirement?(req, build, keep_build_test:)
+    req.prune_from_option?(build) ||
+      req.satisfied?(env: @env, cc: @cc, build_bottle: @build_bottle, bottle_arch: @bottle_arch) ||
+      ((req.build? || req.test?) && !keep_build_test)
+  end
+
+  sig { params(args: T::Array[String]).void }
+  def append_environment_args(args)
+    if @env.present?
+      args << "--env=#{@env}"
+    elsif formula.env&.std? || formula.deps.select(&:build?).any? { |d| d.name == "scons" }
+      args << "--env=std"
+    end
+  end
+
+  sig { params(staging_path: T.nilable(Pathname), retain_tmp: T::Boolean).void }
+  def build_in_sandbox(staging_path, retain_tmp:)
+    with_env(HOMEBREW_BUILD_STAGING_PATH: staging_path, HOMEBREW_BUILD_FETCH_PHASE: nil) do
+      Sandbox.run_or_fork(*build_args(formula_path), step: "building", retain_tmp:, debug: debug?) do |sandbox|
+        add_build_sandbox_rules(sandbox, formula_path)
+        if interactive?
+          sandbox.allow_write_path(Dir.home)
+        else
+          sandbox.deny_read_home
+        end
+        sandbox.allow_write_xcode
+        sandbox.allow_write_cellar(formula)
+        if staging_path
+          # `fetch` has already downloaded everything, so `install` stays
+          # offline and off the download cache apart from the package manager
+          # caches, which their offline modes still write to. System temporary
+          # directories stay writable: macOS tooling (`mktemp`, clang's module
+          # cache, Xcode's build service) writes to the per-user
+          # `/private/var/folders` dirs via `confstr(3)`, ignoring `TMPDIR`.
+          sandbox.allow_write_system_temp
+          sandbox.allow_write_path(staging_path)
+          Homebrew::PackageManagerCache.paths.each { |path| sandbox.allow_write_path(path) }
+          sandbox.deny_all_network
+        else
+          sandbox.allow_write_temp_and_cache
+          sandbox.deny_all_network unless formula.network_access_allowed?(:build)
+        end
+        sandbox.protect_homebrew_state
+      end
+    end
+  end
+
+  sig { params(pinned_siblings: T::Array[Formula]).void }
+  def warn_about_pinned_siblings(pinned_siblings)
+    pinned_siblings.each do |sibling|
+      next if sibling.linked?
+      next unless (warning = Caveats.new(sibling).pinned_sibling_text)
+
+      opoo warning
+    end
+  end
+
+  sig { params(bottle: Bottle, output_warning: T::Boolean).void }
+  def warn_about_bottle_locations(bottle, output_warning:)
+    return unless output_warning
+
+    cellar = bottle.built_cellar.to_s
+    prefix = Pathname(cellar).parent
+    cause = if Homebrew::EnvConfig.no_relocate_build_prefix?
+      "`HOMEBREW_NO_RELOCATE_BUILD_PREFIX` disables bottle build-prefix relocation."
+    else
+      "Your prefix `#{HOMEBREW_PREFIX}` is #{HOMEBREW_PREFIX.to_s.length} characters long, but this bottle " \
+        "can only be relocated to a prefix with a maximum length of #{prefix.to_s.length} characters."
+    end
+    opoo <<~EOS
+      Building #{formula.full_name} from source as the bottle needs:
+      - `HOMEBREW_CELLAR=#{cellar}` (yours is #{HOMEBREW_CELLAR})
+      - `HOMEBREW_PREFIX=#{prefix}` (yours is #{HOMEBREW_PREFIX})
+      #{cause}
+    EOS
+  end
+
+  sig { params(dep: Dependency, dep_formula: Formula).returns(T.nilable(T::Array[String])) }
+  def installed_runtime_dependencies(dep, dep_formula)
+    # `Build` expands the current formula's runtime dependencies, so they must all be installed.
+    return if !dep.build? && dep_formula.runtime_dependencies(read_from_tab: false, undeclared: false)
+                                        .any? { |runtime_dep| !runtime_dep.to_formula.opt_prefix.exist? }
+
+    runtime_dependencies = dep_formula.any_installed_keg&.runtime_dependencies
+    return if runtime_dependencies.nil?
+
+    runtime_dependencies.map { |runtime_dep| runtime_dep["full_name"] }
+  end
+
+  sig { params(installer: FormulaInstaller, report_analytics: T::Boolean).void }
+  def run_dependency_installer(installer, report_analytics:)
+    # prelude only needed to populate bottle_tab_runtime_dependencies, fetching has already been done.
+    installer.download_queue = download_queue if report_analytics
+    installer.prelude
+    Utils::Analytics.report_installs(formulae: [installer]) if report_analytics && verified_dependency?(installer)
+    installer.install
+    installer.finish(defer_signal: true)
+  end
+
+  sig { params(local_bottle_path: T.nilable(Pathname)).returns([T::Boolean, T.nilable(Downloadable)]) }
+  def prepare_bottle_download(local_bottle_path)
+    bottle_install = !only_deps? && local_bottle_path.nil? && pour_bottle?(output_warning: true)
+    # We skip bottle installs from local bottle paths, as these are done in CI
+    # as part of the build lifecycle before attestations are produced.
+    bottle_download = @enqueued_bottle_download
+    bottle_download = enqueue_bottle_download(stage: false) if bottle_download.nil? && bottle_install && @ran_prelude
+    [bottle_install, bottle_download]
+  end
+
+  sig { params(tab: Tab, keg: Keg, cellar: T.any(Symbol, String), build_cellar: String, build_prefix: String).void }
+  def relocate_bottle_prefix(tab, keg, cellar, build_cellar, build_prefix)
+    unless tab.built_prefix
+      build_cellar = cellar.to_s
+      build_prefix = Pathname(build_cellar).parent.to_s
+    end
+    return if build_cellar == HOMEBREW_CELLAR.to_s && build_prefix == HOMEBREW_PREFIX.to_s
+
+    return if Homebrew::EnvConfig.no_relocate_build_prefix?
+
+    tab.relocated_build_prefix = build_prefix
+    tab.relocated_files = keg.relocate_build_prefix(keg, build_prefix, HOMEBREW_PREFIX,
+                                                    files: tab.binary_relocation_files)
+    tab.write
+  end
+
+  sig { void }
+  def install_etc_var_and_run_post_install
+    formula.install_etc_var
+    begin
+      post_install if formula.post_install_steps_defined? || formula.post_install_defined?
+    # The keg is already installed and linked, so finish it before stopping.
+    rescue SignalException => e
+      @deferred_signal = e
+    end
+  end
+
+  sig { void }
+  def report_skipped_post_install
+    if build_bottle?
+      ohai "Skipping 'post_install' while building a bottle"
+    else
+      ohai "Skipping 'post_install' on request"
+    end
+    puts "You can run it manually using:"
+    puts "  brew postinstall #{formula.full_name}"
+  end
 
   sig { params(dep_formula: Formula, tab: T.nilable(Tab)).void }
   def check_dependency_tap(dep_formula, tab)
@@ -1943,9 +2002,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
   sig { void }
   def check_bottle_availability
-    if force_bottle? && !pour_bottle?
-      raise CannotInstallFormulaError, "`--force-bottle` passed but #{formula.full_name} has no bottle!"
-    end
+    check_forced_bottle
 
     return unless Homebrew.default_prefix?
     return if build_from_source? || build_bottle? || formula.head? || !formula.tap&.core_tap?
@@ -2184,6 +2241,13 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     return if @requirement_messages.empty?
 
     $stderr.puts @requirement_messages
+  end
+
+  sig { void }
+  def check_forced_bottle
+    return if !force_bottle? || pour_bottle?
+
+    raise CannotInstallFormulaError, "`--force-bottle` passed but #{formula.full_name} has no bottle!"
   end
 end
 

@@ -28,11 +28,7 @@ module Homebrew
         status, status_evidence = range_status(hit, formula_name: formula.name)
 
         events = if history
-          if history.state != :range || history.intervals.empty? || history.intervals.any? do |interval|
-            !interval.valid?
-          end
-            raise ArgumentError, "Candidate history must contain valid affected intervals"
-          end
+          validate_history!(history)
 
           fixed = history.fixed
           history.events
@@ -74,8 +70,7 @@ module Homebrew
           record[:database_specific][:review_reason] = "prerelease_boundary"
         end
 
-        record[:summary] = vuln.summary if vuln.summary
-        record[:details] = vuln.details if vuln.details
+        record.merge!({ summary: vuln.summary, details: vuln.details }.compact)
         record[:severity] = vuln.severity_entries if vuln.severity_entries.any?
         if (refs = vuln.references).any?
           record[:references] = refs.uniq { |r| [r["type"], URI::RFC2396_PARSER.unescape(r["url"].to_s)] }
@@ -111,6 +106,13 @@ module Homebrew
 
       private
 
+      sig { params(history: Homebrew::Vulns::Match::ReconciledHistory).void }
+      def validate_history!(history)
+        return if history.state == :range && history.intervals.any? && history.intervals.all?(&:valid?)
+
+        raise ArgumentError, "Candidate history must contain valid affected intervals"
+      end
+
       sig {
         params(hit: Hit, status: T.nilable(Vulnerability::RangeStatus), status_evidence: T.nilable(Evidence),
                fixed: T.nilable(String), history: T.nilable(ReconciledHistory))
@@ -128,10 +130,16 @@ module Homebrew
         # to the highest-precision evidence when nothing was comparable.
         if (resource = status_evidence&.resource || hit.resource)
           eco[:resource] = resource
-          eco[:resource_purl] = (status_evidence if status_evidence&.resource)&.key ||
-                                hit.evidence.find { |e| e.resource == resource }&.key
+          eco[:resource_purl] = resource_purl(hit, status_evidence, resource)
         end
         eco
+      end
+
+      sig { params(hit: Hit, status_evidence: T.nilable(Evidence), resource: String).returns(T.nilable(String)) }
+      def resource_purl(hit, status_evidence, resource)
+        return status_evidence.key if status_evidence&.resource && status_evidence.key
+
+        hit.evidence.find { |e| e.resource == resource }&.key
       end
     end
   end

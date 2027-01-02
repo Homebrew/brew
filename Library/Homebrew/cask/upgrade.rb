@@ -60,23 +60,32 @@ module Cask
           next cask.outdated_version(greedy: cask_greedy, greedy_latest:, greedy_auto_updates:, &on_self_update)
         end
 
-        version = cask.version
-        reason = if version.nil?
-          "no version is available for the current platform"
-        elsif cask.outdated_version(greedy: true, &on_self_update)
-          next true
-        elsif cask.auto_updates_app?
-          "no newer app version was detected"
-        elsif version.latest?
-          "the downloaded artifact has not changed"
-        else
-          "the latest version is already installed"
-        end
-        opoo "Not upgrading #{cask.token}, #{reason}" unless quiet
-        false
+        named_cask_outdated?(cask, quiet:, &on_self_update)
       end
 
       exclude_pinned_casks(outdated_casks, summary_pinned:, quiet:, named:)
+    end
+
+    sig {
+      params(cask: Cask, quiet: T.nilable(T::Boolean),
+             on_self_update: T.nilable(T.proc.params(cask: Cask, installed: Cask).void))
+        .returns(T::Boolean)
+    }
+    private_class_method def self.named_cask_outdated?(cask, quiet:, &on_self_update)
+      version = cask.version
+      reason = if version.nil?
+        "no version is available for the current platform"
+      elsif cask.outdated_version(greedy: true, &on_self_update)
+        return true
+      elsif cask.auto_updates_app?
+        "no newer app version was detected"
+      elsif version.latest?
+        "the downloaded artifact has not changed"
+      else
+        "the latest version is already installed"
+      end
+      opoo "Not upgrading #{cask.token}, #{reason}" unless quiet
+      false
     end
 
     sig {

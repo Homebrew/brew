@@ -51,13 +51,7 @@ module Homebrew
         end
 
         unlink_formulae = conflicts.map(&:name)
-        unlink_formulae.uniq.each do |name|
-          unlink_formula = Formulary.factory(name)
-          next unless unlink_formula.latest_version_installed?
-          next unless unlink_formula.linked_keg.exist?
-
-          test "brew", "unlink", name
-        end
+        unlink_conflicting_formulae(unlink_formulae)
 
         info_header "Determining dependencies..."
         installed = Utils.safe_popen_read("brew", "list", "--formula", "--full-name").split("\n")
@@ -112,6 +106,17 @@ module Homebrew
                .split("\n")
         build_dependencies = dependencies - runtime_or_test_dependencies
         @unchanged_build_dependencies = build_dependencies - @testing_formulae
+      end
+
+      sig { params(unlink_formulae: T::Array[String]).void }
+      def unlink_conflicting_formulae(unlink_formulae)
+        unlink_formulae.uniq.each do |name|
+          unlink_formula = Formulary.factory(name)
+          next unless unlink_formula.latest_version_installed?
+          next unless unlink_formula.linked_keg.exist?
+
+          test "brew", "unlink", name
+        end
       end
     end
   end

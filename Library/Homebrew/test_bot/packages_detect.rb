@@ -89,14 +89,23 @@ module Homebrew
         if github_repository.blank? || github_sha.blank? || github_ref.blank?
           github_actions = GitHub::Actions.env_set?
           if github_actions || ENV["CI"]
-            report_missing_github_environment(github_actions:)
-          elsif @tap
-            if @tap.git_repository.origin_branch_name
-              diff_start_sha1 = rev_parse(origin_ref)
+            missing = %w[GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF].select { |key| ENV[key].blank? }
+            docker_flags = missing.map { |key| "--env #{key}" }.join(" ")
+            if github_actions
+              odie <<~EOS
+                Missing GitHub Actions environment variables: #{missing.join(", ")}
+                If running in a container, pass them through to it:
+                  docker run #{docker_flags}
+              EOS
             else
-              origin_ref = "HEAD"
-              diff_start_sha1 = rev_parse("HEAD^")
+              onoe <<~EOS
+                Unknown CI provider.
+                If this is GitHub Actions in a container, pass its variables through to it:
+                  docker run #{docker_flags}
+              EOS
             end
+          elsif @tap
+            origin_ref, diff_start_sha1 = local_revision_base(@tap)
             diff_end_sha1 = current_sha1
           end
         elsif (tap = self.tap.presence) && tap.full_name.casecmp?(github_repository)
@@ -104,20 +113,7 @@ module Homebrew
           diff_end_sha1 = github_sha
         end
 
-        if diff_start_sha1.present? && diff_end_sha1.present?
-          merge_base_sha1 =
-            Utils.safe_popen_read(git, "-C", repository, "merge-base",
-                                  diff_start_sha1, diff_end_sha1).strip
-          diff_start_sha1 = merge_base_sha1 if merge_base_sha1.present?
-        elsif origin_ref == "HEAD"
-          # A newly created tap can have a single commit and no remote.
-          diff_start_sha1 = Utils.safe_popen_read(git, "-C", repository, "hash-object", "-t", "tree", File::NULL).chomp
-        end
-
-        diff_start_sha1 = current_sha1 if diff_start_sha1.blank?
-        diff_end_sha1 = current_sha1 if diff_end_sha1.blank?
-
-        [url, origin_ref, diff_start_sha1, diff_end_sha1]
+        [url, origin_ref, *resolve_revision_range(origin_ref, diff_start_sha1, diff_end_sha1)]
       end
 
       # Returns the added, modified and deleted package names in a Git revision range.
@@ -173,23 +169,42 @@ module Homebrew
 
       private
 
-      sig { params(github_actions: T::Boolean).void }
-      def report_missing_github_environment(github_actions:)
-        missing = %w[GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF].select { |key| ENV[key].blank? }
-        docker_flags = missing.map { |key| "--env #{key}" }.join(" ")
-        if github_actions
-          odie <<~EOS
-            Missing GitHub Actions environment variables: #{missing.join(", ")}
-            If running in a container, pass them through to it:
-              docker run #{docker_flags}
-          EOS
-        else
-          onoe <<~EOS
-            Unknown CI provider.
-            If this is GitHub Actions in a container, pass its variables through to it:
-              docker run #{docker_flags}
-          EOS
+      sig { params(args: Homebrew::Cmd::TestBotCmd::Args, diff_end_sha1: String, diff_start_sha1: String).void }
+      def report_empty_changes(args, diff_end_sha1, diff_start_sha1)
+        if @testing_formulae.blank? && @testing_casks.blank? && !args.only_casks? &&
+           @deleted_formulae.blank? && !args.only_packages_detect? &&
+           diff_start_sha1 == diff_end_sha1 &&
+           (ENV["GITHUB_EVENT_NAME"] != "push")
+          raise UsageError, "Did not find any formulae or commits to test!"
         end
+      end
+
+      sig {
+        params(origin_ref: String, diff_start_sha1: T.nilable(String), diff_end_sha1: T.nilable(String))
+          .returns([String, String])
+      }
+      def resolve_revision_range(origin_ref, diff_start_sha1, diff_end_sha1)
+        if diff_start_sha1.present? && diff_end_sha1.present?
+          merge_base_sha1 =
+            Utils.safe_popen_read(git, "-C", repository, "merge-base",
+                                  diff_start_sha1, diff_end_sha1).strip
+          diff_start_sha1 = merge_base_sha1 if merge_base_sha1.present?
+        elsif origin_ref == "HEAD"
+          # A newly created tap can have a single commit and no remote.
+          diff_start_sha1 = Utils.safe_popen_read(git, "-C", repository, "hash-object", "-t", "tree", File::NULL).chomp
+        end
+
+        diff_start_sha1 = current_sha1 if diff_start_sha1.blank?
+        diff_end_sha1 = current_sha1 if diff_end_sha1.blank?
+
+        [diff_start_sha1, diff_end_sha1]
+      end
+
+      sig { params(tap: Tap).returns([String, String]) }
+      def local_revision_base(tap)
+        return ["HEAD", rev_parse("HEAD^")] unless tap.git_repository.origin_branch_name
+
+        ["origin/HEAD", rev_parse("origin/HEAD")]
       end
 
       sig { params(github_repository: T.nilable(String), github_ref: T.nilable(String)).returns(T.nilable(String)) }
@@ -250,12 +265,7 @@ module Homebrew
 
         # TODO: Remove `GITHUB_EVENT_NAME` check when package detection
         #       is fixed for branch jobs.
-        if @testing_formulae.blank? && @testing_casks.blank? && !args.only_casks? &&
-           @deleted_formulae.blank? && !args.only_packages_detect? &&
-           diff_start_sha1 == diff_end_sha1 &&
-           (ENV["GITHUB_EVENT_NAME"] != "push")
-          raise UsageError, "Did not find any formulae or commits to test!"
-        end
+        report_empty_changes(args, diff_end_sha1, diff_start_sha1)
 
         # Remove all duplicates.
         @testing_formulae.uniq!

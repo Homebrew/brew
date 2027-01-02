@@ -131,19 +131,7 @@ module Homebrew
         all_platforms = @table[:all_platforms?]
 
         os_sym = all_platforms ? :all : @table[:os]&.to_sym
-        oses = if os_sym.nil?
-          [SimulateSystem.current_os]
-        elsif os_sym == :all && allow_all
-          OnSystem::ALL_OS_OPTIONS
-        elsif os_sym == :macos || OnSystem::ALL_OS_OPTIONS.include?(os_sym)
-          [os_sym]
-        else
-          os_choices = OnSystem::BASE_OS_OPTIONS.dup
-          os_choices << :all if allow_all
-          raise UsageError, "`--os` does not accept #{os_sym.to_s.inspect}.\n" \
-                            "Use #{os_choices.join(", ")} or one of the following macOS versions.\n  " \
-                            "#{MacOSVersion::SYMBOLS.keys.join(", ")}"
-        end
+        oses = requested_oses(os_sym, allow_all:)
 
         arch_sym = all_platforms ? :all : @table[:arch]&.to_sym
         arches = if arch_sym.nil?
@@ -163,6 +151,23 @@ module Homebrew
       end
 
       private
+
+      sig { params(os_sym: T.nilable(Symbol), allow_all: T::Boolean).returns(T::Array[Symbol]) }
+      def requested_oses(os_sym, allow_all:)
+        if os_sym.nil?
+          [SimulateSystem.current_os]
+        elsif os_sym == :all && allow_all
+          OnSystem::ALL_OS_OPTIONS
+        elsif os_sym == :macos || OnSystem::ALL_OS_OPTIONS.include?(os_sym)
+          [os_sym]
+        else
+          os_choices = OnSystem::BASE_OS_OPTIONS.dup
+          os_choices << :all if allow_all
+          raise UsageError, "`--os` does not accept #{os_sym.to_s.inspect}.\n" \
+                            "Use #{os_choices.join(", ")} or one of the following macOS versions.\n  " \
+                            "#{MacOSVersion::SYMBOLS.keys.join(", ")}"
+        end
+      end
 
       sig { params(option: String).returns(String) }
       def option_to_name(option)

@@ -55,7 +55,11 @@ module RuboCop
           return explicit_sha256_pairs(argument, os) if argument.is_a?(RuboCop::AST::HashNode)
           return unless argument.str_type?
 
-          arch_values = dependency_architectures(block)
+          toplevel_depends_on_nodes = toplevel_stanzas.filter_map do |stanza|
+            node = stanza.stanza_node
+            node if stanza.stanza_name == :depends_on && node.is_a?(RuboCop::AST::SendNode)
+          end
+          arch_values = architectures_from_dependencies(block, toplevel_depends_on_nodes)
           return if arch_values.any? { |value| !value.is_a?(Symbol) }
 
           keys = if arch_values.empty?
@@ -69,12 +73,11 @@ module RuboCop
           keys.map { |key| [key, argument.source.to_s] }
         end
 
-        sig { params(block: RuboCop::AST::BlockNode).returns(T::Array[T.any(Symbol, String)]) }
-        def dependency_architectures(block)
-          toplevel_depends_on_nodes = toplevel_stanzas.filter_map do |stanza|
-            node = stanza.stanza_node
-            node if stanza.stanza_name == :depends_on && node.is_a?(RuboCop::AST::SendNode)
-          end
+        sig {
+          params(block: RuboCop::AST::BlockNode, toplevel_depends_on_nodes: T::Array[RuboCop::AST::SendNode])
+            .returns(T::Array[T.any(Symbol, String)])
+        }
+        def architectures_from_dependencies(block, toplevel_depends_on_nodes)
           (toplevel_depends_on_nodes + direct_send_nodes(block)).filter_map do |node|
             next unless node.method?(:depends_on)
 

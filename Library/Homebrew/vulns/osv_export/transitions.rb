@@ -25,33 +25,40 @@ module Homebrew
           fixed_version = explicit_fixed(incoming_ranges)
           introduced_version = explicit_reintroduction(incoming_ranges) unless initial_introduction
         end
-        if !fixed_version && !introduced_version && existing_ranges.none? { |range| range_state(range) == :invalid }
+        if unchanged_ranges?(existing_ranges, fixed_version, introduced_version)
           return existing_ranges
         end
 
         existing_ranges.map.with_index do |range, index|
-          case range_state(range)
-          when :invalid
-            replace_invalid_range(range, incoming_ranges[index] || incoming_ranges.first)
+          state = range_state(range)
+          if state == :invalid
+            next replace_invalid_range(range, incoming_ranges[index] || incoming_ranges.first)
+          end
+          next range if (range["type"] || range[:type]) != "ECOSYSTEM"
+
+          case state
           when :open
-            next range if !fixed_version || (range["type"] || range[:type]) != "ECOSYSTEM"
+            next range unless fixed_version
 
             range.merge("events" => fixed_range_events(Array(range["events"]), fixed_version))
           when :terminal
             next range unless introduced_version
-            next range if (range["type"] || range[:type]) != "ECOSYSTEM"
 
             events = Array(range["events"])
             range.merge("events" => [*events, { "introduced" => introduced_version }])
-          else
-            # Unreachable: `range_state` only returns the states handled above.
-            # simplecov:disable
-            range
-            # simplecov:enable
           end
         end
       end
       private_class_method :merge_range_transitions
+
+      sig {
+        params(existing_ranges: T::Array[Object], fixed_version: T.nilable(String),
+               introduced_version: T.nilable(String))
+          .returns(T::Boolean)
+      }
+      private_class_method def self.unchanged_ranges?(existing_ranges, fixed_version, introduced_version)
+        !fixed_version && !introduced_version && existing_ranges.none? { |range| range_state(range) == :invalid }
+      end
 
       sig { params(events: T::Array[Object], fixed_version: String).returns(T::Array[Object]) }
       def self.fixed_range_events(events, fixed_version)

@@ -3,7 +3,10 @@
 
 module Cask
   class Cask
-    sig { returns(T::Hash[String, T.untyped]) }
+    CaskHash = T.type_alias { T::Hash[String, T.untyped] }
+    private_constant :CaskHash
+
+    sig { returns(CaskHash) }
     def to_h
       {
         "token"                           => token,
@@ -53,7 +56,7 @@ module Cask
     HASH_KEYS_TO_SKIP = %w[outdated installed pinned pinned_version versions].freeze
     private_constant :HASH_KEYS_TO_SKIP
 
-    sig { returns(T::Hash[String, T.untyped]) }
+    sig { returns(CaskHash) }
     def to_hash_with_variations
       if loaded_from_internal_api?
         raise UsageError, "Cannot call #to_hash_with_variations on casks loaded from the internal API"
@@ -66,30 +69,16 @@ module Cask
       hash = to_h_with_language_variations
       variations = {}
       supported_platforms = []
-      on_system_blocks_exist = dsl!.on_system_blocks_exist?
-
-      if on_system_blocks_exist
+      if dsl!.on_system_blocks_exist?
         begin
           OnSystem::VALID_OS_ARCH_TAGS.each do |bottle_tag|
-            macos_requirements = [depends_on.macos, depends_on.maximum_macos].compact
-            next if bottle_tag.macos? &&
-                    macos_requirements.present? &&
-                    !dsl!.depends_on_set_in_block? &&
-                    macos_requirements.any? do |requirement|
-                      # Avoid recursive equality between cached version-comparison keys across casks.
-                      !requirement.allows?(MacOSVersion.from_symbol(bottle_tag.system))
-                    end
+            next if skip_macos_variation?(bottle_tag)
 
             refresh_for_tag(bottle_tag) do
               supported_platforms << bottle_tag.to_sym if platform_supported?(bottle_tag)
 
-              to_h_with_language_variations.each do |key, value|
-                next if HASH_KEYS_TO_SKIP.include? key
-                next if value.to_s == hash[key].to_s
-
-                variations[bottle_tag.to_sym] ||= {}
-                variations[bottle_tag.to_sym][key] = value
-              end
+              variation = variation_fields(to_h_with_language_variations, hash)
+              variations[bottle_tag.to_sym] = variation if variation.present?
             end
           end
         ensure
@@ -106,7 +95,7 @@ module Cask
       hash
     end
 
-    sig { returns(T::Hash[String, T.untyped]) }
+    sig { returns(CaskHash) }
     def to_h_with_language_variations
       language_groups = dsl!.language_groups
       return to_h if language_groups.empty?
@@ -129,17 +118,30 @@ module Cask
           "default"   => languages == default_language_group,
           "value"     => value,
         }
-        language_hash.each do |key, language_value|
-          next if HASH_KEYS_TO_SKIP.include? key
-          next if language_value.to_s == hash[key].to_s
-
-          variation[key] = language_value
-        end
-        variation
+        variation.merge(variation_fields(language_hash, hash))
       end
       hash
     ensure
       self.config = original_config if original_config
+    end
+
+    private
+
+    sig { params(bottle_tag: ::Utils::Bottles::Tag).returns(T::Boolean) }
+    def skip_macos_variation?(bottle_tag)
+      macos_requirements = [depends_on.macos, depends_on.maximum_macos].compact
+      bottle_tag.macos? &&
+        macos_requirements.present? &&
+        !dsl!.depends_on_set_in_block? &&
+        macos_requirements.any? do |requirement|
+          # Avoid recursive equality between cached version-comparison keys across casks.
+          !requirement.allows?(MacOSVersion.from_symbol(bottle_tag.system))
+        end
+    end
+
+    sig { params(values: CaskHash, base: CaskHash).returns(CaskHash) }
+    def variation_fields(values, base)
+      values.reject { |key, value| HASH_KEYS_TO_SKIP.include?(key) || value.to_s == base[key].to_s }
     end
   end
 end

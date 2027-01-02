@@ -16,19 +16,7 @@ module Homebrew
         puts_no_installed_dependents_check_disable_message_if_not_already!
       end
 
-      broken_dependents = CacheStoreDatabase.use(:linkage) do |db|
-        installed_non_core_formulae.flat_map(&:runtime_installed_formula_dependents)
-                                   .uniq
-                                   .select do |f|
-          keg = f.any_installed_keg
-          next unless keg&.directory?
-
-          LinkageChecker.new(
-            keg,
-            cache_db: T.cast(db, CacheStoreDatabase[String, T::Hash[String, T.anything]]),
-          ).broken_library_linkage?
-        end.compact
-      end
+      broken_dependents = find_broken_dependents(installed_non_core_formulae)
       if broken_dependents.blank?
         if dry_run
           ohai "No currently broken dependents found."
@@ -54,19 +42,37 @@ module Homebrew
       end
 
       # Print the broken dependents.
-      if reinstallable_broken_dependents.blank?
+      if reinstallable_broken_dependents.empty?
         ohai "No broken dependents to reinstall."
-      else
-        dependent_count = Utils.pluralize("dependent", reinstallable_broken_dependents.count,
-                                          include_count: true)
-        ohai "Reinstalling #{dependent_count} with broken linkage from source:"
-        puts_no_installed_dependents_check_disable_message_if_not_already!
-        puts reinstallable_broken_dependents.map(&:full_specified_name)
-                                            .join(", ")
+        return reinstallable_broken_dependents
       end
+
+      dependent_count = Utils.pluralize("dependent", reinstallable_broken_dependents.count,
+                                        include_count: true)
+      ohai "Reinstalling #{dependent_count} with broken linkage from source:"
+      puts_no_installed_dependents_check_disable_message_if_not_already!
+      puts reinstallable_broken_dependents.map(&:full_specified_name)
+                                          .join(", ")
 
       reinstallable_broken_dependents
     end
     private_class_method :check_broken_dependents
+
+    sig { params(installed_non_core_formulae: T::Array[Formula]).returns(T::Array[Formula]) }
+    private_class_method def self.find_broken_dependents(installed_non_core_formulae)
+      CacheStoreDatabase.use(:linkage) do |db|
+        installed_non_core_formulae.flat_map(&:runtime_installed_formula_dependents)
+                                   .uniq
+                                   .select do |f|
+          keg = f.any_installed_keg
+          next unless keg&.directory?
+
+          LinkageChecker.new(
+            keg,
+            cache_db: T.cast(db, CacheStoreDatabase[String, T::Hash[String, T.anything]]),
+          ).broken_library_linkage?
+        end.compact
+      end
+    end
   end
 end

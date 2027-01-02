@@ -49,12 +49,7 @@ module Homebrew
       # `brew bump-cask-pr` replaces the separators allowed in cask versions in branch names.
       version_separators = casks ? ",:" : ""
       branch = "bump-#{name}-#{version.tr(version_separators, "-")}"
-      group = tap.synced_versions_formulae.find { |members| members.include?(name) } || [name]
-      if proposal.fetch("base") != ENV.fetch("GITHUB_SHA") || tap.git_head != proposal.fetch("base") ||
-         !version.match?(/\A[[:alnum:]][[:alnum:].+_#{version_separators}-]*\z/) ||
-         !packages.key?(name) || (packages.keys - group).present?
-        odie "Unexpected #{type}, version or base commit in the prepared bump."
-      end
+      validate_prepared_bump!(tap, name, version, packages, proposal.fetch("base"), type:, version_separators:)
       if casks
         # `brew bump-cask-pr` shortens versions in commit titles and names single-architecture bumps.
         title = proposal.fetch("title")
@@ -78,6 +73,21 @@ module Homebrew
       end
       pr = proposal.slice("title", "body")
       File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |io| io.puts "branch=#{branch}", "pr=#{pr.to_json}" }
+    end
+
+    sig {
+      params(tap: Tap, name: String, version: String, packages: T::Hash[String, String], base: String,
+             type: String, version_separators: String)
+        .void
+    }
+    private_class_method def self.validate_prepared_bump!(tap, name, version, packages, base, type:,
+                                                          version_separators:)
+      group = tap.synced_versions_formulae.find { |members| members.include?(name) } || [name]
+      if base != ENV.fetch("GITHUB_SHA") || tap.git_head != base ||
+         !version.match?(/\A[[:alnum:]][[:alnum:].+_#{version_separators}-]*\z/) ||
+         !packages.key?(name) || (packages.keys - group).present?
+        odie "Unexpected #{type}, version or base commit in the prepared bump."
+      end
     end
 
     sig { params(name: String, version: String, title: String).returns(String) }

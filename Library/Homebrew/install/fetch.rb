@@ -91,6 +91,18 @@ module Homebrew
       failed_full_names
     end
 
+    # Start bottle transfers before local checks and keep the queue for dependent downloads.
+    sig {
+      params(formula_installers: T::Array[FormulaInstaller], skip: T::Boolean, metadata_only: T::Boolean)
+        .returns([T::Array[FormulaInstaller], T.nilable(Homebrew::DownloadQueue)])
+    }
+    def self.start_prelude_fetch(formula_installers, skip:, metadata_only: false)
+      return [formula_installers, nil] if skip || formula_installers.empty?
+
+      download_queue = Homebrew::DownloadQueue.new(pour: true)
+      [prelude_fetch_formulae(formula_installers, download_queue:, metadata_only:), download_queue]
+    end
+
     sig {
       params(
         formula_installers: T::Array[FormulaInstaller],

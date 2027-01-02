@@ -114,11 +114,7 @@ module Homebrew
         requested_names: cask_names,
       )
 
-      if (casks_to_print = (include_installed ? casks : casks.reject(&:installed?)).presence)
-        cask_count = ::Utils.pluralize("cask", casks_to_print.count, include_count: true)
-        ohai "Would #{action} #{cask_count}:"
-        puts casks_to_print.map(&:full_name).join(" ")
-      end
+      print_cask_installations(casks, action, include_installed:)
 
       dependencies.flat_map do |cask, dep_names|
         next [] if dep_names.blank?
@@ -127,6 +123,15 @@ module Homebrew
         ohai "Would install #{dependency_count} for #{cask.full_name}:"
         puts dep_names.join(" ")
         dep_names
+      end
+    end
+
+    sig { params(casks: T::Array[Cask::Cask], action: String, include_installed: T::Boolean).void }
+    private_class_method def self.print_cask_installations(casks, action, include_installed:)
+      if (casks_to_print = (include_installed ? casks : casks.reject(&:installed?)).presence)
+        cask_count = ::Utils.pluralize("cask", casks_to_print.count, include_count: true)
+        ohai "Would #{action} #{cask_count}:"
+        puts casks_to_print.map(&:full_name).join(" ")
       end
     end
   end

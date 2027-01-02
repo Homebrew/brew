@@ -162,16 +162,7 @@ module Homebrew
           end
         end
 
-        pkg_app_paths = pkgutil_receipt_patterns.uniq.flat_map do |receipt_pattern|
-          Cask::Pkg.all_matching(receipt_pattern, SystemCommand).flat_map do |pkg|
-            pkg.pkgutil_bom_all.filter_map do |path|
-              match = path.to_s.match(%r{\A(?<app_path>.*?\.app)(?:/|\z)}i)
-              next if match.nil?
-
-              Pathname.new(match[:app_path])
-            end
-          end
-        end.uniq.select(&:directory?)
+        pkg_app_paths = receipt_directories(pkgutil_receipt_patterns)
 
         unless pkg_app_paths.empty?
           ohai "No app artifact found in cask \"#{cask.token}\"; using installed package receipts."
@@ -334,6 +325,20 @@ module Homebrew
       end
 
       private
+
+      sig { params(pkgutil_receipt_patterns: T::Array[String]).returns(T::Array[Pathname]) }
+      def receipt_directories(pkgutil_receipt_patterns)
+        pkgutil_receipt_patterns.uniq.flat_map do |receipt_pattern|
+          Cask::Pkg.all_matching(receipt_pattern, SystemCommand).flat_map do |pkg|
+            pkg.pkgutil_bom_all.filter_map do |path|
+              match = path.to_s.match(%r{\A(?<app_path>.*?\.app)(?:/|\z)}i)
+              next if match.nil?
+
+              Pathname.new(match[:app_path])
+            end
+          end
+        end.uniq.select(&:directory?)
+      end
 
       sig { params(patterns: T::Array[String]).returns(String) }
       def format_patterns(patterns)

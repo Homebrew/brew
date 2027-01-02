@@ -240,11 +240,8 @@ class Livecheck
     # all circumstances.
     raise ArgumentError, "`compressed` option should only be `false` or omitted" if compressed == true
     raise ArgumentError, "`homebrew_curl` option should only be `true` or omitted" if homebrew_curl == false
-    if (post_form && post_json) ||
-       (@options.post_form && post_json) ||
-       (@options.post_json && post_form)
-      raise ArgumentError, "Only use `post_form` or `post_json`, not both"
-    end
+
+    validate_post_options(post_form, post_json)
 
     @options.compressed = compressed unless compressed.nil?
     @options.cookies = cookies unless cookies.nil?
@@ -293,5 +290,19 @@ class Livecheck
       &block
     )
     T.cast(strategy_data[:matches], T::Hash[String, Version])
+  end
+
+  private
+
+  sig {
+    params(post_form: T.nilable(T::Hash[Symbol, String]), post_json: T.nilable(T::Hash[Symbol, T.anything]))
+      .void
+  }
+  def validate_post_options(post_form, post_json)
+    if (post_form && post_json) ||
+       (@options.post_form && post_json) ||
+       (@options.post_json && post_form)
+      raise ArgumentError, "Only use `post_form` or `post_json`, not both"
+    end
   end
 end

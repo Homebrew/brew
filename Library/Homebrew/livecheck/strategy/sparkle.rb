@@ -195,22 +195,9 @@ module Homebrew
           short_version ||= Xml.element_text(item, "shortVersionString")
           version ||= Xml.element_text(item, "version")
 
-          minimum_system_version_text =
-            Xml.element_text(item, "minimumSystemVersion")&.gsub(/\A\D+|\D+\z/, "")
-          if minimum_system_version_text.present?
-            minimum_system_version = begin
-              MacOSVersion.new(minimum_system_version_text)
-            rescue MacOSVersion::Error
-              nil
-            end
-          end
+          minimum_system_version = self.minimum_system_version(item)
 
-          pub_date = Xml.element_text(item, "pubDate")&.then do |date_string|
-            Time.parse(date_string)
-          rescue ArgumentError
-            # Omit unparsable strings (e.g. non-English dates)
-            nil
-          end
+          pub_date = publication_date(item)
 
           if (match = title&.match(/(\d+(?:\.\d+)*)\s*(\([^)]+\))?\Z/))
             short_version ||= match[1]
@@ -238,6 +225,29 @@ module Homebrew
           Item.new(**data)
         end
         private_class_method :parse_item
+
+        sig { params(item: REXML::Element).returns(T.nilable(Time)) }
+        private_class_method def self.publication_date(item)
+          Xml.element_text(item, "pubDate")&.then do |date_string|
+            Time.parse(date_string)
+          rescue ArgumentError
+            # Omit unparsable strings (e.g. non-English dates)
+            nil
+          end
+        end
+
+        sig { params(item: REXML::Element).returns(T.nilable(MacOSVersion)) }
+        private_class_method def self.minimum_system_version(item)
+          minimum_system_version_text =
+            Xml.element_text(item, "minimumSystemVersion")&.gsub(/\A\D+|\D+\z/, "")
+          return if minimum_system_version_text.blank?
+
+          begin
+            MacOSVersion.new(minimum_system_version_text)
+          rescue MacOSVersion::Error
+            nil
+          end
+        end
 
         # Filters out items that aren't suitable for Homebrew.
         #

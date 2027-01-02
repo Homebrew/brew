@@ -43,15 +43,7 @@ module Homebrew
             skip_reconciliation(id, [:record_changed])
             return
           end
-          if result.state == :never_affected
-            File.unlink(path)
-            @deleted += 1
-            puts "  deleted #{path}" if @verbose
-          else
-            File.write(path, "#{JSON.pretty_generate(updated)}\n")
-            @written += 1
-            puts "  reconciled #{path}" if @verbose
-          end
+          apply_reconciliation(result, path, updated)
         rescue JSON::ParserError
           skip_reconciliation(record.fetch(:id), [:record_changed])
         end
@@ -91,6 +83,23 @@ module Homebrew
         end
 
         private
+
+        sig {
+          params(result: Homebrew::Vulns::Match::ReconciledHistory, path: String,
+                 updated: T::Hash[String, T.untyped])
+            .void
+        }
+        def apply_reconciliation(result, path, updated)
+          if result.state == :never_affected
+            File.unlink(path)
+            @deleted += 1
+            puts "  deleted #{path}" if @verbose
+          else
+            File.write(path, "#{JSON.pretty_generate(updated)}\n")
+            @written += 1
+            puts "  reconciled #{path}" if @verbose
+          end
+        end
 
         sig { params(intervals: T::Array[Homebrew::Vulns::Match::Interval]).returns(T.nilable(Symbol)) }
         def invalid_interval_reason(intervals)

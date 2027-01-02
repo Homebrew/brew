@@ -812,6 +812,23 @@ RSpec.describe Homebrew::DownloadQueue do
     end
   end
 
+  context "when interrupted during fetch setup", :aggregate_failures do
+    before do
+      download_queue.downloads[downloadable] = Concurrent::Promises.fulfilled_future(cached_download)
+      allow(Context).to receive(:current).and_raise(Interrupt)
+    end
+
+    it "clears the queue and re-raises the interrupt" do
+      expect { download_queue.fetch(verbose: true) }.to raise_error(Interrupt)
+      expect(download_queue.downloads).to be_empty
+    end
+
+    it "keeps unfetched downloads queued when fetching only one class" do
+      expect { download_queue.fetch(only: Resource::BottleManifest) }.to raise_error(Interrupt)
+      expect(download_queue.downloads.keys).to eq([downloadable])
+    end
+  end
+
   def interrupt_fetch(started, **options)
     fetch_thread = Thread.current
     interrupter = Thread.new { fetch_thread.raise(Interrupt) if started.wait(1) }

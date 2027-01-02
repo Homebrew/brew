@@ -154,24 +154,31 @@ module Homebrew
 
             exit_code = T.let(0, Integer)
             run_services(@dsl.entries) do
-              if sandbox_path
-                begin
-                  Sandbox.run_command(*args, writable_path: sandbox_path, deny_network:)
-                rescue ErrorDuringExecution => e
-                  exit_code = e.exitstatus || 1
-                end
-              else
-                Kernel.system(*args)
-                if (system_exit_code = $CHILD_STATUS&.exitstatus)
-                  exit_code = system_exit_code
-                end
-              end
+              exit_code = run_service_command(args, sandbox_path, deny_network:)
             end
             exit!(exit_code)
           elsif sandbox_path
             Sandbox.run_command(*args, writable_path: sandbox_path, deny_network:)
           else
             exec(*args)
+          end
+        end
+
+        sig {
+          params(args: T::Array[String], sandbox_path: T.nilable(String), deny_network: T::Boolean)
+            .returns(Integer)
+        }
+        private_class_method def self.run_service_command(args, sandbox_path, deny_network:)
+          unless sandbox_path
+            Kernel.system(*args)
+            return $CHILD_STATUS&.exitstatus || 0
+          end
+
+          begin
+            Sandbox.run_command(*args, writable_path: sandbox_path, deny_network:)
+            0
+          rescue ErrorDuringExecution => e
+            e.exitstatus || 1
           end
         end
 
@@ -353,16 +360,7 @@ module Homebrew
 
           return if entries_formulae.empty?
 
-          conflicts = entries_formulae.to_h do |entry, formula|
-            [
-              entry,
-              (
-                formula.versioned_formulae_names +
-                  formula.conflicts.map(&:name) +
-                  Array(entry.options[:conflicts_with]).map(&:to_s)
-              ).uniq,
-            ]
-          end
+          conflicts = service_conflicts(entries_formulae)
 
           # The formula + everything that could possible conflict with the service
           names_to_query = entries_formulae.flat_map do |entry, formula|
@@ -400,6 +398,23 @@ module Homebrew
             raise "Failed to get service info for #{entry.name}" if info.nil?
 
             yield entry, info, service_file, conflicting_services
+          end
+        end
+
+        sig {
+          params(entries_formulae: T::Hash[Homebrew::Bundle::Dsl::Entry, Formula])
+            .returns(T::Hash[Homebrew::Bundle::Dsl::Entry, T::Array[String]])
+        }
+        private_class_method def self.service_conflicts(entries_formulae)
+          entries_formulae.to_h do |entry, formula|
+            [
+              entry,
+              (
+                formula.versioned_formulae_names +
+                  formula.conflicts.map(&:name) +
+                  Array(entry.options[:conflicts_with]).map(&:to_s)
+              ).uniq,
+            ]
           end
         end
 

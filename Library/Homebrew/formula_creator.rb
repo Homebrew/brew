@@ -43,16 +43,7 @@ module Homebrew
 
       if (match_github = url.match(%r{github\.com/(?<user>[^/]+)/(?<repo>[^/]+).*})) &&
          (user = match_github[:user]) && (repository = match_github[:repo])
-        if repository.end_with?(".git")
-          # e.g. https://github.com/Homebrew/brew.git
-          repository.delete_suffix!(".git")
-          head = true
-        end
-        odebug "github: #{user} #{repository} head:#{head}"
-        if name.blank?
-          name = repository
-          odebug "name from github: #{name}"
-        end
+        name, head = github_name_and_head(repository, user, name, head:)
       elsif name.blank?
         name = name_from_url(url)
         odebug "name from url: #{name}"
@@ -64,12 +55,7 @@ module Homebrew
       @version = T.let(resolved_version, Version)
       @version_in_url = T.let(false, T::Boolean)
 
-      if @version.present?
-        odebug "version from user: #{@version}"
-      else
-        @version_in_url = Version.detect(url).present?
-        odebug "version in url: #{@version_in_url}"
-      end
+      detect_version_in_url
 
       if fetch && user && repository
         github = GitHub.repository(user, repository)
@@ -326,6 +312,34 @@ module Homebrew
     end
 
     private
+
+    sig { void }
+    def detect_version_in_url
+      if @version.present?
+        odebug "version from user: #{@version}"
+      else
+        @version_in_url = Version.detect(url).present?
+        odebug "version in url: #{@version_in_url}"
+      end
+    end
+
+    sig {
+      params(repository: String, user: String, name: T.nilable(String), head: T::Boolean)
+        .returns([String, T::Boolean])
+    }
+    def github_name_and_head(repository, user, name, head:)
+      if repository.end_with?(".git")
+        # e.g. https://github.com/Homebrew/brew.git
+        repository.delete_suffix!(".git")
+        head = true
+      end
+      odebug "github: #{user} #{repository} head:#{head}"
+      if name.blank?
+        name = repository
+        odebug "name from github: #{name}"
+      end
+      [name, head]
+    end
 
     sig { params(url: String).returns(String) }
     def name_from_url(url)

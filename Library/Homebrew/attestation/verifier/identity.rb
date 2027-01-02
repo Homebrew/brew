@@ -37,6 +37,14 @@ module Homebrew
 
         signing_cutoff = policy.refs[ref]
         check(!signing_cutoff || integrated_time <= signing_cutoff, "signed after the #{ref} cutoff")
+        verify_workflow_identity(leaf_certificate, policy, repository_url, ref)
+      end
+
+      sig {
+        params(leaf_certificate: OpenSSL::X509::Certificate, policy: Policy, repository_url: String, ref: String)
+          .void
+      }
+      private_class_method def self.verify_workflow_identity(leaf_certificate, policy, repository_url, ref)
         alternative_names = leaf_certificate.extensions.find do |extension|
           extension.oid == SUBJECT_ALTERNATIVE_NAME_EXTENSION
         end

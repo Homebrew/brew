@@ -143,6 +143,11 @@ module OS
         return configuration if (file && File.file?(file)) || configuration.check&.call
       end
 
+      detect_parent_process
+    end
+
+    sig { returns(T.nilable(ThirdPartyHomebrew)) }
+    private_class_method def self.detect_parent_process
       require "utils/popen"
       pid = Process.ppid
       seen = Set.new

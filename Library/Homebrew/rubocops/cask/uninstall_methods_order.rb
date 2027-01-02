@@ -74,12 +74,9 @@ module RuboCop
           return unless on_upgrade_pair
 
           on_upgrade_value = on_upgrade_pair.value
-          requested = if on_upgrade_value.sym_type?
-            [T.cast(on_upgrade_value, AST::SymbolNode).value]
-          elsif on_upgrade_value.array_type?
-            on_upgrade_value.children.select(&:sym_type?).map do |child|
-              T.cast(child, AST::SymbolNode).value
-            end
+          requested = case on_upgrade_value
+          when AST::SymbolNode then [on_upgrade_value.value]
+          when AST::ArrayNode then on_upgrade_value.children.grep(AST::SymbolNode).map(&:value)
           else
             []
           end

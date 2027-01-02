@@ -42,13 +42,7 @@ module Homebrew
 
       sig { override.void }
       def run
-        formulae_and_casks = if args.casks?
-          args.named.to_formulae_and_casks(only: :cask)
-        elsif args.formulae?
-          args.named.to_formulae_and_casks(only: :formula)
-        else
-          args.named.to_formulae_and_casks
-        end
+        formulae_and_casks = packages_to_unpack
 
         if (dir = args.destdir)
           unpack_dir = Pathname.new(dir).expand_path
@@ -86,6 +80,17 @@ module Homebrew
       end
 
       private
+
+      sig { returns(T::Array[T.any(Formula, Keg, Cask::Cask)]) }
+      def packages_to_unpack
+        if args.casks?
+          args.named.to_formulae_and_casks(only: :cask)
+        elsif args.formulae?
+          args.named.to_formulae_and_casks(only: :formula)
+        else
+          args.named.to_formulae_and_casks
+        end
+      end
 
       sig { params(formula: Formula, unpack_dir: Pathname).void }
       def unpack_formula(formula, unpack_dir)

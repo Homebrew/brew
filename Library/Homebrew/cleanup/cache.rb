@@ -29,11 +29,7 @@ module Homebrew
         end
 
         if self.class.prune?(path, days)
-          if path.file? || path.symlink?
-            cleanup_path(path) { path.unlink }
-          elsif path.directory? && path.to_s.include?("--")
-            cleanup_path(path) { FileUtils.rm_rf path }
-          end
+          remove_cache_entry(path)
           next
         end
 
@@ -107,6 +103,17 @@ module Homebrew
             T.cast(db, CacheStoreDatabase[String, T::Hash[String, T.anything]]),
           ).delete!
         end
+      end
+    end
+
+    private
+
+    sig { params(path: Pathname).void }
+    def remove_cache_entry(path)
+      if path.file? || path.symlink?
+        cleanup_path(path) { path.unlink }
+      elsif path.directory? && path.to_s.include?("--")
+        cleanup_path(path) { FileUtils.rm_rf path }
       end
     end
   end

@@ -171,7 +171,7 @@ Metrics/ParameterLists:
   CountKeywordArgs: false
 
 Metrics/PerceivedComplexity:
-  Max: 20
+  Max: 15
 
 Naming/InclusiveLanguage:
   Enabled: true

@@ -158,6 +158,14 @@ module Homebrew
       roots = (taps.compact | Tap.installed).map(&:path).select(&:symlink?)
       return if roots.empty? || !files.all?(&:exist?)
 
+      checkout_paths(files, roots)
+    end
+
+    sig {
+      params(files: T::Array[Pathname], roots: T::Array[Pathname])
+        .returns(T.nilable([Pathname, T::Array[Pathname]]))
+    }
+    private_class_method def self.checkout_paths(files, roots)
       resolved = files.map(&:realpath)
       roots.each do |root|
         checkout = root.realpath

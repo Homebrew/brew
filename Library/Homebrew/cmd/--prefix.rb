@@ -91,12 +91,7 @@ module Homebrew
           puts HOMEBREW_PREFIX
         else
           formulae = args.named.to_resolved_formulae
-          prefixes = formulae.filter_map do |f|
-            next nil if args.installed? && !f.opt_prefix.exist?
-
-            # this case will be short-circuited by brew.sh logic for a single formula
-            f.opt_prefix
-          end
+          prefixes = formula_prefixes(formulae)
           puts prefixes
           if args.installed?
             missing_formulae = formulae.reject(&:optlinked?)
@@ -108,6 +103,18 @@ module Homebrew
               #{missing_formulae.join(" ")}
             EOS
           end
+        end
+      end
+
+      private
+
+      sig { params(formulae: T::Array[Formula]).returns(T::Array[Pathname]) }
+      def formula_prefixes(formulae)
+        formulae.filter_map do |f|
+          next nil if args.installed? && !f.opt_prefix.exist?
+
+          # this case will be short-circuited by brew.sh logic for a single formula
+          f.opt_prefix
         end
       end
     end

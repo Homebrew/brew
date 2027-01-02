@@ -89,6 +89,13 @@ module Homebrew
 
       prune_caskroom_symlinks
 
+      report_pruned_paths
+    end
+
+    private
+
+    sig { void }
+    def report_pruned_paths
       return if dry_run?
 
       return if ObserverPathnameExtension.total.zero?
@@ -98,8 +105,6 @@ module Homebrew
       print "and #{d} directories " if d.positive?
       puts "from #{HOMEBREW_PREFIX}"
     end
-
-    private
 
     sig { params(path: Pathname, children_count: T::Hash[Pathname, Integer]).void }
     def prune_broken_link(path, children_count)

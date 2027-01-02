@@ -34,14 +34,7 @@ module Homebrew
         dir = Dir.mktmpdir("pr-pull-#{pr}-", HOMEBREW_TEMP)
         begin
           cd dir do
-            current_branch_head = ENV["GITHUB_SHA"] || tap.git_head
-            original_commit = if args.no_cherry_pick?
-              Utils.safe_popen_read("git", "-C", tap.path, "merge-base", "origin/HEAD",
-                                    current_branch_head).strip
-            else
-              current_branch_head || odie("Failed to get current branch head")
-            end
-            odebug "Pull request merge-base: #{original_commit}"
+            original_commit = original_commit_for_pull(tap)
 
             unless args.no_commit?
               unless args.no_cherry_pick?
@@ -92,6 +85,27 @@ module Homebrew
           urls.each { |url| GitHub.download_artifact(url, pull_request) }
         end
 
+        upload_artifacts
+      end
+
+      private
+
+      sig { params(tap: Tap).returns(String) }
+      def original_commit_for_pull(tap)
+        current_branch_head = ENV["GITHUB_SHA"] || tap.git_head
+        original_commit = if args.no_cherry_pick?
+          Utils.safe_popen_read("git", "-C", tap.path, "merge-base", "origin/HEAD",
+                                current_branch_head).strip
+        else
+          current_branch_head || odie("Failed to get current branch head")
+        end
+        odebug "Pull request merge-base: #{original_commit}"
+
+        original_commit
+      end
+
+      sig { void }
+      def upload_artifacts
         return if args.no_upload?
 
         upload_args = ["pr-upload"]
@@ -105,8 +119,6 @@ module Homebrew
         upload_args << "--root-url-using=#{args.root_url_using}" if args.root_url_using
         Utils::BrewCommand.run!(*upload_args)
       end
-
-      private
 
       sig { params(git_repo: GitRepository).void }
       def warn_if_not_on_origin_branch(git_repo)

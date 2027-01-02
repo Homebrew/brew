@@ -31,12 +31,10 @@ class Tab
       "built_on"                 => built_on,
     }
     attributes.delete("stdlib") if attributes["stdlib"].blank?
-    attributes.delete("built_prefix") if attributes["built_prefix"].nil?
-    attributes.delete("padded_prefix") if attributes["padded_prefix"].nil?
-    attributes.delete("linkage_files") if attributes["linkage_files"].nil?
-    attributes.delete("binary_relocation_files") if attributes["binary_relocation_files"].nil?
-    attributes.delete("relocated_build_prefix") if attributes["relocated_build_prefix"].nil?
-    attributes.delete("relocated_files") if attributes["relocated_files"].nil?
+    %w[built_prefix padded_prefix linkage_files binary_relocation_files relocated_build_prefix
+       relocated_files].each do |key|
+      attributes.delete(key) if attributes[key].nil?
+    end
 
     attributes["bottle_relocatable"] = true if bottle_relocatable
     JSON.pretty_generate(attributes, options)

@@ -189,9 +189,7 @@ module RuboCop
 
           problem "Don't use \"/download\" in SourceForge URLs (`url` is #{url})." if url.end_with?("/download")
 
-          if url.match?(%r{^https?://(sourceforge|sf)\.}) && !livecheck_urls.include?(url)
-            problem "Use \"https://downloads.sourceforge.net\" to get geolocation (`url` is #{url})."
-          end
+          check_sourceforge_url(livecheck_urls, url)
 
           if url.match?(%r{^https?://prdownloads\.})
             problem "Don't use \"prdownloads\" in SourceForge URLs (`url` is #{url})."
@@ -286,6 +284,15 @@ module RuboCop
         audit_urls(urls, %r{https?://(?:central|repo\d+)\.maven\.org/maven2/(.+)$}) do |match, url|
           problem "#{url} should be: https://search.maven.org/remotecontent?filepath=#{match[1]}"
         end
+      end
+
+      private
+
+      sig { params(livecheck_urls: T::Array[String], url: String).void }
+      def check_sourceforge_url(livecheck_urls, url)
+        return if !url.match?(%r{^https?://(sourceforge|sf)\.}) || livecheck_urls.include?(url)
+
+        problem "Use \"https://downloads.sourceforge.net\" to get geolocation (`url` is #{url})."
       end
     end
   end

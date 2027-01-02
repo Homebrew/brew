@@ -28,37 +28,15 @@ module FormulaCellarChecks
       cpuid_instruction?(file, objdump)
     end
 
-    hardlinks = Set.new
-    return if formula.lib.directory? && formula.lib.find.any? do |pn|
-      next false if pn.symlink? || pn.directory? || pn.extname != ".a"
-      next false unless hardlinks.add? [pn.stat.dev, pn.stat.ino]
-
-      cpuid_instruction?(pn, objdump)
-    end
-
-    "No `cpuid` instruction detected. #{formula} should not use `ENV.runtime_cpu_detection`."
+    check_cpuid_in_libraries(formula, objdump)
   end
 
   sig { params(formula: Formula).returns(T.nilable(String)) }
   def check_binary_arches(formula)
     return unless formula.prefix.directory?
 
-    keg = Keg.new(formula.prefix)
-    mismatches = {}
-    keg.binary_executable_or_library_files.each do |file|
-      next if !file.is_a?(MachOShim) && !file.is_a?(ELFShim)
-
-      farch = file.arch
-      mismatches[file] = farch if farch != Hardware::CPU.arch
-    end
-    return if mismatches.empty?
-
-    compatible_universal_binaries, mismatches = mismatches.partition do |file, arch|
-      arch == :universal && file.archs.include?(Hardware::CPU.arch)
-    end
-    # To prevent transformation into nested arrays
-    compatible_universal_binaries = compatible_universal_binaries.to_h
-    mismatches = mismatches.to_h
+    compatible_universal_binaries, mismatches = partition_binary_arches(formula)
+    return if compatible_universal_binaries.empty? && mismatches.empty?
 
     formula_tap = formula.tap
     universal_binaries_expected = universal_binaries_expected?(formula, formula_tap)
@@ -97,6 +75,39 @@ module FormulaCellarChecks
   end
 
   private
+
+  sig { params(formula: Formula, objdump: Pathname).returns(T.nilable(String)) }
+  def check_cpuid_in_libraries(formula, objdump)
+    hardlinks = Set.new
+    return if formula.lib.directory? && formula.lib.find.any? do |pn|
+      next false if pn.symlink? || pn.directory? || pn.extname != ".a"
+      next false unless hardlinks.add? [pn.stat.dev, pn.stat.ino]
+
+      cpuid_instruction?(pn, objdump)
+    end
+
+    "No `cpuid` instruction detected. #{formula} should not use `ENV.runtime_cpu_detection`."
+  end
+
+  sig { params(formula: Formula).returns([T::Hash[Pathname, Symbol], T::Hash[Pathname, Symbol]]) }
+  def partition_binary_arches(formula)
+    keg = Keg.new(formula.prefix)
+    mismatches = {}
+    keg.binary_executable_or_library_files.each do |file|
+      next if !file.is_a?(MachOShim) && !file.is_a?(ELFShim)
+
+      farch = file.arch
+      mismatches[file] = farch if farch != Hardware::CPU.arch
+    end
+
+    compatible_universal_binaries, mismatches = mismatches.partition do |file, arch|
+      arch == :universal && file.archs.include?(Hardware::CPU.arch)
+    end
+    # To prevent transformation into nested arrays
+    compatible_universal_binaries = compatible_universal_binaries.to_h
+    mismatches = mismatches.to_h
+    [compatible_universal_binaries, mismatches]
+  end
 
   sig { returns(T.nilable(Pathname)) }
   def preferred_objdump

@@ -205,33 +205,24 @@ module Utils
         # Released clients don't send `cpu_family` yet, so allow an empty report.
         odie "No data returned" if total_count.zero? && category != :homebrew_os_arch_level_ci
 
-        items = items_by_dimension.values
         json = {
           category:,
-          total_items: items.length,
+          total_items: items_by_dimension.length,
           start_date: Date.today - days_ago,
           end_date: Date.today,
           total_count:,
         }
 
-        if all_core_formulae_json
-          json[:formulae] = items.group_by { |item| item[dimension_key].split.first }.sort.to_h
-          json[:formulae].reject! { |name, _| name.include?("/") }
-          json[:formulae].each_value do |items|
-            items.sort_by! { |item| -item[:count] }.each do |item|
-              item.delete(:number)
-              item[:count] = Utils::Analytics.format_count(item[:count])
-            end
-          end
-          return json
-        end
+        return json.merge(formulae: core_formula_counts(items_by_dimension)) if all_core_formulae_json
 
+        items = items_by_dimension.values
         items.each do |item|
-          item[:percent] = if env_config
-            item[:non_default_count].to_f / item[:count]
-          else
-            item[:count].to_f / total_count
+          if env_config
+            item[:percent] = item[:non_default_count].to_f / item[:count]
+            next
           end
+
+          item[:percent] = item[:count].to_f / total_count
         end
 
         sort_key = env_config ? :percent : :count
@@ -268,7 +259,9 @@ module Utils
           ci_suffix = " (CI)" if record["ci"] == "true"
           "#{platform}#{ci_suffix}"
         when :homebrew_prefixes
-          prefix_dimension(record["prefix"].to_s, platform)
+          prefix = record["prefix"].to_s
+          standard = STANDARD_PREFIXES.any? { |std| std.casecmp?(prefix) }
+          standard ? prefix : "custom-prefix (#{platform})"
         when :os_versions
           format_os_version_dimension(record["os_name_and_version"]&.to_s)
         when :command_run_options
@@ -282,25 +275,7 @@ module Utils
         end
         return if dimension.blank?
 
-        if dimension_key.is_a?(Symbol) && (core_tap_name = CORE_TAP_NAMES[dimension_key])
-          dimension = [record["tap_name"].presence, dimension].compact.join("/")
-          dimension = resolve_package_renames(dimension, package_renames)
-          return if all_core_formulae_json && !dimension.start_with?("#{core_tap_name}/")
-
-          dimension = dimension.delete_prefix("#{core_tap_name}/")
-        end
-
-        if (all_core_formulae_json || category == :build_error) &&
-           (options = record["options"].to_s.presence)
-          # homebrew/core formulae don't have non-HEAD options but they ended up in our analytics anyway.
-          options = options.split.include?("--HEAD") ? "--HEAD" : "" if all_core_formulae_json
-          dimension = "#{dimension} #{options}"
-        end
-
-        dimension = dimension.strip
-        return if dimension.match?(/[<>]/)
-
-        dimension
+        package_dimension(dimension, record, category, dimension_key, package_renames, all_core_formulae_json:)
       end
 
       sig { params(command: String, os: String, arch: String, passed: T::Boolean).returns(T.nilable(String)) }
@@ -395,6 +370,58 @@ module Utils
 
       private
 
+      sig {
+        params(items_by_dimension: T::Hash[String, T::Hash[Symbol, T.untyped]])
+          .returns(T::Hash[String, T::Array[T::Hash[Symbol, T.untyped]]])
+      }
+      def core_formula_counts(items_by_dimension)
+        formulae = {}
+        items_by_dimension.each do |dimension, item|
+          name = dimension.split.fetch(0)
+          next if name.include?("/")
+
+          (formulae[name] ||= []) << item
+        end
+        formulae.each_value do |items|
+          items.sort_by! { |item| -item[:count] }.each do |item|
+            item.delete(:number)
+            item[:count] = Utils::Analytics.format_count(item[:count])
+          end
+        end
+        formulae.sort.to_h
+      end
+
+      sig {
+        params(dimension: String, record: T::Hash[String, T.nilable(T.any(Integer, String))], category: Symbol,
+               dimension_key: T.any(String, Symbol), package_renames: T::Hash[String, String],
+               all_core_formulae_json: T::Boolean)
+          .returns(T.nilable(String))
+      }
+      def package_dimension(dimension, record, category, dimension_key, package_renames, all_core_formulae_json:)
+        if dimension_key.is_a?(Symbol) && (core_tap_name = CORE_TAP_NAMES[dimension_key])
+          dimension = [record["tap_name"].presence, dimension].compact.join("/")
+          seen = Set.new
+          while (new_name = package_renames[dimension]) && seen.add?(dimension)
+            dimension = new_name
+          end
+          return if all_core_formulae_json && !dimension.start_with?("#{core_tap_name}/")
+
+          dimension = dimension.delete_prefix("#{core_tap_name}/")
+        end
+
+        if (all_core_formulae_json || category == :build_error) &&
+           (options = record["options"].to_s.presence)
+          # homebrew/core formulae don't have non-HEAD options but they ended up in our analytics anyway.
+          options = options.split.include?("--HEAD") ? "--HEAD" : "" if all_core_formulae_json
+          dimension = "#{dimension} #{options}"
+        end
+
+        dimension = dimension.strip
+        return if dimension.match?(/[<>]/)
+
+        dimension
+      end
+
       sig { params(name: String, state: T.nilable(T.any(Integer, String))).returns(T.nilable(String)) }
       def env_config_dimension(name, state)
         # Drop malformed events from non-standard clients and events
@@ -404,21 +431,6 @@ module Utils
         return unless Homebrew::EnvConfig::ENVS.key?(name.to_sym)
 
         name
-      end
-
-      sig { params(prefix: String, platform: String).returns(String) }
-      def prefix_dimension(prefix, platform)
-        standard = STANDARD_PREFIXES.any? { |std| std.casecmp?(prefix) }
-        standard ? prefix : "custom-prefix (#{platform})"
-      end
-
-      sig { params(dimension: String, package_renames: T::Hash[String, String]).returns(String) }
-      def resolve_package_renames(dimension, package_renames)
-        seen = Set.new
-        while (new_name = package_renames[dimension]) && seen.add?(dimension)
-          dimension = new_name
-        end
-        dimension
       end
 
       sig { params(category: Symbol, dimensions: CategoryDimensions, days_ago: Integer, all_core_formulae_json: T::Boolean).returns(String) }

@@ -63,11 +63,8 @@ class GitHubPackages
 
     require "sbom"
 
-    pkg_version = PkgVersion.parse(formula["pkg_version"]) if attestation_bundles
-    source_repo = if attestation_bundles && !formula_core_tap
-      require "attestation"
-      remote.to_s[Homebrew::Attestation::GITHUB_REPOSITORY_REGEX, 1] || source_org_repo
-    end
+    pkg_version, source_repo = attestation_metadata(formula, remote, source_org_repo, attestation_bundles,
+                                                    formula_core_tap:)
     new_manifests = bottle["tags"].map do |bottle_tag, tag_hash|
       bottle_tag = Utils::Bottles::Tag.from_symbol(bottle_tag.to_sym)
       all_bottle = bottle_tag.to_sym == :all
@@ -144,6 +141,20 @@ class GitHubPackages
   end
 
   private
+
+  sig {
+    params(formula: T::Hash[String, T.untyped], remote: Object, source_org_repo: String,
+           attestation_bundles: T.nilable(T::Array[String]), formula_core_tap: T::Boolean)
+      .returns([T.nilable(PkgVersion), T.nilable(String)])
+  }
+  def attestation_metadata(formula, remote, source_org_repo, attestation_bundles, formula_core_tap:)
+    pkg_version = PkgVersion.parse(formula["pkg_version"]) if attestation_bundles
+    source_repo = if attestation_bundles && !formula_core_tap
+      require "attestation"
+      remote.to_s[Homebrew::Attestation::GITHUB_REPOSITORY_REGEX, 1] || source_org_repo
+    end
+    [pkg_version, source_repo]
+  end
 
   sig {
     params(formula_name: String, remote: T.nilable(String), formula_core_tap: T::Boolean)

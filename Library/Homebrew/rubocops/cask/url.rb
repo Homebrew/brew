@@ -34,22 +34,7 @@ module RuboCop
           audit_url(:cask, [stanza_node], [])
           audit_archive_urls([stanza_node])
 
-          if cask_tap == "homebrew-cask" && !url_stanza.type?(:str, :dstr)
-            add_offense(url_stanza, message: "Casks in homebrew/cask should use string literal URLs.")
-          end
-
-          # Check for http:// URLs in homebrew-cask (skip deprecated/disabled casks)
-          # TODO: Remove the deprecated/disabled check after Homebrew/cask has no more
-          # deprecated/disabled casks using http:// URLs
-          deprecated_or_disabled = toplevel_stanzas.any? { |s| [:deprecate!, :disable!].include?(s.stanza_name) }
-          if cask_tap == "homebrew-cask" && !deprecated_or_disabled && url_stanza.source&.match?(%r{^"http://})
-            add_offense(
-              stanza_node,
-              message: "Casks in homebrew/cask should not use http:// URLs",
-            ) do |corrector|
-              corrector.replace(stanza_node, stanza_node.source.to_s.sub("http://", "https://"))
-            end
-          end
+          audit_url_protocol(stanza_node, url_stanza)
 
           return unless hash_node.is_a?(RuboCop::AST::HashNode)
 
@@ -81,6 +66,28 @@ module RuboCop
               range_between(end_column(url_stanza), start_column(hash_node)),
               ",\n#{indentation}",
             )
+          end
+        end
+
+        private
+
+        sig { params(stanza_node: RuboCop::AST::SendNode, url_stanza: RuboCop::AST::Node).void }
+        def audit_url_protocol(stanza_node, url_stanza)
+          if cask_tap == "homebrew-cask" && !url_stanza.type?(:str, :dstr)
+            add_offense(url_stanza, message: "Casks in homebrew/cask should use string literal URLs.")
+          end
+
+          # Check for http:// URLs in homebrew-cask (skip deprecated/disabled casks)
+          # TODO: Remove the deprecated/disabled check after Homebrew/cask has no more
+          # deprecated/disabled casks using http:// URLs
+          deprecated_or_disabled = toplevel_stanzas.any? { |s| [:deprecate!, :disable!].include?(s.stanza_name) }
+          if cask_tap == "homebrew-cask" && !deprecated_or_disabled && url_stanza.source&.match?(%r{^"http://})
+            add_offense(
+              stanza_node,
+              message: "Casks in homebrew/cask should not use http:// URLs",
+            ) do |corrector|
+              corrector.replace(stanza_node, stanza_node.source.to_s.sub("http://", "https://"))
+            end
           end
         end
       end

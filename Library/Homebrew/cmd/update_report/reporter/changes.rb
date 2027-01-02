@@ -39,12 +39,7 @@ class Reporter
 
       full_name = tap.formula_file_to_name(Pathname.new(paths.first))
       if status.match?(/^R\d{0,3}/)
-        new_name = tap.formula_file_to_name(Pathname.new(paths.last))
-        # Don't report formulae that are moved within a tap but not renamed.
-        next if full_name == new_name
-
-        record_rename(report[:DC], report[:AC], full_name, new_name) if cask
-        record_rename(report[:D], report[:A], full_name, new_name) if formula
+        record_path_rename(report, paths, full_name, cask:, formula:)
         next
       end
       next unless %w[A D M].include?(status)
@@ -59,6 +54,19 @@ class Reporter
         report[:T] << full_name
       end
     end
+  end
+
+  sig {
+    params(report: Report, paths: T::Array[String], full_name: String, cask: T::Boolean, formula: T::Boolean)
+      .void
+  }
+  def record_path_rename(report, paths, full_name, cask:, formula:)
+    new_name = tap.formula_file_to_name(Pathname.new(paths.last))
+    # Don't report formulae that are moved within a tap but not renamed.
+    return if full_name == new_name
+
+    record_rename(report[:DC], report[:AC], full_name, new_name) if cask
+    record_rename(report[:D], report[:A], full_name, new_name) if formula
   end
 
   sig { params(paths: T::Array[String], status: String).returns(T::Boolean) }

@@ -71,14 +71,7 @@ module Homebrew
         env = ENV.to_hash
 
         begin
-          download_queue = DownloadQueue.new
-          begin
-            formula.enqueue_resources_and_patches(download_queue:, test: true)
-            download_queue.fetch
-            raise "Failed to fetch test resources." if download_queue.failed_downloads.any?
-          ensure
-            download_queue.shutdown
-          end
+          fetch_test_resources(formula)
 
           exec_args = Sandbox.ruby_command("test.rb", formula.path, *args.options_only)
 
@@ -127,6 +120,18 @@ module Homebrew
       end
 
       private
+
+      sig { params(formula: Formula).void }
+      def fetch_test_resources(formula)
+        download_queue = DownloadQueue.new
+        begin
+          formula.enqueue_resources_and_patches(download_queue:, test: true)
+          download_queue.fetch
+          raise "Failed to fetch test resources." if download_queue.failed_downloads.any?
+        ensure
+          download_queue.shutdown
+        end
+      end
 
       sig { params(formula: Formula).returns(Formula) }
       def installed_test_formula(formula)

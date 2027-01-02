@@ -137,12 +137,7 @@ module Homebrew
         reject_unknown_keys(entry, %w[range_state upstream_fixed_in preserve_homebrew_ranges excluded_aliases],
                             location)
 
-        excluded = entry.fetch("excluded_aliases", [])
-        if !excluded.is_a?(Array) || excluded.any? { |id| !id.is_a?(String) || !id.match?(/\S/) } ||
-           excluded.include?(identifier) || (entry.key?("excluded_aliases") && excluded.empty?)
-          raise Error, "#{location}.excluded_aliases must be a non-empty " \
-                       "array of other advisory identifiers"
-        end
+        excluded = excluded_aliases_for(identifier, location, entry)
         if excluded.any?
           (@excluded_aliases[formula_name] ||= {})[identifier] = excluded.uniq.freeze
         end
@@ -157,13 +152,26 @@ module Homebrew
         if !fixed_in.nil? && !fixed_in.is_a?(String)
           raise Error, "#{location}.upstream_fixed_in must be a string or null"
         end
-        if state.nil? && !fixed_in_overridden && !preserve_ranges && excluded.empty?
-          raise Error, "#{location} must override at least one field"
+
+        if state.nil? && !fixed_in_overridden
+          raise Error, "#{location} must override at least one field" if !preserve_ranges && excluded.empty?
+
+          return
         end
 
-        return if state.nil? && !fixed_in_overridden
-
         parsed[identifier] = Entry.new(state:, fixed_in:, fixed_in_overridden:)
+      end
+
+      sig { params(identifier: String, location: String, entry: T::Hash[String, Object]).returns(T::Array[String]) }
+      def excluded_aliases_for(identifier, location, entry)
+        excluded = entry.fetch("excluded_aliases", [])
+        if !excluded.is_a?(Array) || excluded.any? { |id| !id.is_a?(String) || !id.match?(/\S/) } ||
+           excluded.include?(identifier) || (entry.key?("excluded_aliases") && excluded.empty?)
+          raise Error, "#{location}.excluded_aliases must be a non-empty " \
+                       "array of other advisory identifiers"
+        end
+
+        excluded
       end
 
       sig { params(entry: T::Hash[String, Object], location: String).returns(T.nilable(Symbol)) }

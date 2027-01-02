@@ -17,16 +17,7 @@ module RuboCop
             audit_on_system_blocks(stanza.stanza_node, stanza.stanza_name)
           end
 
-          cask_body.each_node(:block).grep(RuboCop::AST::BlockNode).each do |block_node|
-            next unless cask_on_system_conditional_block?(block_node)
-
-            method_node = block_node.method_node
-            next unless block_node.each_ancestor(:block).any? do |ancestor|
-              cask_on_system_conditional_block?(ancestor) && ancestor.method_node == method_node
-            end
-
-            add_offense(method_node, message: "Remove the redundant nested `#{method_node.source}` block.")
-          end
+          check_redundant_nested_blocks(cask_body)
 
           audit_arch_conditionals(cask_body, allowed_blocks: FLIGHT_STANZA_NAMES)
           audit_macos_version_conditionals(cask_body, recommend_on_system: false, allowed_blocks: FLIGHT_STANZA_NAMES)
@@ -90,6 +81,20 @@ module RuboCop
 
         private
 
+        sig { params(cask_body: RuboCop::AST::Node).void }
+        def check_redundant_nested_blocks(cask_body)
+          cask_body.each_node(:block).grep(RuboCop::AST::BlockNode).each do |block_node|
+            next unless cask_on_system_conditional_block?(block_node)
+
+            method_node = block_node.method_node
+            next unless block_node.each_ancestor(:block).any? do |ancestor|
+              cask_on_system_conditional_block?(ancestor) && ancestor.method_node == method_node
+            end
+
+            add_offense(method_node, message: "Remove the redundant nested `#{method_node.source}` block.")
+          end
+        end
+
         sig { void }
         def audit_identical_checksums
           toplevel_stanzas.select { |stanza| stanza.stanza_name == :sha256 }.each do |stanza|
@@ -99,12 +104,7 @@ module RuboCop
             hash_node = sha256_node.first_argument
             next unless hash_node.is_a?(RuboCop::AST::HashNode)
 
-            values = hash_node.pairs.filter_map do |pair|
-              next unless (key = symbol_key(pair))
-              next unless (value = pair.value.str_content)
-
-              [key, value]
-            end.to_h
+            values = checksums_by_arch(hash_node)
 
             arm_sha = values[:arm]
             intel_sha = values[:intel] || values[:x86_64]
@@ -139,6 +139,16 @@ module RuboCop
             corrector.replace(arm, replacement)
             corrector.remove(range_by_whole_lines(intel.source_range, include_final_newline: true))
           end
+        end
+
+        sig { params(hash_node: RuboCop::AST::HashNode).returns(T::Hash[Symbol, String]) }
+        def checksums_by_arch(hash_node)
+          hash_node.pairs.filter_map do |pair|
+            next unless (key = symbol_key(pair))
+            next unless (value = pair.value.str_content)
+
+            [key, value]
+          end.to_h
         end
       end
     end

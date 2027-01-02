@@ -116,11 +116,7 @@ module Homebrew
       def packages_to_check
         Homebrew::API.with_no_api_env do
           if (tap_name = args.tap)
-            tap = Tap.fetch(tap_name)
-            formula_files = args.cask? ? [] : tap.formula_files
-            cask_files = args.formula? ? [] : tap.cask_files
-            formula_files.map { |path| Formulary.from_path(path) } +
-              cask_files.map { |path| Cask::CaskLoader.from_path(path) }
+            tap_packages(tap_name)
           elsif args.installed?
             formulae = args.cask? ? [] : Formula.installed
             casks = args.formula? ? [] : Cask::Caskroom.casks
@@ -141,6 +137,15 @@ module Homebrew
             formulae + casks
           end
         end
+      end
+
+      sig { params(tap_name: String).returns(T::Array[T.any(Formula, Cask::Cask)]) }
+      def tap_packages(tap_name)
+        tap = Tap.fetch(tap_name)
+        formula_files = args.cask? ? [] : tap.formula_files
+        cask_files = args.formula? ? [] : tap.cask_files
+        formula_files.map { |path| Formulary.from_path(path) } +
+          cask_files.map { |path| Cask::CaskLoader.from_path(path) }
       end
     end
   end

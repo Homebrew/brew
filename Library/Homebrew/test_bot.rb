@@ -78,20 +78,14 @@ module Homebrew
 
       tap = resolve_test_tap(args.tap)
 
-      if tap&.core_tap?
-        ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
-      end
-
       # Tap repository if required, this is done before everything else
       # because Formula parsing and/or git commit hash lookup depends on it.
       # At the same time, make sure Tap is not a shallow clone.
       # bottle rebuild and bottle upload rely on full clone.
       if tap
-        if !tap.path.exist?
-          SystemCommand.safe_system "brew", "tap", tap.name
-        elsif (tap.path/".git/shallow").exist?
-          raise unless SystemCommand.quiet_system GIT, "-C", tap.path, "fetch", "--unshallow"
-        end
+        ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1" if tap.core_tap?
+
+        ensure_tap_history(tap)
 
         trust_test_tap!(tap)
       end
@@ -129,6 +123,15 @@ module Homebrew
                                   "1589480+BrewTestBot@users.noreply.github.com"
 
       Homebrew.failed = true unless TestRunner.run!(tap, git: GIT, args:)
+    end
+
+    sig { params(tap: Tap).void }
+    private_class_method def self.ensure_tap_history(tap)
+      if !tap.path.exist?
+        SystemCommand.safe_system "brew", "tap", tap.name
+      elsif (tap.path/".git/shallow").exist?
+        raise unless SystemCommand.quiet_system GIT, "-C", tap.path, "fetch", "--unshallow"
+      end
     end
 
     HOMEBREW_TAP_REGEX = %r{\A([\w-]+)/homebrew-([\w-]+)\z}

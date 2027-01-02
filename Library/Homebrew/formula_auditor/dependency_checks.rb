@@ -22,24 +22,19 @@ module Homebrew
         problem "Dependency '#{dep.name}' was renamed; use new name '#{dep_f.name}'."
       end
 
-      if @core_tap &&
-         @new_formula &&
-         !dep.uses_from_macos? &&
-         dep_f.keg_only? &&
-         dep_f.keg_only_reason&.provided_by_macos? &&
-         formula.requirements.none?(LinuxRequirement) &&
-         !formula.tap&.audit_exception(:provided_by_macos_depends_on_allowlist, dep.name)
-        new_formula_problem(
-          "Dependency '#{dep.name}' is provided by macOS; " \
-          "please replace 'depends_on' with 'uses_from_macos'.",
-        )
-      end
+      check_keg_only_dependency(dep, dep_f)
 
       check_dependency_options(dep, dep_f) unless @core_tap
 
       problem "Don't use 'git' as a dependency (it's always available)" if @new_formula && dep.name == "git"
 
-      check_dependency_tags(dep)
+      dep.tags.each do |tag|
+        if [:run, :linked].include?(tag)
+          problem "Dependency '#{dep.name}' is marked as :#{tag}. Remove :#{tag}; it is a no-op."
+        elsif tag.is_a?(Symbol) && Dependable::RESERVED_TAGS.exclude?(tag)
+          problem "Dependency '#{dep.name}' is marked as :#{tag} which is not a valid tag."
+        end
+      end
 
       return unless @core_tap
 
@@ -58,14 +53,19 @@ module Homebrew
 
     private
 
-    sig { params(dep: Dependency).void }
-    def check_dependency_tags(dep)
-      dep.tags.each do |tag|
-        if [:run, :linked].include?(tag)
-          problem "Dependency '#{dep.name}' is marked as :#{tag}. Remove :#{tag}; it is a no-op."
-        elsif tag.is_a?(Symbol) && Dependable::RESERVED_TAGS.exclude?(tag)
-          problem "Dependency '#{dep.name}' is marked as :#{tag} which is not a valid tag."
-        end
+    sig { params(dep: Dependency, dep_f: Formula).void }
+    def check_keg_only_dependency(dep, dep_f)
+      if @core_tap &&
+         @new_formula &&
+         !dep.uses_from_macos? &&
+         dep_f.keg_only? &&
+         dep_f.keg_only_reason&.provided_by_macos? &&
+         formula.requirements.none?(LinuxRequirement) &&
+         !formula.tap&.audit_exception(:provided_by_macos_depends_on_allowlist, dep.name)
+        new_formula_problem(
+          "Dependency '#{dep.name}' is provided by macOS; " \
+          "please replace 'depends_on' with 'uses_from_macos'.",
+        )
       end
     end
 

@@ -119,16 +119,9 @@ module RuboCop
           bottle_node = find_block(formula_nodes.body_node, :bottle)
           return if bottle_node.nil?
 
-          non_sha256_nodes = []
-          sha256_nodes = []
-
-          body_children(bottle_node.body).each do |node|
-            if node.is_a?(RuboCop::AST::SendNode) && node.method?(:sha256)
-              sha256_nodes << node
-            else
-              non_sha256_nodes << node
-            end
-          end
+          bottle_nodes = body_children(bottle_node.body)
+          sha256_nodes = bottle_nodes.grep(RuboCop::AST::SendNode).select { |node| node.method?(:sha256) }
+          non_sha256_nodes = bottle_nodes - sha256_nodes
 
           arm64_macos_nodes = []
           intel_macos_nodes = []

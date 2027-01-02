@@ -225,12 +225,7 @@ module Homebrew
         @guard_results.clear if reset_guard_results
         DSL.normalise_steps(steps).each_with_index do |step, index|
           if phase != :uninstall
-            if step["type"] == "move" && context_value(:temp)
-              source = resolve_step_path(step, "source")
-              if temporary_backup_marker(source)&.exist? && !source.exist? && !source.symlink?
-                raise "Expected cask backup is missing:\n#{source}"
-              end
-            end
+            check_move_source(step)
 
             guards = T.cast(step["guards"], T.nilable(PathSpecs))
             next if guards && !guards.all? { |guard| guard_matches?(guard) }
@@ -244,6 +239,18 @@ module Homebrew
             run_install_step(step)
           end
         end
+      end
+
+      private
+
+      sig { params(step: Step).void }
+      def check_move_source(step)
+        return if step["type"] != "move" || !context_value(:temp)
+
+        source = resolve_step_path(step, "source")
+        return if !temporary_backup_marker(source)&.exist? || source.exist? || source.symlink?
+
+        raise "Expected cask backup is missing:\n#{source}"
       end
     end
 

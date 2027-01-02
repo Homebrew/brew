@@ -31,6 +31,19 @@ module Homebrew
 
         latest = Version.new(latest)
 
+        apply_version_cooldown(formula_or_cask, current, referenced_formula_or_cask, version_info, latest)
+      end
+
+      private
+
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask),
+               current: T.nilable(T.any(Version, Cask::DSL::Version)),
+               referenced_formula_or_cask: T.nilable(T.any(Formula, Cask::Cask)),
+               version_info: T::Hash[Symbol, T.untyped], latest: Version)
+          .returns(T.nilable([T.nilable(Version), T.nilable(Version)]))
+      }
+      def apply_version_cooldown(formula_or_cask, current, referenced_formula_or_cask, version_info, latest)
         livecheck = formula_or_cask.livecheck
         # Only a patch throttle set on the package itself bypasses cooldown.
         return [latest, nil] if !current || livecheck.throttle
@@ -73,8 +86,6 @@ module Homebrew
         skipped = latest if version_newer?(strategy, latest_str, cooldown_version)
         [Version.new(cooldown_version), skipped]
       end
-
-      private
 
       sig {
         params(releases: T::Array[Release], registry_latest: T.nilable(String), latest: String,

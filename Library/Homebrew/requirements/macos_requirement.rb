@@ -45,11 +45,7 @@ class MacOSRequirement < Requirement
       new([first_arg], comparator:)
     elsif (md = /^\s*(?<comparator><|>|[=<>]=)\s*:(?<version>\S+)\s*$/.match(first_arg_s)) &&
           (comparator = md[:comparator]) && (version = md[:version])
-      replacement = if comparator == "<="
-        "`depends_on maximum_macos: :#{version}`"
-      elsif comparator == ">="
-        "`depends_on macos: :#{version}`"
-      end
+      replacement = macos_dependency_suggestion(comparator, version)
       odeprecated "string comparison format for `depends_on macos:`", replacement
       new([version.to_sym], comparator:)
     elsif (md = /^\s*(?<comparator><|>|[=<>]=)\s*(?<version>\S+)\s*$/.match(first_arg_s)) &&
@@ -59,6 +55,15 @@ class MacOSRequirement < Requirement
     else
       odeprecated "strict symbol format for `depends_on macos:`"
       new([first_arg], comparator: "==")
+    end
+  end
+
+  sig { params(comparator: String, version: String).returns(T.nilable(String)) }
+  private_class_method def self.macos_dependency_suggestion(comparator, version)
+    if comparator == "<="
+      "`depends_on maximum_macos: :#{version}`"
+    elsif comparator == ">="
+      "`depends_on macos: :#{version}`"
     end
   end
 

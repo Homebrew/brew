@@ -33,24 +33,11 @@ module Homebrew
         end
         return false if skip_download
 
-        FileUtils.rm_f([new_target, new_etag_path])
-        ohai "Downloading #{url}" if $stdout.tty? && !Context.current.quiet?
-        # Disable retries here, we handle them ourselves below.
-        result = Utils::Curl.curl_download(*args, url, to: new_target, retries: 0, show_error: false,
-                                          print_stdout: false)
-        if new_target.exist?
-          FileUtils.rm_f([etag_path, etag_url_path])
-          FileUtils.mv(new_target, target)
-        end
-        if use_etag && new_etag_path.size?
-          FileUtils.mv(new_etag_path, etag_path)
-          File.write(etag_url_path, url)
-        elsif etag_path.exist? && result&.stdout != "304"
-          FileUtils.rm_f([etag_path, etag_url_path])
-        end
+        download_and_update_etag(url, target, args, etag_path:, etag_url_path:, new_target:, new_etag_path:,
+                                 use_etag:)
       rescue ErrorDuringExecution => e
         raise if e.exitstatus != 56
-        raise if args.exclude?("--etag-compare") && args.exclude?("--time-cond")
+        raise unless args.intersect?(%w[--etag-compare --time-cond])
 
         return download_json_api_file(url, target, endpoint:, primary_url:, insecure_download:, conditional: false)
       ensure
@@ -60,6 +47,30 @@ module Homebrew
       true
     end
     private_class_method :download_json_api_file
+
+    sig {
+      params(url: String, target: Pathname, args: T::Array[String], etag_path: Pathname, etag_url_path: Pathname,
+             new_target: Pathname, new_etag_path: Pathname, use_etag: T::Boolean)
+        .void
+    }
+    private_class_method def self.download_and_update_etag(url, target, args, etag_path:, etag_url_path:,
+                                                           new_target:, new_etag_path:, use_etag:)
+      FileUtils.rm_f([new_target, new_etag_path])
+      ohai "Downloading #{url}" if $stdout.tty? && !Context.current.quiet?
+      # Disable retries here, we handle them ourselves below.
+      result = Utils::Curl.curl_download(*args, url, to: new_target, retries: 0, show_error: false,
+                                        print_stdout: false)
+      if new_target.exist?
+        FileUtils.rm_f([etag_path, etag_url_path])
+        FileUtils.mv(new_target, target)
+      end
+      if use_etag && new_etag_path.size?
+        FileUtils.mv(new_etag_path, etag_path)
+        File.write(etag_url_path, url)
+      elsif etag_path.exist? && result&.stdout != "304"
+        FileUtils.rm_f([etag_path, etag_url_path])
+      end
+    end
 
     sig {
       params(target: Pathname, url: String, etag_path: Pathname, etag_url_path: Pathname,

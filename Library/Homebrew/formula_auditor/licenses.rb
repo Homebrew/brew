@@ -32,16 +32,7 @@ module Homebrew
       if formula.license.present?
         licenses, exceptions = SPDX.parse_license_expression formula.license
 
-        incompatible_licenses = licenses.select do |license|
-          license.to_s.start_with?(*INCOMPATIBLE_LICENSE_PREFIXES) || INCOMPATIBLE_LICENSES.include?(license.to_s)
-        end
-        if incompatible_licenses.present? && @core_tap
-          problem <<~EOS
-            Formula #{formula.name} contains incompatible licenses: #{incompatible_licenses}.
-            Formulae in homebrew/core must either use a Debian Free Software Guidelines license
-            or be released into the public domain: #{Formatter.url("https://docs.brew.sh/Licence-Guidelines")}
-          EOS
-        end
+        check_incompatible_licenses(licenses)
 
         non_standard_licenses = licenses.reject { |license| SPDX.valid_license? license }
         if non_standard_licenses.present?
@@ -95,6 +86,20 @@ module Homebrew
     end
 
     private
+
+    sig { params(licenses: T::Array[T.any(String, Symbol)]).void }
+    def check_incompatible_licenses(licenses)
+      incompatible_licenses = licenses.select do |license|
+        license.to_s.start_with?(*INCOMPATIBLE_LICENSE_PREFIXES) || INCOMPATIBLE_LICENSES.include?(license.to_s)
+      end
+      return if incompatible_licenses.blank? || !@core_tap
+
+      problem <<~EOS
+        Formula #{formula.name} contains incompatible licenses: #{incompatible_licenses}.
+        Formulae in homebrew/core must either use a Debian Free Software Guidelines license
+        or be released into the public domain: #{Formatter.url("https://docs.brew.sh/Licence-Guidelines")}
+      EOS
+    end
 
     sig { params(licenses: T::Array[T.any(String, Symbol)]).void }
     def check_github_license(licenses)

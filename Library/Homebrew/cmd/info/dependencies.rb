@@ -8,11 +8,7 @@ module Homebrew
       def formula_conflicts(formula)
         installed_conflicts = []
         conflicts = formula.conflicts.filter_map do |conflict|
-          resolved = begin
-            Formulary.factory(conflict.name)
-          rescue FormulaUnavailableError
-            nil
-          end
+          resolved = resolve_related_formula(conflict.name)
           next if resolved && resolved.full_name == formula.full_name
 
           conflict_name = resolved&.full_name || conflict.name
@@ -29,19 +25,12 @@ module Homebrew
       sig { params(formula: Formula, verbose: T::Boolean).returns(T::Array[Utils::InfoDisplay::InstalledVersion]) }
       def installed_section_rows(formula, verbose: false)
         siblings = formula.versioned_formulae
-        parent = if (parent_name = formula.unversioned_formula_name)
-          begin
-            Formulary.factory(parent_name)
-          rescue FormulaUnavailableError
-            nil
-          end
-        end
+        parent_name = formula.unversioned_formula_name
+        parent = resolve_related_formula(parent_name) if parent_name
         related = [formula, parent, *siblings].compact.uniq(&:full_name)
         installed = related.to_h { |other| [other, other.installed_kegs(from_tap: true)] }
         installed.reject! { |_, kegs| kegs.empty? }
-        ordered = installed.sort_by do |other, kegs|
-          kegs.max_by(&:scheme_and_version)&.scheme_and_version || other.pkg_version
-        end.reverse
+        ordered = sort_by_installed_version(installed)
         with_kegs = ordered.flat_map do |other, kegs|
           ordered_kegs(kegs, newest_first: true).each_with_index.map { |keg, index| [other, keg, index.zero?] }
         end
@@ -63,6 +52,20 @@ module Homebrew
             details:,
           )
         end
+      end
+
+      sig { params(installed: T::Hash[Formula, T::Array[Keg]]).returns(T::Array[[Formula, T::Array[Keg]]]) }
+      def sort_by_installed_version(installed)
+        installed.sort_by do |other, kegs|
+          kegs.max_by(&:scheme_and_version)&.scheme_and_version || other.pkg_version
+        end.reverse
+      end
+
+      sig { params(name: String).returns(T.nilable(Formula)) }
+      def resolve_related_formula(name)
+        Formulary.factory(name)
+      rescue FormulaUnavailableError
+        nil
       end
 
       sig {
@@ -87,7 +90,7 @@ module Homebrew
           rescue FormulaUnavailableError, TapFormulaAmbiguityError
             nil
           end
-          installed ||= formula.any_version_installed? if !installed && formula
+          installed ||= formula&.any_version_installed? == true
           outdated = installed && formula&.outdated? == true
           warning = missing_library_deps.include?(Utils.name_from_full_name(dep.name))
           needed_by_installed_keg = if formula_outdated && tab_runtime_deps

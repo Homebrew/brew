@@ -54,10 +54,7 @@ module Cask
 
       old_metadata_path = installed.metadata_versioned_path
       timestamp_dir = caskfile.dirname.dirname
-      return if old_metadata_path != timestamp_dir.dirname
-      return if installed.url&.only_path != cask.url&.only_path
-
-      return unless same_install_artifacts?(installed)
+      return unless same_self_updated_app?(installed, timestamp_dir)
 
       tab = cask.tab.dup
       return if tab.tap && tab.tap != cask.tap
@@ -100,6 +97,13 @@ module Cask
     end
 
     private
+
+    sig { params(installed: Cask, timestamp_dir: Pathname).returns(T::Boolean) }
+    def same_self_updated_app?(installed, timestamp_dir)
+      installed.metadata_versioned_path == timestamp_dir.dirname &&
+        installed.url&.only_path == cask.url&.only_path &&
+        same_install_artifacts?(installed)
+    end
 
     sig { params(installed: Cask).returns(T::Boolean) }
     def same_install_artifacts?(installed)

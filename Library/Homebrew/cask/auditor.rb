@@ -89,7 +89,7 @@ module Cask
 
         sample_languages.each_key do |l|
           audit = audit_languages(l)
-          if audit.summary.present? && output_summary?(audit)
+          if show_summary?(audit)
             if output_summary?
               languages = ::Utils::Text.to_sentence(l.map { |lang| "'#{lang}'" })
               ohai "Auditing language: #{languages}"
@@ -100,7 +100,7 @@ module Cask
         end
       else
         audit = audit_cask_instance(cask)
-        puts audit.summary if audit.summary.present? && output_summary?(audit)
+        puts audit.summary if show_summary?(audit)
         errors += audit.errors
       end
 
@@ -113,6 +113,11 @@ module Cask
     end
 
     private
+
+    sig { params(audit: Audit).returns(T::Boolean) }
+    def show_summary?(audit)
+      audit.summary.present? && output_summary?(audit)
+    end
 
     sig { params(languages: T::Array[String]).returns(::Cask::Audit) }
     def audit_languages(languages)

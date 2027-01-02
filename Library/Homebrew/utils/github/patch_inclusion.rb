@@ -33,21 +33,10 @@ module GitHub
 
       repository = patch[:repository].to_s
       patch_sha = patch[:sha].to_s.downcase
-      path = source[:path].to_s
-      if path.empty?
-        return if revision.blank? && tag.blank?
-        return if revision.present? && !revision.match?(/\A[a-fA-F0-9]{40}\z/)
+      resolved = release_ref(source, tag, revision)
+      return unless resolved
 
-        ref = revision.presence || "refs/tags/#{tag}"
-        label = tag.presence || revision.to_s
-      else
-        release_tag = path[%r{\Aarchive/(?:refs/tags/)?(?<tag>.+)\.(?:tar\.gz|tar\.bz2|tar\.xz|tgz|zip)\z}, :tag] ||
-                      path[%r{\Areleases/download/(?<tag>[^/]+)/[^/]+\z}, :tag]
-        return if release_tag.blank? || release_tag.start_with?("refs/")
-
-        label = URI::DEFAULT_PARSER.unescape(release_tag)
-        ref = "refs/tags/#{label}"
-      end
+      ref, label = resolved
 
       release_sha = included_in_ref(repository, patch_sha, ref:)
       return unless release_sha
@@ -87,6 +76,31 @@ module GitHub
     rescue API::RateLimitExceededError, API::AuthenticationFailedError, API::MissingAuthenticationError
       @unavailable = true
       raise
+    end
+
+    private
+
+    sig {
+      params(source: MatchData, tag: T.nilable(String), revision: T.nilable(String))
+        .returns(T.nilable([String, String]))
+    }
+    def release_ref(source, tag, revision)
+      path = source[:path].to_s
+      if path.empty?
+        return if revision.blank? && tag.blank?
+        return if revision.present? && !revision.match?(/\A[a-fA-F0-9]{40}\z/)
+
+        ref = revision.presence || "refs/tags/#{tag}"
+        label = tag.presence || revision.to_s
+      else
+        release_tag = path[%r{\Aarchive/(?:refs/tags/)?(?<tag>.+)\.(?:tar\.gz|tar\.bz2|tar\.xz|tgz|zip)\z}, :tag] ||
+                      path[%r{\Areleases/download/(?<tag>[^/]+)/[^/]+\z}, :tag]
+        return if release_tag.blank? || release_tag.start_with?("refs/")
+
+        label = URI::DEFAULT_PARSER.unescape(release_tag)
+        ref = "refs/tags/#{label}"
+      end
+      [ref, label]
     end
   end
 end

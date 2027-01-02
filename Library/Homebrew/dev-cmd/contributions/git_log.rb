@@ -28,15 +28,7 @@ module Homebrew
         merges = pull_request_merges(records)
 
         # Resolve identities for each commit based on the author and committer information
-        merges.each do |_, source_commit, _, source_owner|
-          user = identity_users[source_owner]
-          source_identity = record_identities[source_commit]
-          next if user.nil? || source_identity.nil?
-
-          name, email = source_identity
-          identity_users[name.strip.downcase] ||= user
-          identity_users[email.downcase] ||= user
-        end
+        resolve_merge_identities(identity_users, record_identities, merges)
 
         # Map commit SHAs to their respective authors based on identity resolution
         commit_authors = records.to_h do |fields|
@@ -70,6 +62,23 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(identity_users: T::Hash[String, String], record_identities: T::Hash[String, [String, String]],
+               merges: T::Array[[T::Hash[Symbol, String], String, String, String]])
+          .void
+      }
+      def resolve_merge_identities(identity_users, record_identities, merges)
+        merges.each do |_, source_commit, _, source_owner|
+          user = identity_users[source_owner]
+          source_identity = record_identities[source_commit]
+          next if user.nil? || source_identity.nil?
+
+          name, email = source_identity
+          identity_users[name.strip.downcase] ||= user
+          identity_users[email.downcase] ||= user
+        end
+      end
 
       sig { returns(T::Hash[Symbol, Integer]) }
       def empty_contribution_counts

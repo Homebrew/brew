@@ -71,8 +71,7 @@ module Cask
           path = CaskLoader.find_cask_in_tap(cask_token, tap).relative_path_from(tap.path)
           testing_cask = tap.core_cask_tap? ? cask_token : "#{tap.name}/#{cask_token}"
 
-          added = new_cask || added_casks.include?("#{tap.name}/#{cask_token}") ||
-                  (tap == default_tap && added_casks.include?(cask_token))
+          added = new_cask || added_cask?(cask_token, tap, default_tap, added_casks)
 
           cask = CaskLoader.from_tap_path(tap.path/path)
 
@@ -115,6 +114,15 @@ module Cask
         end
         check_size!(jobs.size)
         jobs
+      end
+
+      sig {
+        params(cask_token: String, tap: Tap, default_tap: Tap, added_casks: T::Array[String])
+          .returns(T::Boolean)
+      }
+      private_class_method def self.added_cask?(cask_token, tap, default_tap, added_casks)
+        added_casks.include?("#{tap.name}/#{cask_token}") ||
+          (tap == default_tap && added_casks.include?(cask_token))
       end
 
       sig {

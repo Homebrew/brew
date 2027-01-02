@@ -57,15 +57,22 @@ module Homebrew
           @option_types[option_name] = type
           # Global options are accepted everywhere, so a subcommand block
           # re-declaring one (e.g. for a custom description) must not constrain it.
-          global_option = self.class.global_options.any? do |short, long, _desc|
-            option_to_name(short) == option_name || option_to_name(long) == option_name
-          end
-          next if global_option
+          next if global_option?(option_name)
 
           next if display_subcommands.blank?
 
           @option_subcommands[option_name] = @option_subcommands.fetch(option_name, []) | display_subcommands
         end
+        initialise_option(names, type)
+
+        return if hidden
+        return if self.class.global_options.include? [option.short.first, option.long.first, option.desc.first]
+
+        @non_global_processed_options << [option.long.first || option.short.first, type]
+      end
+
+      sig { params(names: T::Array[String], type: Symbol).void }
+      def initialise_option(names, type)
         if type == :switch
           disable_switch(names)
         else
@@ -73,11 +80,13 @@ module Homebrew
             set_args_method(option_to_name(name).to_sym, nil)
           end
         end
+      end
 
-        return if hidden
-        return if self.class.global_options.include? [option.short.first, option.long.first, option.desc.first]
-
-        @non_global_processed_options << [option.long.first || option.short.first, type]
+      sig { params(name: String).returns(T::Boolean) }
+      def global_option?(name)
+        self.class.global_options.any? do |short, long, _desc|
+          option_to_name(short) == name || option_to_name(long) == name
+        end
       end
 
       sig { params(argv: T::Array[String]).returns([T::Array[String], T::Array[String]]) }

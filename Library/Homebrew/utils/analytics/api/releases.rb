@@ -75,6 +75,13 @@ module Utils
             historical_row?(row, archived)
           end + Array(archived.fetch("rows", [])).select { |row| historical_row?(row, archived) }
         end
+        update_current_history(archived, data)
+      end
+
+      private
+
+      sig { params(archived: T::Hash[String, T.anything], data: T::Hash[String, T.anything]).void }
+      def update_current_history(archived, data)
         case rows = data["rows"]
         when Array
           if (current = rows.find { |row| row.fetch("period") == "current" })

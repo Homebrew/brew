@@ -318,8 +318,11 @@ class Caveats
 
   sig { returns(T.nilable(String)) }
   def service_caveats
-    return if !formula.service? && !Utils::Service.installed?(formula) && !keg&.plist_installed?
-    return if formula.service? && !formula.service.command? && !Utils::Service.installed?(formula)
+    if formula.service?
+      return if !formula.service.command? && !Utils::Service.installed?(formula)
+    elsif !Utils::Service.installed?(formula) && !keg&.plist_installed?
+      return
+    end
 
     s = []
 
@@ -331,17 +334,7 @@ class Caveats
     EOS
 
     startup = formula.service.requires_root?
-    if Utils::Service.running?(formula)
-      s << "To restart #{formula.full_name} after an upgrade:"
-      sudo = startup ? "sudo " : ""
-      s << "  #{sudo}brew services restart #{formula.full_name}"
-    elsif startup
-      s << "To start #{formula.full_name} now and restart at startup:"
-      s << "  sudo brew services start #{formula.full_name}"
-    else
-      s << "To start #{formula.full_name} now and restart at login:"
-      s << "  brew services start #{formula.full_name}"
-    end
+    append_service_start_instructions(s, startup:)
 
     if formula.service.command?
       s << "To start #{formula.full_name} without a background service, run:"
@@ -355,6 +348,21 @@ class Caveats
       s << "" << "Warning: `brew services` does not work under `tmux`. Run it outside this session."
     end
 
-    "#{s.join("\n")}\n" unless s.empty?
+    "#{s.join("\n")}\n"
+  end
+
+  sig { params(lines: T::Array[String], startup: T::Boolean).void }
+  def append_service_start_instructions(lines, startup:)
+    if Utils::Service.running?(formula)
+      lines << "To restart #{formula.full_name} after an upgrade:"
+      sudo = startup ? "sudo " : ""
+      lines << "  #{sudo}brew services restart #{formula.full_name}"
+    elsif startup
+      lines << "To start #{formula.full_name} now and restart at startup:"
+      lines << "  sudo brew services start #{formula.full_name}"
+    else
+      lines << "To start #{formula.full_name} now and restart at login:"
+      lines << "  brew services start #{formula.full_name}"
+    end
   end
 end

@@ -74,14 +74,7 @@ module Homebrew
     }
     private_class_method def self.print_dry_run_formulae(formula_installers, dry_run_action:,
                                                          planned_version_changes:)
-      groups = formula_installers.reject(&:only_deps?).group_by do |installer|
-        installed_version = Upgrade.installed_version(installer.formula) if dry_run_action == "install"
-        if installed_version && installed_version != installer.formula.pkg_version
-          "upgrade"
-        else
-          dry_run_action
-        end
-      end
+      groups = group_by_install_action(formula_installers, dry_run_action)
       sections = groups.sort.map do |action, group|
         formula_count = Utils.pluralize("formula", group.count, include_count: true)
         version_changes = group.map do |installer|
@@ -111,6 +104,21 @@ module Homebrew
       if (source_builds = source_build_formulae(formula_installers)).any?
         ohai source_build_heading(source_builds.count)
         puts source_builds
+      end
+    end
+
+    sig {
+      params(formula_installers: T::Array[FormulaInstaller], dry_run_action: String)
+        .returns(T::Hash[String, T::Array[FormulaInstaller]])
+    }
+    private_class_method def self.group_by_install_action(formula_installers, dry_run_action)
+      formula_installers.reject(&:only_deps?).group_by do |installer|
+        installed_version = Upgrade.installed_version(installer.formula) if dry_run_action == "install"
+        if installed_version && installed_version != installer.formula.pkg_version
+          "upgrade"
+        else
+          dry_run_action
+        end
       end
     end
   end

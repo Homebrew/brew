@@ -29,11 +29,8 @@ module RuboCop
           return if log_node.nil? || datadir_node.nil? || guard_node.nil? || init_node.nil?
           return unless nodes_in_source_order?([log_node, datadir_node, guard_node, init_node])
 
-          datadir_method = find_method_def(formula_body, :postgresql_datadir)
-          marker_method = find_method_def(formula_body, :pg_version_exists?)
-          return if datadir_method.nil? || marker_method.nil?
-          return if normalised_install_step_source(datadir_method) != POSTGRESQL_DATADIR_METHOD_SOURCE
-          return if normalised_install_step_source(marker_method) != POSTGRESQL_MARKER_METHOD_SOURCE
+          marker_method = postgresql_marker_method(formula_body)
+          return unless marker_method
 
           match = normalised_install_step_source(init_node).match(POSTGRESQL_INIT_SOURCE_REGEX)
           return if match.nil?
@@ -49,6 +46,17 @@ module RuboCop
             T.cast(node, RuboCop::AST::SendNode).method?(:pg_version_exists?)
           end
           removable_methods << marker_method if pg_version_calls == 1
+        end
+
+        sig { params(formula_body: RuboCop::AST::Node).returns(T.nilable(RuboCop::AST::Node)) }
+        def postgresql_marker_method(formula_body)
+          datadir_method = find_method_def(formula_body, :postgresql_datadir)
+          marker_method = find_method_def(formula_body, :pg_version_exists?)
+          return if datadir_method.nil? || marker_method.nil?
+          return if normalised_install_step_source(datadir_method) != POSTGRESQL_DATADIR_METHOD_SOURCE
+          return if normalised_install_step_source(marker_method) != POSTGRESQL_MARKER_METHOD_SOURCE
+
+          marker_method
         end
 
         sig {

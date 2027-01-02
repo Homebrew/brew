@@ -38,7 +38,7 @@ class Reporter
 
     return unless (dir = HOMEBREW_CELLAR/name).exist? # skip if formula is not installed.
 
-    tabs = dir.subdirs.map { |d| Keg.new(d).tab }
+    tabs = installed_tabs(dir)
     return if tabs.first&.tap != tap # skip if installed formula is not from this tap.
 
     new_tap = Tap.fetch(new_tap_name)
@@ -56,6 +56,11 @@ class Reporter
   end
 
   private
+
+  sig { params(dir: Pathname).returns(T::Array[Tab]) }
+  def installed_tabs(dir)
+    dir.subdirs.map { |d| Keg.new(d).tab }
+  end
 
   sig { params(name: String, full_name: String, new_tap: Tap, new_tap_name: String, new_full_name: String).void }
   def migrate_formula_to_cask(name, full_name, new_tap, new_tap_name, new_full_name)

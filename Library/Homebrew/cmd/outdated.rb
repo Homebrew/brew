@@ -148,12 +148,7 @@ module Homebrew
             latest_formula.pkg_version.to_s
           end
 
-          outdated_versions = outdated_kegs.group_by { |keg| Formulary.current_from_keg(keg).full_name }
-                                           .sort_by { |full_name, _kegs| full_name }
-                                           .map do |full_name, kegs|
-            versions = kegs.map(&:version).join(", ")
-            "#{full_name} (#{versions})"
-          end.join(", ")
+          outdated_versions = format_outdated_kegs(outdated_kegs)
 
           pinned_version = " [pinned at #{f.pinned_version}]" if f.pinned?
 
@@ -161,6 +156,16 @@ module Homebrew
         else
           puts f.full_installed_specified_name
         end
+      end
+
+      sig { params(outdated_kegs: T::Array[Keg]).returns(String) }
+      def format_outdated_kegs(outdated_kegs)
+        outdated_kegs.group_by { |keg| Formulary.current_from_keg(keg).full_name }
+                     .sort_by { |full_name, _kegs| full_name }
+                     .map do |full_name, kegs|
+          versions = kegs.map(&:version).join(", ")
+          "#{full_name} (#{versions})"
+        end.join(", ")
       end
 
       sig { params(cask: Cask::Cask).void }

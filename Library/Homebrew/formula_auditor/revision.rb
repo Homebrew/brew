@@ -30,31 +30,8 @@ module Homebrew
       tap = formula.tap
       return if tap.nil?
       return unless tap.git?
-      return unless (stable = formula.stable)
 
-      current_version = stable.version
-      current_revision = formula.revision
-
-      previous_version_info, base_ref_version_info = committed_version_info
-
-      previous_version = previous_version_info[:version]
-      previous_revision = previous_version_info[:revision]
-      base_ref_version = base_ref_version_info[:version]
-      base_ref_revision = base_ref_version_info[:revision]
-
-      if (previous_version != base_ref_version || current_version != base_ref_version) &&
-         !current_revision.zero? && current_revision == base_ref_revision && current_revision == previous_revision
-        problem "`revision #{current_revision}` should be removed"
-      elsif current_version == previous_version && previous_revision && current_revision < previous_revision
-        problem "`revision` should not decrease (from #{previous_revision} to #{current_revision})"
-      elsif base_ref_revision && current_revision > (base_ref_revision + 1)
-        problem "`revision` should only increment by 1"
-      end
-
-      revision_increment = current_revision - previous_revision.to_i
-      return if revision_increment != 1
-
-      check_compatibility_bumps(tap)
+      check_revision_changes(tap)
     end
 
     sig { void }
@@ -96,6 +73,35 @@ module Homebrew
     end
 
     private
+
+    sig { params(tap: Tap).void }
+    def check_revision_changes(tap)
+      return unless (stable = formula.stable)
+
+      current_version = stable.version
+      current_revision = formula.revision
+
+      previous_version_info, base_ref_version_info = committed_version_info
+
+      previous_version = previous_version_info[:version]
+      previous_revision = previous_version_info[:revision]
+      base_ref_version = base_ref_version_info[:version]
+      base_ref_revision = base_ref_version_info[:revision]
+
+      if (previous_version != base_ref_version || current_version != base_ref_version) &&
+         !current_revision.zero? && current_revision == base_ref_revision && current_revision == previous_revision
+        problem "`revision #{current_revision}` should be removed"
+      elsif current_version == previous_version && previous_revision && current_revision < previous_revision
+        problem "`revision` should not decrease (from #{previous_revision} to #{current_revision})"
+      elsif base_ref_revision && current_revision > (base_ref_revision + 1)
+        problem "`revision` should only increment by 1"
+      end
+
+      revision_increment = current_revision - previous_revision.to_i
+      return if revision_increment != 1
+
+      check_compatibility_bumps(tap)
+    end
 
     sig { params(tap: Tap).void }
     def check_compatibility_bumps(tap)

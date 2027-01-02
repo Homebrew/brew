@@ -216,14 +216,7 @@ module Homebrew
         url = args.named.fetch(0)
         name = cask_name(url)
         token = Cask::Utils.token_from(name)
-        Cask::TokenGenerator.warnings(token).each { |warning| opoo warning }
-
-        cask_tap = Tap.fetch(args.tap || "homebrew/cask")
-        raise TapUnavailableError, cask_tap.name unless cask_tap.installed?
-
-        path = cask_tap.new_cask_path(token)
-        path.dirname.mkpath unless path.dirname.exist?
-        raise Cask::CaskAlreadyCreatedError, token if path.exist?
+        path = new_cask_path(token)
 
         set_version = args.set_version
         version = if set_version
@@ -288,6 +281,20 @@ module Homebrew
         RUBY
 
         puts "Please run `brew audit --cask --new #{token}` before submitting, thanks."
+        path
+      end
+
+      sig { params(token: String).returns(Pathname) }
+      def new_cask_path(token)
+        Cask::TokenGenerator.warnings(token).each { |warning| opoo warning }
+
+        cask_tap = Tap.fetch(args.tap || "homebrew/cask")
+        raise TapUnavailableError, cask_tap.name unless cask_tap.installed?
+
+        path = cask_tap.new_cask_path(token)
+        path.dirname.mkpath
+        raise Cask::CaskAlreadyCreatedError, token if path.exist?
+
         path
       end
 

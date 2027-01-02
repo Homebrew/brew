@@ -100,11 +100,7 @@ module Utils
           "rows"                   => ["current", *Time.now.utc.year.downto(state.start_year)].map do |period|
             period = period.to_s
             METRICS.to_h do |metric|
-              count = if period == "current"
-                state.years.values.sum { |counts| counts.fetch(metric, 0) }
-              else
-                state.years.fetch(period, {}).fetch(metric, 0)
-              end
+              count = metric_count(state, period, metric)
               if !complete && (processed_date.nil? || (period != "current" && period.to_i > processed_date.to_i))
                 count = nil
               end
@@ -155,11 +151,7 @@ module Utils
           counts["removed"] = counts.fetch("removed", 0) + 1 if counts && previous
           return
         end
-        current = if previous && previous.blob == change.blob
-          previous.builds
-        else
-          builds(change.path, source || raise("Missing Git blob #{change.blob}"))
-        end
+        current = builds_for_change(change, source, previous)
         package = previous || Package.new(blob: change.blob, builds: {})
         observed = current.values.filter_map(&:version).uniq
         events = T.let([], T::Array[String])
@@ -180,7 +172,7 @@ module Utils
           package.updated_at = [package.updated_at, timestamp].max
         end
         if counts
-          events.compact.each { |event| counts[event] = counts.fetch(event, 0) + 1 }
+          events.tally(counts)
           counts["versions"] = counts.fetch("versions", 0) + (observed - package.versions).length
         end
         package.versions |= observed
@@ -254,6 +246,31 @@ module Utils
 
       private
 
+      sig {
+        params(state: Utils::Analytics::FormulaHistory::Checkpoint, period: String, metric: String)
+          .returns(Integer)
+      }
+      def metric_count(state, period, metric)
+        if period == "current"
+          state.years.values.sum { |counts| counts.fetch(metric, 0) }
+        else
+          state.years.fetch(period, {}).fetch(metric, 0)
+        end
+      end
+
+      sig {
+        params(change: Utils::Analytics::FormulaHistory::Change, source: T.nilable(String),
+               previous: T.nilable(Utils::Analytics::FormulaHistory::Package))
+          .returns(T::Hash[String, Utils::Analytics::FormulaHistory::Build])
+      }
+      def builds_for_change(change, source, previous)
+        if previous && previous.blob == change.blob
+          previous.builds
+        else
+          builds(change.path, source || raise("Missing Git blob #{change.blob}"))
+        end
+      end
+
       sig { params(state: Checkpoint, target: String, deadline: T.any(Float, Integer)).void }
       def process_commits(state, target, deadline)
         git("rev-list", "--first-parent", "--reverse",
@@ -297,13 +314,7 @@ module Utils
       def load_checkpoint(target, start_year)
         saved = JSON.parse(@cache.read) if @cache.exist?
         start_year ||= saved&.fetch("start_year", nil) || (Time.now.utc.year - 5)
-        generator_files = %w[utils/analytics/formula_history formula_versions version resource software_spec
-                             vulns/platform_independence].flat_map do |name|
-          HOMEBREW_LIBRARY_PATH.glob("#{name}{.rb,/*.rb}")
-        end
-        signature = Digest::SHA256.hexdigest(
-          generator_files.map { |file| Digest::SHA256.file(file).hexdigest }.join + targets.to_s + start_year.to_s,
-        )
+        signature = checkpoint_signature(start_year)
         if saved && saved["signature"] == signature
           # Sorbet's nested deserialiser resolves Utils against T::Props::Utils.
           saved.fetch("packages").transform_values! do |package|
@@ -360,6 +371,17 @@ module Utils
             "unchanged"
           end
         end.tally
+      end
+
+      sig { params(start_year: T.nilable(Integer)).returns(String) }
+      def checkpoint_signature(start_year)
+        generator_files = %w[utils/analytics/formula_history formula_versions version resource software_spec
+                             vulns/platform_independence].flat_map do |name|
+          HOMEBREW_LIBRARY_PATH.glob("#{name}{.rb,/*.rb}")
+        end
+        Digest::SHA256.hexdigest(
+          generator_files.map { |file| Digest::SHA256.file(file).hexdigest }.join + targets.to_s + start_year.to_s,
+        )
       end
     end
   end

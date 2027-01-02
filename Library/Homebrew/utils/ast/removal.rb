@@ -26,10 +26,7 @@ module Utils
         unsupported_calls = calls.reject { |call| supported_patch_call?(call) }
 
         if unsupported_calls.empty?
-          urls = calls.grep(SendNode).select { |call| call.method_name == :url }.map do |call|
-            value = call.first_argument
-            value.str_content if call.arguments.length == 1 && value&.str_type?
-          end
+          urls = patch_urls(calls)
           return [node] if urls.present? && urls.exclude?(nil) && yield(urls.compact.uniq, node)
         end
 
@@ -81,6 +78,14 @@ module Utils
       end
 
       private
+
+      sig { params(calls: T::Array[RuboCop::AST::Node]).returns(T::Array[T.nilable(String)]) }
+      def patch_urls(calls)
+        calls.grep(SendNode).select { |call| call.method_name == :url }.map do |call|
+          value = call.first_argument
+          value.str_content if call.arguments.length == 1 && value&.str_type?
+        end
+      end
 
       sig { params(branches: T::Array[BlockNode]).returns(T::Boolean) }
       def independent_patch_branches?(branches)

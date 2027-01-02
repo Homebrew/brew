@@ -46,11 +46,7 @@ module Homebrew
         if result && @version_file.present?
           # Use the version from the environment if it hasn't changed.
           # Strip the revision number because it's not part of the non-Homebrew version.
-          version = if !changed? && (env_version = Bundle.formula_versions_from_env(@name))
-            PkgVersion.parse(env_version).version
-          else
-            self.class.installed_formula(@full_name).version
-          end.to_s
+          version = installed_version_to_write
           File.write(@version_file, "#{version}\n")
 
           puts "Wrote #{@name} version #{version} to #{@version_file}" if verbose
@@ -94,6 +90,15 @@ module Homebrew
       end
 
       private
+
+      sig { returns(String) }
+      def installed_version_to_write
+        if !changed? && (env_version = Bundle.formula_versions_from_env(@name))
+          PkgVersion.parse(env_version).version
+        else
+          self.class.installed_formula(@full_name).version
+        end.to_s
+      end
 
       sig { params(verbose: T::Boolean, force: T::Boolean).returns(T::Boolean) }
       def install_formula!(verbose:, force:)

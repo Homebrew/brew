@@ -59,10 +59,7 @@ module Homebrew
             test("Check zap stanza", cask.full_name, ignore_failures: true) { Cask::CI::ZapCheck.run(path.to_s) }
           end
         ensure
-          if !already_installed && (installed || cask.installed?) &&
-             cask.artifacts.grep(Cask::Artifact::Installer).none?(&:manual_install)
-            test "brew", "uninstall", "--cask", cask.full_name
-          end
+          uninstall_test_cask(cask, already_installed:, installed:)
           installed_dependencies = dependencies.select(&:installed?).map(&:full_name).reverse
           test "brew", "uninstall", "--cask", *installed_dependencies if installed_dependencies.present?
           check_cask_uninstall(cask, path, check_uninstall) if check_uninstall
@@ -70,6 +67,13 @@ module Homebrew
       end
 
       private
+
+      sig { params(cask: Cask::Cask, already_installed: T::Boolean, installed: T.nilable(T::Boolean)).void }
+      def uninstall_test_cask(cask, already_installed:, installed:)
+        return if already_installed || (!installed && !cask.installed?) || cask.manual_installer?
+
+        test "brew", "uninstall", "--cask", cask.full_name
+      end
 
       sig { params(args: Homebrew::Cmd::TestBotCmd::Args).returns(T.nilable(Cask::CI::Check::Snapshot)) }
       def cask_snapshot(args)

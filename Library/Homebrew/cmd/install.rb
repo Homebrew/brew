@@ -218,9 +218,8 @@ module Homebrew
 
         failed_casks = T.let([], T::Array[Cask::Cask])
         prefetched_cask_installers = []
-        installed_formulae = formulae_to_install(formulae, installed_on_request:, dry_run:)
-
-        return if formulae.any? && installed_formulae.empty? && casks.empty?
+        installed_formulae = formulae_to_install(formulae, casks, installed_on_request:, dry_run:)
+        return unless installed_formulae
 
         require "install"
         require "install/fetch_result"
@@ -254,15 +253,9 @@ module Homebrew
           **install_options,
         )
 
-        shared_download_queue = T.let(nil, T.nilable(Homebrew::DownloadQueue))
-        if !dry_run && formulae_installer.any?
-          shared_download_queue = Homebrew::DownloadQueue.new(pour: true)
-          # Start bottle manifest (and, once downloads are confirmed, bottle)
-          # transfers before the local-only work below.
-          formulae_installer = Install.prelude_fetch_formulae(formulae_installer,
-                                                              download_queue: shared_download_queue,
-                                                              metadata_only:  ask)
-        end
+        formulae_installer, shared_download_queue = Install.start_prelude_fetch(
+          formulae_installer, skip: dry_run, metadata_only: ask
+        )
 
         begin
           Install.perform_preinstall_checks_once
@@ -296,19 +289,18 @@ module Homebrew
         else
           dependent_formulae_installer = Upgrade.dependent_formula_installers(dependants, installed_formulae,
                                                                               **upgrade_options)
-        end
-
-        if !dry_run && [formulae_installer, dependent_formulae_installer, fetch_casks].any?(&:any?)
-          download_queue = shared_download_queue || Homebrew::DownloadQueue.new(pour: true)
-          shared_download_queue = nil
-          fetched = fetch_installers(formulae_installer, dependent_formulae_installer, fetch_casks,
-                                     upgrade_casks, failed_casks, download_queue:, installed_on_request:,
-                                     prefetched_cask_installers:)
-          formulae_installer = fetched.formula_installers
-          dependent_formulae_installer = fetched.dependent_formula_installers
-          prefetched_cask_installers = fetched.cask_installers
-          Utils::Analytics.report_installs(formulae: formulae_installer + dependent_formulae_installer,
-                                           casks:    prefetched_cask_installers)
+          if [formulae_installer, dependent_formulae_installer, fetch_casks].any?(&:any?)
+            download_queue = shared_download_queue || Homebrew::DownloadQueue.new(pour: true)
+            shared_download_queue = nil
+            fetched = fetch_installers(formulae_installer, dependent_formulae_installer, fetch_casks,
+                                       upgrade_casks, failed_casks, download_queue:, installed_on_request:,
+                                       prefetched_cask_installers:)
+            formulae_installer = fetched.formula_installers
+            dependent_formulae_installer = fetched.dependent_formula_installers
+            prefetched_cask_installers = fetched.cask_installers
+            Utils::Analytics.report_installs(formulae: formulae_installer + dependent_formulae_installer,
+                                             casks:    prefetched_cask_installers)
+          end
         end
         shared_download_queue&.shutdown
 
@@ -341,13 +333,14 @@ module Homebrew
       end
 
       sig {
-        params(formulae: T::Array[Formula], installed_on_request: T::Boolean, dry_run: T::Boolean)
-          .returns(T::Array[Formula])
+        params(formulae: T::Array[Formula], casks: T::Array[Cask::Cask], installed_on_request: T::Boolean,
+               dry_run: T::Boolean)
+          .returns(T.nilable(T::Array[Formula]))
       }
-      def formulae_to_install(formulae, installed_on_request:, dry_run:)
+      def formulae_to_install(formulae, casks, installed_on_request:, dry_run:)
         check_build_flags(formulae)
 
-        formulae.select do |f|
+        selected = formulae.select do |f|
           Install.install_formula?(
             f,
             head:                 args.HEAD?,
@@ -361,6 +354,10 @@ module Homebrew
             dry_run:,
           )
         end
+
+        return if formulae.any? && selected.empty? && casks.empty?
+
+        selected
       end
 
       # Check tool availability and warn about unsupported source builds.

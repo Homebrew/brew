@@ -110,14 +110,21 @@ module Test
           next if metadata[:missing_test_dependency]
 
           next if metadata[:needs_network] && !ENV["HOMEBREW_TEST_ONLINE"]
-          # An example requiring both operating systems can never run.
-          next if metadata[:needs_macos] && !metadata[:needs_linux] && !OS.mac?
-          next if metadata[:needs_linux] && !metadata[:needs_macos] && !OS.linux?
-          next if metadata[:needs_generic_os] && (OS.mac? || OS.linux?)
+          next if unsupported_os?(metadata)
 
           reason = result.pending_message || "filtered out"
           "#{example.location} #{example.full_description} (#{reason})"
         end
+      end
+
+      sig { params(metadata: T::Hash[Symbol, Object]).returns(T::Boolean) }
+      private_class_method def self.unsupported_os?(metadata)
+        # An example requiring both operating systems can never run.
+        return true if metadata[:needs_macos] && !metadata[:needs_linux] && !OS.mac?
+        return true if metadata[:needs_linux] && !metadata[:needs_macos] && !OS.linux?
+        return true if metadata[:needs_generic_os] && (OS.mac? || OS.linux?)
+
+        false
       end
     end
   end

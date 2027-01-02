@@ -48,6 +48,16 @@ module Homebrew
         return @committed_version_info_cache.fetch(formula.full_name)
       end
 
+      read_committed_versions(formula, tap, stable_spec)
+    end
+
+    private
+
+    sig {
+      params(formula: Formula, tap: Tap, stable_spec: SoftwareSpec)
+        .returns([T::Hash[Symbol, T.untyped], T::Hash[Symbol, T.untyped]])
+    }
+    def read_committed_versions(formula, tap, stable_spec)
       previous_version_info = {}
       base_ref_version_info = {}
 
@@ -68,11 +78,9 @@ module Homebrew
             previous_version_info[:compatibility_version] = f.compatibility_version
 
             base_ref_version_info[:url] ||= stable.url
-            base_ref_version_info[:version]  ||= previous_version_info[:version]
-            base_ref_version_info[:checksum] ||= previous_version_info[:checksum]
-            base_ref_version_info[:revision] ||= previous_version_info[:revision]
-            base_ref_version_info[:version_scheme] ||= previous_version_info[:version_scheme]
-            base_ref_version_info[:compatibility_version] ||= previous_version_info[:compatibility_version]
+            previous_version_info.each do |key, value|
+              base_ref_version_info[key] ||= value
+            end
             base_ref_version_info[:dependency_names] ||= f.deps.map(&:name)
           end
         rescue MacOSVersion::Error, LegacyDSLError
@@ -88,8 +96,6 @@ module Homebrew
 
       @committed_version_info_cache[formula.full_name] = [previous_version_info, base_ref_version_info]
     end
-
-    private
 
     sig { params(tap: Tap).returns(String) }
     def git_audit_base_ref(tap)

@@ -57,16 +57,7 @@ module Homebrew
           names = {}
           linked_names = {}
           sponsors.sort_by { |s| [-s[:monthly_amount], s[:name].downcase, s[:name], s[:url]] }.each do |s|
-            applicable_tiers = [
-              *tiers,
-              *s[:tier_descriptions].map { |description| { description:, monthly_amount: s[:monthly_amount] } },
-            ].select do |tier|
-              next false if s[:monthly_amount] < tier[:monthly_amount]
-
-              description = tier[:description]
-              description.match?(/\bREADME\b/i) &&
-                (s[:type] != "Organization" || !description.match?(/\bindividuals only\b/i))
-            end
+            applicable_tiers = applicable_sponsor_tiers(tiers, s)
             next if applicable_tiers.empty?
 
             escaped_name = s[:name].gsub(/[[:cntrl:]]+/, " ")
@@ -93,6 +84,25 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(tiers: T::Array[T::Hash[Symbol, T.untyped]], sponsor: T::Hash[Symbol, T.untyped])
+          .returns(T::Array[T::Hash[Symbol, T.untyped]])
+      }
+      def applicable_sponsor_tiers(tiers, sponsor)
+        [
+          *tiers,
+          *sponsor[:tier_descriptions].map do |description|
+            { description:, monthly_amount: sponsor[:monthly_amount] }
+          end,
+        ].select do |tier|
+          next false if sponsor[:monthly_amount] < tier[:monthly_amount]
+
+          description = tier[:description]
+          description.match?(/\bREADME\b/i) &&
+            (sponsor[:type] != "Organization" || !description.match?(/\bindividuals only\b/i))
+        end
+      end
 
       sig { params(named_sponsors: T::Array[String], logo_sponsors: T::Array[String]).void }
       def update_readme(named_sponsors, logo_sponsors)

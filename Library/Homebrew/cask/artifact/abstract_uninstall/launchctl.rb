@@ -54,8 +54,7 @@ module Cask
         if sudo
           return if Homebrew::EnvConfig.no_sudo?
 
-          if !Pathname(service).exist? &&
-             paths.all? { |path| path.dirname.readable? && path.dirname.executable? && !path.exist? }
+          if service_files_missing?(service, paths)
             result = command.run("/bin/launchctl", args: ["print", "system/#{service}"],
                                                    must_succeed: false, print_stderr: false)
             return if result.exit_status == LAUNCHCTL_SERVICE_NOT_FOUND_EXIT_CODE
@@ -80,6 +79,12 @@ module Cask
         command.run("/bin/launchctl", args: ["unload", "-w", "--", service], **options)
         command.run("/bin/rm", args: ["-f", "--", service], **options)
         sleep 1
+      end
+
+      sig { params(service: String, paths: T::Array[Pathname]).returns(T::Boolean) }
+      def service_files_missing?(service, paths)
+        !Pathname(service).exist? &&
+          paths.all? { |path| path.dirname.readable? && path.dirname.executable? && !path.exist? }
       end
 
       RUNNING_BUNDLE_IDS_SCRIPT = <<~JAVASCRIPT

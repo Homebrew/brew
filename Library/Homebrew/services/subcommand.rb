@@ -30,9 +30,7 @@ module Homebrew
         # Keep this after the .parse to keep --help fast.
         require "utils"
 
-        if !Homebrew::Services::System.launchctl? && !Homebrew::Services::System.systemctl?
-          raise UsageError, Homebrew::Services::System::MISSING_DAEMON_MANAGER_EXCEPTION_MESSAGE
-        end
+        check_service_manager
 
         if (sudo_service_user = args.sudo_service_user)
           unless Homebrew::Services::System.root?
@@ -67,6 +65,13 @@ module Homebrew
         raise UsageError, "Unknown `brew services` subcommand: #{subcommand}" if subcommand_class.nil?
 
         subcommand_class.new(args, targets:).run
+      end
+
+      sig { void }
+      private_class_method def self.check_service_manager
+        return if Homebrew::Services::System.launchctl? || Homebrew::Services::System.systemctl?
+
+        raise UsageError, Homebrew::Services::System::MISSING_DAEMON_MANAGER_EXCEPTION_MESSAGE
       end
 
       sig {

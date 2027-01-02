@@ -73,11 +73,7 @@ module Homebrew
                              installed:,
                            ))
             if installed
-              source = formula_or_cask.tap&.name ||
-                       T.cast(tab.source["tap"], T.nilable(String)) ||
-                       formula_or_cask.sourcefile_path&.to_s ||
-                       T.cast(tab.source["path"], T.nilable(String)) ||
-                       github_info(formula_or_cask)
+              source = installed_cask_source(formula_or_cask, tab)
               puts "Cask from #{source}"
               puts Utils::InfoDisplay.installation_summary(installed_version, tab)
             else
@@ -88,6 +84,15 @@ module Homebrew
             info_cask(formula_or_cask, shadowed_by:)
           end
         end
+      end
+
+      sig { params(formula_or_cask: Cask::Cask, tab: Cask::Tab).returns(String) }
+      def installed_cask_source(formula_or_cask, tab)
+        formula_or_cask.tap&.name ||
+          T.cast(tab.source["tap"], T.nilable(String)) ||
+          formula_or_cask.sourcefile_path&.to_s ||
+          T.cast(tab.source["path"], T.nilable(String)) ||
+          github_info(formula_or_cask)
       end
 
       sig { params(name: String, description: T.nilable(String), installed: T::Boolean).returns(String) }

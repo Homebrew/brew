@@ -58,11 +58,20 @@ module Formulary
       end
     end
 
-    if warn && old_name && new_name && formula_in_tap?(name, tap)
-      opoo "Formula #{old_name} was renamed to #{new_name}."
-    end
+    warn_about_rename(tap, name, new_name, old_name, warn:)
 
     [name, tap, type, alias_name]
+  end
+
+  sig {
+    params(tap: Tap, name: String, new_name: T.nilable(T.any(String, FalseClass)), old_name: T.nilable(String),
+           warn: T::Boolean)
+      .void
+  }
+  private_class_method def self.warn_about_rename(tap, name, new_name, old_name, warn:)
+    return if !warn || !old_name || !new_name || !formula_in_tap?(name, tap)
+
+    opoo "Formula #{old_name} was renamed to #{new_name}."
   end
 
   # Whether the tap provides the formula, either from the API or as a file.

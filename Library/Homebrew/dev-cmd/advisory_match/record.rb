@@ -19,24 +19,24 @@ module Homebrew
           opoo "#{record_id}: prerelease_boundary in current version; leaving reviewed record unchanged"
           return
         end
-        initial_introduction = !args.no_history? && !status.nil? && reviewed_state.nil?
+        initial_introduction = initial_introduction?(status, reviewed_state)
         candidate = matcher.to_brew_record(formula, hit)
         basis_changed = emitter.range_basis_changed?(candidate)
         fixed = status&.fixed?
         walk_history = !args.no_history? && fixed
-        if basis_changed && !initial_introduction && !walk_history
-          emitter.emit(candidate)
-          return
-        end
-
         override = overrides&.advisory_override(formula.name, hit.identifiers)
         if initial_introduction
           emit_initial_record(matcher, formula, hit, emitter, record_id, override:, &history)
           return
         end
 
+        if basis_changed && !walk_history
+          emitter.emit(candidate)
+          return
+        end
+
         reintroduction = status&.affected? && reviewed_state == :terminal
-        if args.no_history? && ((fixed && reviewed_state == :open) || reintroduction)
+        if range_transition_requires_history?(fixed, reviewed_state, reintroduction:)
           opoo "#{record_id}: reviewed range transition needs history; leaving it unchanged"
           return
         end
@@ -46,6 +46,23 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(fixed: T.nilable(T::Boolean), reviewed_state: T.nilable(Symbol),
+               reintroduction: T.nilable(T::Boolean))
+          .returns(T::Boolean)
+      }
+      def range_transition_requires_history?(fixed, reviewed_state, reintroduction:)
+        args.no_history? && ((fixed && reviewed_state == :open) || !!reintroduction)
+      end
+
+      sig {
+        params(status: T.nilable(Homebrew::Vulns::Vulnerability::RangeStatus), reviewed_state: T.nilable(Symbol))
+          .returns(T::Boolean)
+      }
+      def initial_introduction?(status, reviewed_state)
+        !args.no_history? && !status.nil? && reviewed_state.nil?
+      end
 
       sig {
         params(

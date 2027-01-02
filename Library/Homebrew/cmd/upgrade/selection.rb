@@ -22,13 +22,7 @@ module Homebrew
           f_latest.latest_version_installed? ? f : f_latest
         end
 
-        if formulae_to_install.present? && show_upgrade_summary
-          verb = dry_run ? "Would upgrade" : "Upgrading"
-          count = formulae_to_install.count
-          oh1 "#{verb} #{count} outdated #{Utils.pluralize("package", count)}:"
-          puts Formatter.version_changes(formula_version_changes(formulae_to_install)).join("\n") if
-            args.no_ask?
-        end
+        show_formulae_to_install(formulae_to_install, dry_run:, show_upgrade_summary:)
 
         Install.perform_preinstall_checks_once
 
@@ -39,12 +33,9 @@ module Homebrew
           **upgrade_options,
         )
 
-        if formulae_installer.blank?
-          if formulae_to_install.present?
-            final_upgrade_summary.pinned_formulae_if_upgrading.concat(unchanged_versions(pinned))
-            return
-          end
-          return if pinned.blank?
+        if formulae_installer.empty? && formulae_to_install.present?
+          final_upgrade_summary.pinned_formulae_if_upgrading.concat(unchanged_versions(pinned))
+          return
         end
 
         if pinned.any? && formulae.any? && dry_run == args.dry_run?
@@ -66,6 +57,20 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(formulae_to_install: T::Array[Formula], dry_run: T::Boolean, show_upgrade_summary: T::Boolean)
+          .void
+      }
+      def show_formulae_to_install(formulae_to_install, dry_run:, show_upgrade_summary:)
+        return if formulae_to_install.empty? || !show_upgrade_summary
+
+        verb = dry_run ? "Would upgrade" : "Upgrading"
+        count = formulae_to_install.count
+        oh1 "#{verb} #{count} outdated #{Utils.pluralize("package", count)}:"
+        puts Formatter.version_changes(formula_version_changes(formulae_to_install)).join("\n") if
+          args.no_ask?
+      end
 
       sig { params(formulae: T::Array[Formula], quiet: T::Boolean).returns(T::Array[Formula]) }
       def outdated_formulae(formulae, quiet:)

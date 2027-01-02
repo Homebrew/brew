@@ -56,13 +56,18 @@ module Cask
       # otherwise we default to the current cask
       @cask = recovered_cask if recovered_cask
     ensure
-      if previous_cask
-        @cask.temp = previous_cask.temp
-        previous_cask.temp = nil if !reinstall? && !upgrade? && !@cask.equal?(previous_cask)
-      end
+      restore_cask_temp(previous_cask)
     end
 
     private
+
+    sig { params(previous_cask: T.nilable(Cask)).void }
+    def restore_cask_temp(previous_cask)
+      return unless previous_cask
+
+      @cask.temp = previous_cask.temp
+      previous_cask.temp = nil if !reinstall? && !upgrade? && !@cask.equal?(previous_cask)
+    end
 
     sig { params(tab: Tab).returns(ArtifactSet) }
     def recorded_uninstall_artifacts(tab)

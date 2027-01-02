@@ -65,17 +65,7 @@ module Utils
         str = File.binread(path)
         s = StringInreplaceExtension.new(str)
 
-        if before.nil? && after.nil?
-          raise ArgumentError, "Must supply a block or before/after params" unless block
-
-          yield s
-        elsif before.nil? || after.nil?
-          raise ArgumentError, "Must supply both before and after params"
-        elsif global
-          s.gsub!(before, after, audit_result:)
-        else
-          s.sub!(before, after, audit_result:)
-        end
+        replace_string(s, before, after, audit_result:, global:, &block)
 
         (errors[path.to_s] ||= []).concat(s.errors) unless s.errors.empty?
 
@@ -83,6 +73,26 @@ module Utils
       end
 
       raise Utils::Inreplace::Error, errors if errors.present?
+    end
+
+    sig {
+      params(string: StringInreplaceExtension, before: T.nilable(T.any(Regexp, String)), after: T.nilable(String),
+             audit_result: T::Boolean, global: T::Boolean,
+             block: T.nilable(T.proc.params(s: StringInreplaceExtension).void))
+        .void
+    }
+    private_class_method def self.replace_string(string, before, after, audit_result:, global:, &block)
+      if before.nil? && after.nil?
+        raise ArgumentError, "Must supply a block or before/after params" unless block
+
+        yield string
+      elsif before.nil? || after.nil?
+        raise ArgumentError, "Must supply both before and after params"
+      elsif global
+        string.gsub!(before, after, audit_result:)
+      else
+        string.sub!(before, after, audit_result:)
+      end
     end
   end
 end

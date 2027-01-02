@@ -9,6 +9,11 @@ module Commands
     path = self.path(command)
     return unless path
 
+    options_from_path(subcommand, path)
+  end
+
+  sig { params(subcommand: T.nilable(String), path: Pathname).returns(T.nilable(T::Array[[String, String]])) }
+  private_class_method def self.options_from_path(subcommand, path)
     if (cmd_parser = Homebrew::CLI::Parser.from_cmd_path(path))
       processed_options = if subcommand.nil? && cmd_parser.subcommands.present?
         cmd_parser.processed_options_for_root_command

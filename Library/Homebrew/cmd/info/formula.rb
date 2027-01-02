@@ -7,7 +7,6 @@ module Homebrew
       sig { params(formula: Formula, shadowed_by: T.nilable(Tap)).void }
       def info_formula(formula, shadowed_by: nil)
         verbose = args.verbose?
-        tap = formula.tap
         installed_formula, shadowed_tap = installed_resolution(formula)
         shadowing_formula = installed_formula if shadowed_tap && installed_formula.is_a?(Formula)
         kegs = formula.installed_kegs(from_tap: true)
@@ -18,9 +17,7 @@ module Homebrew
         stable_version = (outdated ? formula.pkg_version : stable.version).to_s if stable
         bottled = stable.present? && stable.bottled? && formula.pour_bottle?
         missing_libraries, missing_library_deps = installed ? formula.missing_library_linkage : [[], Set.new]
-        installed_version = if outdated
-          (formula.linked_version || kegs.max_by(&:scheme_and_version)&.version).to_s
-        end
+        installed_version = outdated_formula_version(formula, kegs, outdated:)
 
         kegs = ordered_kegs(kegs)
         installation_status = formula_installation_status(formula, installed:, verbose:)
@@ -35,8 +32,7 @@ module Homebrew
             installed:,
             outdated:,
             warning:           missing_libraries.present?,
-            removed:           installed && tap.present? &&
-                                 kegs.all? { |keg| keg.tab.tap == tap && keg.deleted_formula? },
+            removed:           removed_formula?(formula, kegs),
             stable:            stable.present?,
             bottled:,
             head:              formula.head.present?,
@@ -66,6 +62,21 @@ module Homebrew
       end
 
       private
+
+      sig { params(formula: Formula, kegs: T::Array[Keg], outdated: T::Boolean).returns(T.nilable(String)) }
+      def outdated_formula_version(formula, kegs, outdated:)
+        return unless outdated
+
+        (formula.linked_version || kegs.max_by(&:scheme_and_version)&.version).to_s
+      end
+
+      sig { params(formula: Formula, kegs: T::Array[Keg]).returns(T::Boolean) }
+      def removed_formula?(formula, kegs)
+        tap = formula.tap
+        return false if kegs.empty? || !tap
+
+        kegs.all? { |keg| keg.tab.tap == tap && keg.deleted_formula? }
+      end
 
       sig { params(formula: Formula).void }
       def print_formula_requirements_and_options(formula)
@@ -106,10 +117,9 @@ module Homebrew
         else
           tab_runtime_deps
         end
-        built_from_source = kegs.any? { |keg| !keg.tab.poured_from_bottle }
-        installs_from_source = !installed && Utils::InfoDisplay.formula_installs_from_source?(formula)
+        show_build = show_build_dependencies?(kegs, formula, installed:)
         dependency_lines = %w[build required recommended optional].filter_map do |type|
-          next if type == "build" && !built_from_source && !installs_from_source
+          next if type == "build" && !show_build
 
           deps = formula.deps.public_send(type).uniq
           next if deps.empty?
@@ -121,20 +131,29 @@ module Homebrew
           "#{type.capitalize} (#{deps.count}): #{dependency_list}"
         end
         append_missing_libraries(dependency_lines, missing_libraries)
-        if runtime_deps.present?
-          installed_count = runtime_deps.count do |dep|
-            name = dep["full_name"]
-            name && Formula.rack_installed?(Utils.name_from_full_name(name))
-          end
-          dependency_lines << Utils::InfoDisplay.recursive_runtime_line(
-            installed_count, runtime_deps.count, mark_uninstalled: !outdated
-          )
-        end
+        append_runtime_dependencies(dependency_lines, runtime_deps, outdated:)
         if $stdout.tty? && installed
           dependency_lines.concat([dependent_summary(formula, build: false),
                                    dependent_summary(formula, build: true)].compact)
         end
         puts Utils::InfoDisplay.section("Dependencies", dependency_lines) if dependency_lines.present?
+      end
+
+      sig {
+        params(dependency_lines: T::Array[String], runtime_deps: T.nilable(T::Array[T::Hash[String, T.untyped]]),
+               outdated: T::Boolean)
+          .void
+      }
+      def append_runtime_dependencies(dependency_lines, runtime_deps, outdated:)
+        return if runtime_deps.blank?
+
+        installed_count = runtime_deps.count do |dep|
+          name = dep["full_name"]
+          name && Formula.rack_installed?(Utils.name_from_full_name(name))
+        end
+        dependency_lines << Utils::InfoDisplay.recursive_runtime_line(
+          installed_count, runtime_deps.count, mark_uninstalled: !outdated
+        )
       end
 
       sig { params(dependency_lines: T::Array[String], missing_libraries: T::Array[String]).void }
@@ -144,6 +163,12 @@ module Homebrew
 
         decorated = missing_library_names.map { |lib| pretty_uninstalled(lib, bold: false) }.join(", ")
         dependency_lines << "Missing libraries (#{missing_library_names.count}): #{decorated}"
+      end
+
+      sig { params(kegs: T::Array[Keg], formula: Formula, installed: T::Boolean).returns(T::Boolean) }
+      def show_build_dependencies?(kegs, formula, installed:)
+        built_from_source = kegs.any? { |keg| !keg.tab.poured_from_bottle }
+        built_from_source || (!installed && Utils::InfoDisplay.formula_installs_from_source?(formula))
       end
     end
   end

@@ -62,14 +62,7 @@ module Cask
         new_cask_installer.fetch
 
         # This snapshot reads quarantine metadata, so it needs the same guard as the code below that uses it.
-        if Quarantine.available?
-          old_cask.artifacts.grep(Artifact::App).each do |artifact|
-            target = artifact.target
-            old_user_approved[target.to_s] = target.exist? && Quarantine.user_approved?(target)
-            old_unquarantined[target.to_s] = target.exist? && Quarantine.detect(target).blank?
-            old_signing_identities[target.to_s] = Quarantine.signing_identity(target)
-          end
-        end
+        record_signing_identities(old_cask, old_signing_identities, old_user_approved, old_unquarantined)
 
         # Move the old cask's artifacts back to staging
         old_cask_installer.start_upgrade(successor: new_cask, quit:)
@@ -121,6 +114,23 @@ module Cask
     ensure
       new_cask.cleanup_temp(retain: !completed)
       old_cask.temp = nil
+    end
+
+    sig {
+      params(old_cask: Cask, old_signing_identities: T::Hash[String, T.nilable(Quarantine::SigningIdentity)],
+             old_user_approved: T::Hash[String, T::Boolean], old_unquarantined: T::Hash[String, T::Boolean])
+        .void
+    }
+    private_class_method def self.record_signing_identities(old_cask, old_signing_identities, old_user_approved,
+                                                            old_unquarantined)
+      return unless Quarantine.available?
+
+      old_cask.artifacts.grep(Artifact::App).each do |artifact|
+        target = artifact.target
+        old_user_approved[target.to_s] = target.exist? && Quarantine.user_approved?(target)
+        old_unquarantined[target.to_s] = target.exist? && Quarantine.detect(target).blank?
+        old_signing_identities[target.to_s] = Quarantine.signing_identity(target)
+      end
     end
 
     sig {

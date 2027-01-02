@@ -63,25 +63,7 @@ module RuboCop
           desc_problem "Description shouldn't start with the #{type} name."
         end
 
-        if type == :cask &&
-           (match = regex_match_group(desc, /\b(macOS|Mac(?: ?OS(?: ?X)?)?|OS ?X)(?! virtual machines?)\b/i)) &&
-           match[1] != "MAC"
-          add_offense(offensive_source_range, message: "Description shouldn't contain the platform.")
-        end
-
-        # Check if a full stop is used at the end of a desc (apart from in the case of "etc.").
-        if regex_match_group(desc, /\.$/) && !string_content(desc).end_with?("etc.")
-          desc_problem "Description shouldn't end with a full stop."
-        end
-
-        # Check if the desc contains Unicode emojis or symbols (Unicode Other Symbols category).
-        desc_problem "Description shouldn't contain Unicode emojis or symbols." if regex_match_group(desc, /\p{So}/)
-
-        # Check if the desc length exceeds maximum length.
-        return if desc_length <= MAX_DESC_LENGTH
-
-        problem "Description is too long. It should be less than #{MAX_DESC_LENGTH} characters. " \
-                "The current length is #{desc_length}."
+        audit_desc_platform_and_length(type, desc, desc_length)
       end
 
       # Auto correct desc problems. `regex_match_group` must be called before this to populate @offense_source_range.
@@ -121,6 +103,31 @@ module RuboCop
 
           corrector.replace(offensive_node, "#{quote}#{correction}#{quote}")
         end
+      end
+
+      private
+
+      sig { params(type: Symbol, desc: RuboCop::AST::Node, desc_length: Integer).void }
+      def audit_desc_platform_and_length(type, desc, desc_length)
+        if type == :cask &&
+           (match = regex_match_group(desc, /\b(macOS|Mac(?: ?OS(?: ?X)?)?|OS ?X)(?! virtual machines?)\b/i)) &&
+           match[1] != "MAC"
+          add_offense(offensive_source_range, message: "Description shouldn't contain the platform.")
+        end
+
+        # Check if a full stop is used at the end of a desc (apart from in the case of "etc.").
+        if regex_match_group(desc, /(?<!etc)\.$/)
+          desc_problem "Description shouldn't end with a full stop."
+        end
+
+        # Check if the desc contains Unicode emojis or symbols (Unicode Other Symbols category).
+        desc_problem "Description shouldn't contain Unicode emojis or symbols." if regex_match_group(desc, /\p{So}/)
+
+        # Check if the desc length exceeds maximum length.
+        return if desc_length <= MAX_DESC_LENGTH
+
+        problem "Description is too long. It should be less than #{MAX_DESC_LENGTH} characters. " \
+                "The current length is #{desc_length}."
       end
     end
   end

@@ -117,6 +117,14 @@ module Homebrew
           end) && reasons.empty?
             reasons << :unsupported_result
           end
+          combine_ranges(results, reasons)
+        end
+
+        sig {
+          params(results: T::Array[Homebrew::Vulns::Match::ReconciledHistory], reasons: T::Array[Symbol])
+            .returns(ReconciledHistory)
+        }
+        private_class_method def self.combine_ranges(results, reasons)
           ranges = results.select { |result| result.state == :range }
           if ranges.any? { |result| result.intervals.empty? || result.intervals.any? { |interval| !interval.valid? } }
             reasons << :invalid_interval

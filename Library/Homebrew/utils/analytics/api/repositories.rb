@@ -73,18 +73,23 @@ module Utils
               new_contributors: new_contributors }
           end,
         }
-        case saved = archived["combined_contributors"]
-        when Hash
-          data[:combined_contributors][:rows].map! do |row|
-            next row if row[:period] == "current" || row[:period].to_i > archived.fetch("through_year", 0)
-
-            saved.fetch("rows").find { |entry| entry.fetch("period") == row[:period] } || row
-          end
-        end
+        preserve_archived_contributors(archived, data[:combined_contributors][:rows])
         Utils::Analytics.write_api("github", "history", data)
       end
 
       private
+
+      sig { params(archived: T::Hash[String, T.anything], rows: T::Array[T::Hash[Symbol, T.any(String, Integer)]]).void }
+      def preserve_archived_contributors(archived, rows)
+        case saved = archived["combined_contributors"]
+        when Hash
+          rows.map! do |row|
+            next row unless historical_row?({ "period" => row[:period] }, archived)
+
+            saved.fetch("rows").find { |entry| entry.fetch("period") == row[:period] } || row
+          end
+        end
+      end
 
       sig { params(combined: T::Hash[String, Utils::Analytics::Repository]).returns(T::Hash[String, Integer]) }
       def first_year_counts(combined)
@@ -138,16 +143,22 @@ module Utils
             "start_date" => from, "end_date" => to
           )
         end
-        if (current = rows.find { |row| row["period"] == "current" })
+        update_current_period(today, rows)
+        rows
+      end
+
+      sig { params(today: Date, rows: T::Array[T::Hash[String, T.nilable(T.any(String, Integer))]]).void }
+      def update_current_period(today, rows)
+        current_rows, yearly_rows = rows.partition { |row| row["period"] == "current" }
+        if (current = current_rows.first)
           cumulative_metrics = %w[pull_requests_opened pull_requests_merged issues_opened security_advisories
                                   security_disclosures]
           cumulative_metrics.each do |metric|
-            current[metric] = rows.reject { |row| row["period"] == "current" }.sum { |row| row.fetch(metric, 0) }
+            current[metric] = yearly_rows.sum { |row| row.fetch(metric, 0).to_i }
           end
           current["start_date"] = "2009-01-01"
           current["end_date"] = today.iso8601
         end
-        rows
       end
     end
   end

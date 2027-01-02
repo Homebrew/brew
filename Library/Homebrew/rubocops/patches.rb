@@ -16,7 +16,6 @@ module RuboCop
         sig { override.params(formula_nodes: FormulaNodes).void }
         def audit_formula(formula_nodes)
           node = formula_nodes.node
-          source_buf = source_buffer(node)
 
           return if (body_node = formula_nodes.body_node).nil?
 
@@ -36,6 +35,21 @@ module RuboCop
             end
           end
 
+          audit_inline_patches(node, body_node)
+
+          patches_node = find_method_def(body_node, :patches)
+          return if patches_node.nil?
+
+          legacy_patches = find_strings(patches_node)
+          problem "Use the `patch` DSL instead of defining a `patches` method"
+          legacy_patches.each { |p| patch_problems(p, nil) }
+        end
+
+        private
+
+        sig { params(node: RuboCop::AST::Node, body_node: RuboCop::AST::Node).void }
+        def audit_inline_patches(node, body_node)
+          source_buf = source_buffer(node)
           inline_patches = find_every_method_call_by_name(body_node, :patch)
           data_patches = inline_patches.select { |patch| patch_data?(patch) }
           patch_end_line_no = source_buf.source_lines.each_with_index.find do |line, index|
@@ -56,16 +70,7 @@ module RuboCop
               corrector.replace(range_with_surrounding_space(range:, side: :left), "\n")
             end
           end
-
-          patches_node = find_method_def(body_node, :patches)
-          return if patches_node.nil?
-
-          legacy_patches = find_strings(patches_node)
-          problem "Use the `patch` DSL instead of defining a `patches` method"
-          legacy_patches.each { |p| patch_problems(p, nil) }
         end
-
-        private
 
         sig { params(patch_url_node: RuboCop::AST::Node, sha256_node: T.nilable(RuboCop::AST::Node)).void }
         def patch_problems(patch_url_node, sha256_node)
@@ -90,7 +95,7 @@ module RuboCop
 
           bitbucket_regex = %r{bitbucket\.org/([^/]+)/([^/]+)/commits/([a-f0-9]+)/raw}i
           if regex_match_group(patch_url_node, bitbucket_regex) &&
-             (match = patch_url_node.source&.match(bitbucket_regex))
+             (match = patch_url_node.source.to_s.match(bitbucket_regex))
             owner, repo, commit = match.captures
             correct_url = "https://api.bitbucket.org/2.0/repositories/#{owner}/#{repo}/diff/#{commit}"
             problem "Bitbucket patches should use the API URL: #{correct_url}" do |corrector|
@@ -119,6 +124,25 @@ module RuboCop
             end
           end
 
+          check_patch_url(patch_url_node, patch_url)
+
+          if regex_match_group(patch_url_node, %r{^http://trac\.macports\.org})
+            problem "Patches from MacPorts Trac should be https://, not http: #{patch_url}" do |corrector|
+              corrector.replace(patch_url_node,
+                                patch_url_node.source.to_s.sub(%r{\A"http://}, '"https://'))
+            end
+          end
+
+          return unless regex_match_group(patch_url_node, %r{^http://bugs\.debian\.org})
+
+          problem "Patches from Debian should be https://, not http: #{patch_url}" do |corrector|
+            corrector.replace(patch_url_node,
+                              patch_url_node.source.to_s.sub(%r{\A"http://}, '"https://'))
+          end
+        end
+
+        sig { params(patch_url_node: RuboCop::AST::Node, patch_url: String).void }
+        def check_patch_url(patch_url_node, patch_url)
           gh_patch_patterns = Regexp.union([%r{/raw\.github\.com/},
                                             %r{/raw\.githubusercontent\.com/},
                                             %r{gist\.github\.com/raw},
@@ -134,23 +158,9 @@ module RuboCop
             problem "Use a commit hash URL rather than patch-diff: #{patch_url}"
           end
 
-          if regex_match_group(patch_url_node, %r{macports/trunk})
-            problem "MacPorts patches should specify a revision instead of trunk: #{patch_url}"
-          end
+          return unless regex_match_group(patch_url_node, %r{macports/trunk})
 
-          if regex_match_group(patch_url_node, %r{^http://trac\.macports\.org})
-            problem "Patches from MacPorts Trac should be https://, not http: #{patch_url}" do |corrector|
-              corrector.replace(patch_url_node,
-                                patch_url_node.source.to_s.sub(%r{\A"http://}, '"https://'))
-            end
-          end
-
-          return unless regex_match_group(patch_url_node, %r{^http://bugs\.debian\.org})
-
-          problem "Patches from Debian should be https://, not http: #{patch_url}" do |corrector|
-            corrector.replace(patch_url_node,
-                              patch_url_node.source.to_s.sub(%r{\A"http://}, '"https://'))
-          end
+          problem "MacPorts patches should specify a revision instead of trunk: #{patch_url}"
         end
 
         sig { params(node: RuboCop::AST::Node).void }
