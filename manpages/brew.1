@@ -2213,17 +2213,25 @@ Treat all named arguments as casks\.
 .TP
 \fB\-\-print\-path\fP
 Print the file path to be edited, without opening an editor\.
-.SS "\fBextract\fP \fR[\fB\-\-version=\fP] \fR[\fB\-\-git\-revision=\fP] \fR[\fB\-\-force\fP] \fIformula\fP \fItap\fP"
+.SS "\fBextract\fP \fR[\fB\-\-cask\fP] \fR[\fB\-\-version=\fP] \fR[\fB\-\-git\-revision=\fP] \fR[\fB\-\-force\fP] \fIformula\fP|\fIcask\fP \fItap\fP"
 Look through repository history to find the most recent version of \fIformula\fP and create a copy in \fItap\fP\&\. Specifically, the command will create the new formula file at \fItap\fP\fB/Formula/\fP\fIformula\fP\fB@\fP\fIversion\fP\fB\&\.rb\fP\&\. If the tap is not installed yet, attempt to install/clone the tap before continuing\. To extract a formula from a tap that is not \fBhomebrew/core\fP use its fully\-qualified form of \fIuser\fP\fB/\fP\fIrepo\fP\fB/\fP\fIformula\fP\&\.
+.P
+With \fB\-\-cask\fP, copy \fIcask\fP to \fItap\fP\fB/Casks/\fP\fIcask\fP\fB\&\.rb\fP, or to \fItap\fP\fB/Casks/\fP\fIcask\fP\fB@\fP\fIversion\fP\fB\&\.rb\fP if \fB\-\-version\fP is passed\. Any \fBdeprecate!\fP and \fBdisable!\fP stanzas are removed\.
+.TP
+\fB\-\-formula\fP
+Treat the named argument as a formula\. This is the default\.
+.TP
+\fB\-\-cask\fP
+Treat the named argument as a cask\.
 .TP
 \fB\-\-git\-revision\fP
-Search for the specified \fIversion\fP of \fIformula\fP starting at \fIrevision\fP instead of HEAD\.
+Search for the specified \fIversion\fP starting at \fIrevision\fP instead of HEAD\.
 .TP
 \fB\-\-version\fP
-Extract the specified \fIversion\fP of \fIformula\fP instead of the most recent\.
+Extract the specified \fIversion\fP instead of the most recent\.
 .TP
 \fB\-f\fP, \fB\-\-force\fP
-Overwrite the destination formula if it already exists\.
+Overwrite the destination formula or cask if it already exists\.
 .SS "\fBfind\-appcast\fP \fIapp_path\fP"
 Find the appcast of the app bundle at \fIapp_path\fP, for use in a cask \fBlivecheck\fP block\.
 .P
