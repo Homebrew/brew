@@ -145,8 +145,8 @@ module Homebrew
 
       sig { params(formula: Formula).returns(T::Boolean) }
       def retry_test?(formula)
-        @test_failed ||= T.let(Set.new, T.nilable(T::Set[T.untyped]))
-        if args.retry? && @test_failed.add?(formula)
+        @test_failed ||= T.let(Set.new, T.nilable(T::Set[String]))
+        if args.retry? && @test_failed.add?(formula.full_name)
           oh1 "Testing #{formula.full_name} (again)"
           formula.clear_cache
           ENV["RUST_BACKTRACE"] = "full"

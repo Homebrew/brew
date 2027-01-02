@@ -51,8 +51,8 @@ module Formulary
       JSON.pretty_generate(data) << "\n"
     end
 
-    sig { params(data: JSONData::Data, path: Pathname).returns(T.class_of(Formula)) }
-    def self.load(data, path:)
+    sig { params(data: JSONData::Data, path: Pathname, flags: T::Array[String]).returns(T.class_of(Formula)) }
+    def self.load(data, path:, flags:)
       JSONData.object(data, keys: %w[
         installed_formula name version revision version_scheme compatibility_version url sha256 desc homepage license
         keg_only_reason preserve_rpath dependencies requirements link_overwrite conflicts
@@ -63,6 +63,8 @@ module Formulary
 
       data = Formula.deep_remove_placeholders(data)
       klass = Class.new(Formula)
+      # Formula.inherited runs before this anonymous class can read its namespace's BUILD_FLAGS.
+      klass.initialize_software_specs(flags) if flags.present?
       klass.deny_network_access!
       klass.preserve_rpath if data.fetch("preserve_rpath", false) == true
       klass.url JSONData.string(data.fetch("url"), "url")
