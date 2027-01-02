@@ -42,7 +42,7 @@ module Formulary
       mod.const_set(:BUILD_FLAGS, flags)
       mod.const_set(:LOADED_FROM_METADATA, true) if from_metadata
       if json
-        mod.const_set(class_s(name), load_json_formula(contents, path:, from_metadata:))
+        mod.const_set(class_s(name), load_json_formula(contents, path:, from_metadata:, flags:))
       else
         mod.module_eval(contents, path.to_s)
       end
@@ -103,8 +103,8 @@ module Formulary
     opoo warning
   end
 
-  sig { params(contents: String, path: Pathname, from_metadata: T::Boolean).returns(T.class_of(Formula)) }
-  private_class_method def self.load_json_formula(contents, path:, from_metadata:)
+  sig { params(contents: String, path: Pathname, from_metadata: T::Boolean, flags: T::Array[String]).returns(T.class_of(Formula)) }
+  private_class_method def self.load_json_formula(contents, path:, from_metadata:, flags:)
     require "package_json"
 
     if path.extname == ".json"
@@ -112,7 +112,7 @@ module Formulary
 
       require "formulary/installed_json"
 
-      InstalledJSON.load(Homebrew::PackageJSON.decode(contents, jsonc: false), path:)
+      InstalledJSON.load(Homebrew::PackageJSON.decode(contents, jsonc: false), path:, flags:)
     else
       tap = Tap.from_path(path) || Homebrew::API.tap_from_source_download(path)
       if !tap&.core_tap? && !(from_metadata && tap.nil?)

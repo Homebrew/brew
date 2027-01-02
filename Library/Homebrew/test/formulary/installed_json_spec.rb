@@ -22,6 +22,7 @@ RSpec.describe Formulary, :no_api do
         keg_only :versioned_formula
         preserve_rpath
         depends_on "bar"
+        depends_on "extra" => :optional
         depends_on :macos
         conflicts_with "other", because: "both install demo"
 
@@ -75,6 +76,16 @@ RSpec.describe Formulary, :no_api do
 
   it "preserves a service that should not run at load" do
     expect(load_installed.service.to_plist).to eq(original.service.to_plist)
+  end
+
+  it "enables an optional dependency only when requested by the caller", :aggregate_failures do
+    contents = Formulary::InstalledJSON.generate(original)
+    default = described_class.from_contents("demo", path, contents, from_metadata: true)
+    enabled = described_class.from_contents("demo", path, contents, flags: ["--with-extra"], from_metadata: true)
+
+    expect(default.build.with?("extra")).to be(false)
+    expect(enabled.build.with?("extra")).to be(true)
+    expect(enabled.class.head.build.with?("extra")).to be(true)
   end
 
   it "stores only the stable requirements" do

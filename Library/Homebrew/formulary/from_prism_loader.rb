@@ -22,6 +22,7 @@ module Formulary
       mod.const_set(:LOADED_FROM_METADATA, true) if @from_metadata
       klass = Class.new(Formula)
       mod.const_set(class_name, klass)
+      # Formula.inherited ran before the anonymous class could see its namespace's BUILD_FLAGS.
       klass.initialize_software_specs(flags) if flags.present?
       klass.define_method(:install) { raise NotImplementedError, "Cannot install from metadata" }
       Homebrew::RubyMetadata.read(klass, node.body, :formula)

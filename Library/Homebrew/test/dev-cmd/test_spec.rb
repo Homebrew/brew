@@ -147,6 +147,17 @@ RSpec.describe Homebrew::DevCmd::Test do
       expect(Homebrew).to have_failed
     end
 
+    it "shares one retry between the source download and the test", :aggregate_failures do
+      api_formula = installed_formula
+      allow(api_formula).to receive(:loaded_from_api?).and_return(true)
+      allow(Homebrew::API::Formula).to receive(:source_download_formula)
+        .and_invoke(->(_) { raise "bad checksum" }, ->(_) { installed_formula })
+      expect(Sandbox).to receive(:run_or_fork).once.and_raise("test failed")
+
+      expect { described_class.new(["--retry", "foo"]).test_formula(api_formula) }
+        .to output(/test failed/).to_stderr
+    end
+
     it "denies the test read access to the home directory" do
       expect(sandbox).to receive(:deny_read_home)
 
