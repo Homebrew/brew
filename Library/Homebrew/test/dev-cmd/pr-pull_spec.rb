@@ -244,7 +244,8 @@ RSpec.describe Homebrew::DevCmd::PrPull do
                                        "--autosquash", "--no-upload"])
         allow(command).to receive_messages(cherry_pick_pr!: nil, signoff!: nil, formulae_need_bottles?: false)
         expect(command).to receive(:autosquash!)
-          .with(ENV.fetch("GITHUB_SHA"), hash_including(replayed_onto: third_party_tap.git_repository.head_ref))
+          .with(third_party_tap.git_repository.head_ref,
+                hash_including(replayed_onto: third_party_tap.git_repository.head_ref))
 
         cd(third_party_tap.path) { command.run }
       end
@@ -319,6 +320,29 @@ RSpec.describe Homebrew::DevCmd::PrPull do
       git("remote", "add", "origin", ".")
       commit("widget 1.1", widget_file => widget("1.1", livecheck_block, install_block))
       git("switch", "-qc", "pr", "HEAD^")
+    end
+
+    context "when processing consecutive pull requests" do
+      let(:command) { described_class.new(["--autosquash", "--head-sha=#{"a" * 40}", "1"]) }
+      let(:boundaries) { [] }
+
+      before do
+        tap.git_head # Populate the tap's cache before either replay.
+        allow(command).to receive(:pr_check_conflicts)
+        allow(command).to receive(:warn_if_not_on_origin_branch)
+        allow(command).to receive(:signoff!)
+        allow(command).to receive(:autosquash!)
+        allow(command).to receive(:cherry_pick_pr!) do
+          boundaries << git("rev-parse", "HEAD")
+          commit("next PR", formula_file => "#{formula_revision}# PR #{boundaries.length}\n")
+        end
+        command.pull_request!("1", tap)
+      end
+
+      it "limits each autosquash to its own replay" do
+        expect(command).to receive(:autosquash!).with(git("rev-parse", "HEAD"), hash_including(tap:))
+        command.pull_request!("2", tap)
+      end
     end
 
     def cherry_pick
@@ -496,6 +520,24 @@ RSpec.describe Homebrew::DevCmd::PrPull do
         expect([git("rev-parse", "HEAD"), demo_file.read]).to eq([git("rev-parse", "base"), "local edit"])
       end
 
+      def expect_discarded_squash(error)
+        commit("foo 2.0", formula_file => formula_version)
+        commit("revise foo", formula_file => "#{formula_version}# revised\n")
+        demo_file.write("local edit")
+        allow(pr_pull).to receive(:determine_bump_subject).and_raise(error)
+        expect { pr_pull.autosquash!("base", tap:, replayed_onto: "base") }.to raise_error(error.class)
+        expect(git("rev-parse", "HEAD")).to eq(git("rev-parse", "base"))
+        expect(git("diff", "--name-only", "HEAD")).to eq("Formula/demo.rb")
+      end
+
+      it "discards an uncommitted squash and keeps local edits after an ordinary error", :aggregate_failures do
+        expect_discarded_squash(Homebrew::UntrustedTapError.new("tap trust required"))
+      end
+
+      it "discards an uncommitted squash and keeps local edits after an exit", :aggregate_failures do
+        expect_discarded_squash(SystemExit.new(1))
+      end
+
       it "keeps commits made before the replay when it rejects a replayed series", :aggregate_failures do
         commit("foo 2.0", formula_file => formula_version)
         commit("two files", formula_file => formula, bar_file => bar_revision)
@@ -568,6 +610,18 @@ RSpec.describe Homebrew::DevCmd::PrPull do
             pr_pull.autosquash!(original_hash, tap:, cherry_picked: false)
           end.to raise_error(ErrorDuringExecution)
         end
+      end
+
+      it "restores the whole series after an ordinary error partway through replay", :aggregate_failures do
+        replay_head = git("rev-parse", "HEAD")
+        allow(pr_pull).to receive(:reword_package_commit) do
+          commit("partial replay", formula_file => formula_version)
+          raise Homebrew::UntrustedTapError, "tap trust required"
+        end
+        expect { pr_pull.autosquash!(original_hash, tap:, replayed_onto: original_hash) }
+          .to raise_error(Homebrew::UntrustedTapError)
+        expect(git("rev-parse", "HEAD")).to eq(original_hash)
+        expect(git("rev-parse", "HEAD")).not_to eq(replay_head)
       end
     end
   end

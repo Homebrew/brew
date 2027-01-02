@@ -66,7 +66,9 @@ module Homebrew
       }
       def autosquash!(original_commit, tap:, reason: "", verbose: false, resolve: false, cherry_picked: false,
                       replayed_onto: nil)
+        reset_mode = "--keep"
         git_repo = tap.git_repository
+        original_head = git_repo.head_ref
 
         # Validate the whole series before resetting the branch or loading any packages.
         files_to_commits = T.let({}, T::Hash[String, T::Array[String]])
@@ -98,7 +100,10 @@ module Homebrew
         end
 
         # Reset to state before cherry-picking.
-        SystemCommand.safe_system "git", "-C", tap.path, "reset", "--hard", original_commit
+        SystemCommand.safe_system "git", "-C", tap.path, "reset", "--keep", original_commit
+        # Only the replay stages changes from here on, so `--merge` discards those and keeps local edits.
+        # `--keep` would leave a squash that was applied but not committed in the working tree.
+        reset_mode = "--merge"
 
         files_to_commits.each do |file, file_commits|
           if file_commits.one?
@@ -109,15 +114,14 @@ module Homebrew
         end
       rescue SystemExit
         # A rejected series has already been replayed onto the target branch.
-        SystemCommand.safe_system "git", "-C", tap.path, "reset", "--keep", replayed_onto if replayed_onto
+        SystemCommand.safe_system "git", "-C", tap.path, "reset", reset_mode, replayed_onto if replayed_onto
         raise
       rescue
-        original_head = git_repo&.head_ref
-        return if original_head.nil?
-
-        opoo "Autosquash encountered an error; resetting to original state at #{original_head}"
-        system "git", "-C", tap.path.to_s, "reset", "--hard", original_head
         system "git", "-C", tap.path.to_s, "cherry-pick", "--abort" if cherry_picked
+        if (restore_commit = replayed_onto || original_head)
+          opoo "Autosquash encountered an error; resetting to original state at #{restore_commit}"
+          SystemCommand.safe_system "git", "-C", tap.path, "reset", reset_mode, restore_commit
+        end
         raise
       end
 
