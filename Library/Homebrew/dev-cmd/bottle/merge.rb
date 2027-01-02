@@ -21,8 +21,10 @@ module Homebrew
 
         formula = Utils::Bottles.formula_from_bottle_metadata(formula_name, formula_metadata.fetch("path"))
 
+        json = json_bottle?(formula)
+
         old_bottle_spec = formula.bottle_specification
-        old_bottle_spec_matches = bottle_spec_matches?(formula, bottle, formula_metadata["pkg_version"])
+        old_bottle_spec_matches = bottle_spec_matches?(formula, bottle, formula_metadata.fetch("pkg_version"))
 
         tag_hashes = metadata["tags"].values
         all_bottle = !args.no_all_checks? &&
@@ -43,7 +45,7 @@ module Homebrew
         end
 
         unless args.write?
-          puts bottle_output(bottle, args.root_url_using)
+          print_bottle(bottle, json:)
           return
         end
 
@@ -55,16 +57,21 @@ module Homebrew
         write_bottle(formula, formula_name, bottle_hash, bottle)
       end
 
-      sig { params(formula: Formula, bottle: BottleSpecification, pkg_version: String).returns(T::Boolean) }
-      def bottle_spec_matches?(formula, bottle, pkg_version)
-        old_bottle_spec = formula.bottle_specification
-        if formula.tap
-          old_pkg_version = FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
+      sig { params(formula: Formula).returns(T::Boolean) }
+      def json_bottle?(formula)
+        return false if formula.path.extname != ".jsonc"
+        raise UsageError, "JSON bottles do not support --root-url-using." if args.root_url_using
+
+        true
+      end
+
+      sig { params(bottle: BottleSpecification, json: T::Boolean).void }
+      def print_bottle(bottle, json:)
+        if json
+          puts JSON.pretty_generate(bottle_json(bottle))
+        else
+          puts bottle_output(bottle, args.root_url_using)
         end
-        old_pkg_version ||= formula.pkg_version
-        old_pkg_version.to_s == pkg_version &&
-          bottle.root_url == old_bottle_spec.root_url &&
-          old_bottle_spec.collector.tags.present?
       end
 
       sig {
@@ -73,19 +80,24 @@ module Homebrew
       def write_bottle(formula, formula_name, bottle_hash, bottle)
         path = formula.path
         require "utils/ast"
-        formula_ast = Utils::AST::FormulaAST.new(path.read)
+        formula_ast = Utils::AST::FormulaAST.new(path.read) if path.extname == ".rb"
         checksums = old_checksums(formula, formula_ast, bottle_hash)
-
         checksums&.each { |checksum| bottle.sha256(checksum) }
-        output = bottle_output(bottle, args.root_url_using)
-        puts output
 
-        if checksums
-          formula_ast.replace_bottle_block(output)
+        if formula_ast
+          output = bottle_output(bottle, args.root_url_using)
+          puts output
+          if checksums
+            formula_ast.replace_bottle_block(output)
+          else
+            formula_ast.add_bottle_block(output)
+          end
+          path.atomic_write(formula_ast.process)
         else
-          formula_ast.add_bottle_block(output)
+          stanza = bottle_json(bottle)
+          puts JSON.pretty_generate(stanza)
+          PackageJSON.update_bottle(path) { |data| data.merge!(stanza) }
         end
-        path.atomic_write(formula_ast.process)
 
         return if args.no_commit?
 
@@ -101,6 +113,27 @@ module Homebrew
                                     "--message=#{short_name}: #{action} #{pkg_version} bottle.",
                                     "--", path
         end
+      end
+
+      sig { params(bottle: BottleSpecification).returns(Homebrew::PackageJSON::Data) }
+      def bottle_json(bottle)
+        files = bottle.checksums.to_h do |checksum|
+          [checksum["tag"].to_s, { "cellar" => checksum["cellar"].to_s, "sha256" => checksum["digest"].to_s }]
+        end
+        data = { "rebuild" => bottle.rebuild, "files" => files }
+        data["root_url"] = bottle.root_url unless bottle.default_root_url?
+        { "bottle" => data }
+      end
+
+      sig { params(formula: Formula, bottle: BottleSpecification, pkg_version: String).returns(T::Boolean) }
+      def bottle_spec_matches?(formula, bottle, pkg_version)
+        old_bottle_spec = formula.bottle_specification
+        return false if old_bottle_spec.collector.tags.empty? || bottle.root_url != old_bottle_spec.root_url
+
+        if formula.tap
+          old_pkg_version = FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
+        end
+        (old_pkg_version || formula.pkg_version).to_s == pkg_version
       end
 
       sig {

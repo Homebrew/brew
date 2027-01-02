@@ -86,16 +86,24 @@ module Homebrew
       private
 
       sig {
-        params(formula: Formula, formula_ast: Utils::AST::FormulaAST, bottle_hash: T::Hash[String, T.untyped])
+        params(formula: Formula, formula_ast: T.nilable(Utils::AST::FormulaAST),
+               bottle_hash: T::Hash[String, T.untyped])
           .returns(T.nilable(T::Array[T::Hash[Symbol, T.any(String, Symbol)]]))
       }
       def old_checksums(formula, formula_ast, bottle_hash)
-        bottle_node = T.cast(formula_ast.bottle_block, T.nilable(RuboCop::AST::BlockNode))
-        return if bottle_node.nil?
-        return [] unless args.keep_old?
+        old_keys = if formula_ast
+          bottle_node = T.cast(formula_ast.bottle_block, T.nilable(RuboCop::AST::BlockNode))
+          return if bottle_node.nil?
+          return [] unless args.keep_old?
 
-        old_keys = T.cast(Utils::AST.body_children(bottle_node.body), T::Array[RuboCop::AST::SendNode])
-                    .map(&:method_name)
+          T.cast(Utils::AST.body_children(bottle_node.body), T::Array[RuboCop::AST::SendNode]).map(&:method_name)
+        else
+          return if formula.bottle_specification.collector.tags.empty?
+          return [] unless args.keep_old?
+
+          [:root_url, :rebuild, :sha256]
+        end
+
         old_bottle_spec = formula.bottle_specification
         mismatches, checksums = merge_bottle_spec(old_keys, old_bottle_spec, bottle_hash["bottle"])
         if mismatches.present?

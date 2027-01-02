@@ -10,6 +10,77 @@ RSpec.describe Homebrew::DevCmd::Create do
 
   it_behaves_like "parseable arguments"
 
+  it "refuses to create a Ruby formula alongside an existing JSONC recipe", :no_api do
+    write_test_file(formula_file.sub_ext(".jsonc"), "{}")
+    allow(Utils::Editor).to receive(:open)
+    create = described_class.new(["--cmake", "--set-name=testball", url])
+    expect { create.run }.to raise_error(RuntimeError, /testball\.jsonc already exists/)
+  end
+
+  it "refuses to create a Ruby cask alongside an existing JSONC recipe", :no_api do
+    write_test_file(CoreCaskTap.instance.new_cask_path("testball").sub_ext(".jsonc"), "{}")
+    allow(Utils::Editor).to receive(:open)
+    create = described_class.new(["--cask", "--set-name=Testball", url])
+    expect { create.run }.to raise_error(Cask::CaskAlreadyCreatedError)
+  end
+
+  context "with a third-party tap", :no_api do
+    after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"alice" }
+
+    test_each_hash({ "--cmake" => "homebrew/core", "--cask" => "homebrew/cask" }) do |option, official_tap|
+      it "rejects JSONC outside #{official_tap} before fetching" do
+        tap = Tap.fetch("alice/tools")
+        (tap.path/"Formula").mkpath
+        allow(Utils::Editor).to receive(:open)
+        allow_any_instance_of(Resource).to receive(:fetch).and_raise("unexpected download")
+        create = described_class.new(["--jsonc", option, "--tap=#{tap.name}", "--set-name=testball", url])
+        expect { create.run }.to raise_error(UsageError, /#{official_tap}/)
+      end
+    end
+  end
+
+  it "round-trips a mixed-case formula name using the JSONC filename", :no_api do
+    allow(Utils::Editor).to receive(:open)
+    described_class.new(["--jsonc", "--cmake", "--set-name=Testball", url]).run
+    expect(Formulary.from_path(formula_file.sub_ext(".jsonc")).name).to eq("testball")
+  end
+
+  it "creates an offline CMake JSONC formula with a test", :aggregate_failures do
+    allow(Utils::Editor).to receive(:open)
+    create = described_class.new(["--jsonc", "--cmake", "--set-name=testball", "--set-license=MIT", url])
+    expect { create.run }.to output(/Please audit/).to_stdout
+    path = formula_file.sub_ext(".jsonc")
+    expect(JSON.parse(path.read)).to include("version" => "0.1", "sha256" => TESTBALL_SHA256, "license" => "MIT",
+                                             "install" => ["cmake", "cmake --build", "cmake --install"])
+    expect(Formulary.from_path(path).test_defined?).to be(true)
+    expect(formula_file).not_to exist
+  end
+
+  test_each_hash({ "--autotools" => [], "--meson" => %w[meson ninja] }) do |option, tools|
+    it "declares the build tools for #{option} in JSONC" do
+      allow(Utils::Editor).to receive(:open)
+      described_class.new(["--jsonc", option, "--set-name=testball", url]).run
+      formula = Formulary.from_path(formula_file.sub_ext(".jsonc"))
+      expect(formula.deps.select(&:build?).map(&:name)).to eq(tools)
+    end
+  end
+
+  it "creates a JSONC cask with a literal URL and app artifact", :aggregate_failures do
+    CoreCaskTap.instance.path.mkpath
+    allow(Utils::Editor).to receive(:open)
+    create = described_class.new(["--jsonc", "--cask", "--set-name=Testball", url])
+    expect { create.run }.to output(/Please run/).to_stdout
+    path = CoreCaskTap.instance.new_cask_path("testball").sub_ext(".jsonc")
+    expect(JSON.parse(path.read)).to include("url" => url, "sha256" => TESTBALL_SHA256,
+                                             "artifacts" => [{ "app" => ["Testball.app"] }])
+    expect(Cask::CaskLoader.from_path(path).token).to eq("testball")
+  end
+
+  it "refuses unsupported JSONC templates before writing a file" do
+    create = described_class.new(["--jsonc", "--python", "--no-fetch", "--set-name=testball", url])
+    expect { create.run }.to raise_error(UsageError, /JSON/)
+  end
+
   it "explains invalid formula names and prompts until given a usable name" do
     create = described_class.new(["--no-fetch", "https://github.com/myon98/98fmplayer/archive/refs/tags/v0.1.14.tar.gz"])
     allow($stdin).to receive(:gets).and_return("foo..bar\n", "fmplayer98\n", nil)

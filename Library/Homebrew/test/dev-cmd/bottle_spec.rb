@@ -239,6 +239,69 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     end
   end
 
+  it "replaces a conditional Ruby checksum without inspecting it unless keeping old bottles" do
+    source = write_test_file(CoreTap.instance.new_formula_path("testball"), <<~RUBY)
+      class Testball < Formula
+        url "https://example.org/testball-1.0.tar.gz"
+        bottle do
+          sha256 arm64_sonoma: "#{"a" * 64}" if OS.mac?
+        end
+      end
+    RUBY
+    metadata = mktmpdir/"testball--1.0.arm64_tahoe.bottle.json"
+    metadata.write stub_hash(name: "testball", version: "1.0", path: source, cellar: "any",
+                             os: "arm64_tahoe", sha256: "b" * 64)
+    described_class.new(["--merge", "--write", "--no-commit", metadata.to_s]).run
+    expect(source.read).not_to include("if OS.mac?")
+  end
+
+  context "when merging a bottle into a JSONC formula" do
+    let(:source) { CoreTap.instance.new_formula_path("jsonbrew").sub_ext(".jsonc") }
+    let(:metadata) { mktmpdir/"jsonbrew--1.0.arm64_tahoe.bottle.json" }
+
+    before do
+      write_test_file(source, JSON.generate(version: "1.0", url: "https://brew.sh/jsonbrew-1.0.tar.gz",
+                                            sha256: "a" * 64, install: ["configure", "make install"]))
+      metadata.write stub_hash(name: "jsonbrew", version: "1.0", path: source, cellar: "any",
+                               os: "arm64_tahoe", sha256: "b" * 64)
+    end
+
+    it "preserves JSONC comments outside the updated bottle", :aggregate_failures do
+      source.write("// top\n#{source.read.delete_suffix("}")}, /* keep */ }")
+      described_class.new(["--merge", "--write", "--no-commit", metadata.to_s]).run
+      expect(source.read).to include("// top", "/* keep */")
+      Formulary.clear_cache
+      expect(Formulary.from_path(source).bottle_specification.checksums.first&.fetch("digest").to_s).to eq("b" * 64)
+    end
+
+    it "prints JSON when previewing the merge" do
+      expect { described_class.new(["--merge", metadata.to_s]).run }.to output(/"bottle":/).to_stdout_from_any_process
+    end
+
+    it "rejects custom download strategies" do
+      expect { described_class.new(["--merge", "--root-url-using=curl", metadata.to_s]).run }
+        .to raise_error(UsageError, /--root-url-using/)
+    end
+
+    it "adds a reloadable bottle without losing the recipe", :aggregate_failures do
+      original = JSON.parse(source.read)
+      described_class.new(["--merge", "--write", "--no-commit", metadata.to_s]).run
+      expect(JSON.parse(source.read).except("bottle")).to eq(original)
+      expect(JSON.parse(source.read).fetch("bottle")).not_to have_key("root_url")
+      Formulary.clear_cache
+      expect(Formulary.from_path(source).bottle_specification.checksums.fetch(0).fetch("digest").to_s).to eq("b" * 64)
+    end
+
+    it "keeps existing platform checksums on request" do
+      files = { "arm64_sonoma" => { "cellar" => "any", "sha256" => "c" * 64 } }
+      source.write JSON.generate(JSON.parse(source.read).merge("bottle" => { "files" => files }))
+      described_class.new(["--merge", "--write", "--keep-old", "--no-commit", metadata.to_s]).run
+      expect(JSON.parse(source.read).dig("bottle", "files")).to eq(
+        files.merge("arm64_tahoe" => { "cellar" => "any", "sha256" => "b" * 64 }),
+      )
+    end
+  end
+
   context "when merging identical bottles" do
     let(:cellar) { "any" }
     let(:directory) { mktmpdir }

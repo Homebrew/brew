@@ -85,8 +85,7 @@ module Homebrew
           end
 
           file = files.fetch(0)
-          if File.extname(file) != ".rb" ||
-             !(tap.path/file).to_s.start_with?("#{tap.formula_dir}/", "#{tap.cask_dir}/")
+          if !tap.formula_file?(file) && !tap.cask_file?(file)
             odie <<~EOS
               Autosquash can only squash commits that modify formula or cask files.
                 File:   #{file}

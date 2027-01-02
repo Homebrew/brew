@@ -86,7 +86,7 @@ Homebrew infers the package identity from its path, so any explicit formula `nam
 Run `brew style --changed` to validate definitions against the [formula schema](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/data/schemas/formula.json) or [cask schema](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/data/schemas/cask.json).
 The schemas describe the parsed data and can also be associated with the relevant directories in your editor.
 The loaders also check package-specific constraints such as valid bottle tags.
-
+Use the experimental `brew create --jsonc` or `brew create --jsonc --cask` to generate a template.
 
 Formulae and casks require a literal `url`, a string `version` and the download's lowercase `sha256`.
 Use an HTTP, HTTPS or local file URL for a stable archive and update all three fields together.

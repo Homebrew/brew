@@ -35,7 +35,7 @@ Treat any missing imports as a rollout blocker, even if the command succeeds.
 
 | Input | Purpose | What can run |
 | --- | --- | --- |
-| Tap JSONC | A human-maintained recipe with a [formula schema](../../data/schemas/formula.json) or [cask schema](../../data/schemas/cask.json) | Homebrew implements a fixed set of operations for each phase. |
+| [Tap JSONC](../json-taps.md) | A human-maintained recipe with a [formula schema](../../data/schemas/formula.json) or [cask schema](../../data/schemas/cask.json) | Homebrew implements a fixed set of operations for each phase. |
 | Tap Ruby | The existing DSL, including complex builds | Prism reads declarations. Only an isolated action may evaluate the source. |
 | Signed API data | Normalised metadata for clients without a checkout | Read data and verify the digest of any source needed later. |
 | Installed JSON | Platform-specific behaviour needed after installation | Preserve declarative steps, services and uninstall data. Never build from a snapshot. |
@@ -81,7 +81,7 @@ Separate fetching from building and review network-enabled package manager opera
 - [x] `installed-formula-json` reads keg and bottle snapshots and runs tests from the current recipe.
 - [x] `json-tap-casks` adds cask discovery, loading, API generation and schema checks in test-bot.
 - [x] `json-tap-formulae` adds formula discovery, builds, post-install steps, tests and schema checks.
-- [ ] `json-tap-tools` supports bottle publication and hidden authoring templates.
+- [x] `json-tap-tools` supports bottle publication and hidden authoring templates.
 - [ ] `prism-package-loaders` reads Ruby declarations into Homebrew's existing formula and cask models.
 - [ ] `json-test-bot` compares historical recipes and checks rewritten bottles across formats.
 - [ ] `core-bottle-json` writes installed metadata for eligible stable core builds and bottles.
@@ -95,8 +95,8 @@ Keep the general query switch separate so that an unsupported Ruby declaration c
 
 ### Phase 1: ship readers and pilot the official taps
 
-- [ ] Limit early activation to homebrew/core and homebrew/cask and keep third-party policy unchanged.
-  Check both API and checked-out paths, including clients on the previous stable release.
+- [x] Limit JSONC recipes to homebrew/core and homebrew/cask and keep third-party policy unchanged.
+- [ ] Check both API and checked-out paths, including clients on the previous stable release.
 - [ ] Release support for reading a format before publishing files that require it.
   Verify signed API publication, source checksums and downloads with and without the tap installed.
   Stop publication if an older supported client needs a source file it cannot read.
@@ -166,7 +166,7 @@ done
   Fetch when the version or bottles changed or Prism cannot establish that they stayed the same.
 - All three casks passed style, fetch, audit, install and uninstall.
   All three formulae passed dependency resolution, source build, style, audit, bottle creation and merge, reinstall, linkage and functional tests.
-- The installed metadata trial round-tripped 7,665 of 8,813 Ruby core recipes and retained 1,148 originals.
+- The [installed metadata trial](../json-taps.md#installed-core-formulae) round-tripped 7,665 of 8,813 Ruby core recipes and retained 1,148 originals.
   Migration needs more information than dependency queries, so track these counts separately.
 - A separate dry run of dependent selection reported 375 distinct import failures across the three formulae.
   It found no dependents and reported success.

@@ -39,6 +39,9 @@ class Homebrew::DevCmd::Create::Args < Homebrew::CLI::Args
   def go?; end
 
   sig { returns(T::Boolean) }
+  def jsonc?; end
+
+  sig { returns(T::Boolean) }
   def meson?; end
 
   sig { returns(T::Boolean) }

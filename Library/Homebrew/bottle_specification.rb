@@ -62,6 +62,11 @@ class BottleSpecification
     @manifest_sha256 = val.downcase
   end
 
+  sig { returns(T::Boolean) }
+  def default_root_url?
+    [HOMEBREW_BOTTLE_DEFAULT_DOMAIN.to_s, "#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/bottles"].include?(root_url)
+  end
+
   sig { params(var: T.nilable(String), specs: T::Hash[Symbol, T.untyped]).returns(String) }
   def root_url(var = nil, specs = {})
     if var.nil?

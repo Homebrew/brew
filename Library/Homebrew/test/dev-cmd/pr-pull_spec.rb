@@ -441,6 +441,32 @@ RSpec.describe Homebrew::DevCmd::PrPull do
 
     def secondary_author = "Someone Else <me@example.com>"
 
+    context "with a JSONC formula", :no_api do
+      def tap = CoreTap.instance
+
+      def file = tap.new_formula_path("example").sub_ext(".jsonc")
+      let(:json) do
+        JSON.generate(version: "1.0", url: "https://example.test/example-1.0.tar.gz",
+                      sha256: "a" * 64, install: ["configure", "make install"])
+      end
+
+      it "requests bottles for JSONC changes with Ruby loading disabled" do
+        ENV["HOMEBREW_DISABLE_LOAD_FORMULA"] = "1"
+        ENV["GITHUB_SHA"] = initial_commit(file, json, "example 1.0")
+        commit("example 2.0", file => json.sub("1.0", "2.0"))
+        command = described_class.new(["--no-commit", "--branch-okay", "--head-sha=#{tap.git_head}", "1"])
+        allow(GitHub).to receive_messages(pull_request_labels: [], issues: [])
+        expect(command).to receive(:download_artifacts!)
+        command.pull_request!("1", tap)
+      end
+
+      it "squashes JSONC bumps using the formula name" do
+        base = initial_commit(file, json, "example 1.0")
+        squash_changes(file, base, json.sub("1.0", "1.1"), "version", json.sub("1.0", "2.0"))
+        expect(tap.git_repository.commit_message).to start_with("example 2.0")
+      end
+    end
+
     it "squashes a formula revision and version bump" do
       original_hash = initial_commit(formula_file, formula, "foo 1.0 (new formula)")
       squash_changes(formula_file, original_hash, formula_revision, "revision", formula_version)
@@ -666,6 +692,13 @@ RSpec.describe Homebrew::DevCmd::PrPull do
   end
 
   describe "#determine_bump_subject" do
+    it "uses the JSONC cask token and historical versions" do
+      path = CoreCaskTap.instance.new_cask_path("example").sub_ext(".jsonc")
+      json = JSON.generate(version: "1.0", url: "https://example.org/ex.dmg", sha256: "a" * 64,
+                           artifacts: [{ app: ["Example.app"] }])
+      expect(pr_pull.determine_bump_subject(json, json.sub("1.0", "2.0"), path)).to eq("example 2.0")
+    end
+
     it "correctly bumps a new formula" do
       expect(pr_pull.determine_bump_subject("", formula, formula_file)).to eq("foo 1.0 (new formula)")
     end
