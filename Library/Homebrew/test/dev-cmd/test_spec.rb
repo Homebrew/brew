@@ -52,19 +52,45 @@ RSpec.describe Homebrew::DevCmd::Test do
       end
 
       it "tests #{name} with an aliased dependency" do
-        source = write_test_file(HOMEBREW_CELLAR/"foo/1.0/.brew/foo.rb", <<~RUBY)
+        write_test_file(HOMEBREW_CELLAR/"foo/1.0/.brew/foo.rb", 'raise "unexpected keg source"')
+        source = write_test_file(mktmpdir/"foo.rb", <<~RUBY)
           class Foo < Formula
             url "https://brew.sh/foo-1.0.tgz"
             depends_on "bar-alias" => :test
             test { assert_predicate prefix, :directory? }
           end
         RUBY
+        allow(Homebrew::API::Formula).to receive(:source_download_formula).with(have_attributes(name: "foo"))
+                                                                          .and_return(Formulary.from_path(source))
         allow(Utils::GemSetup).to receive(:install_bundler_gems!)
         expect(Sandbox).to receive(:run_or_fork).with(any_args, source, "--force",
                                                       hash_including(step: "testing foo"))
 
         described_class.new(["--force", name]).run
       end
+    end
+  end
+
+  context "with a core namesake and a HEAD install from another tap", :no_api, :trust_store do
+    after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"alice" }
+
+    it "tests the current recipe from the installed tap and HEAD spec" do
+      tap = Tap.fetch("alice", "tools")
+      source = <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          head "https://brew.sh/foo.git", branch: "main"
+        end
+      RUBY
+      write_test_file(CoreTap.instance.new_formula_path("foo"), source)
+      write_test_file(tap.path/"Formula/foo.rb", source)
+      Homebrew::Trust.trust!(:tap, tap)
+      write_test_file(HOMEBREW_CELLAR/"foo/HEAD-abcdef0"/AbstractTab::FILENAME,
+                      { source: { tap: tap.name, spec: "head" } }.to_json)
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      expect(cmd).to receive(:test_formula).with(have_attributes(tap:, active_spec_sym: :head))
+
+      cmd.run
     end
   end
 
@@ -106,6 +132,19 @@ RSpec.describe Homebrew::DevCmd::Test do
       download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
       allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
       allow(Sandbox).to receive(:run_or_fork).and_yield(sandbox)
+    end
+
+    it "retries a failed source download before continuing to the next formula", :aggregate_failures do
+      retry_cmd = described_class.new(["--retry", "foo", "bar"])
+      foo = installed_formula
+      allow(foo).to receive(:loaded_from_api?).and_return(true)
+      allow(bar).to receive_messages(latest_version_installed?: true, linked?: true, test_defined?: true)
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(retry_cmd.args.named).to receive(:to_resolved_formulae).and_return([foo, bar])
+      expect(Homebrew::API::Formula).to receive(:source_download_formula).with(foo).twice.and_raise("bad checksum")
+
+      expect { retry_cmd.run }.to output(/Testing bar/).to_stdout.and output(/bad checksum/).to_stderr
+      expect(Homebrew).to have_failed
     end
 
     it "denies the test read access to the home directory" do
@@ -182,6 +221,16 @@ RSpec.describe Homebrew::DevCmd::Test do
         end
       end
     end
+  end
+
+  it "does not load build-only dependencies to test an installed formula" do
+    foo = test_formula
+    dependency = Dependency.new("cmake", [:build])
+    allow(foo).to receive_messages(latest_version_installed?: true, linked?: true, deps: [dependency])
+    allow(Sandbox).to receive(:run_or_fork)
+    expect(dependency).not_to receive(:installed?)
+
+    cmd.test_formula(foo)
   end
 
   context "with outdated test dependencies" do

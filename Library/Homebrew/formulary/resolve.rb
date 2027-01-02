@@ -141,7 +141,7 @@ module Formulary
     rescue FormulaUnavailableError
       raise if from_cache
 
-      from_path(keg/".brew/#{keg.name}.rb", spec, alias_path:, force_bottle:, flags:)
+      from_path(Formulary.keg_formula_path(keg, keg.name), spec, alias_path:, force_bottle:, flags:)
     end
     with_keg_options(f, keg)
   end

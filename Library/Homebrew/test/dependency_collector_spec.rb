@@ -37,6 +37,11 @@ RSpec.describe DependencyCollector do
       expect(collector.requirements.count).to eq(1)
     end
 
+    it "does not reuse a versioned requirement for an unversioned one" do
+      collector.fetch(xcode: ["26.0", :build])
+      expect(collector.fetch(xcode: [:build]).version).to be_nil
+    end
+
     specify "requirement tags" do
       collector.add xcode: :build
       expect(find_requirement(XcodeRequirement)).to be_a_build_requirement

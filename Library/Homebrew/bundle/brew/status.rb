@@ -35,7 +35,7 @@ module Homebrew
         keg = Keg.from_rack(HOMEBREW_CELLAR/Utils.name_from_full_name(name))
         raise if keg.nil? || formula_tap_changed?(name)
 
-        Formulary.from_path(keg/".brew/#{keg.name}.rb")
+        Formulary.from_path(Formulary.keg_formula_path(keg, keg.name))
       end
 
       sig { params(link: Homebrew::Bundle::EntryOption, keg_only: T::Boolean).returns(T::Boolean) }

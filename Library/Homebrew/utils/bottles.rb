@@ -515,9 +515,14 @@ module Utils
     end
 
     sig { params(bottle_file: Pathname, name: String).returns(String) }
+    def self.formula_path(bottle_file, name:)
+      base = "#{name}/#{resolve_version(bottle_file)}/.brew/#{name}"
+      %W[#{base}.json #{base}.jsonc].find { bottle_file_list(bottle_file).include?(it) } || "#{base}.rb"
+    end
+
+    sig { params(bottle_file: Pathname, name: String).returns(String) }
     def self.formula_contents(bottle_file, name: resolve_formula_names(bottle_file)[0])
-      bottle_version = resolve_version bottle_file
-      formula_path = "#{name}/#{bottle_version}/.brew/#{name}.rb"
+      formula_path = self.formula_path(bottle_file, name:)
       contents = file_from_bottle(bottle_file, formula_path)
       raise BottleFormulaUnavailableError.new(bottle_file, formula_path) unless $CHILD_STATUS.success?
 

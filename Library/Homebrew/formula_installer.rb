@@ -1367,9 +1367,11 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     installed_prefix = formula.any_installed_prefix
     return tap_formula_path if installed_prefix.nil?
 
-    keg_formula_path = installed_prefix/".brew/#{formula.name}.rb"
+    keg_formula_path = Formulary.keg_formula_path(installed_prefix, formula.name)
     if formula.loaded_from_api?
       return formula.full_name unless formula.post_install_defined?
+
+      # odeprecated "loading `post_install` from an installed Ruby formula", "`post_install_steps`"
 
       return keg_formula_path
     end

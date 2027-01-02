@@ -43,8 +43,6 @@ module Homebrew
 
       sig { params(formula: Formula).void }
       def test_formula(formula)
-        formula = installed_test_formula(formula)
-
         full_name = formula.full_name
         # Cannot test uninstalled formulae
         unless formula.latest_version_installed?
@@ -52,25 +50,26 @@ module Homebrew
           return
         end
 
-        # Cannot test formulae without a test method
-        unless formula.test_defined?
-          ofail "#{full_name} defines no test"
-          return
-        end
-
-        # Don't test unlinked formulae
-        if !args.force? && !formula.keg_only? && !formula.linked?
-          ofail "#{full_name} is not linked"
-          return
-        end
-
-        return unless test_dependencies_installed?(formula)
-
-        oh1 "Testing #{full_name}"
-
         env = ENV.to_hash
-
         begin
+          formula = test_formula_source(formula)
+
+          # Cannot test formulae without a test method
+          unless formula.test_defined?
+            ofail "#{full_name} defines no test"
+            return
+          end
+
+          # Don't test unlinked formulae
+          if !args.force? && !formula.keg_only? && !formula.linked?
+            ofail "#{full_name} is not linked"
+            return
+          end
+
+          return unless test_dependencies_installed?(formula)
+
+          oh1 "Testing #{full_name}"
+
           fetch_test_resources(formula)
 
           exec_args = Sandbox.ruby_command("test.rb", formula.path, *args.options_only)
@@ -121,6 +120,17 @@ module Homebrew
 
       private
 
+      # Tests belong to the current tap recipe. Use its verified source when core is untapped.
+      sig { params(formula: Formula).returns(Formula) }
+      def test_formula_source(formula)
+        return formula unless formula.loaded_from_api?
+
+        tab = Tab.for_formula(formula)
+        raise NoSuchKegError.new(formula.name, tap: formula.tap) if tab.tap && tab.tap != formula.tap
+
+        Homebrew::API::Formula.source_download_formula(formula)
+      end
+
       sig { params(formula: Formula).void }
       def fetch_test_resources(formula)
         download_queue = DownloadQueue.new
@@ -130,21 +140,6 @@ module Homebrew
           raise "Failed to fetch test resources." if download_queue.failed_downloads.any?
         ensure
           download_queue.shutdown
-        end
-      end
-
-      sig { params(formula: Formula).returns(Formula) }
-      def installed_test_formula(formula)
-        # The API resolves aliases, but the Ruby test block lives in the installed keg.
-        if formula.loaded_from_api? && (tab = formula.build).is_a?(Tab) && (tabfile = tab.tabfile)
-          raise NoSuchKegError.new(formula.name, tap: formula.tap) if tab.tap && tab.tap != formula.tap
-
-          keg = Keg.new(tabfile.dirname)
-          Formulary.resolve_from_path(
-            keg/".brew/#{keg.name}.rb", spec: (:head if args.HEAD?), flags: args.flags_only
-          )
-        else
-          formula
         end
       end
 
@@ -166,10 +161,9 @@ module Homebrew
       def test_dependencies_installed?(formula)
         # Don't test formulae missing test dependencies
         missing_test_deps = formula.recursive_dependencies do |dependent, dependency|
+          test_dependency = dependency.test? && dependent == formula
+          next Dependable::PRUNE if !test_dependency && !dependency.required?
           next Dependable::PRUNE if dependency.installed?
-          next if dependency.test? && dependent == formula
-
-          next Dependable::PRUNE unless dependency.required?
         end
         return true if missing_test_deps.empty?
 

@@ -136,8 +136,7 @@ module Formulary
       tap, = Tap.with_formula_name(full_name)
 
       # Mimic a Cellar path to simulate relaxed deprecation behaviour shared with postinstalls.
-      version = Utils::Bottles.resolve_version(@bottle_path)
-      cellar_formula_path = HOMEBREW_CELLAR/name/version.to_s/".brew"/"#{name}.rb"
+      cellar_formula_path = HOMEBREW_CELLAR/Utils::Bottles.formula_path(@bottle_path, name:)
       @cellar_formula_path = T.let(cellar_formula_path, Pathname)
 
       super name, Formulary.path(full_name), tap:
@@ -158,12 +157,16 @@ module Formulary
         Formulary.from_contents(name, @cellar_formula_path, contents, spec,
                                 tap:, force_bottle:, flags:, ignore_errors:, from_metadata: true)
       rescue FormulaUnreadableError => e
+        raise if @cellar_formula_path.extname != ".rb"
+
         opoo <<~EOS
           Unreadable formula in #{@bottle_path}:
           #{e}
         EOS
         nil
       rescue BottleFormulaUnavailableError => e
+        raise if @cellar_formula_path.extname != ".rb"
+
         opoo <<~EOS
           #{e}
           Falling back to non-bottle formula.
@@ -199,7 +202,7 @@ module Formulary
 
       if (tap = Tap.from_path(path))
         # Only treat symlinks in taps as aliases.
-        if path.symlink?
+        if path.symlink? && %w[.json .jsonc].exclude?(path.extname)
           alias_path = path
           path = Utils::Path.resolved_path(alias_path)
         end
@@ -208,7 +211,7 @@ module Formulary
         tap = Homebrew::API.tap_from_source_download(path)
       end
 
-      return if path.extname != ".rb"
+      return unless %w[.rb .json .jsonc].include?(path.extname)
 
       if path.parent.basename.to_s == ".brew"
         begin
@@ -216,7 +219,7 @@ module Formulary
         rescue NotAKegError
           keg = nil
         end
-        if keg && path.realpath == keg/".brew/#{keg.name}.rb"
+        if keg && path.realpath == Formulary.keg_formula_path(keg, keg.name)
           return FromKegLoader.new(keg.name, path, tap: keg.tab.tap)
         end
       end
@@ -227,7 +230,7 @@ module Formulary
     sig { params(path: T.any(Pathname, String), alias_path: T.nilable(Pathname), tap: T.nilable(Tap)).void }
     def initialize(path, alias_path: nil, tap: nil)
       path = Pathname(path).expand_path
-      name = path.basename(".rb").to_s
+      name = path.basename(path.extname).to_s
       alias_path = alias_path&.expand_path
       alias_dir = alias_path&.dirname
 

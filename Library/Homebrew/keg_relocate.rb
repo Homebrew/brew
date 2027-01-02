@@ -76,7 +76,7 @@ class Keg
 
   sig { returns(T::Boolean) }
   def formula_preserve_rpath?
-    installed_formula = path/".brew/#{name}.rb"
+    installed_formula = Formulary.keg_formula_path(path, name)
     formula = installed_formula.file? ? Formulary.from_path(installed_formula) : Formula[name]
     formula.preserve_rpath?
   rescue FormulaUnavailableError
