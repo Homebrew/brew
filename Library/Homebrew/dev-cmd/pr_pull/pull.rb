@@ -38,8 +38,7 @@ module Homebrew
 
             unless args.no_commit?
               unless args.no_cherry_pick?
-                # `original_commit` is the same for every pull request in one invocation.
-                replayed_onto = git_repo.head_ref
+                replayed_onto = original_commit
                 cherry_pick_pr!(user, repo, pr, path:    tap.path,
                                                 commits: pull_request_commits, head_sha:)
               end
@@ -92,12 +91,12 @@ module Homebrew
 
       sig { params(tap: Tap).returns(String) }
       def original_commit_for_pull(tap)
-        current_branch_head = ENV["GITHUB_SHA"] || tap.git_head
-        original_commit = if args.no_cherry_pick?
-          Utils.safe_popen_read("git", "-C", tap.path, "merge-base", "origin/HEAD",
-                                current_branch_head).strip
-        else
-          current_branch_head || odie("Failed to get current branch head")
+        # Each replay moves the branch, so only use the workflow's commit when nothing is replayed.
+        original_commit = ENV.fetch("GITHUB_SHA", nil) if args.no_cherry_pick? || args.no_commit?
+        original_commit ||= tap.git_repository.head_ref || odie("Failed to get current branch head")
+        if args.no_cherry_pick?
+          original_commit = Utils.safe_popen_read("git", "-C", tap.path, "merge-base", "origin/HEAD",
+                                                  original_commit).strip
         end
         odebug "Pull request merge-base: #{original_commit}"
 
