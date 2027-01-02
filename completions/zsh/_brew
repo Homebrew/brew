@@ -1454,14 +1454,18 @@ _brew_exec() {
 _brew_extract() {
   _arguments \
     '--debug[Display any debugging information]' \
-    '--force[Overwrite the destination formula if it already exists]' \
-    '--git-revision[Search for the specified version of formula starting at revision instead of HEAD]' \
+    '--force[Overwrite the destination formula or cask if it already exists]' \
+    '--git-revision[Search for the specified version starting at revision instead of HEAD]' \
     '--help[Show this message]' \
     '--quiet[Make some output more quiet]' \
     '--verbose[Make some output more verbose]' \
-    '--version[Extract the specified version of formula instead of the most recent]' \
+    '--version[Extract the specified version instead of the most recent]' \
     - formula \
+    '(--cask)--formula[Treat the named argument as a formula. This is the default]' \
     '*:formula:__brew_formulae' \
+    - cask \
+    '(--formula)--cask[Treat the named argument as a cask]' \
+    '*:cask:__brew_casks' \
     - tap \
     '*:tap:__brew_any_tap'
 }

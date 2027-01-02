@@ -83,6 +83,22 @@ brew extract --version=1.2.3 foo $YOUR_GITHUB_USERNAME/homebrew-tap
 
 This only creates the formula file in your tap. You are then responsible for committing it, pushing it, and maintaining it, including fixing deprecations and applying security updates. If you want the simpler workflow that both extracts and installs, use `brew version-install` instead. See [Locking installed formulae at specific versions](Versions.md#locking-installed-formulae-at-specific-versions) for the tradeoffs and support boundaries of these approaches.
 
+### Extracting a cask into your tap
+
+If you want to maintain your own copy of a cask, such as one that Homebrew has deprecated, `brew extract --cask` can copy it from `homebrew/cask` into your tap:
+
+```console
+brew extract --cask foo $YOUR_GITHUB_USERNAME/homebrew-tap
+```
+
+If you already have the cask installed, reinstall it from your tap so that Homebrew upgrades it from there:
+
+```console
+brew reinstall --cask $YOUR_GITHUB_USERNAME/tap/foo
+```
+
+To copy an older version as `foo@1.2.3`, pass `--version=1.2.3`. This and copying a cask that has been removed both search the Git history of `homebrew/cask`, so run `brew tap --force homebrew/cask` first. As with formulae, you are then responsible for maintaining the cask.
+
 ### Naming your formulae to avoid clashes
 
 If a formula in your tap has the same name as a Homebrew/homebrew-core formula they cannot be installed side-by-side. If you wish to create a different version of a formula that's in Homebrew/homebrew-core (e.g. with `option`s) consider giving it a different name; e.g. `nginx-full` for a more full-featured `nginx` formula. This will allow both `nginx` and `nginx-full` to be installed at the same time (assuming one is [keg-only](FAQ.md#what-does-keg-only-mean) or the linked files do not clash).

@@ -17,6 +17,32 @@ module Utils
         stanzas(name, within:).present?
       end
 
+      # The literal values of every `name` stanza for the current OS and architecture.
+      sig { params(name: Symbol).returns(T::Array[T.any(Numeric, String, Symbol)]) }
+      def stanza_values(name)
+        stanzas(name).filter_map do |stanza_node|
+          next if stanza_node.each_ancestor(:block, :if).any? { |ancestor| other_system?(ancestor, stanza_node) }
+
+          literal_value(stanza_node.first_argument)
+        end
+      end
+
+      # Remove every stanza with one of the `names`, the `on_*` blocks that only contain them
+      # and the blank line after each.
+      sig { params(names: Symbol).void }
+      def remove_stanzas(*names)
+        stanza_nodes = names.flat_map { |name| stanzas(name) }
+        blocks = cask_block.each_descendant(:block).grep(BlockNode).select do |block|
+          children = body_children(block.body)
+          children.any? && (children - stanza_nodes).empty?
+        end
+        [*stanza_nodes, *blocks].each do |node|
+          range = whole_line_range(node_range(node))
+          range = range.adjust(end_pos: 1) if cask_contents[range.end_pos] == "\n"
+          tree_rewriter.remove(range)
+        end
+      end
+
       sig { params(name: Symbol, within: Symbol).returns(T::Boolean) }
       def stanza_anywhere?(name, within:)
         cask_block.each_node(:block).grep(BlockNode).any? do |block_node|
@@ -85,6 +111,43 @@ module Utils
       end
 
       private
+
+      # Whether an `on_*` block or the branch of a conditional containing a stanza is only for other systems.
+      sig { params(ancestor: Node, stanza_node: SendNode).returns(T::Boolean) }
+      def other_system?(ancestor, stanza_node)
+        if ancestor.is_a?(BlockNode)
+          system = ancestor.method_name.to_s.delete_prefix("on_").to_sym
+          return !OnSystem.arch_condition_met?(system) if OnSystem::ARCH_OPTIONS.include?(system)
+          return !OnSystem.os_condition_met?(system) if OnSystem::BASE_OS_OPTIONS.include?(system)
+          return false unless MacOSVersion::RELEASES.key?(system)
+
+          return !macos_condition_met?(system, literal_value(ancestor.send_node.first_argument))
+        end
+        return false unless ancestor.is_a?(RuboCop::AST::IfNode)
+
+        # Casks used these conditionals before `on_*` blocks.
+        condition = ancestor.condition.source
+        arch = condition[/\AHardware::CPU\.(arm|intel)\?\z/, 1]
+        operator, os_name = condition.match(/\AMacOS\.(?:release|version) (<=|==|>=) :(\w+)\z/)&.captures
+        condition_met = if arch
+          OnSystem.arch_condition_met?(arch.to_sym)
+        elsif os_name
+          or_condition = { "<=" => :or_older, ">=" => :or_newer }[operator.to_s]
+          macos_condition_met?(os_name.to_sym, or_condition)
+        else
+          return false
+        end
+        in_if_branch = ancestor.if_branch&.source_range&.overlaps?(stanza_node.source_range) || false
+        condition_met != in_if_branch
+      end
+
+      sig { params(name: Symbol, or_condition: T.nilable(Symbol)).returns(T::Boolean) }
+      def macos_condition_met?(name, or_condition)
+        return OnSystem.os_condition_met?(name, or_condition) if MacOSVersion::SYMBOLS.key?(name)
+
+        # `OnSystem` rejects macOS versions that are older than any Homebrew supports.
+        OnSystem.os_condition_met?(:macos) && or_condition == :or_newer
+      end
 
       sig { params(name: Symbol, within: T.nilable(Symbol)).returns(T::Array[SendNode]) }
       def stanzas(name, within: nil)
