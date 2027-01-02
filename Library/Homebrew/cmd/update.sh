@@ -306,9 +306,9 @@ merge_or_rebase()
     then
       odie <<EOS
 Could not \`git stash\` in ${DIR}.
-To keep your changes, stash or commit them. To discard them, run:
+To keep your changes, stash or commit them. To discard tracked working-tree changes, run:
   cd ${DIR}
-  git reset --hard origin/HEAD
+  git reset --hard HEAD
 EOS
     fi
     git reset --hard "${QUIET_ARGS[@]}"
