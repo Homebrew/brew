@@ -608,6 +608,15 @@ RSpec.describe Homebrew::Services::Cli do
       allow(SystemCommand).to receive(:safe_system)
     end
 
+    it "suggests restarting a service loaded under its current label between runs", :aggregate_failures do
+      allow(service).to receive(:loaded_service_names).and_return([service.service_name])
+      expect(services_cli).not_to receive(:install_service_file)
+      expect(services_cli).not_to receive(:service_load)
+
+      expect { services_cli.start([service]) }
+        .to output("Service `name` already loaded, use `brew services restart name` to restart.\n").to_stdout
+    end
+
     it "prints the generated service file when verbose" do
       expect { services_cli.start([service], verbose: true) }.to output(
         "==> Generated service file for name:\n   line one\n   line two\n   \n\n" \
