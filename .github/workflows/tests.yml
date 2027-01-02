@@ -656,6 +656,23 @@ jobs:
 
       - run: brew test-bot --only-cleanup-before
 
+      - name: Test automatic Homebrew owner selection
+        run: |
+          prefix="$(brew --prefix)"
+          shim="$(brew --repository)/Library/Homebrew/shims/as-brew-user/brew"
+          export PATH="${shim%/*}:$PATH"
+          test "$(command -v brew)" = "$shim"
+          test "$(brew --prefix)" = "$prefix"
+          brew doctor check_brew_path check_user_path_2 check_user_path_3
+          cd /
+          caller=(sudo -H -u nobody /usr/bin/env HOMEBREW_NO_SUDO=1 HOMEBREW_PREFIX="$prefix" "$shim")
+          test "$("${caller[@]}" --prefix)" = "$prefix"
+          if output="$("${caller[@]}" doctor --list-checks 2>&1)"; then
+            echo "Homebrew skipped the required account switch."
+            exit 1
+          fi
+          grep -F 'with sudo disabled' <<<"$output"
+
       - name: Run brew bundle and brew services integration tests
         run: |
           cat <<EOS >> Brewfile

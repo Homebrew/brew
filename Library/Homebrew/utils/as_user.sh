@@ -35,7 +35,7 @@ homebrew-as-user()
   # shellcheck disable=SC1091
   source "${HOMEBREW_LIBRARY}/Homebrew/utils/macos_user.sh"
 
-  local selected_user
+  local selected_user selected_path=/usr/bin:/bin:/usr/sbin:/sbin
   if [[ "${command_name}" == as-brew-user ]]
   then
     if [[ -n "${HOMEBREW_MACOS}" ]]
@@ -44,6 +44,7 @@ homebrew-as-user()
     else
       selected_user="$(stat -L -c "%U" "${HOMEBREW_PREFIX}")"
     fi
+    selected_path="${HOMEBREW_PREFIX}/bin:${HOMEBREW_PREFIX}/sbin:${selected_path}"
     [[ -n "${selected_user}" ]] || odie "Could not determine the Homebrew prefix owner."
     [[ "${selected_user}" != root ]] || odie "The Homebrew prefix owner must not be root."
   else
@@ -86,7 +87,7 @@ homebrew-as-user()
     "USER=${selected_user}" \
     "LOGNAME=${selected_user}" \
     "PWD=${PWD}" \
-    "PATH=/usr/bin:/bin:/usr/sbin:/sbin" \
+    "PATH=${selected_path}" \
     ${sudo_user:+"SUDO_USER=${sudo_user}"} \
     ${HOMEBREW_NO_SUDO:+"HOMEBREW_NO_SUDO=${HOMEBREW_NO_SUDO}"} \
     ${HOMEBREW_SUDO_THROUGH_SUDO_USER:+"HOMEBREW_SUDO_THROUGH_SUDO_USER=${HOMEBREW_SUDO_THROUGH_SUDO_USER}"} \

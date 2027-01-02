@@ -1,0 +1,6 @@
+#!/bin/bash -p
+
+# Resolve the command relative to this shim.
+# shellcheck disable=SC1091
+source "${0%/*}/../../cmd/as-brew-user.sh" || exit 1
+homebrew-as-brew-user-shim "$@"
