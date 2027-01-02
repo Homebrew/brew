@@ -83,6 +83,18 @@ A duplicate cask for the same software, release and channel is not eligible.
 
 These circumstances permit further review but do not guarantee inclusion.
 
+### Self-submitted casks
+
+A cask is self-submitted when its pull request is opened by the application's developer, publisher or one of its main contributors, or by someone acting for them.
+This applies whether or not `brew audit` detects it.
+
+Self-submitted casks are not normally accepted, even when they meet the [shared notability metrics](Package-Acceptance-Policy.md#notability).
+Maintainers may make an exception for an open source application that is exceedingly popular with people unconnected to its developer.
+This is a maintainer's judgement and meeting a particular number does not guarantee it.
+Closed source applications are not normally eligible for an exception.
+Launch posts, e.g. on Product Hunt, do not show that an application is popular.
+Developers can distribute an application that is not accepted from their own [tap](How-to-Create-and-Maintain-a-Tap.md).
+
 ## Security and malware
 
 Homebrew does not certify that every application distributed by a cask is safe.
