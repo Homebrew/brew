@@ -91,7 +91,7 @@ module RuboCop
           end
           return if called_from_included_group?(name, group)
 
-          add_offense(node.loc.selector, message: format(MSG, name:)) do |corrector|
+          add_offense(node.loc.selector || node, message: format(MSG, name:)) do |corrector|
             remove_let(corrector, block)
           end
         end
@@ -116,8 +116,9 @@ module RuboCop
           end_line = block.last_line
           above = first_node.left_sibling
           # Absorb the trailing blank unless it separates a now-final `let` or `subject` from what follows.
-          if processed_source[end_line]&.blank? &&
-             !((let?(above) || subject?(above)) && above.last_line == start_line - 1)
+          if processed_source.lines[end_line]&.blank? &&
+             !(above.is_a?(RuboCop::AST::Node) && (let?(above) || subject?(above)) &&
+               above.last_line == start_line - 1)
             end_line += 1
           end
 
@@ -150,20 +151,24 @@ module RuboCop
           return false if include_calls.none? do |include_call|
             same_lineage?(example_group_of(include_call), group)
           end
-          return true unless project_index
+
+          index = project_index
+          return true unless index
 
           # The inspected file's index entries go stale as autocorrect edits it, so only its AST counts.
-          shared_code_call_paths.fetch(name.to_s, []).any? { |path| !same_file?(path, processed_source.file_path) }
+          shared_code_call_paths(index).fetch(name.to_s, []).any? do |path|
+            !same_file?(path, processed_source.file_path)
+          end
         end
 
         # Files of shared groups and `test/` helpers, the code that can call a `let`, by the names they call.
-        sig { returns(T::Hash[String, T::Array[String]]) }
-        def shared_code_call_paths
+        sig { params(index: Rubydex::Graph).returns(T::Hash[String, T::Array[String]]) }
+        def shared_code_call_paths(index)
           cached = self.class.cached_shared_code_call_paths
-          return cached[1] if cached && cached[0].equal?(project_index)
+          return cached[1] if cached && cached[0].equal?(index)
 
           call_paths = Hash.new { |hash, name| hash[name] = [] }
-          project_index.documents.each do |document|
+          index.documents.each do |document|
             calls = document.method_references.to_a
             path = calls.first&.location&.to_file_path
             names = calls.map(&:name).uniq
@@ -173,7 +178,7 @@ module RuboCop
 
             names.each { |name| call_paths[name] << path }
           end
-          self.class.cached_shared_code_call_paths = [project_index, call_paths]
+          self.class.cached_shared_code_call_paths = [index, call_paths]
           call_paths
         end
 
@@ -218,8 +223,9 @@ module RuboCop
               by_name[node.value] << node unless lazy_definition_argument?(node)
             when RuboCop::AST::StrNode
               # `scan` raises on invalid encoding, e.g. a deliberate bad-UTF-8 test fixture.
-              if node.value.valid_encoding?
-                node.value.scan(IDENTIFIER_IN_STRING) do |token|
+              text = node.str_content.to_s
+              if text.valid_encoding?
+                text.scan(IDENTIFIER_IN_STRING) do |token|
                   by_name[token.to_sym] << node
                 end
               end

@@ -41,9 +41,9 @@ module RuboCop
 
       sig { returns(Parser::Source::Range) }
       def location_expression
-        base_expression = loc.expression
-        descendants.select(&:heredoc?).reduce(base_expression) do |expr, node|
-          expr.join(node.loc.heredoc_end)
+        base_expression = loc.expression || raise("`#{type}` node has no source range!")
+        descendants.map(&:loc).grep(Parser::Source::Map::Heredoc).reduce(base_expression) do |expr, heredoc|
+          expr.join(heredoc.heredoc_end)
         end
       end
     end

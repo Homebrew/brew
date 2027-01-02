@@ -13,17 +13,17 @@ module RuboCop
         when Array
           return false if !node.array_type? || node.children.size != var.size
 
-          node.children.zip(var).all? { |child, value| node_equals?(child, value) }
+          node.child_nodes.zip(var).all? { |child, value| node_equals?(child, value) }
         when Hash
           return false if !node.hash_type? || node.children.size != var.size
 
-          node.children.zip(var.to_a).all? do |pair, (key, value)|
-            pair.pair_type? && node_equals?(pair.key, key) && node_equals?(pair.value, value)
+          node.child_nodes.zip(var.to_a).all? do |pair, (key, value)|
+            pair.is_a?(RuboCop::AST::PairNode) && node_equals?(pair.key, key) && node_equals?(pair.value, value)
           end
         when true then node.true_type?
         when false then node.false_type?
         when nil then node.nil_type?
-        else node.is_a?(RuboCop::AST::BasicLiteralNode) && node.value.eql?(var)
+        else node.is_a?(RuboCop::AST::BasicLiteralNode) && var.eql?(node.value)
         end
       end
 
@@ -37,10 +37,10 @@ module RuboCop
       # Returns the array of arguments of the method_node.
       sig { params(method_node: RuboCop::AST::Node).returns(T::Array[RuboCop::AST::Node]) }
       def parameters(method_node)
-        if method_node.is_a?(RuboCop::AST::SendNode) || method_node.is_a?(RuboCop::AST::BlockNode)
-          method_node.arguments
-        else
-          []
+        case method_node
+        when RuboCop::AST::SendNode then method_node.arguments
+        when RuboCop::AST::BlockNode then method_node.argument_list
+        else []
         end
       end
 

@@ -19,7 +19,7 @@ module RuboCop
           return unless redundant_service_path_dirs_block?(node, service_path_dirs, block_name)
 
           add_offense(node, message: format(REDUNDANT_SERVICE_PATH_DIRS_MSG, block: block_name)) do |corrector|
-            corrector.remove(range_with_surrounding_space(range: node.source_range, side: :left))
+            corrector.remove(range_with_surrounding_space(range: node_range(node), side: :left))
           end
         end
 

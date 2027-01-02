@@ -54,7 +54,7 @@ module RuboCop
             method_calls.fetch(path).each do |node|
               offending_node(node)
               problem "Use `#{opt_path}` instead of `#{path}` in service blocks." do |corrector|
-                corrector.replace(node, opt_path)
+                corrector.replace(node, opt_path.to_s)
               end
             end
           end

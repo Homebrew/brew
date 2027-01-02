@@ -21,7 +21,7 @@ module RuboCop
             next unless parameters(conflicts_with_call).last.respond_to? :values
 
             arguments = parameters(conflicts_with_call)
-            reason = T.cast(arguments.fetch(-1), RuboCop::AST::HashNode).values.first
+            reason = T.cast(arguments.fetch(-1), RuboCop::AST::HashNode).values.fetch(0)
             offending_node(reason)
             name = Regexp.new(formula_name, Regexp::IGNORECASE)
             reason_text = string_content(reason).sub(name, "")

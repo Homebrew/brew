@@ -135,7 +135,8 @@ module RuboCop
         def register_offense(node, replacement)
           # The replacement only has the opening `<<~EOS` of a heredoc, not its text.
           return if node.each_descendant.grep(RuboCop::AST::StrNode).any? do |string|
-            string.heredoc? && node.source_range&.contains?(string.loc.heredoc_end)
+            loc = string.loc
+            loc.is_a?(::Parser::Source::Map::Heredoc) && node.source_range&.contains?(loc.heredoc_end)
           end
 
           add_offense(node, message: message(node, replacement)) do |corrector|
@@ -159,9 +160,13 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::IfNode).returns(String) }
         def current(node)
-          if !node.ternary? && node.source&.include?("\n")
-            condition = node.loc.keyword.with(end_pos: node.condition.loc.selector.end_pos).source
-            "#{condition} ... end"
+          loc = node.loc
+          keyword = loc.keyword unless loc.is_a?(::Parser::Source::Map::Ternary)
+          condition = node.condition
+          selector = condition.loc.selector if condition.is_a?(RuboCop::AST::SendNode)
+          if keyword && selector && node.source&.include?("\n")
+            condition_source = keyword.with(end_pos: selector.end_pos).source
+            "#{condition_source} ... end"
           else
             node.source.to_s.gsub(/\n\s*/, " ")
           end
@@ -175,15 +180,17 @@ module RuboCop
           or_source = if other && !other.nil_type?
             source = other.source
             if other.is_a?(RuboCop::AST::SendNode) && other.arguments? && !other.parenthesized? &&
-               !other.assignment? && (!other.operator_method? || other.loc?(:dot))
-              method = range_between(other.source_range&.begin_pos, other.loc.selector.end_pos).source
+               !other.assignment? && (!other.operator_method? || other.loc?(:dot)) &&
+               (range = other.source_range) && (selector = other.loc.selector)
+              method = range.with(end_pos: selector.end_pos).source
               arguments = other.arguments.map(&:source).join(", ")
               source = "#{method}(#{arguments})"
             end
 
             # Add parentheses if `||` binds tighter than the source, e.g. `b and c`.
-            body = parse("def m; a || #{source} || b; end").ast&.body
-            operand = body&.or_type? && body.lhs.source == "a || #{source}"
+            definition = parse("def m; a || #{source} || b; end").ast
+            body = definition.body if definition.is_a?(RuboCop::AST::DefNode)
+            operand = body.is_a?(RuboCop::AST::OrNode) && body.lhs.source == "a || #{source}"
             operand ? " || #{source}" : " || (#{source})"
           end
 

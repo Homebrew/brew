@@ -74,7 +74,7 @@ module Utils
           next if node.body.nil?
           next unless body_children(node.body).all? { |child| removals.any? { |removal| removal.equal?(child) } }
 
-          removals.reject! { |removal| node_range(node).contains?(removal.source_range) }
+          removals.reject! { |removal| node_range(node).contains?(node_range(removal)) }
           removals << node
         end
         removals.each { |node| remove_stanza_node(node, remove_leading_comments: true) }

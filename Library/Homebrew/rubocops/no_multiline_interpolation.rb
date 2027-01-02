@@ -19,7 +19,9 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::Node).void }
         def on_begin(node)
-          add_offense(node.loc.begin) if node.loc_is?(:begin, '#{') && node.multiline?
+          loc = node.loc
+          opening = loc.begin if loc.is_a?(::Parser::Source::Map::Collection)
+          add_offense(opening) if opening && node.loc_is?(:begin, '#{') && node.multiline?
         end
       end
     end

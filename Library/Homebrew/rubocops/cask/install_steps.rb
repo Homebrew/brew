@@ -125,7 +125,7 @@ module RuboCop
           names_node = send_node.receiver
           return if !send_node.method?(:each) || send_node.arguments.present? || !names_node&.array_type?
 
-          block_arguments = block_node.arguments.children
+          block_arguments = block_node.arguments
           return if block_arguments.length != 1 || block_arguments.first&.children != [:cert_name]
 
           name_nodes = names_node.child_nodes

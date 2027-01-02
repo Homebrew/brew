@@ -28,7 +28,8 @@ module RuboCop
           dots = T.let([], T::Array[Parser::Source::Range])
           call = T.let(node, T.nilable(RuboCop::AST::Node))
           while call.is_a?(RuboCop::AST::SendNode)
-            dots << call.loc.dot if call.dot? || call.safe_navigation?
+            dot = call.loc.dot
+            dots << dot if dot && (call.dot? || call.safe_navigation?)
             call = call.receiver
             call = call.send_node if call.is_a?(RuboCop::AST::BlockNode)
           end

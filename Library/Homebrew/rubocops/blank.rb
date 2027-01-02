@@ -61,8 +61,7 @@ module RuboCop
         sig { params(corrector: RuboCop::Cop::Corrector, node: RuboCop::AST::Node).void }
         def autocorrect(corrector, node)
           variable1, _variable2 = nil_or_empty?(node)
-          range = node.source_range
-          corrector.replace(range, replacement(variable1))
+          corrector.replace(node, replacement(variable1))
         end
 
         sig { params(node: T.nilable(RuboCop::AST::Node)).returns(String) }

@@ -25,7 +25,7 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
-          add_offense(node.loc.selector, message: format(MSG, method: node.method_name))
+          add_offense(node.loc.selector || node, message: format(MSG, method: node.method_name))
         end
         alias on_csend on_send
       end

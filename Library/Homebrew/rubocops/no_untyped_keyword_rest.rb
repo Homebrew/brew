@@ -46,7 +46,7 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::DefNode).void }
         def on_def(node)
-          keyword_rest = node.arguments.find(&:kwrestarg_type?)
+          keyword_rest = node.arguments.grep(RuboCop::AST::ArgNode).find(&:kwrestarg_type?)
           # An anonymous `**` has no name for a `sig` to type.
           name = keyword_rest&.name
           return if name.nil?

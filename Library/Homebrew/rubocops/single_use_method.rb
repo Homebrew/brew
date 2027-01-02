@@ -158,7 +158,7 @@ module RuboCop
           end
 
           max_nesting = config.for_enabled_cop("Metrics/BlockNesting")["Max"]
-          return false unless max_nesting
+          return false if !max_nesting.is_a?(Integer) && !max_nesting.is_a?(Float)
 
           nesting = BlockNestingScore.new(config)
           nests = ->(nested) { nesting.consider_node?(nested) && nesting.count_if_block?(nested) }
@@ -182,11 +182,11 @@ module RuboCop
             when :send, :csend, :def
               reference.is_a?(RuboCop::AST::MethodIdentifierPredicates) && reference.method?(name)
             when :sym then reference.children.first == name
-            when :str then reference.children.first.scrub.scan(IDENTIFIER_PATTERN).include?(name.to_s)
+            when :str then reference.str_content.to_s.scrub.scan(IDENTIFIER_PATTERN).include?(name.to_s)
             else
               # `send(:"format_#{type}")` may call any method starting with `format_`.
-              first = reference.children.first
-              prefix = first.value.scrub[NAME_PREFIX_PATTERN] if first&.any_str_type?
+              first = reference.child_nodes.first
+              prefix = first.value.to_s.scrub[NAME_PREFIX_PATTERN] if first.is_a?(RuboCop::AST::StrNode)
               prefix.present? && name.start_with?(prefix)
             end
           end
@@ -202,7 +202,8 @@ module RuboCop
           params(namespace: T.any(RuboCop::AST::ClassNode, RuboCop::AST::ModuleNode), name: Symbol).returns(T::Boolean)
         }
         def single_use_in_project_index?(namespace, name)
-          return false unless project_index
+          index = project_index
+          return false unless index
 
           declaration = resolve_constant_in_index(namespace.identifier)
           return false unless declaration.is_a?(Rubydex::Namespace)
@@ -210,7 +211,7 @@ module RuboCop
           method = declaration.member("#{name}()")
           return false if !method.is_a?(Rubydex::Method) || method.public?
 
-          definitions, references, symbols = index_name_counts
+          definitions, references, symbols = index_name_counts(index)
           key = name.to_s
           definitions[key] == 1 && references[key] == 1 && !symbols.include?(key)
         end
@@ -221,11 +222,14 @@ module RuboCop
         }
         def inlining_exceeds_limit?(cop_name, scope, node)
           cop_config = config.for_enabled_cop(cop_name)
-          return false unless (max = cop_config["Max"])
+          max = cop_config["Max"]
+          return false if !max.is_a?(Integer) && !max.is_a?(Float)
 
           name = scope.method_name.to_s
           return false if Array(cop_config["AllowedMethods"]).include?(name)
-          return false if Array(cop_config["AllowedPatterns"]).any? { |pattern| Regexp.new(pattern).match?(name) }
+          return false if Array(cop_config["AllowedPatterns"]).any? do |pattern|
+            Regexp.new(pattern).match?(name) if pattern.is_a?(String) || pattern.is_a?(Regexp)
+          end
 
           total = case cop_name
           when "Metrics/BlockLength", "Metrics/MethodLength"
@@ -233,7 +237,7 @@ module RuboCop
               Metrics::Utils::CodeLengthCalculator.new(
                 method, processed_source,
                 count_comments: cop_config["CountComments"],
-                foldable_types: Array(cop_config["CountAsOne"]).map(&:to_sym)
+                foldable_types: Array(cop_config["CountAsOne"]).map { |type| type.to_s.to_sym }
               ).calculate
             end
           when "Metrics/AbcSize"
@@ -259,24 +263,26 @@ module RuboCop
           total > max
         end
 
-        sig { returns([T::Hash[String, Integer], T::Hash[String, Integer], T::Set[String]]) }
-        def index_name_counts
+        sig {
+          params(index: Rubydex::Graph).returns([T::Hash[String, Integer], T::Hash[String, Integer], T::Set[String]])
+        }
+        def index_name_counts(index)
           cached = self.class.cached_index_name_counts
-          return [cached[1], cached[2], cached[3]] if cached && cached[0].equal?(project_index)
+          return [cached[1], cached[2], cached[3]] if cached && cached[0].equal?(index)
 
-          definitions = project_index.declarations
-                                     .grep(Rubydex::Method)
-                                     .map { |method| method.unqualified_name.delete_suffix("()") }
-                                     .tally
-          references = project_index.method_references.map { |reference| reference.name.delete_suffix("()") }.tally
+          definitions = index.declarations
+                             .grep(Rubydex::Method)
+                             .map { |method| method.unqualified_name.delete_suffix("()") }
+                             .tally
+          references = index.method_references.map { |reference| reference.name.delete_suffix("()") }.tally
           # The index has no symbols, e.g. specs stubbing `receive(:name)`, so find them in the source.
-          symbols = project_index.documents.flat_map do |document|
+          symbols = index.documents.flat_map do |document|
             path = URI::RFC2396_PARSER.unescape(document.uri.delete_prefix("file://"))
             next [] unless File.file?(path)
 
             File.read(path).scrub.scan(SYMBOL_PATTERN)
           end.flatten.compact.to_set
-          self.class.cached_index_name_counts = [project_index, definitions, references, symbols]
+          self.class.cached_index_name_counts = [index, definitions, references, symbols]
           [definitions, references, symbols]
         end
       end

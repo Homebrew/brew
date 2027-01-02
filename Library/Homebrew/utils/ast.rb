@@ -23,7 +23,7 @@ module Utils
       if body_node.blank?
         []
       elsif body_node.begin_type?
-        body_node.children.compact
+        body_node.child_nodes
       else
         [body_node]
       end
@@ -45,18 +45,20 @@ module Utils
       value.inspect
     end
 
-    sig { params(node: T.nilable(Node)).returns(T.untyped) }
+    sig { params(node: T.nilable(Node)).returns(T.nilable(T.any(Numeric, String, Symbol))) }
     module_function def literal_value(node)
       return if node.nil?
       return node.str_content if node.str_type?
-      return node.value if node.is_a?(RuboCop::AST::BasicLiteralNode) && (node.sym_type? || node.numeric_type?)
+      return node.value if node.is_a?(RuboCop::AST::SymbolNode)
+      return if !node.is_a?(RuboCop::AST::BasicLiteralNode) || !node.numeric_type?
 
-      nil
+      value = node.value
+      value if value.is_a?(Numeric)
     end
 
-    sig { params(node: Node).returns(Parser::Source::Range) }
+    sig { params(node: T.any(Node, Parser::Source::Comment)).returns(Parser::Source::Range) }
     module_function def node_range(node)
-      node.source_range || raise("`#{node.type}` node has no source range!")
+      node.loc.expression || raise("`#{node.type}` node has no source range!")
     end
 
     sig { params(source: String).returns([ProcessedSource, T.nilable(Node)]) }
@@ -114,9 +116,9 @@ module Utils
         @formula_contents = formula_contents
         processed_source, root_node = process_source(formula_contents)
 
-        class_node = root_node if root_node&.class_type?
+        class_node = root_node if root_node.is_a?(RuboCop::AST::ClassNode)
         if root_node&.begin_type?
-          nodes = root_node.children.select(&:class_type?)
+          nodes = root_node.child_nodes.grep(RuboCop::AST::ClassNode)
           class_node = if nodes.count > 1
             nodes.find { |n| n.parent_class&.const_name == "Formula" }
           else
@@ -243,13 +245,13 @@ module Utils
         cask_block = if root_node.is_a?(BlockNode) && root_node.method_name == :cask
           root_node
         elsif root_node&.begin_type?
-          root_node.children.find { |node| node.block_type? && node.method_name == :cask }
+          root_node.child_nodes.grep(BlockNode).find { |node| node.method_name == :cask }
         end
 
         raise "Could not find cask block!" if cask_block.nil?
 
         @processed_source = T.let(processed_source, ProcessedSource)
-        @cask_block = T.let(T.cast(cask_block, BlockNode), BlockNode)
+        @cask_block = T.let(cask_block, BlockNode)
         @tree_rewriter = T.let(TreeRewriter.new(processed_source.buffer), TreeRewriter)
       end
 

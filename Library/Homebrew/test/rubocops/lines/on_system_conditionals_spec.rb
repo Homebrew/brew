@@ -44,6 +44,20 @@ RSpec.describe RuboCop::Cop::FormulaAudit::OnSystemConditionals, :config do
       RUBY
     end
 
+    it "reports an OS check without statements but keeps its comment" do
+      expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
+        class Foo < Formula
+          desc "foo"
+          if OS.mac?
+          ^^^^^^^^^^ Instead of `if OS.mac?`, use `on_macos do`.
+            # No macOS build yet.
+          end
+        end
+      RUBY
+
+      expect_no_corrections
+    end
+
     it "reports an offense when `OS.linux?` is used on Formula class" do
       expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
         class Foo < Formula
@@ -152,6 +166,24 @@ RSpec.describe RuboCop::Cop::FormulaAudit::OnSystemConditionals, :config do
           end
         end
       RUBY
+    end
+
+    it "reports an offense without a correction when the block uses a numbered parameter" do
+      expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
+        class Foo < Formula
+          desc "foo"
+          url 'https://brew.sh/foo-1.0.tgz'
+
+          def install
+            on_macos do
+            ^^^^^^^^ Instead of using `on_macos` in `def install`, use `if OS.mac?`.
+              warn _1.inspect
+            end
+          end
+        end
+      RUBY
+
+      expect_no_corrections
     end
 
     it "reports an offense when `on_linux` is used in install method" do

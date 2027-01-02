@@ -64,7 +64,7 @@ module RuboCop
             ) do |corrector|
               indentation = " " * url_stanza.loc.column
               corrector.replace(
-                range_between(previous_parameter.source_range&.end_pos, parameter.source_range&.begin_pos),
+                node_range(previous_parameter).end.join(node_range(parameter).begin),
                 ",\n#{indentation}",
               )
             end

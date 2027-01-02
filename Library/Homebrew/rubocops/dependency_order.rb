@@ -124,7 +124,7 @@ module RuboCop
               indentation = " " * (start_column(node_2) - line_start_column(node_2))
               line_breaks = "\n"
               corrector.insert_before(node_2, "#{node_1.source}#{line_breaks}#{indentation}")
-              corrector.remove(range_with_surrounding_space(range: node_1.source_range, side: :left))
+              corrector.remove(range_with_surrounding_space(range: node_range(node_1), side: :left))
             end
           end
         end

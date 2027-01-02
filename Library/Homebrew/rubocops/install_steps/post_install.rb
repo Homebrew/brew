@@ -54,11 +54,11 @@ module RuboCop
               if post_install_steps_block || remaining_nodes.present?
                 remove_step_nodes(corrector, direct_nodes, step_nodes)
                 if remaining_nodes.empty?
-                  corrector.remove(range_with_surrounding_space(range: post_install_def.source_range, side: :left))
+                  corrector.remove(range_with_surrounding_space(range: node_range(post_install_def), side: :left))
                 end
               end
               removable_methods.each do |method|
-                corrector.remove(range_with_surrounding_space(range: method.source_range, side: :left))
+                corrector.remove(range_with_surrounding_space(range: node_range(method), side: :left))
               end
             end
             return true
@@ -133,8 +133,8 @@ module RuboCop
             step_nodes.key?(left) && step_nodes.key?(right)
           end
           matched_node_groups.select { |nodes| step_nodes.key?(nodes.fetch(0)) }.each do |nodes|
-            first_range = range_by_whole_lines(nodes.fetch(0).source_range)
-            last_range = range_by_whole_lines(nodes.fetch(-1).source_range, include_final_newline: true)
+            first_range = range_by_whole_lines(node_range(nodes.fetch(0)))
+            last_range = range_by_whole_lines(node_range(nodes.fetch(-1)), include_final_newline: true)
             range = ::Parser::Source::Range.new(processed_source.buffer, first_range.begin_pos,
                                                 last_range.end_pos)
             prefix = processed_source.buffer.source[...range.begin_pos].to_s

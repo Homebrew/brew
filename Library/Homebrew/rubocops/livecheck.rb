@@ -226,7 +226,7 @@ module RuboCop
           return unless regex_node.is_a?(RuboCop::AST::RegexpNode)
 
           options_node = regex_node.regopt
-          return if options_node.source.include?("i")
+          return if options_node.source.to_s.include?("i")
 
           offending_node(regex_node)
           problem MSG do |corrector|

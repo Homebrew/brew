@@ -15,7 +15,7 @@ module RuboCop
         sig {
           params(
             method_node:  T.any(RuboCop::AST::AsgnNode, RuboCop::AST::BlockNode, RuboCop::AST::SendNode),
-            all_comments: T::Array[T.any(String, Parser::Source::Comment)],
+            all_comments: T::Array[Parser::Source::Comment],
           ).void
         }
         def initialize(method_node, all_comments)
@@ -27,7 +27,7 @@ module RuboCop
         attr_reader :method_node
         alias stanza_node method_node
 
-        sig { returns(T::Array[T.any(Parser::Source::Comment, String)]) }
+        sig { returns(T::Array[Parser::Source::Comment]) }
         attr_reader :all_comments
 
         delegate [:arch_variable?, :system_variable?, :on_system_block?] => :stanza_node
@@ -95,9 +95,12 @@ module RuboCop
           )
         end
 
-        sig { params(other: T.untyped).returns(T::Boolean) }
+        sig { params(other: T.anything).returns(T::Boolean) }
         def ==(other)
-          self.class == other.class && stanza_node == other.stanza_node
+          case other
+          when Stanza then self.class == other.class && stanza_node == other.stanza_node
+          else false
+          end
         end
         alias eql? ==
 

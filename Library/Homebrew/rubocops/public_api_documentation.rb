@@ -43,7 +43,7 @@ module RuboCop
 
           documentation_include = config.dig("Style/Documentation", "Include")
           file_path = processed_source.file_path
-          return if documentation_include.nil? || file_path.nil?
+          return if documentation_include.nil?
 
           api_public_comments = comments.select { |comment| api_public_comment?(comment) }
           relative_path = file_path.sub(%r{.*/Library/Homebrew/}, "")

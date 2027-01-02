@@ -40,7 +40,8 @@ module RuboCop
         def on_if(node)
           safe_navigation_blank_in_conditional?(node) do |blank_call|
             add_offense(node) do |corrector|
-              corrector.replace(blank_call.location.dot, ".")
+              dot = blank_call.loc.dot
+              corrector.replace(dot, ".") if dot
             end
           end
         end

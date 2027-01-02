@@ -45,16 +45,18 @@ module RuboCop
             next if !stanza || !next_stanza
 
             line_index = stanza.source_range.last_line
-            empty_line_after = processed_source[line_index].empty?
+            line = processed_source.lines.fetch(line_index)
+            empty_line_after = line.empty?
+            range = source_range(processed_source.buffer, line_index + 1, 0, [line.size, 1].max)
             if !(stanza.same_group?(next_stanza) || empty_line_after)
               line_ops[line_index] = :insert
-              add_offense(line_index, message: MISSING_LINE_MSG) do |corrector|
-                corrector.insert_before(@range, "\n")
+              add_offense(range, message: MISSING_LINE_MSG) do |corrector|
+                corrector.insert_before(range, "\n")
               end
             elsif stanza.same_group?(next_stanza) && empty_line_after
               line_ops[line_index] = :remove
-              add_offense(line_index, message: EXTRA_LINE_MSG) do |corrector|
-                corrector.remove(@range)
+              add_offense(range, message: EXTRA_LINE_MSG) do |corrector|
+                corrector.remove(range)
               end
             end
           end
@@ -63,14 +65,6 @@ module RuboCop
         sig { returns(T::Hash[Integer, Symbol]) }
         def line_ops
           @line_ops || raise("Call to line_ops before it has been initialized")
-        end
-
-        sig { params(line_index: Integer, message: String, block: T.proc.params(corrector: RuboCop::Cop::Corrector).void).void }
-        def add_offense(line_index, message:, &block)
-          line_length = [processed_source[line_index].size, 1].max
-          range = source_range(processed_source.buffer, line_index + 1, 0, line_length)
-          @range = T.let(range, T.nilable(Parser::Source::Range))
-          super(range, message:, &block)
         end
       end
     end

@@ -201,19 +201,19 @@ module RuboCop
                                else_method: nil, else_node: nil, autocorrect: true)
         offending_node(if_node)
         if if_node.unless?
-          problem "Avoid the negated system check `unless #{if_node.condition.source}`."
+          problem "Avoid the negated system check `unless #{if_node.condition&.source}`."
           return
         end
 
         problem "Instead of `#{if_statement_string}`, use `#{on_system_method_string} do`." do |corrector|
-          next unless autocorrect
+          next if !autocorrect || (body = if_node.body).nil?
 
           if else_method.present? && else_node.present?
             corrector.replace(if_node,
-                              "#{on_system_method_string} do\n#{if_node.body.source}\nend\n" \
+                              "#{on_system_method_string} do\n#{body.source}\nend\n" \
                               "#{else_method} do\n#{else_node.source}\nend")
           else
-            corrector.replace(if_node, "#{on_system_method_string} do\n#{if_node.body.source}\nend")
+            corrector.replace(if_node, "#{on_system_method_string} do\n#{body.source}\nend")
           end
         end
       end
@@ -275,12 +275,14 @@ module RuboCop
         problem "Instead of using `#{on_system_node.source}` in `#{parent_string}`, " \
                 "use `#{if_statement_string}#{if_conditional}`." do |corrector|
           block_node = on_system_node.parent
-          next unless block_node&.block_type?
+          next if !block_node.is_a?(RuboCop::AST::BlockNode) || !block_node.block_type?
 
           # TODO: could fix corrector to handle this but punting for now.
           next if block_node.single_line?
 
-          source_range = node_range(on_system_node).join(block_node.loc.begin)
+          next if (block_begin = block_node.loc.begin).nil?
+
+          source_range = node_range(on_system_node).join(block_begin)
           corrector.replace(source_range, "#{if_statement_string}#{if_conditional}")
         end
       end

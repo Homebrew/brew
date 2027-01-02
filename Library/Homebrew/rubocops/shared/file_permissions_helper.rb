@@ -12,7 +12,7 @@ module RuboCop
       sig { params(node: RuboCop::AST::Node).void }
       def audit_file_permissions(node)
         file_path = processed_source.file_path
-        return if file_path.nil? || !File.file?(file_path)
+        return unless File.file?(file_path)
 
         # Don't use `File.executable?` as it respects ACLs, which Git doesn't track.
         mode = File.stat(file_path).mode

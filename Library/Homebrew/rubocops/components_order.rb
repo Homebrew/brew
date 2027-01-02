@@ -203,7 +203,7 @@ module RuboCop
             end
             corrector.insert_before(node2, "#{node1.source}#{line_breaks}#{indentation}")
           end
-          corrector.remove(range_with_surrounding_space(range: node1.source_range, side: :left))
+          corrector.remove(range_with_surrounding_space(range: node_range(node1), side: :left))
         end
 
         # Returns precedence index and component's index to properly reorder and group during autocorrect.

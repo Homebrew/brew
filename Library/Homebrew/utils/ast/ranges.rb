@@ -31,7 +31,7 @@ module Utils
         stanza_range = T.let(node_range(stanza_node), Parser::Source::Range)
         if remove_leading_comments
           processed_source.comments.reverse_each do |comment|
-            comment_range = comment.location.expression
+            comment_range = node_range(comment)
             next if comment_range.last_line != stanza_range.first_line - 1
             next if comment_range.column != stanza_range.column
 

@@ -397,8 +397,31 @@ RSpec.describe RuboCop::Cop::Homebrew::SingleUseMethod, :config do
       end
     end
 
+    context "with a Metrics/MethodLength limit that counts arrays as one line" do
+      let(:other_cops) { { "Metrics/MethodLength" => { "Enabled" => true, "Max" => 3, "CountAsOne" => [:array] } } }
+
+      it "reports a method that only contains a multiline array" do
+        expect_offense(<<~RUBY)
+          class Foo < Formula
+            def install
+              system "make", *make_args
+            end
+
+            def make_args
+            ^^^^^^^^^^^^^ Inline `make_args` into its only caller.
+              [
+                "PREFIX=\#{prefix}",
+                "--with-foo",
+                "--with-bar",
+              ]
+            end
+          end
+        RUBY
+      end
+    end
+
     context "with a Metrics/AbcSize limit" do
-      let(:other_cops) { { "Metrics/AbcSize" => { "Enabled" => true, "Max" => 3 } } }
+      let(:other_cops) { { "Metrics/AbcSize" => { "Enabled" => true, "Max" => 3.5 } } }
 
       it "does not report a method that would make its caller too complex" do
         expect_no_offenses(<<~RUBY)

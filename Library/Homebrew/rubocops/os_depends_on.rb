@@ -41,7 +41,7 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::BlockNode).void }
         def on_block(node)
-          send_node = node.children.first
+          send_node = node.send_node
           return unless send_node.is_a?(RuboCop::AST::SendNode)
           return unless send_node.method?(:cask)
 
@@ -154,7 +154,7 @@ module RuboCop
               comment.source_range.line.between?(node.first_line, node.last_line)
             end
 
-            corrector.remove(range_by_whole_lines(node.source_range, include_final_newline: true))
+            corrector.remove(range_by_whole_lines(node_range(node), include_final_newline: true))
           end
         end
 
@@ -213,7 +213,7 @@ module RuboCop
 
             if following_stanza
               corrector.insert_before(
-                range_by_whole_lines(following_stanza.source_range, include_final_newline: false),
+                range_by_whole_lines(node_range(following_stanza), include_final_newline: false),
                 "  depends_on :#{os}\n\n",
               )
             elsif (preceding_stanza = top_level_stanzas.rfind do |stanza|

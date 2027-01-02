@@ -22,10 +22,12 @@ module RuboCop
         ).void
       }
       def append_install_step_lines(corrector, block_node, step_lines)
+        return if (block_end = block_node.loc.end).nil?
+
         block_indent = node_range(block_node).column
         step_source = indented_install_step_lines(step_lines, block_indent + 2).join("\n")
         indentation = " " * block_indent
-        corrector.insert_before(block_node.loc.end, "#{step_source.delete_prefix(indentation)}\n#{indentation}")
+        corrector.insert_before(block_end, "#{step_source.delete_prefix(indentation)}\n#{indentation}")
       end
 
       sig { params(node: RuboCop::AST::Node).returns(String) }

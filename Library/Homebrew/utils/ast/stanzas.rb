@@ -28,7 +28,7 @@ module Utils
         end
       end
 
-      sig { params(name: Symbol, within: T.nilable(Symbol)).returns(T.untyped) }
+      sig { params(name: Symbol, within: T.nilable(Symbol)).returns(T.nilable(T.any(Numeric, String, Symbol))) }
       def first_stanza_value(name, within: nil)
         stanza_node = stanzas(name, within:).first
         return if stanza_node.blank?

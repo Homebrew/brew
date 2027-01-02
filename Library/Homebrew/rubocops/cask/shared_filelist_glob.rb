@@ -14,17 +14,18 @@ module RuboCop
           return unless node.method?(:zap)
 
           node.each_descendant(:pair).each do |pair|
-            symbols = pair.children.select(&:sym_type?).map(&:value)
+            symbols = pair.child_nodes.grep(RuboCop::AST::SymbolNode).map(&:value)
             next unless symbols.include?(:trash)
 
             pair.each_descendant(:array).each do |array|
               regex = /\.sfl\d"$/
               message = "Use a glob (*) instead of a specific version (ie. sfl2) for trashing Shared File List paths"
 
-              array.children.each do |item|
-                next unless item.source.match?(regex)
+              array.child_nodes.each do |item|
+                source = item.source.to_s
+                next unless source.match?(regex)
 
-                corrected_item = item.source.sub(/sfl\d"$/, "sfl*\"")
+                corrected_item = source.sub(/sfl\d"$/, "sfl*\"")
 
                 add_offense(item,
                             message:) do |corrector|

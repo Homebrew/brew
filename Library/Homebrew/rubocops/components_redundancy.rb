@@ -33,7 +33,7 @@ module RuboCop
 
             offending_node(sha256)
             problem "Do not use both `sha256` and `revision:`." do |corrector|
-              corrector.remove(range_with_surrounding_space(range: sha256.source_range, side: :left)) if using_git
+              corrector.remove(range_with_surrounding_space(range: node_range(sha256), side: :left)) if using_git
             end
           end
 
