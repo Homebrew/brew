@@ -72,13 +72,7 @@ module Homebrew
         Cleanup.install_formula_clean!(fi.formula) if upgraded && !dry_run && cleanup
         upgraded
       end
-      if dependency_summary && planned_dependencies
-        installed_names = FormulaInstaller.installed.map(&:full_specified_name)
-        planned_dependencies.each do |verb, version_changes|
-          installed_changes = version_changes.select { |change| installed_names.include?(change.name) }
-          dependency_summary.fetch(verb).concat(installed_changes)
-        end
-      end
+      record_installed_dependencies(dependency_summary, planned_dependencies)
       return upgraded_formula_installers unless dry_run
 
       mark_source_built_dependencies(dependency_summary, upgraded_formula_installers)
@@ -110,6 +104,21 @@ module Homebrew
       dependency_summary
     end
     private_class_method :planned_dependency_summary
+
+    sig {
+      params(dependency_summary:   T.nilable(Install::DependencySummary),
+             planned_dependencies: T.nilable(Install::DependencySummary)).void
+    }
+    def self.record_installed_dependencies(dependency_summary, planned_dependencies)
+      return if dependency_summary.nil? || planned_dependencies.nil?
+
+      installed_names = FormulaInstaller.installed.map(&:full_specified_name)
+      planned_dependencies.each do |verb, version_changes|
+        installed_changes = version_changes.select { |change| installed_names.include?(change.name) }
+        dependency_summary.fetch(verb).concat(installed_changes)
+      end
+    end
+    private_class_method :record_installed_dependencies
 
     sig {
       params(dependency_summary: T.nilable(Install::DependencySummary), formula_installers: T::Array[FormulaInstaller])
