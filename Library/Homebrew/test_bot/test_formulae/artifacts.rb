@@ -19,7 +19,7 @@ module Homebrew
 
         owner = parts.fetch(0)
         repo = parts.fetch(1)
-        pr_labels = GitHub.pull_request_labels(owner, repo, pull_number)
+        pr_labels = pull_request_labels(owner, repo, pull_number)
         # Also disable bottle cache for PRs modifying workflows to avoid cache poisoning.
         return if pr_labels.intersect?(%w[CI-no-bottle-cache workflows])
 

@@ -32,11 +32,12 @@ module Homebrew
           ignore_failures:  T::Boolean,
           report_analytics: T::Boolean,
           dry_run:          T::Boolean,
+          stdout_only:      T::Boolean,
           block:            T.nilable(T.proc.void),
         ).returns(Step)
       }
       def test(*arguments, named_args: nil, env: {}, verbose: @verbose, ignore_failures: false,
-               report_analytics: false, dry_run: @dry_run, &block)
+               report_analytics: false, dry_run: @dry_run, stdout_only: false, &block)
         step = Step.new(
           arguments.map(&:to_s),
           named_args:,
@@ -46,7 +47,7 @@ module Homebrew
           repository:      @repository,
         )
         @steps << step
-        step.run(dry_run:, fail_fast: @fail_fast, &block)
+        step.run(dry_run:, fail_fast: @fail_fast, stdout_only:, &block)
 
         if ENV["HOMEBREW_TEST_BOT_ANALYTICS"].present? && report_analytics
           ::Utils::Analytics.report_test_bot_test(step.command_short, step.passed?)
@@ -71,6 +72,7 @@ module Homebrew
         @fail_fast = fail_fast
         @verbose = verbose
 
+        @pull_request_labels = T.let(nil, T.nilable(T::Array[String]))
         @steps = T.let([], T::Array[Step])
 
         tap_path = @tap ? @tap.path : CoreTap.instance.path
@@ -87,6 +89,45 @@ module Homebrew
       sig { params(args: Homebrew::Cmd::TestBotCmd::Args).returns(T::Boolean) }
       def local?(args)
         Homebrew::TestBot.local?(args)
+      end
+
+      sig { returns(T.nilable(T::Hash[String, T.untyped])) }
+      def github_event_payload
+        return if (github_event_path = ENV.fetch("GITHUB_EVENT_PATH", nil)).blank?
+
+        JSON.parse(File.read(github_event_path))
+      end
+
+      # Reruns can have newer labels than the event payload.
+      sig { params(owner: String, repo: String, number: Integer).returns(T::Array[String]) }
+      def pull_request_labels(owner, repo, number)
+        @pull_request_labels ||= GitHub.pull_request_labels(owner, repo, number)
+      end
+
+      sig { params(args: Homebrew::Cmd::TestBotCmd::Args).returns(T::Boolean) }
+      def verify_shorter_prefix?(args)
+        return false if args.skip_relocation? || args.build_from_source? || Homebrew::EnvConfig.no_relocate_build_prefix?
+        return true if args.test_default_formula?
+
+        core = CoreTap.instance
+        return false if ENV["GITHUB_REPOSITORY"] != core.full_name
+
+        case ENV.fetch("GITHUB_EVENT_NAME", nil)
+        when "pull_request"
+          number = github_event_payload&.dig("pull_request", "number")
+          return false unless number
+
+          # Keep in sync with homebrew/core's publish-commit-bottles.yml.
+          labels = pull_request_labels(core.user, core.full_repository, number)
+          !labels.intersect?(%w[CI-syntax-only CI-no-bottles CI-published-bottle-commits])
+        when "workflow_dispatch"
+          github_event_payload&.dig("inputs", "upload") == "true"
+        else
+          false
+        end
+      rescue GitHub::API::Error => e
+        opoo "Skipping shorter-prefix verification: #{e.message}"
+        false
       end
 
       private

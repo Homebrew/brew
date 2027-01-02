@@ -9,7 +9,7 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
 
   describe "::DEFAULT_TEST_FORMULAE" do
     it "uses GitHub-hosted, dependency-free formulae for default formula testing" do
-      expect(Homebrew::TestBot::PackagesDetect::DEFAULT_TEST_FORMULAE).to eq(%w[termbox bats-core])
+      expect(Homebrew::TestBot::PackagesDetect::DEFAULT_TEST_FORMULAE).to eq(%w[termbox bats-core chibi-scheme])
     end
   end
 
@@ -269,7 +269,7 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     end
 
     it "also tests the default formulae when requested" do
-      expect(testing_formulae("--test-default-formula")).to eq(%w[testball termbox bats-core])
+      expect(testing_formulae("--test-default-formula")).to eq(%w[testball termbox bats-core chibi-scheme])
     end
   end
 
@@ -333,7 +333,7 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     it "replaces Portable Ruby formulae with the default formulae when testing those" do
       change_formulae(added: %w[portable-ruby foo], modified: %w[portable-zlib bar])
 
-      expect(testing_formulae("--test-default-formula")).to eq(%w[foo bar termbox bats-core])
+      expect(testing_formulae("--test-default-formula")).to eq(%w[foo bar termbox bats-core chibi-scheme])
     end
 
     it "tests added Portable Ruby formulae as portable-ruby" do

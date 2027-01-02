@@ -81,6 +81,16 @@ The `cellar` parameter describes how Homebrew can relocate each bottle.
 - `:any_shorter` records a successful installation and test of this bottle at a shorter prefix on the specified platform. Embedded paths still need to fit in the space reserved at build time.
 - A path specifies the build Cellar. Omitting `cellar` defaults to the platform's standard Cellar. Neither records a successful shorter-prefix test.
 
+When a new homebrew/core bottle is eligible for publication and pinned to the default Cellar, `brew test-bot` tries a pour at a prefix one byte shorter than the platform default.
+It verifies the bottle and dependency receipts, checks linkage and runs the formula's test with the build installation hidden.
+For compatibility with older clients, homebrew/core logs the result and keeps the original Cellar.
+Homebrew/brew CI uses `--test-default-formula` to exercise writing `any_shorter` to the bottle JSON after a successful trial.
+
+Each trial uses a fresh directory under `/opt/hb` on Linux and macOS. Homebrew's Docker images provide `/opt/hb` for `linuxbrew`.
+During setup for eligible builds, `brew test-bot` tries to create `/opt/hb` if missing. Only GitHub-hosted runners retry with non-interactive `sudo` after a permission error.
+If setup cannot provide a writable directory, test-bot warns once and skips the shorter-prefix trials. Normal bottle tests continue.
+On self-hosted runners without permission to create it, provision `/opt/hb` as a physical directory owned by the runner user with mode `0700`.
+
 For `:any_shorter` and bottles with an explicit or implicit build Cellar, Homebrew attempts in-place patching by default when both `HOMEBREW_PREFIX` and `HOMEBREW_CELLAR` fit within their respective build-time byte lengths. A padded bottle records its longer build prefix in the manifest. Set `HOMEBREW_NO_RELOCATE_BUILD_PREFIX=1` to require matching paths for these bottles.
 
 ### Rebuild version (`rebuild`)

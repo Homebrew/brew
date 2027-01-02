@@ -579,9 +579,18 @@ jobs:
         run: |
           padded_prefix="$(brew test-bot --print-padded-prefix)"
           test "${#padded_prefix}" -eq 64
-          mkdir -p "${padded_prefix}/bin"
-          ln -s "$(brew --repository)/bin/brew" "${padded_prefix}/bin/brew"
+          repository="$(brew --repository)"
+          if [[ "${RUNNER_OS}" == "macOS" ]]; then
+            # A symlink would reuse /opt/homebrew/Cellar and make padded paths look like repository references.
+            git clone --quiet "${repository}" "${padded_prefix}"
+            cp -cR "${repository}/Library/Taps" "${padded_prefix}/Library/"
+            cp -cR "${repository}/Library/Homebrew/vendor/portable-ruby" "${padded_prefix}/Library/Homebrew/vendor/"
+          else
+            mkdir -p "${padded_prefix}/bin"
+            ln -s "${repository}/bin/brew" "${padded_prefix}/bin/brew"
+          fi
           test "$("${padded_prefix}/bin/brew" --prefix)" = "${padded_prefix}"
+          test "$("${padded_prefix}/bin/brew" --cellar)" = "${padded_prefix}/Cellar"
           echo "${padded_prefix}/bin" >> "${GITHUB_PATH}"
 
       - name: Test glibc bottles at shorter prefixes
@@ -607,7 +616,7 @@ jobs:
           echo "HOMEBREW_GLIBC_TESTING=1" >> "$GITHUB_ENV"
           echo "HOMEBREW_SORBET_RECURSIVE=0" >> "$GITHUB_ENV"
 
-      - run: brew test-bot --only-setup
+      - run: brew test-bot --only-setup --test-default-formula
         env:
           HOMEBREW_TEST_BOT_IGNORE_DOCTOR_FAILURE: ${{ case(!!matrix.padded-prefix, '1', null) }}
 
@@ -618,7 +627,14 @@ jobs:
             test_bot_args+=(--only-json-tab)
           fi
           brew test-bot "${test_bot_args[@]}" --test-default-formula
+          # The older Ubuntu job still has missing GCC libraries in the shorter Cellar.
+          # Keep the directory check in sync with ShorterPrefix.available? in test_bot/shorter_prefix.rb.
+          if [[ -z "${HOMEBREW_GLIBC_TESTING:-}" && -d /opt/hb && -w /opt/hb && -x /opt/hb && ! -L /opt/hb ]]; then
+            jq --exit-status '.["chibi-scheme"].bottle.cellar == "any_shorter"' chibi-scheme--*.bottle.json
+          fi
         env:
+          # API formulae lack the test blocks needed to verify relocation.
+          HOMEBREW_NO_INSTALL_FROM_API: 1
           JSON_TAB: ${{ case(!!matrix.system-tar, '', '1') }}
 
   bundle-and-services:

@@ -66,9 +66,33 @@ when the new prefix and cellar fit. Clients can select 64-byte builds using
 manifest metadata. Production bottling still uses the default prefixes.
 
 Homebrew/brew CI pairs default and padded test-bot jobs on all three
-platforms. Each job builds, bottles, reinstalls and tests `termbox` and
-`bats-core` at its own prefix. Neither formula exercises a pinned dependency
-closure. Padded jobs do not publish or upload bottles.
+platforms. Each job builds, bottles, reinstalls and tests `termbox`,
+`bats-core` and `chibi-scheme` at its own prefix. The last of these
+exercises shorter-prefix verification for a pinned bottle. Padded jobs
+do not publish or upload bottles.
+
+In homebrew/core, test-bot limits shorter-prefix trials to new bottles
+eligible for publication. It skips trials for `CI-no-bottles`,
+`CI-syntax-only`, `CI-published-bottle-commits` and manual builds without
+uploads. Homebrew/brew CI uses `--test-default-formula` to exercise the
+same check without publishing.
+
+Before merging a newly built platform bottle pinned to the default
+Cellar, test-bot tries a separate pour at 25 bytes on Linux or 12 bytes
+on arm64 macOS. The sandbox hides the build installation while keeping
+Homebrew's code and the bottle files readable. Test-bot checks the
+receipts, runs `brew linkage --test` across the trial Cellar and runs the
+formula test. Homebrew/brew CI writes `any_shorter` to the bottle JSON
+only after a successful trial with unchanged checksums. Failures and
+unavailable trials leave the pin in place and the ordinary reinstall
+still runs.
+
+Homebrew/core logs verified tags and digests but retains the original
+Cellar. Homebrew 7.0.25 treats `any_shorter` as a path and can build from
+source even at the default prefix. Once support from
+[#25276](https://github.com/Homebrew/brew/pull/25276) has been in a stable
+release long enough for users to update, enable marking for publishable
+bottles in `test_bot/formulae/reinstall.rb` before backfilling older ones.
 
 The [formula API](https://formulae.brew.sh/api/formula.json) at
 [homebrew/core 31d93ca](https://github.com/Homebrew/homebrew-core/tree/31d93cabae7fc673ec2113cbe30749f73cdad540)
@@ -218,6 +242,11 @@ that need it. This breaks the cycle where building `glibc` requires
 tools that already need a newer libc. Its only formula dependency,
 `linux-headers@6.8`, already has `:any_skip_relocation` bottles.
 
+The [Ubuntu 22.04 trial](https://github.com/Homebrew/brew/actions/runs/52999209699/job/164102141488)
+reached the linkage check at 25 bytes. Resolve the missing `libgcc_s.so.1`
+and `libstdc++.so.6` for `binutils`, `zstd` and `gmp`. Fix the undeclared
+`glibc` linkage in `xz` before requiring `:any_shorter` in this job.
+
 1. Make `glibc` and every `glibc@*` bottle work at shorter prefixes.
    Confirm the [local glibc checks](#local-glibc-checks) for `glibc` and
    `glibc@2.17` in both native Ubuntu 22.04
@@ -337,6 +366,13 @@ blocks 2,097 published runtime closures on `arm64_golden_gate`, 3,259 on
    boundary with a different 13-byte path as a control. Use a physical
    directory for the prefix because `bin/brew` resolves symlinks. Keep
    it outside `HOMEBREW_TEMP`.
+   Linux and macOS CI use a fresh directory under `/opt/hb` per trial.
+   Homebrew's Docker images provide `/opt/hb` for `linuxbrew`. During
+   setup for eligible builds, test-bot tries to create it if missing.
+   Only GitHub-hosted runners retry with non-interactive `sudo` after a
+   permission error. If setup fails, test-bot warns once and skips the
+   trials. On self-hosted runners without write access to `/opt`, provide
+   `/opt/hb` in the image with mode `0700` and the runner user as owner.
    If the default prefix is still visible, record results as provisional.
    Also build local bottles in a disposable prefix and move it aside
    before pouring them elsewhere. Before installing, check that
@@ -364,9 +400,9 @@ blocks 2,097 published runtime closures on `arm64_golden_gate`, 3,259 on
    Exclude provisional results, local rebuilds and patch-only replays.
    Keep explicit custom Cellar paths. Mark proven unrestricted bottles
    `:any` or `:any_skip_relocation` instead. Retest every new digest.
-   Once test-bot runs these checks, have it write `any_shorter` to the
-   bottle JSON only after they pass. A normal same-prefix reinstall
-   provides no evidence for this marker.
+   Monitor test-bot's shorter-prefix failures and extend coverage to
+   the shorter paths and same-length controls above. A normal same-prefix
+   reinstall provides no evidence for this marker.
 
 #### Catalogue checks at 64 bytes
 

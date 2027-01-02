@@ -51,14 +51,18 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
     def bottles = %w[json tar.gz].map { |ext| "foo--1.0.#{Utils::Bottles.tag}.bottle.#{ext}" }
 
-    def stub_brew(failing: nil, outputs: {})
+    def stub_brew(failing: nil, outputs: {}, stderr: {}, bottle_json: "{}")
       allow(SystemCommand).to receive(:run).and_call_original
       allow(SystemCommand).to receive(:run).with("brew", any_args) do |_, args:, **|
         bottling = args.first(3) == %w[bottle --verbose --json]
-        bottles.each { |name| write_test_file(workdir/name, "{}") } if bottling
+        if bottling
+          write_test_file(workdir/bottles.first, bottle_json)
+          write_test_file(workdir/bottles.last, "{}")
+        end
         output = bottling ? "./#{bottles.last}" : outputs.fetch(args.first, "")
         # `Step#run` changes the encoding of the output in place.
-        instance_double(SystemCommand::Result, success?: args != failing, merged_output: output.dup)
+        instance_double(SystemCommand::Result, success?: args != failing, stdout: output.dup,
+                                               merged_output: "#{stderr[args.first]}#{output}")
       end
     end
 
@@ -68,10 +72,269 @@ RSpec.describe Homebrew::TestBot::Formulae do
       ENV["GITHUB_OUTPUT"] = (workdir/"github_output").to_s
     end
 
-    def passed_command = instance_double(SystemCommand::Result, success?: true, merged_output: +"")
+    def passed_command = instance_double(SystemCommand::Result, success?: true, merged_output: +"", stdout: "")
 
     context "when running commands" do
       let(:dry_run) { false }
+      let(:sandbox) { Sandbox.new }
+
+      sig {
+        params(
+          cellar: String, digest: String, failing: T.nilable(String), dependency_poured: T.nilable(T::Boolean),
+          relocated: T::Boolean, shared_cellar: T::Boolean
+        ).returns([String, T::Array[T::Array[T.any(String, Pathname)]]])
+      }
+      def stub_shorter_prefix(cellar: Utils::Bottles.tag.default_cellar, digest: Digest::SHA256.hexdigest("{}"),
+                              failing: nil, dependency_poured: true, relocated: true, shared_cellar: false)
+        tab = { "runtime_dependencies" => [{ "full_name" => "bar", "pkg_version" => "1.0" }] }
+        tags = { Utils::Bottles.tag.to_s => { "sha256" => digest, "tab" => tab } }
+        metadata = JSON.generate("foo" => { "bottle" => { "cellar" => cellar, "tags" => tags } })
+        stub_brew(bottle_json: metadata)
+        allow(foo).to receive(:test_defined?).and_return(true)
+        parent = mktmpdir.realpath
+        stub_const("Homebrew::TestBot::ShorterPrefix::PARENT", parent)
+        stub_const("Homebrew::DEFAULT_PREFIX", "#{parent}/longer")
+        allow(Sandbox).to receive_messages(available?: true, nested_sandbox?: false)
+        allow(Sandbox).to receive(:new).and_return(sandbox)
+        commands = []
+        allow(sandbox).to receive(:capture) do |brew, args:, **|
+          prefix = brew.dirname.parent
+          commands << args
+          if args.first == failing
+            next instance_double(SystemCommand::Result, success?: false, merged_output: "failed #{args.first}")
+          end
+
+          expect(sandbox.denied_read_paths).to include(HOMEBREW_PREFIX.realpath.to_s, HOMEBREW_CELLAR.realpath.to_s)
+          expect(prefix.realpath.to_s.bytesize).to eq(Homebrew::DEFAULT_PREFIX.bytesize - 1)
+          case args.first
+          when "--prefix" then instance_double(SystemCommand::Result, success?: true, stdout: prefix.to_s)
+          when "--cellar"
+            cellar_path = prefix/"Cellar"
+            cellar_path = HOMEBREW_CELLAR if shared_cellar
+            instance_double(SystemCommand::Result, success?: true, stdout: cellar_path.to_s)
+          when "install"
+            repo = brew.realpath.dirname.parent.to_s
+            writes = sandbox.profile.rules.filter_map do |rule|
+              rule.filter&.type if rule.allow && rule.operation == "file-write*" && rule.filter&.path == repo
+            end
+            expect(writes.uniq).to eq(Sandbox.full_write_isolation? ? [:literal] : [])
+
+            receipt = { "poured_from_bottle" => true }
+            if relocated
+              receipt["relocated_build_prefix"] = HOMEBREW_PREFIX.to_s
+              receipt["relocated_files"] = []
+            end
+            write_test_file(prefix/"Cellar/foo/1.0/INSTALL_RECEIPT.json", JSON.generate(receipt))
+            unless dependency_poured.nil?
+              write_test_file(prefix/"Cellar/bar/1.0/INSTALL_RECEIPT.json",
+                              JSON.generate(poured_from_bottle: dependency_poured))
+            end
+            passed_command
+          else passed_command
+          end
+        end
+        [metadata, commands]
+      end
+
+      sig { params(labels: T::Array[String]).void }
+      def stub_core_pull_request(labels)
+        ENV["GITHUB_REPOSITORY"] = "Homebrew/homebrew-core"
+        ENV["GITHUB_EVENT_NAME"] = "pull_request"
+        allow(formulae).to receive(:github_event_payload).and_return({ "pull_request" => { "number" => 123 } })
+        allow(GitHub).to receive(:pull_request_labels).with("Homebrew", "homebrew-core", 123).and_return(labels)
+      end
+
+      it "marks only the tested archive and keeps the updated JSON checksum", :aggregate_failures, :every_os do
+        metadata, commands = stub_shorter_prefix
+        run_formulae("--test-default-formula")
+
+        expect(commands).to eq([["--prefix"], ["--cellar"], ["install", workdir/bottles.last],
+                                %w[linkage --test], %w[test foo]])
+        expected = JSON.parse(metadata)
+        expected.fetch("foo").fetch("bottle")["cellar"] = "any_shorter"
+        expect(JSON.parse((workdir/bottles.first).read)).to eq(expected)
+        expect(workdir.cd { formulae.verify_local_bottles }).to be(true)
+        expect(Homebrew::TestBot::ShorterPrefix::PARENT.children).to be_empty
+      end
+
+      it "installs test dependencies at the shorter prefix before running an offline test", :aggregate_failures do
+        ENV["HOMEBREW_FORMULA_TEST_NETWORK"] = "deny"
+        stub_formula_loader formula("test-only", url: "https://brew.sh/test-only-1.0.tar.gz")
+        allow(foo).to receive(:deps).and_return([Dependency.new("test-only", [:test])])
+        allow(formulae).to receive(:bottled?).and_return(true)
+        _, commands = stub_shorter_prefix
+
+        expect(sandbox).to receive(:deny_all_network).once.and_call_original
+        run_formulae("--test-default-formula")
+
+        expect(commands).to end_with(%w[install --formula --only-dependencies --include-test foo],
+                                     %w[linkage --test], %w[test foo])
+      end
+
+      it "refuses to install into a shared Cellar", :aggregate_failures do
+        metadata, commands = stub_shorter_prefix(shared_cellar: true)
+        expect { run_formulae("--test-default-formula") }.to output(/unexpected Cellar/).to_stderr
+        expect(commands).to eq([["--prefix"], ["--cellar"]])
+        expect((workdir/bottles.first).read).to eq(metadata)
+      end
+
+      it "retains the pin and continues the normal reinstall after a failed trial", :aggregate_failures do
+        metadata, = stub_shorter_prefix(failing: "test")
+        expect { run_formulae("--test-default-formula") }.to output(/failed test/).to_stderr
+        expect((workdir/bottles.first).read).to eq(metadata)
+        expect(formulae.failed_steps).to be_empty
+        expect(Homebrew::TestBot::ShorterPrefix::PARENT.children).to be_empty
+      end
+
+      it "keeps the pin and skips the trial formula test after failed linkage", :aggregate_failures do
+        metadata, commands = stub_shorter_prefix(failing: "linkage")
+        expect { run_formulae("--test-default-formula") }.to output(/failed linkage/).to_stderr
+        expect(commands.last).to eq(%w[linkage --test])
+        expect((workdir/bottles.first).read).to eq(metadata)
+      end
+
+      it "keeps the pin if a dependency was built from source", :aggregate_failures do
+        metadata, = stub_shorter_prefix(dependency_poured: false)
+        expect { run_formulae("--test-default-formula") }.to output(/bar/).to_stderr
+        expect((workdir/bottles.first).read).to eq(metadata)
+      end
+
+      it "keeps the pin if a recorded runtime dependency is missing", :aggregate_failures do
+        metadata, = stub_shorter_prefix(dependency_poured: nil)
+        expect { run_formulae("--test-default-formula") }.to output(/missing.*bar/).to_stderr
+        expect((workdir/bottles.first).read).to eq(metadata)
+      end
+
+      it "keeps the pin without a record of build-prefix relocation", :aggregate_failures do
+        metadata, = stub_shorter_prefix(relocated: false)
+        expect { run_formulae("--test-default-formula") }.to output(/relocation/).to_stderr
+        expect((workdir/bottles.first).read).to eq(metadata)
+      end
+
+      it "does not test or mark a mismatched archive", :aggregate_failures do
+        metadata, commands = stub_shorter_prefix(digest: "0" * 64)
+        expect { run_formulae("--test-default-formula") }.to output(/checksum/).to_stderr
+        expect(commands).to be_empty
+        expect((workdir/bottles.first).read).to eq(metadata)
+      end
+
+      it "keeps the pin when the build prefix cannot be hidden", :aggregate_failures do
+        metadata, commands = stub_shorter_prefix
+        allow(Sandbox).to receive(:available?).and_return(false)
+        expect { run_formulae("--test-default-formula") }.to output(/sandbox unavailable/).to_stderr
+        expect(commands).to be_empty
+        expect((workdir/bottles.first).read).to eq(metadata)
+      end
+
+      it "skips verification for unrestricted bottles", :aggregate_failures do
+        metadata, commands = stub_shorter_prefix(cellar: "any")
+        run_formulae("--test-default-formula")
+        expect(commands).to be_empty
+        expect((workdir/bottles.first).read).to eq(metadata)
+      end
+
+      it "skips the extra pour outside a publishing job" do
+        ENV.delete("GITHUB_REPOSITORY")
+        _, commands = stub_shorter_prefix
+        run_formulae
+        expect(commands).to be_empty
+      end
+
+      test_each(%w[CI-no-bottles CI-syntax-only CI-published-bottle-commits]) do |label|
+        it "keeps the usual reinstall but skips the extra pour with #{label}" do
+          stub_core_pull_request([label])
+          metadata, commands = stub_shorter_prefix
+          run_formulae
+          aggregate_failures do
+            expect(commands).to be_empty
+            expect((workdir/bottles.first).read).to eq(metadata)
+            expect(formulae.steps.map(&:command)).to include(["brew", "install", "./#{bottles.last}"])
+          end
+        end
+      end
+
+      it "verifies a publishable core bottle without changing its Cellar", :aggregate_failures do
+        stub_core_pull_request(["CI-no-bottle-cache"])
+        metadata, commands = stub_shorter_prefix
+        expect { run_formulae }.to output(/Verified :any_shorter for foo/).to_stdout
+        expect(commands).to end_with(%w[test foo])
+        expect((workdir/bottles.first).read).to eq(metadata)
+      end
+
+      it "logs a failed shorter-prefix trial without annotating the core pull request" do
+        enable_github_actions
+        ENV.delete("HOMEBREW_TESTS")
+        allow(formulae).to receive(:annotate_added_dependencies)
+        stub_core_pull_request([])
+        stub_shorter_prefix(failing: "linkage")
+
+        expect { run_formulae }.to output(
+          "Warning: Could not verify :any_shorter for foo: brew linkage --test failed\nfailed linkage\n",
+        ).to_stderr.and output(/^::stop-commands::/).to_stdout
+      end
+
+      it "keeps the pin when the current labels cannot be read", :aggregate_failures do
+        stub_core_pull_request([])
+        allow(GitHub).to receive(:pull_request_labels).and_raise(GitHub::API::Error, "API unavailable")
+        _, commands = stub_shorter_prefix
+        expect { run_formulae }.to output(/API unavailable/).to_stderr
+        expect(commands).to be_empty
+      end
+
+      it "skips the extra pour for pushes" do
+        ENV["GITHUB_REPOSITORY"] = "Homebrew/homebrew-core"
+        ENV["GITHUB_EVENT_NAME"] = "push"
+        _, commands = stub_shorter_prefix
+        run_formulae
+        expect(commands).to be_empty
+      end
+
+      test_each(%w[false true]) do |upload|
+        it "respects upload=#{upload} for manual bottle builds" do
+          ENV["GITHUB_REPOSITORY"] = "Homebrew/homebrew-core"
+          ENV["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+          allow(formulae).to receive(:github_event_payload).and_return({ "inputs" => { "upload" => upload } })
+          _, commands = stub_shorter_prefix
+          run_formulae
+          expect(commands.include?(%w[test foo])).to be(upload == "true")
+        end
+      end
+
+      it "keeps the Library containing brew.sh readable but protected from writes", :aggregate_failures, :every_os do
+        stub_shorter_prefix
+        run_formulae("--test-default-formula")
+
+        paths = [HOMEBREW_PREFIX, HOMEBREW_LIBRARY].map { |path| path.realpath.to_s }
+        rules = sandbox.profile.rules.select { |rule| paths.include?(rule.filter&.path) }.group_by(&:operation)
+        library = have_attributes(path: paths.last, type: :subpath)
+        expect(rules.fetch("file-read*").last).to have_attributes(allow: true, filter: library)
+        expect(rules.fetch("file-write*")).to all(have_attributes(allow: false, filter: library))
+      end
+
+      it "lets Portable Ruby resolve both prefix directories without reading their contents", :needs_macos do
+        stub_shorter_prefix
+        stub_const("HOMEBREW_PREFIX", Pathname(Homebrew::DEFAULT_PREFIX)/".brew-padded-arm64")
+        HOMEBREW_PREFIX.mkpath
+        run_formulae("--test-default-formula")
+
+        paths = [HOMEBREW_PREFIX.realpath.to_s, Homebrew::DEFAULT_PREFIX]
+        rules = sandbox.profile.rules.select { |rule| paths.include?(rule.filter&.path) }
+        expect(rules.map { |r| [r.filter&.path, r.allow, r.operation, r.filter&.type] }.uniq).to eq(
+          paths.map { |path| [path, false, "file-read*", :subpath] } +
+          paths.map { |path| [path, true, "file-read-metadata", :literal] },
+        )
+      end
+
+      it "skips the trial without retrying a failed setup and continues the reinstall", :aggregate_failures do
+        ENV["HOMEBREW_GITHUB_ACTIONS"] = "1"
+        metadata, commands = stub_shorter_prefix
+        Homebrew::TestBot::ShorterPrefix::PARENT.rmdir
+
+        expect { run_formulae("--test-default-formula") }.not_to output.to_stderr
+        expect(commands).to be_empty
+        expect((workdir/bottles.first).read).to eq(metadata)
+        expect(formulae.steps.map(&:command)).to include(["brew", "install", "./#{bottles.last}"])
+      end
 
       # `run!` deletes bottles without a checksum and fails if a bottle with one is missing.
       it "keeps the checksums of bottles moved from the artifact cache", :aggregate_failures do
@@ -389,6 +652,13 @@ RSpec.describe Homebrew::TestBot::Formulae do
         expect(formulae.steps.map(&:command)).to include(livecheck_command)
       end
 
+      it "parses livecheck JSON when brew also warns on stderr" do
+        json = JSON.generate([{ "status" => "error", "messages" => ["No versions"] }])
+        stub_brew(outputs: { "livecheck" => json }, stderr: { "livecheck" => "::warning::The image is deprecated\n" })
+
+        expect { run_formulae }.to output(/Error: No versions/).to_stderr
+      end
+
       it "reports the messages of a livecheck error" do
         expect { run_with_livecheck_result("status" => "error", "messages" => ["No versions", "Timed out"]) }
           .to output(/Error: No versions\nTimed out\n/).to_stderr
@@ -435,10 +705,11 @@ RSpec.describe Homebrew::TestBot::Formulae do
         expect { run_with_livecheck_result("version" => version) }.not_to output(/livecheck/).to_stderr
       end
 
-      it "continues with the remaining checks when livecheck fails" do
-        stub_brew(failing: livecheck_command.drop(1), outputs: { "livecheck" => "livecheck failed" })
+      it "reports stderr and continues with the remaining checks when livecheck fails", :aggregate_failures do
+        stub_brew(failing: livecheck_command.drop(1), stderr: { "livecheck" => "livecheck failed" })
         run_formulae
 
+        expect(formulae.failed_steps.map(&:output)).to include("livecheck failed")
         expect(formulae.steps.map(&:command)).to include(%w[brew style --formula foo])
       end
     end
