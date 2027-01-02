@@ -61,8 +61,10 @@ homebrew-as-user()
   [[ -n "${selected_home}" ]] || odie "Could not determine home directory for user: ${selected_user}"
 
   # Avoid changing the launchd domain for same-user services without sudo routing.
-  local user_command=() sudo_user="${HOMEBREW_SUDO_USER:-${HOMEBREW_SUDO_THROUGH_SUDO_USER:+$(id -un)}}"
-  if [[ "${command_name}" == as-console-user && -z "${HOMEBREW_NO_SUDO:-}" ]] || [[ "$(id -un)" != "${selected_user}" ]]
+  local caller
+  caller="$(id -un)" || odie "Could not determine the calling user."
+  local user_command=() sudo_user="${HOMEBREW_SUDO_USER:-${HOMEBREW_SUDO_THROUGH_SUDO_USER:+${caller}}}"
+  if [[ "${command_name}" == as-console-user && -z "${HOMEBREW_NO_SUDO:-}" ]] || [[ "${caller}" != "${selected_user}" ]]
   then
     # `HOMEBREW_LIBRARY` is set by brew.sh, so ShellCheck cannot follow it.
     # shellcheck disable=SC1091
@@ -70,7 +72,14 @@ homebrew-as-user()
     if homebrew-sudo-available
     then
       user_command=(sudo -H -u "${selected_user}")
-      sudo_user="${sudo_user:-$(id -un)}"
+      sudo_user="${sudo_user:-${caller}}"
+      # The managed policy authenticates the actual caller, even if SUDO_USER was inherited.
+      if [[ "${command_name}" == as-brew-user && "${caller}" != root ]] &&
+        grep -Fxq 'HOMEBREW_SUDO_THROUGH_SUDO_USER=1' "${HOMEBREW_PREFIX}/etc/homebrew/as-brew-user.env" 2>/dev/null
+      then
+        sudo_user="${caller}"
+        HOMEBREW_SUDO_THROUGH_SUDO_USER=1
+      fi
     elif [[ "$(id -u)" != 0 ]]
     then
       odie "Cannot switch to ${selected_user} with sudo disabled. Log in as ${selected_user} instead."
@@ -82,6 +91,7 @@ homebrew-as-user()
     fi
   fi
 
+  # Keep the command in sync with package/scripts/setup-sudo.
   "${user_command[@]}" /usr/bin/env -i \
     "HOME=${selected_home}" \
     "USER=${selected_user}" \

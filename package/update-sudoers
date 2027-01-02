@@ -1,0 +1,12 @@
+#!/bin/bash
+# Refresh the standalone shell installer from the same script shipped in the package.
+set -euo pipefail
+
+start="<<'SETUP_SUDO'"$'\n'
+end=$'\nSETUP_SUDO\n'
+installer="$(<"$1")"
+[[ "${installer}" == *"${start}"*"${end}"* ]] || exit 1
+before="${installer%%"${start}"*}"
+after="${installer#*"${end}"}"
+policy="$(<"${0%/*}/scripts/setup-sudo")"
+printf '%s\n' "${before}${start}${policy}${end}${after}" >"$1"

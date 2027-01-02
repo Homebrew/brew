@@ -246,8 +246,8 @@ RSpec.describe SystemCommand do
         ENV["HOMEBREW_SUDO_USER"] = "brewuser"
 
         expect(described_class.new("true", sudo: true, env: { "A" => "1" }).command).to eq([
-          "/usr/bin/sudo", "--prompt", "Password for %p:", "-u", "brewuser", "-E", "A=1", "--",
-          "/usr/bin/sudo", "-E", "A=1", "--", "true"
+          "/usr/bin/sudo", "--prompt", "Password for %p:", "-u", "brewuser", "--",
+          "/usr/bin/sudo", "--prompt=Homebrew password for %p:", "-E", "A=1", "--", "true"
         ])
       end
 

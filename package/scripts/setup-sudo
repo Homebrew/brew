@@ -1,0 +1,119 @@
+#!/bin/bash -p
+# Keep the embedded copy in Homebrew/install current with package/update-sudoers.
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
+cd /
+umask 077
+
+abort()
+{
+  echo "$*" >&2
+  exit 1
+}
+
+[[ "${EUID}" == 0 ]] || abort "Run as root."
+[[ $# -gt 0 ]] || abort "Usage: $0 OWNER [--user=USER] [--path=PREFIX] [--setup-reverse-sudo]"
+owner="$1"
+shift
+reverse=""
+operator=""
+if [[ "$(uname)" == Darwin ]]
+then
+  operator=%admin
+  prefix=/opt/homebrew
+  stat_flag=-f
+else
+  prefix=/home/linuxbrew/.linuxbrew
+  stat_flag=-c
+fi
+
+for option in "$@"
+do
+  case "${option}" in
+    --user=*)
+      operator="${option#*=}"
+      [[ "${operator}" =~ ^[a-z_][a-z0-9_-]*$ && "$(id -u "${operator}")" =~ ^[1-9][0-9]*$ ]] ||
+        abort "Invalid sudo account: ${operator}"
+      ;;
+    --path=*) prefix="${option#*=}" ;;
+    --setup-reverse-sudo) reverse=1 ;;
+    *) abort "Unknown option: ${option}" ;;
+  esac
+done
+
+[[ "${owner}" =~ ^[a-z_][a-z0-9_-]*$ ]] || abort "Invalid account name: ${owner}"
+uid="$(id -u "${owner}")"
+groups="$(id -Gn "${owner}")"
+[[ "${uid}" =~ ^[1-9][0-9]*$ && ! " ${groups} " =~ " "(admin|sudo|wheel)" " ]] ||
+  abort "The Homebrew owner must be a non-admin account."
+[[ "${prefix}" =~ ^/[a-zA-Z0-9_./-]+$ && ! "${prefix}/" =~ /\.{0,2}/ &&
+  ! -L "${prefix}" && -x "${prefix}/bin/brew" && "$(stat "${stat_flag}" %u "${prefix}")" == "${uid}" ]] ||
+  abort "Expected a Homebrew installation owned by ${owner} at ${prefix}."
+
+if [[ -z "${operator}" ]]
+then
+  if getent group sudo &>/dev/null
+  then
+    operator=%sudo
+  elif getent group wheel &>/dev/null
+  then
+    operator=%wheel
+  else
+    abort "No administrator group found. Specify --user=USER."
+  fi
+fi
+
+if [[ -n "${reverse}" ]]
+then
+  # Only the owner may write inside the prefix.
+  sudo -n -H -u "#${uid}" -- /bin/bash -p -s -- "${prefix}" <<'EOS'
+    set -euC
+    umask 022
+    file="$1/etc/homebrew/as-brew-user.env"
+    /bin/mkdir -p "${file%/*}"
+    setting=HOMEBREW_SUDO_THROUGH_SUDO_USER=1
+    if [[ ! -e "${file}" && ! -L "${file}" ]]; then
+      echo "${setting}" >"${file}"
+    elif [[ ! -f "${file}" || -L "${file}" ]] || ! /usr/bin/cmp -s - "${file}" <<<"${setting}"; then
+      echo "Refusing to overwrite ${file}." >&2
+      exit 1
+    fi
+EOS
+fi
+
+# Keep in sync with utils/as_user.sh, system_command/arguments.rb and
+# Homebrew/install's remove_brew_sudo. Only nested sudo uses target passwords.
+target=/etc/sudoers.d/homebrew
+file="$(mktemp /etc/sudoers.d/.homebrew.XXXXXX)"
+trap 'rm -f "${file}" "${file}.old"' EXIT
+if [[ -e "${target}" || -L "${target}" ]]
+then
+  [[ -f "${target}" && ! -L "${target}" ]] || abort "Unsafe file: ${target}"
+  ln "${target}" "${file}.old"
+  cat "${target}" >"${file}"
+fi
+add_rule()
+{
+  grep -Fxq "$1" "${file}" || printf '%s\n' "$1" >>"${file}"
+}
+
+add_rule "${operator} ALL=(${owner}) NOPASSWD: /usr/bin/env -i HOME\=* USER\=${owner} LOGNAME\=${owner} PWD\=* ${prefix}/bin/brew *"
+if [[ -n "${reverse}" ]]
+then
+  add_rule 'Cmnd_Alias HOMEBREW_SUDO = /usr/bin/sudo --prompt\=Homebrew password for %p\: *'
+  add_rule 'Defaults!HOMEBREW_SUDO targetpw, timestamp_timeout=0'
+  add_rule "${owner} ALL=(${operator}, !root) PASSWD: NOSETENV: HOMEBREW_SUDO # ${prefix}/bin/brew"
+fi
+chmod 0440 "${file}"
+visudo -cf "${file}"
+mv -f "${file}" "${target}"
+if ! output="$(visudo -c)" || [[ "${output}" != *"${target}: parsed OK"* ]]
+then
+  if [[ -e "${file}.old" ]]
+  then
+    mv -f "${file}.old" "${target}"
+  else
+    rm -f "${target}"
+  fi
+  abort "Check that /etc/sudoers includes /etc/sudoers.d."
+fi
