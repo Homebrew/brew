@@ -173,7 +173,7 @@ class TapFormulaOrCaskUnavailableError < FormulaOrCaskUnavailableError
     s = super
     unless tap.installed?
       s += "\nThis command requires the tap #{tap}."
-      s += "\nIf you trust this tap, tap it explicitly and then try again:\n  brew tap #{tap}"
+      s += "\nIf you trust this tap, tap it explicitly and then try again:\n  #{tap.install_command}"
     end
     s
   end
@@ -317,7 +317,7 @@ class TapFormulaUnavailableError < FormulaUnavailableError
     s = super
     unless tap.installed?
       s += "\nThis command requires the tap #{tap}."
-      s += "\nIf you trust this tap, tap it explicitly and then try again:\n  brew tap #{tap}"
+      s += "\nIf you trust this tap, tap it explicitly and then try again:\n  #{tap.install_command}"
     end
     s
   end

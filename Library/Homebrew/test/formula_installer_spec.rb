@@ -870,7 +870,7 @@ RSpec.describe FormulaInstaller do
     it "does not install an untapped dependency tap", :aggregate_failures do
       formula = Testball.new
       installer = described_class.new(formula)
-      tap = instance_double(Tap, user: "user", repository: "repo", to_s: "user/repo", installed?: false)
+      tap = Tap.fetch("user", "repo")
 
       allow(installer).to receive(:compute_dependencies).and_raise(TapFormulaUnavailableError.new(tap, "foo"))
 

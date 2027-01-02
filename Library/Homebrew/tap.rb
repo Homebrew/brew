@@ -544,6 +544,14 @@ class Tap # rubocop:disable Metrics/ClassLength
     false
   end
 
+  # The command to suggest when this {Tap} is needed but not installed.
+  sig { returns(String) }
+  def install_command
+    # These aren't needed when using the API so `brew tap` refuses to install them by default.
+    force_arg = "--force " if core_tap? || core_cask_tap?
+    "brew tap #{force_arg}#{name}"
+  end
+
   sig { params(output: String, quiet: T::Boolean, update_receipts: T::Boolean).void }
   def update_remote_from_git_redirect!(output, quiet: false, update_receipts: true)
     output.each_line do |line|
