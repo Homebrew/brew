@@ -50,7 +50,7 @@ module Homebrew
       end
 
       Cleanup.new.cleanup_cache_db if formulae.present?
-      Cleanup.new.cleanup_unreferenced_downloads
+      Cleanup.new(output:).cleanup_unreferenced_downloads
 
       return unless output.printed?
 

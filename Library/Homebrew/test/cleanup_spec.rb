@@ -74,6 +74,83 @@ RSpec.describe Homebrew::Cleanup do
     end
   end
 
+  describe "#cleanup_unreferenced_downloads", :aggregate_failures do
+    let(:cache) { mktmpdir }
+    let(:download) { write_test_file(cache/"downloads/archive.zip", "archive") }
+    let(:first) { cache/"first.zip" }
+    let(:second) { cache/"second.zip" }
+
+    test_each([false, true]) do |dry_run|
+      context "with dry_run=#{dry_run}" do
+        it "reports an orphaned download" do
+          output = StringIO.new
+          cleaner = described_class.new(cache:, dry_run:, output:)
+          size = download.size
+
+          cleaner.cleanup_unreferenced_downloads
+
+          expect(output.string).to include(download.to_s)
+          expect(cleaner.disk_cleanup_size).to eq(size)
+          expect(download.exist?).to eq(dry_run)
+        end
+
+        it "reports a stale download once, with its size" do
+          output = StringIO.new
+          cleaner = described_class.new(cache:, dry_run:, days: 0, output:)
+          first.make_symlink(download)
+          size = download.abv
+
+          cleaner.cleanup_cache([{ path: first, type: nil }])
+
+          expect(output.string.lines.size).to eq(1)
+          expect(output.string).to include(download.to_s, size)
+          expect(first.symlink?).to eq(dry_run)
+        end
+
+        it "counts a shared download only after its last link goes" do
+          cleaner = described_class.new(cache:, dry_run:, days: 0)
+          first.make_symlink(download)
+          second.make_symlink(download)
+          size = download.size
+
+          cleaner.cleanup_cache([{ path: first, type: nil }])
+          expect(cleaner.disk_cleanup_size).to eq(0)
+          expect(download).to exist
+
+          cleaner.cleanup_cache([{ path: second, type: nil }])
+          expect(cleaner.disk_cleanup_size).to eq(size)
+          expect(download.exist?).to eq(dry_run)
+        end
+      end
+    end
+
+    it "retries a directory that could not be removed without counting it twice" do
+      directory = cache/"downloads/partial"
+      write_test_file(directory/"file", "data")
+      cleaner = described_class.new(cache:)
+      allow(FileUtils).to receive(:rm_rf).and_call_original
+      allow(FileUtils).to receive(:rm_rf).with(directory).and_return(nil)
+
+      cleaner.cleanup_unreferenced_downloads
+      expect(cleaner.disk_cleanup_size).to eq(0)
+
+      allow(FileUtils).to receive(:rm_rf).with(directory).and_call_original
+      cleaner.cleanup_unreferenced_downloads
+      expect(directory).not_to exist
+    end
+
+    it "skips incomplete downloads during a dry run" do
+      incomplete = write_test_file(cache/"downloads/archive.incomplete", "partial")
+      output = StringIO.new
+      cleaner = described_class.new(cache:, dry_run: true, output:)
+
+      cleaner.cleanup_unreferenced_downloads
+
+      expect(output.string).to be_empty
+      expect(incomplete).to exist
+    end
+  end
+
   describe "#cleanup_lockfiles" do
     it "preserves active locks" do
       lock_file.open(File::RDWR) do |file|
@@ -179,6 +256,19 @@ RSpec.describe Homebrew::Cleanup do
       expect_any_instance_of(described_class).to receive(:cleanup_cask).with(cask, cleanup_unreferenced: false)
       expect_any_instance_of(described_class).to receive(:cleanup_cache_db).with(no_args)
       expect_any_instance_of(described_class).to receive(:cleanup_unreferenced_downloads).with(no_args)
+    end
+
+    it "prints the cleanup heading when only an orphaned download is removed" do
+      formula = Testball.new
+      ENV["HOMEBREW_NO_ENV_HINTS"] = "1"
+      allow(described_class).to receive(:install_cleanup_formulae).and_return([formula])
+      allow_any_instance_of(described_class).to receive(:cleanup_formula)
+      download = write_test_file(HOMEBREW_CACHE/"downloads/archive.zip", "archive")
+
+      expect { described_class.install_clean!(formulae: [formula]) }.to output(<<~EOS).to_stdout
+        ==> Cleanup
+        Removing: #{download}... (#{download.abv})
+      EOS
     end
 
     context "with no stale downloads" do

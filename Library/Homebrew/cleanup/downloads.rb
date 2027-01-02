@@ -58,29 +58,38 @@ module Homebrew
 
     sig { void }
     def cleanup_unreferenced_downloads
-      return if dry_run?
       return unless (cache/"downloads").directory?
 
       downloads = (cache/"downloads").children
 
-      referenced_downloads = cache_files.map { |file| file[:path] }
-                                        .select(&:symlink?)
-                                        .map { |path| resolved_path(path) }
+      referenced_downloads = cache_files.filter_map do |file|
+        path = file[:path]
+        next if dry_run? && @cleaned_up_paths.include?(path)
+
+        resolved_path(path) if path.symlink?
+      end
 
       (downloads - referenced_downloads).each do |download|
         if self.class.incomplete?(download)
+          # A preview must not acquire a download lock.
+          next if dry_run?
+
           begin
             DownloadLock.new(download).with_lock do
-              download.unlink
+              cleanup_path(download) { download.unlink }
             end
           rescue OperationInProgressError
             # Skip incomplete downloads which are still in progress.
             next
           end
         elsif download.directory?
-          FileUtils.rm_rf download
+          cleanup_path(download) do
+            FileUtils.rm_rf download
+            # rm_rf can silently leave a directory behind. Allow a later retry.
+            break if download.exist?
+          end
         else
-          download.unlink
+          cleanup_path(download) { download.unlink }
         end
       end
     end
