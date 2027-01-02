@@ -16,15 +16,17 @@ module Context
         verbose:                        T::Boolean,
         deferred_environment_expansion: T::Boolean,
         tolerate_formula_load_errors:   T::Boolean,
+        metadata_only:                  T::Boolean,
       ).void
     }
     def initialize(debug: false, quiet: false, verbose: false, deferred_environment_expansion: false,
-                   tolerate_formula_load_errors: false)
+                   tolerate_formula_load_errors: false, metadata_only: false)
       @debug = debug
       @quiet = quiet
       @verbose = verbose
       @deferred_environment_expansion = deferred_environment_expansion
       @tolerate_formula_load_errors = tolerate_formula_load_errors
+      @metadata_only = metadata_only
     end
 
     sig { returns(T::Boolean) }
@@ -49,6 +51,9 @@ module Context
 
     sig { returns(T::Boolean) }
     def tolerate_formula_load_errors? = @tolerate_formula_load_errors
+
+    sig { returns(T::Boolean) }
+    def metadata_only? = @metadata_only
   end
 
   @current = T.let(nil, T.nilable(ContextStruct))
@@ -100,15 +105,17 @@ module Context
       verbose:                        T::Boolean,
       deferred_environment_expansion: T::Boolean,
       tolerate_formula_load_errors:   T::Boolean,
+      metadata_only:                  T::Boolean,
       _block:                         T.proc.void,
     ).returns(T.untyped)
   }
   def with_context(debug: debug?, quiet: quiet?, verbose: verbose?,
                    deferred_environment_expansion: deferred_environment_expansion?,
-                   tolerate_formula_load_errors: Context.current.tolerate_formula_load_errors?, &_block)
+                   tolerate_formula_load_errors: Context.current.tolerate_formula_load_errors?,
+                   metadata_only: Context.current.metadata_only?, &_block)
     old_context = Thread.current[:context]
     Thread.current[:context] = ContextStruct.new(debug:, quiet:, verbose:, deferred_environment_expansion:,
-                                                 tolerate_formula_load_errors:)
+                                                 tolerate_formula_load_errors:, metadata_only:)
 
     begin
       yield

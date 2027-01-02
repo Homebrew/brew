@@ -15,8 +15,13 @@ module Formulary
   }
   def self.load_formula(name, path, contents, namespace, flags:, ignore_errors:, from_metadata: false)
     json = %w[.json .jsonc].include?(path.extname)
-    if !json && Homebrew::EnvConfig.disable_load_formula?
-      raise "Formula loading disabled by `$HOMEBREW_DISABLE_LOAD_FORMULA`!"
+    unless json
+      if Context.current.metadata_only?
+        require "formulary/from_prism_loader"
+
+        return FromPrismLoader.new(name, path, contents, from_metadata:).klass(flags:, ignore_errors:)
+      end
+      raise "Formula loading disabled by `$HOMEBREW_DISABLE_LOAD_FORMULA`!" if Homebrew::EnvConfig.disable_load_formula?
     end
 
     Homebrew::Trust.require_trusted_formula!(name, path)
@@ -42,7 +47,7 @@ module Formulary
         mod.module_eval(contents, path.to_s)
       end
     rescue NameError, ArgumentError, ScriptError, MethodDeprecatedError, MacOSVersion::Error => e
-      remove_const(namespace)
+      remove_namespace(namespace)
       raise FormulaUnreadableError.new(name, e)
     end
     ENV.clear_sensitive_environment_for_eval! do
@@ -72,7 +77,7 @@ module Formulary
                       .map { |const_name| mod.const_get(const_name) }
                       .grep(Class)
       new_exception = FormulaClassUnavailableError.new(name, path, class_name, class_list)
-      remove_const(namespace)
+      remove_namespace(namespace)
       raise new_exception, "", e.backtrace
     end
     # rubocop:enable Sorbet/ConstantsFromStrings
@@ -122,10 +127,15 @@ module Formulary
     raise ArgumentError, e.message
   end
 
+  sig { params(namespace: Symbol).void }
+  def self.remove_namespace(namespace)
+    remove_const(namespace) if const_defined?(namespace, false)
+  end
+
   # Replace a formula's namespace so reloading does not retain constants from an older definition.
   sig { params(namespace: Symbol).returns(T::Module[T.anything]) }
   def self.replace_namespace(namespace)
-    remove_const(namespace) if const_defined?(namespace)
+    remove_namespace(namespace)
     const_set(namespace, Module.new)
   end
 

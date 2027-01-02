@@ -58,8 +58,28 @@ module Cask
       end
     end
 
+    # Read declarations without executing the cask block. Path loaders also check the token and record the path.
+    class FromPrismLoader < AbstractContentLoader
+      sig { params(content: String, tap: T.nilable(Tap)).void }
+      def initialize(content = "", tap: nil)
+        super()
+
+        @content = content.dup.force_encoding("UTF-8")
+        @tap = tap
+      end
+
+      sig { override.params(config: T.nilable(Config)).returns(Cask) }
+      def load(config:)
+        require "ruby_metadata"
+
+        @config = config
+        token, body = Homebrew::RubyMetadata.cask(content)
+        cask(token) { Homebrew::RubyMetadata.read(self, body, :cask) }
+      end
+    end
+
     # Loads a cask from a string.
-    class FromContentLoader < AbstractContentLoader
+    class FromContentLoader < FromPrismLoader
       sig {
         params(_ref: String, warn: T::Boolean).returns(NilClass)
       }
@@ -68,18 +88,11 @@ module Cask
         nil
       end
 
-      sig { params(content: String, tap: T.nilable(Tap)).void }
-      def initialize(content, tap: nil)
-        super()
-
-        @content = T.let(content.dup.force_encoding("UTF-8"), String)
-        @tap = tap
-      end
-
       sig { override.params(config: T.nilable(Config)).returns(Cask) }
       def load(config:)
-        @config = config
+        return super if Context.current.metadata_only?
 
+        @config = config
         cask = ENV.clear_sensitive_environment_for_eval! do
           instance_eval(content, "(cask content)")
         end
@@ -90,7 +103,7 @@ module Cask
     end
 
     # Loads a cask from a path.
-    class FromPathLoader < AbstractContentLoader
+    class FromPathLoader < FromPrismLoader
       sig {
         overridable.params(_ref: String, warn: T::Boolean).returns(T.nilable(T.any(T.attached_class, FromAPILoader)))
       }
@@ -144,6 +157,8 @@ module Cask
         return load_json(content, config:) if %w[.json .jsonc].include?(path.extname)
 
         begin
+          return super if Context.current.metadata_only?
+
           ENV.clear_sensitive_environment_for_eval! do
             cask = instance_eval(content, path.to_s)
             raise CaskUnreadableError.new(token, "'#{path}' does not contain a cask.") unless cask.is_a?(Cask)

@@ -31,6 +31,7 @@ require "pour_bottle_check"
 require "head_software_spec"
 require "bottle_specification"
 require "livecheck/dsl"
+require "ruby_metadata/fields"
 require "service"
 require "install_renamed"
 require "pkg_version"
@@ -684,7 +685,8 @@ class Formula # rubocop:disable Metrics/ClassLength
   def versioned_formulae
     versioned_formulae_names.filter_map do |name|
       Formula[name]
-    rescue FormulaUnavailableError
+    rescue FormulaUnavailableError => e
+      opoo e.message if Context.current.metadata_only? && e.is_a?(FormulaUnreadableErrorModule)
       nil
     end.sort_by(&:version).reverse
   end
@@ -2788,8 +2790,12 @@ class Formula # rubocop:disable Metrics/ClassLength
   # An array of all installed {Formula}e.
   sig { returns(T::Array[Formula]) }
   def self.installed
-    Formula.cache[:installed] ||= racks.flat_map do |rack|
+    key = Context.current.metadata_only? ? :installed_metadata : :installed
+    Formula.cache[key] ||= racks.flat_map do |rack|
       Formulary.from_rack(rack)
+    rescue FormulaUnreadableErrorModule => e
+      opoo e.message if Context.current.metadata_only?
+      []
     rescue
       []
     end.uniq(&:name)
@@ -3209,6 +3215,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       "tap_git_head"                    => tap_git_head,
       "ruby_source_path"                => ruby_source_path,
       "ruby_source_checksum"            => {},
+      **self.class.unavailable_metadata,
     }
 
     stable_bottle = bottle_hash
@@ -3806,7 +3813,15 @@ class Formula # rubocop:disable Metrics/ClassLength
     include DeprecateDisable::DSL
     include Homepage::DSL
     include Livecheck::DSL
+    include Homebrew::RubyMetadata::Fields
     include OnSystem::MacOSAndLinux
+
+    # @api private
+    sig { params(flags: T::Array[String]).void }
+    def initialize_software_specs(flags)
+      @stable = T.let(SoftwareSpec.new(flags:), T.nilable(SoftwareSpec))
+      @head = T.let(HeadSoftwareSpec.new(flags:), T.nilable(HeadSoftwareSpec))
+    end
 
     # Initialise instance variables for each subclass. These need to be initialised before the class is frozen,
     # and some DSL may never be called so it can't be done lazily.
@@ -3815,8 +3830,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       super
       child.instance_eval do
         # Ensure this is synced with `freeze`
-        @stable = T.let(SoftwareSpec.new(flags: build_flags), T.nilable(SoftwareSpec))
-        @head = T.let(HeadSoftwareSpec.new(flags: build_flags), T.nilable(HeadSoftwareSpec))
+        initialize_software_specs(build_flags)
         @livecheck = T.let(Livecheck.new(self), T.nilable(Livecheck))
         @conflicts = []
         @skip_clean_paths = Set.new

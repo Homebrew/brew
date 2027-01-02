@@ -561,6 +561,14 @@ RSpec.describe Formula do
       expect(f_full.versioned_formulae).to eq [f_full2]
     end
 
+    it "reports unreadable versioned formulae during metadata queries" do
+      error = FormulaUnreadableError.new(f2.name, ArgumentError.new("Unsupported metadata"))
+      allow(Formulary).to receive(:factory).with(f2.name).and_raise(error)
+      Formulary.with_context(metadata_only: true) do
+        expect { f.versioned_formulae }.to output(/foo@.*Unsupported metadata/).to_stderr
+      end
+    end
+
     it "skips versioned formulae that are no longer available" do
       allow(f).to receive(:versioned_formulae_names).and_return([f2.name, "foo@3.0"])
       allow(Formulary).to receive(:factory).with("foo@3.0").and_raise(FormulaUnavailableError.new("foo@3.0"))

@@ -19,7 +19,8 @@ module Formulary
 
   sig { returns(String) }
   def self.platform_cache_tag
-    "#{Homebrew::SimulateSystem.current_os}_#{Homebrew::SimulateSystem.current_arch}"
+    platform = "#{Homebrew::SimulateSystem.current_os}_#{Homebrew::SimulateSystem.current_arch}"
+    Context.current.metadata_only? ? "#{platform}_metadata" : platform
   end
   private_class_method :platform_cache_tag
 

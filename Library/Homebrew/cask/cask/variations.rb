@@ -50,6 +50,7 @@ module Cask
         "languages"                       => languages,
         "ruby_source_path"                => ruby_source_path,
         "ruby_source_checksum"            => ruby_source_checksum,
+        **dsl!.unavailable_metadata,
       }
     end
 
