@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Homebrew tap formula",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "url", "sha256", "install"],
+  "properties": {
+    "name": { "$ref": "#/$defs/text" },
+    "desc": { "$ref": "#/$defs/text" },
+    "homepage": { "$ref": "#/$defs/url" },
+    "url": { "$ref": "#/$defs/url" },
+    "mirrors": { "type": "array", "items": { "$ref": "#/$defs/url" } },
+    "version": { "$ref": "#/$defs/text", "not": { "enum": [".", ".."] }, "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+$" },
+    "sha256": { "$ref": "#/$defs/sha256" },
+    "license": { "$ref": "#/$defs/text" },
+    "revision": { "$ref": "#/$defs/count" },
+    "compatibility_version": { "$ref": "#/$defs/count" },
+    "depends_on": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/text" },
+      "additionalProperties": { "enum": ["runtime", "build", "test"] }
+    },
+    "bottle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": {
+        "root_url": { "$ref": "#/$defs/url" },
+        "rebuild": { "$ref": "#/$defs/count" },
+        "manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "files": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z0-9_]+$" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["cellar", "sha256"],
+            "properties": {
+              "cellar": { "type": "string", "pattern": "^(any|any_skip_relocation|any_shorter|/(?!/).*)$" },
+              "sha256": { "$ref": "#/$defs/sha256" }
+            }
+          }
+        }
+      }
+    },
+    "install": {
+      "enum": [
+        ["configure", "make install"],
+        ["configure", "make", "make install"],
+        ["cmake", "cmake --build", "cmake --install"],
+        ["meson setup", "meson compile", "meson install"],
+        ["go build"],
+        ["cargo install"],
+        ["zig build"]
+      ]
+    },
+    "post_install": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/command", "unevaluatedProperties": false }
+    },
+    "test": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/command",
+        "unevaluatedProperties": false,
+        "properties": {
+          "stdin": { "type": "string", "pattern": "^[^\\x00]*$" },
+          "output": { "$ref": "#/$defs/text" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "^(?![\\s\\S]*\\x00)[\\s\\S]*\\S" },
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "$ref": "#/$defs/text",
+      "pattern": "^(https?://([^/?#@]*@)?[^:/?#@][^/?#@]*([/?#].*)?|file:(//[^/?#]*/|/(?!/)).*)$"
+    },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
+    "count": { "type": "integer", "minimum": 0 },
+    "command": {
+      "type": "object",
+      "required": ["run"],
+      "properties": {
+        "run": { "type": "string", "pattern": "^(bin|sbin|libexec)(/(?!\\.{1,2}(/|$))[a-zA-Z0-9_+@.-]+)+$" },
+        "args": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/text", "not": { "pattern": "\\{\\{" } }
+        }
+      }
+    }
+  }
+}

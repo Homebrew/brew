@@ -65,6 +65,7 @@ This is a Ruby repository with Bash scripts for faster execution that provides t
 
 ## Tests
 
+- Maintain 100% line coverage across the project, as required by `codecov/project`. Use `./bin/brew tests --coverage --only=<spec>` to check the lines you changed.
 - Write unit tests for new functionality. Try `typed: strict` first and revert to `typed: true` if the errors are not easily fixable; never use `typed: false`.
 - For bug fixes and regressions, use red-green TDD and change the fewest lines needed.
 - When adding or tightening tests, verify them with a red/green cycle using the exact `--only=file:line` target for the example you changed.

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Homebrew tap cask",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "url", "sha256", "artifacts"],
+  "properties": {
+    "token": { "$ref": "#/$defs/text" },
+    "name": { "$ref": "#/$defs/strings" },
+    "desc": { "$ref": "#/$defs/text" },
+    "homepage": { "$ref": "#/$defs/url" },
+    "url": { "$ref": "#/$defs/url" },
+    "version": { "$ref": "#/$defs/text", "not": { "enum": [".", ".."] }, "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+$" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
+    "auto_updates": { "type": "boolean" },
+    "depends_on": {
+      "type": "object",
+      "additionalProperties": false,
+      "not": { "required": ["macos", "linux"] },
+      "properties": {
+        "macos": { "const": {} },
+        "linux": { "const": {} },
+        "formula": { "$ref": "#/$defs/strings" },
+        "cask": { "$ref": "#/$defs/strings" }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "contains": { "not": { "required": ["zap"] } },
+      "items": {
+        "type": "object",
+        "minProperties": 1,
+        "maxProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "app": { "$ref": "#/$defs/path" },
+          "font": { "$ref": "#/$defs/path" },
+          "manpage": { "$ref": "#/$defs/path" },
+          "binary": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": { "$ref": "#/$defs/text", "pattern": "^(\\$APPDIR/)?(?!~)(?!\\.{1,2}(/|$))[^/$]+(/(?!\\.{1,2}(/|$))[^/$]+)*$" }
+          },
+          "zap": { "const": [] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "^(?![\\s\\S]*\\x00)[\\s\\S]*\\S" },
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "$ref": "#/$defs/text",
+      "pattern": "^(https?://([^/?#@]*@)?[^:/?#@][^/?#@]*([/?#].*)?|file:(//[^/?#]*/|/(?!/)).*)$"
+    },
+    "strings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } },
+    "path": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": { "$ref": "#/$defs/text", "pattern": "^(?!~)(?!\\.{1,2}(/|$))[^/$]+(/(?!\\.{1,2}(/|$))[^/$]+)*$" }
+    }
+  }
+}

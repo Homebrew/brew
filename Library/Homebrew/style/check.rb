@@ -20,7 +20,8 @@ module Homebrew
                               reset_cache: false, debug: false, verbose: false)
       raise ArgumentError, "Invalid output type: #{output_type.inspect}" if [:print, :json].exclude?(output_type)
 
-      ruby_files, shell_files, actionlint_files = style_files(files)
+      ruby_files, shell_files, actionlint_files, packages = style_files(files)
+      package_errors = check_packages(packages)
       rubocop_needed = files.blank? || ruby_files.any?
       shell_needed = files.blank? || shell_files.any?
 
@@ -82,10 +83,11 @@ module Homebrew
       if output_type == :json
         Offenses.new(
           T.cast(rubocop_result, T::Array[T::Hash[String, T.untyped]]) +
-          T.cast(shellcheck_result, T::Array[T::Hash[String, T.untyped]]),
+          T.cast(shellcheck_result, T::Array[T::Hash[String, T.untyped]]) + package_errors,
         )
       else
-        [rubocop_result, shellcheck_result, shfmt_result, actionlint_result].all?
+        print_package_errors(package_errors)
+        [rubocop_result, shellcheck_result, shfmt_result, actionlint_result, package_errors.empty?].all?
       end
     end
 
@@ -112,19 +114,20 @@ module Homebrew
     end
     private_class_method :actionlint_required?
 
-    sig { params(files: T::Array[Pathname]).returns([T::Array[Pathname], T::Array[Pathname], T::Array[Pathname]]) }
+    sig {
+      params(files: T::Array[Pathname])
+        .returns([T::Array[Pathname], T::Array[Pathname], T::Array[Pathname], T::Array[Pathname]])
+    }
     def self.style_files(files)
+      packages = T.let([], T::Array[Pathname])
       ruby_files = T.let([], T::Array[Pathname])
       shell_files = T.let([], T::Array[Pathname])
       actionlint_files = T.let([], T::Array[Pathname])
       Array(files).map { Pathname(it) }.each do |path|
-        # Check an explicitly named formula alias at its target under the installed tap.
-        if (tap = Tap.from_path(path)) && path.dirname.expand_path == tap.alias_dir && path.symlink? && path.file?
-          target = path.realpath.relative_path_from(tap.path.realpath)
-          path = tap.path/target if target.each_filename.first != ".."
-        end
-
+        path = resolve_alias(path)
         case path.extname
+        when ".json", ".jsonc"
+          packages << path if package_schema(path)
         when ".rb"
           ruby_files << path
         when ".sh"
@@ -138,6 +141,7 @@ module Homebrew
           end
 
           ruby_files << path
+          packages.concat(package_files(path))
           shell_files += if [HOMEBREW_PREFIX, HOMEBREW_REPOSITORY].include?(path)
             shell_scripts
           else
@@ -148,8 +152,21 @@ module Homebrew
         end
       end
 
-      [ruby_files, shell_files, actionlint_files]
+      [ruby_files, shell_files, actionlint_files, packages.uniq]
     end
     private_class_method :style_files
+
+    # Check an explicitly named formula alias at its target under the installed tap.
+    sig { params(path: Pathname).returns(Pathname) }
+    def self.resolve_alias(path)
+      tap = Tap.from_path(path)
+      return path if !tap || path.dirname.expand_path != tap.alias_dir || !path.symlink? || !path.file?
+
+      target = path.realpath.relative_path_from(tap.path.realpath)
+      return path if target.each_filename.first == ".."
+
+      tap.path/target
+    end
+    private_class_method :resolve_alias
   end
 end

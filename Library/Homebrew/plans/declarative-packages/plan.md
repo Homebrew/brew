@@ -35,7 +35,7 @@ Treat any missing imports as a rollout blocker, even if the command succeeds.
 
 | Input | Purpose | What can run |
 | --- | --- | --- |
-| Tap JSONC | A human-maintained recipe with a formula or cask schema | Homebrew implements a fixed set of operations for each phase. |
+| Tap JSONC | A human-maintained recipe with a [formula schema](../../data/schemas/formula.json) or [cask schema](../../data/schemas/cask.json) | Homebrew implements a fixed set of operations for each phase. |
 | Tap Ruby | The existing DSL, including complex builds | Prism reads declarations. Only an isolated action may evaluate the source. |
 | Signed API data | Normalised metadata for clients without a checkout | Read data and verify the digest of any source needed later. |
 | Installed JSON | Platform-specific behaviour needed after installation | Preserve declarative steps, services and uninstall data. Never build from a snapshot. |
@@ -77,7 +77,7 @@ Separate fetching from building and review network-enabled package manager opera
 
 ### Implementation order
 
-- [ ] `package-json` shares strict decoding, validation and style checks between the two official taps.
+- [x] `package-json` shares strict decoding, validation and style checks between the two official taps.
 - [ ] `installed-formula-json` reads keg and bottle snapshots and runs tests from the current recipe.
 - [ ] `json-tap-casks` adds cask discovery, loading, API generation and schema checks in test-bot.
 - [ ] `json-tap-formulae` adds formula discovery, builds, post-install steps, tests and schema checks.

@@ -21,6 +21,50 @@ RSpec.describe Homebrew::Style do
   describe ".check_style_json" do
     let(:dir) { mktmpdir }
 
+    it "leaves third-party JSONC files alone", :aggregate_failures do
+      file = write_test_file(dir/"Formula/demo.jsonc", "{}")
+      expect(described_class.check_style_json([file]).for_path(file)).to be_empty
+      expect(described_class.check_style_json([dir]).for_path(file)).to be_empty
+    end
+
+    it "ignores release manifests in package directories" do
+      file = write_test_file(CoreTap.instance.path/"Formula/demo.json", "{}")
+      expect(described_class.check_style_json([file]).for_path(file)).to be_empty
+    end
+
+    it "reports duplicate JSONC keys as style offences" do
+      file = write_test_file(CoreTap.instance.path/"Formula/demo.jsonc", '{"version":"1","version":"2"}')
+      expect(described_class.check_style_json([file]).for_path(file).map(&:message)).to include(/duplicate key/)
+    end
+
+    test_each([
+      [CoreTap, "Formula", { install: ["go build"] }],
+      [CoreCaskTap, "Casks", { artifacts: [{ app: ["Demo.app"] }] }],
+    ]) do |tap, directory, fields|
+      it "validates entire URLs and versions in #{directory}" do
+        recipe = { version: "1", url: "https://example.org/demo", sha256: "a" * 64, **fields }
+        file = tap.instance.path/directory/"demo.jsonc"
+        aggregate_failures do
+          [{ url: "https://?" }, { homepage: "http://example.org/a\0b" }, { version: "1.0\n../../x" }].each do |bad|
+            write_test_file(file, recipe.merge(bad).to_json)
+            expect(described_class.check_style_json([file]).for_path(file)).not_to be_empty
+          end
+          file.write(recipe.merge(url: "file:///tmp/demo", homepage: "http://example.org").to_json)
+          expect(described_class.check_style_json([file]).for_path(file)).to be_empty
+        end
+      end
+    end
+
+    it "checks JSONC package schemas without changing comments", :aggregate_failures do
+      formula = write_test_file(CoreTap.instance.path/"Formula/demo.jsonc", "{ /* keep */ }")
+      cask = write_test_file(CoreCaskTap.instance.path/"Casks/demo.jsonc", '{"version":true}')
+      results = described_class.check_style_json([formula, cask], fix: true)
+      [formula, cask].each do |file|
+        expect(results.for_path(file).map(&:cop_name)).to include("Homebrew/PackageJSON")
+      end
+      expect(formula.read).to eq("{ /* keep */ }")
+    end
+
     context "with a symlinked tap checkout" do
       let(:tap) { Tap.fetch("homebrew", "checkout") }
       let(:config) { HOMEBREW_LIBRARY/"tap_rubocop_style.yml" }
@@ -121,6 +165,12 @@ RSpec.describe Homebrew::Style do
   end
 
   describe ".check_style_and_print" do
+    it "prints the path of a JSONC cask whose token differs from its filename" do
+      file = write_test_file(CoreCaskTap.instance.path/"Casks/demo.jsonc", '{"token":"other"}')
+      expect { described_class.check_style_and_print([file]) }
+        .to output(/demo\.jsonc: Package token must match the filename/).to_stderr
+    end
+
     it "returns true (success) for conforming file with only audit-level violations" do
       # This file is known to use non-rocket hashes and other things that trigger audit,
       # but not regular, cop violations
