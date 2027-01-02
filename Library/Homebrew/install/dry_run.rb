@@ -55,8 +55,10 @@ module Homebrew
       nil
     end
 
-    # The `homebrew/core` formulae, dependencies included, that would be
+    # The formulae, dependencies included, that would be
     # built from source rather than poured from a bottle.
+    # A formula from another tap only counts when its tap has a bottle for it,
+    # as one without any bottle may install a prebuilt binary.
     sig { params(formula_installers: T::Array[FormulaInstaller]).returns(T::Array[String]) }
     def self.source_build_formulae(formula_installers)
       formula_installers.flat_map do |installer|
@@ -67,7 +69,7 @@ module Homebrew
           installer.only_deps? ? dependencies : [installer.formula, *dependencies]
         end
         formulae.filter_map do |formula|
-          next unless formula.core_formula?
+          next if !formula.core_formula? && !formula.bottle_defined?
           next if installer.install_bottle_for?(formula, installer.effective_build_options_for(formula))
 
           formula.full_specified_name
@@ -75,10 +77,17 @@ module Homebrew
       end.uniq
     end
 
-    sig { params(count: Integer, dry_run: T::Boolean).returns(String) }
-    def self.source_build_heading(count, dry_run: true)
-      build_status = dry_run ? "that would build" : "built"
-      "#{count} homebrew/core #{Utils.pluralize("formula", count)} #{build_status} from source"
+    # Mark the version changes of the formulae built from source.
+    sig {
+      params(version_changes: T::Array[VersionChange], source_builds: T::Array[String])
+        .returns(T::Array[VersionChange])
+    }
+    def self.mark_source_builds(version_changes, source_builds)
+      version_changes.map do |change|
+        next change if source_builds.exclude?(change.name)
+
+        change.with(from_source: true)
+      end
     end
 
     sig {

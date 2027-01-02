@@ -19,7 +19,6 @@ module Homebrew
         prop :pinned_casks, T::Array[VersionChange], default: []
         prop :deprecated, T::Array[String], default: []
         prop :disabled, T::Array[String], default: []
-        prop :source_build_formulae, T::Array[String], default: []
 
         sig { returns(T::Array[VersionChange]) }
         def all_version_changes = version_changes | dependent_version_changes
@@ -27,8 +26,9 @@ module Homebrew
         sig { returns(T::Boolean) }
         def empty?
           version_changes.empty? && dependent_version_changes.empty? &&
+            dependencies.values.all?(&:empty?) &&
             pinned_formulae.empty? && pinned_casks.empty? &&
-            deprecated.empty? && disabled.empty? && source_build_formulae.empty?
+            deprecated.empty? && disabled.empty?
         end
 
         sig { returns(T::Array[VersionChange]) }

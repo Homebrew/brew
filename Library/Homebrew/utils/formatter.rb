@@ -132,8 +132,8 @@ module Formatter
   private_class_method :prefix
 
   # Align version changes into columns: `name  old -> new` or `name  version`, followed by the download size
-  # like `(2.4MB)` in its own column. The columns are wide enough for `aligned_with` too, so that lists printed
-  # separately line up.
+  # like `(2.4MB)` or `(from source)` in its own column. The columns are wide enough for `aligned_with` too,
+  # so that lists printed separately line up.
   sig { params(changes: T::Array[VersionChange], aligned_with: T::Array[VersionChange]).returns(T::Array[String]) }
   def self.version_changes(changes, aligned_with: [])
     changes_count = changes.count
@@ -144,7 +144,7 @@ module Formatter
     versions_width = versions.map(&:length).max.to_i
 
     changes.each_with_index.map do |change, index|
-      size = "(#{change.size})" if change.size
+      size = "(#{change.detail})" if change.detail
       [change.name.ljust(name_width), versions.fetch(index).ljust(versions_width), size].join(separator).rstrip
     end.first(changes_count)
   end
@@ -157,7 +157,7 @@ module Formatter
     if $stdout.tty? && Tty.width.positive?
       # Reserve space for names, separators, size parentheses and the upgrade arrow.
       available_width = Tty.width - name_width - separator.length
-      size_width = changes.filter_map { |change| change.size&.length }.max
+      size_width = changes.filter_map { |change| change.detail&.length }.max
       size_parentheses_width = 2
       available_width -= size_width + size_parentheses_width + separator.length if size_width
       upgrade_arrow_width = 4

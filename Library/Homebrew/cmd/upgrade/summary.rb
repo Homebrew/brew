@@ -25,10 +25,12 @@ module Homebrew
         formulae_installer ||= context.formulae_installer
         upgrade_formulae = formulae_installer.map(&:formula)
         dependent_formulae = context.dependants.upgradeable
-        summary.version_changes.concat(version_changes || formula_version_changes(upgrade_formulae, include_sizes:))
-        summary.dependent_version_changes.concat(
-          dependent_version_changes || formula_version_changes(dependent_formulae, include_sizes:),
-        )
+        version_changes ||= formula_version_changes(upgrade_formulae, include_sizes:)
+        dependent_version_changes ||= formula_version_changes(dependent_formulae, include_sizes:)
+        source_builds = Install.source_build_formulae(formulae_installer)
+        source_builds += dependent_formulae.reject(&:pour_bottle?).map(&:full_specified_name)
+        summary.version_changes.concat(Install.mark_source_builds(version_changes, source_builds))
+        summary.dependent_version_changes.concat(Install.mark_source_builds(dependent_version_changes, source_builds))
         summary.pinned_formulae.concat(unchanged_versions(context.pinned_formulae + context.dependants.pinned))
 
         formulae = context.formulae_to_install + context.pinned_formulae +
@@ -39,7 +41,6 @@ module Homebrew
         summary.disabled.concat(formulae.filter_map do |formula|
           formula.full_specified_name if formula.disabled?
         end)
-        summary.source_build_formulae.concat(Install.source_build_formulae(formulae_installer))
       end
 
       sig { params(dry_run: T::Boolean, show_upgrade_summary: T::Boolean).void }
@@ -54,7 +55,7 @@ module Homebrew
         named = args.named.present?
         version_changes = named ? summary.version_changes : summary.all_version_changes
         action = dry_run ? "Would upgrade" : "Upgraded"
-        sections = T.let([], T::Array[[String, T::Array[VersionChange]]])
+        sections = upgraded_dependency_sections(summary.dependencies, dry_run:, show_upgrade_summary:)
         if show_upgrade_summary && version_changes.present?
           version_change_count = version_changes.uniq.count
           requested_prefix = named ? "requested " : ""
@@ -79,20 +80,21 @@ module Homebrew
             pinned,
           ]
         end
-        show_version_changes(summary, sections)
-        show_final_upgrade_summary_section(
-          Install.source_build_heading(summary.source_build_formulae.uniq.count, dry_run:),
-          summary.source_build_formulae,
-        )
+        show_version_changes(summary, sections, dry_run:)
       end
 
       private
 
-      sig { params(summary: FinalUpgradeSummary, sections: T::Array[[String, T::Array[VersionChange]]]).void }
-      def show_version_changes(summary, sections)
+      sig {
+        params(summary: FinalUpgradeSummary, sections: T::Array[[String, T::Array[VersionChange]]],
+               dry_run: T::Boolean).void
+      }
+      def show_version_changes(summary, sections, dry_run:)
         sections.reject! { |title, changes| @displayed_upgrade_summary_sections[title] == changes }
         aligned_with = summary.dependencies.values.flatten + sections.flat_map(&:last)
-        Install.print_dry_run_dependency_summary(summary.dependencies, aligned_with:)
+        if dry_run
+          Install.print_dry_run_dependency_summary(summary.dependencies, aligned_with:)
+        end
         sections.each do |title, changes|
           oh1 title
           puts Formatter.version_changes(changes, aligned_with:)
@@ -105,6 +107,22 @@ module Homebrew
           "#{deprecate_disable_count} Deprecated or disabled #{Utils.pluralize("package", deprecate_disable_count)}",
           deprecate_disable_summary,
         )
+      end
+
+      sig {
+        params(dependencies: Install::DependencySummary, dry_run: T::Boolean, show_upgrade_summary: T::Boolean)
+          .returns(T::Array[Install::VersionChangeSection])
+      }
+      def upgraded_dependency_sections(dependencies, dry_run:, show_upgrade_summary:)
+        return [] if dry_run || !show_upgrade_summary
+
+        { install: "Installed", upgrade: "Upgraded" }.filter_map do |verb, dependency_action|
+          version_changes = dependencies.fetch(verb).uniq
+          next if version_changes.empty?
+
+          dependency_count = Utils.pluralize("dependency", version_changes.count, include_count: true)
+          ["#{dependency_action} #{dependency_count}", version_changes]
+        end
       end
 
       sig { params(formulae: T::Array[Formula]).returns(T::Array[VersionChange]) }
