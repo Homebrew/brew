@@ -82,6 +82,8 @@ module Homebrew
 
         status = if running
           running_status
+        elsif System.launchctl? && service.loaded_service_names.include?(service.service_name)
+          "loaded"
         end
         return false if status.nil?
 
