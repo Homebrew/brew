@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "abstract_subcommand"
+require "shellwords"
 
 require "bundle/checker"
 module Homebrew
@@ -45,6 +46,13 @@ module Homebrew
                                       .split
 
           if check_result.work_to_be_done
+            brewfile_option = if context.global
+              " --global"
+            elsif (file = context.file)
+              " --file=#{Shellwords.escape(file)}"
+            else
+              ""
+            end
             $stderr.puts "Some Brewfile entries are not satisfied." if check_missing_formulae.blank?
 
             if output_errors
@@ -57,10 +65,10 @@ module Homebrew
                 $stderr.puts "→ #{error}"
               end
             else
-              $stderr.puts "Run `brew bundle check --verbose` to list them."
+              $stderr.puts "Run `brew bundle check --verbose#{brewfile_option}` to list them."
             end
 
-            $stderr.puts "Run `brew bundle install` to install missing dependencies."
+            $stderr.puts "Run `brew bundle install#{brewfile_option}` to install missing dependencies."
             exit 1
           end
 
