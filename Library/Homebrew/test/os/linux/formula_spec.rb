@@ -133,6 +133,19 @@ RSpec.describe Formula do
       expect(f.deps).to eq([Dependency.new("glibc", [:implicit])])
     end
 
+    test_each(%w[2.17 2.13]) do |version|
+      it "keeps glibc@#{version} independent of the current glibc and GCC" do
+        allow(described_class).to receive(:[]).with("gcc").and_return(instance_double(Formula, deps: []))
+        f = formula("glibc@#{version}") do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/glibc-#{version}.tar.gz"
+          depends_on "linux-headers@4.4" => :build
+        end
+
+        expect(f.deps).to eq([Dependency.new("linux-headers@4.4", [:build])])
+      end
+    end
+
     it "is not added to another version of a formula that glibc itself depends on" do
       allow(CoreTap.instance).to receive(:prefix_to_versioned_formulae_names)
         .and_return("linux-headers" => ["linux-headers@5.15", "linux-headers@6.1"])

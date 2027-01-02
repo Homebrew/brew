@@ -28,6 +28,9 @@ module OS
 
       sig { params(spec: SoftwareSpec).void }
       def add_global_deps_to_spec(spec)
+        # Versioned glibc bottles supply their own loader and use the host tools to build.
+        return if unversioned_formula_name == "glibc"
+
         @global_deps ||= T.let(nil, T.nilable(T::Array[Dependency]))
         @global_deps ||= begin
           dependency_collector = spec.dependency_collector

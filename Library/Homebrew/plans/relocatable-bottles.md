@@ -128,6 +128,9 @@ For published bottles the formula's cellar remains authoritative.
   In static libraries, Mach-O C strings and ELF byte strings can follow
   instructions without a NUL. Apply the same checks from the section
   boundary. For ELF interpreters use the start of the `PT_INTERP` segment.
+  The x86-64 glibc loader also has a copy of its system directory after
+  a CPU table. Match the exact NUL-terminated keg library directory in
+  `.rodata` so `--list-diagnostics` reports the path the loader uses.
 - Bottling and pouring both detect complete prefixes split across `movabs`
   operands in executable x86-64 ELF sections. The patcher also checks
   files omitted by older metadata ([#24080](https://github.com/Homebrew/brew/pull/24080)).
@@ -216,29 +219,71 @@ tools that already need a newer libc. Its only formula dependency,
 `linux-headers@6.8`, already has `:any_skip_relocation` bottles.
 
 1. Make `glibc` and every `glibc@*` bottle work at shorter prefixes.
-   Test `glibc` (also named `glibc@2.39`) and `glibc@2.17` on x86-64 and
-   arm64 Linux, and `glibc@2.13` on x86-64 Linux. Start with the
-   published bottles. Keep skipping patchelf for glibc because it breaks
-   the dynamic linker. Keep cellar pins while binary paths cannot grow.
-2. Test locally, then extend Homebrew/brew's
-   [Linux test-bot jobs](../../../.github/workflows/tests.yml) to cover
-   both architectures. Start with the older Ubuntu glibc job. Select a
-   fresh shorter prefix before installing anything, including `gnu-tar`.
-   Hide the default prefix and install a bottle that needs a newer libc
-   than the host provides. Verify that Homebrew automatically pours
-   `glibc` and the program runs without a compiler or bootstrap tools.
-   Test each versioned bottle separately. Fail on any source fallback.
-   Check the loader, cache, locales and a statically linked consumer.
-3. In homebrew/core, remove all seven `bootstrap-*` resources and the
+   Confirm the [local glibc checks](#local-glibc-checks) for `glibc` and
+   `glibc@2.17` in both native Ubuntu 22.04
+   [test-bot jobs](../../../.github/workflows/tests.yml).
+   Keep `glibc@2.13` out of CI. Drop it from homebrew/core once
+   [#25285](https://github.com/Homebrew/brew/pull/25285) raises the minimum
+   glibc version to 2.17 and x86-64 Linux builds of the portable formulae
+   switch to `glibc@2.17`.
+   Keep skipping patchelf for glibc because it breaks the dynamic linker.
+   Keep the cellar pins while binary paths cannot grow.
+2. In homebrew/core, install Bison and Python 3 only for `glibc` source
+   builds. Remove all seven `bootstrap-*` resources and the
    `/tmp/homebrew` setup and cleanup from the [glibc formula](https://github.com/Homebrew/homebrew-core/blob/main/Formula/g/glibc.rb).
    The versioned formulae already use host tools. Build and test each
    formula with the CI host toolchain and repeat the shorter-prefix
    tests with fresh bottles. Check that portable Ruby still builds
    against the versioned bottles.
-4. Once the core changes have shipped and no glibc formula or CI build
+3. Once the core changes have shipped and no glibc formula or CI build
    uses the bootstrap releases, archive
    [Homebrew/glibc-bootstrap](https://github.com/Homebrew/glibc-bootstrap).
    Keep existing releases available for older checkouts.
+
+#### Local glibc checks
+
+On 1 January 2027, tested the published bottles from
+[homebrew/core 15c67f9](https://github.com/Homebrew/homebrew-core/tree/15c67f91314a215d431869507b4d8ad552a0ab03)
+in isolated QEMU Linux guests with the build prefix absent. After replaying
+the manifest file lists, all five passed `brew install`, `brew linkage --test`
+and `brew test` on Ubuntu 22.04 at 15 and 25 bytes and at a different
+26-byte prefix. All dependencies poured from bottles. These results are
+provisional.
+
+| Formula | Version | Tag | Bottle SHA-256 |
+|---|---|---|---|
+| `glibc` (`glibc@2.39`) | 2.39_3 | `x86_64_linux` | `a57694c63ba96a18a99cb36b89230dba095702983dbbcc2247e3275d31cbb97b` |
+| `glibc` (`glibc@2.39`) | 2.39_3 | `arm64_linux` | `5332e2f1e23b352f691abe85df17e9ab803e408453d71c98587ce9787a109f7e` |
+| `glibc@2.17` | 2.17 (rebuild 2) | `x86_64_linux` | `1b4516afa04ed7341f416d9985d4c00383870a0220ba2ee4a50f3b5b5a2e7ee6` |
+| `glibc@2.17` | 2.17 (rebuild 2) | `arm64_linux` | `817037cf7a74199e46bbb83673f435ddd127dfd3cff49ff526d2695bbdfb0e27` |
+| `glibc@2.13` | 2.13_1 (rebuild 1) | `x86_64_linux` | `31d20a8fdda7a0a2cbe777d1339c9972ef50166bc5141445feb509043ac6ec48` |
+
+- The [CI check](../../../.github/scripts/test-glibc.sh) uses a fresh
+  25-byte prefix per formula before installing `gnu-tar`. With GCC and
+  Make disabled, installing `zstd` 1.6.0 pulled in `glibc` automatically.
+  On a 2.35 host, the executable required `GLIBC_2.38` and successfully
+  compressed and decompressed a test string.
+- Versioned glibc supplies its own loader and builds with host tools.
+  Adding implicit dependencies on GCC and current glibc to `glibc@2.17`
+  previously pulled in 12 dependencies on Ubuntu 22.04. Both versioned
+  bottles now install on their own.
+- Each loader found its own `libc.so.6`. The 2.39 loaders reported the
+  installed library directory in `--list-diagnostics` on both architectures.
+  Check this separately from `--list`, which worked even when diagnostics
+  still reported the build path.
+- `libc.so.6`, `getconf` and `locale` reported the expected versions.
+  `localedef` generated `en_US.UTF-8` and `locale charmap` returned `UTF-8`.
+- A static consumer linked against each keg's `libc.a` failed to open a
+  private library by name until that keg's `ldconfig` added its directory
+  to the cache. Use a fresh prefix per version. The 2.17 and 2.39 loaders
+  both use `etc/ld.so.cache` under the prefix. The 2.13 loader uses its
+  own keg's `etc/ld.so.cache`.
+
+On arm64 Ubuntu 24.04, a local `glibc@2.17` 2.17 bottle
+(`195f7aece591e225d6724e1caece7fbed45e028bea34c97b5d57cec14303a2a7`)
+passed at all three lengths. Link the static consumer with the Ubuntu
+22.04 GCC 11 runtime. GCC 13's `libgcc_eh.a` requires `_dl_find_object`,
+which glibc 2.17 lacks.
 
 ### Test Linux and macOS bottles in parallel at shorter prefixes
 
@@ -609,14 +654,8 @@ Track each remaining case to resolution or a named exception.
    installation. Keep `babl`, `gitg` and `glade` pinned on x86-64 Linux
    until their split instruction operands no longer need patching.
 3. **[glibc](#next-step-relocate-glibc-and-retire-glibc-bootstrap).**
-   - Replayed both published `glibc` 2.39_3 bottles in isolated QEMU Linux
-     guests at 15 and 26 bytes with the build prefix absent. On x86-64,
-     `libc.so.6` could not start and a static consumer missed `ld.so.cache`.
-     Both now work on both architectures. The x86-64 loader still reports
-     the build directory in `--list-diagnostics`. Keep both bottles pinned.
-   - The static probe also passed with the published `linux-headers@6.8`
-     headers on both architectures. Repeat on native hosts. Defer
-     64-byte testing until Phase 2.
+   - Repeat the [local glibc checks](#local-glibc-checks) for each
+     new bottle. Defer 64-byte testing until Phase 2.
    - At 64 bytes the Linux `binutils` and `gcc@12` closures are eligible.
      The pins in `gawk`, `gnu-sed`, `make` and `python@3.11` and their
      dependencies, including `m4` for `bison`, can wait until that phase.
