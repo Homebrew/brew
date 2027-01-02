@@ -66,7 +66,8 @@ The [Update Sigstore trusted root](https://github.com/Homebrew/brew/actions/work
 
 - `trusted-root` fetches the trusted root that Sigstore publishes, authenticated over TUF from the root of trust pinned in `Library/Homebrew/attestation/tuf/root.json`, and opens a pull request when it has changed.
 - `canary (HEAD)` and `canary (stable)` run `brew verify` on bottles of the `homebrew/core` formulae changed most recently, with `main` and with the latest stable release.
-  A stable release up to 7.0.21 verifies through `gh` and not against the pinned trusted root, so until a later one is out a passing `canary (stable)` shows nothing about that root.
+  A stable release up to 7.0.21 verified through `gh` and not against the pinned trusted root, so a passing `canary (stable)` on one of those showed nothing about that root.
+  Release 7.0.22 and later verify against it in Ruby, as `main` does.
 
 ### Rotation policy
 
