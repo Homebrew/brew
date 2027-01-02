@@ -15,7 +15,7 @@ class Sandbox
   }
   def capture(executable, args: [], env: {}, input: [], must_succeed: true, print_stdout: false, print_stderr: true,
               debug: nil, verbose: nil, secrets: [], chdir: nil, timeout: nil, temporary_directory: HOMEBREW_TEMP)
-    require "extend/ENV"
+    require "extend/ENV/sensitive"
 
     Dir.mktmpdir("homebrew-sandbox", temporary_directory) do |tmpdir|
       env = ENV.sensitive_environment

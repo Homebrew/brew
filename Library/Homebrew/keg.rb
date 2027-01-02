@@ -1,6 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "find"
 require "system_command"
 require "utils/interrupts"
 

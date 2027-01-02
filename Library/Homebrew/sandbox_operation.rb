@@ -4,13 +4,16 @@
 raise "#{__FILE__} must not be loaded via `require`." if $PROGRAM_NAME != __FILE__
 
 require_relative "global"
+require "env_config"
 require "json"
 require "sandbox"
+
+# Few operations need this and loading it takes longer than running most of them.
+autoload :Formula, "formula"
 
 # Keep diagnostics out of the structured result stream.
 result_output = $stdout
 $stdout = $stderr
-require "formula"
 payload = JSON.parse($stdin.read)
 result = case ARGV.fetch(0)
 when "extract"
@@ -32,6 +35,7 @@ when "extract"
                    verbose: payload.fetch("verbose"))
   nil
 when "relocate", "relocate_prefix", "fix_linkage"
+  require "formulary"
   require "keg"
   keg = Keg.new(Pathname(payload.fetch("path")))
   files = payload["files"]&.map { |file| Pathname(file) }

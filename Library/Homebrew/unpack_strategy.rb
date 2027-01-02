@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "mktemp"
+autoload :DependencyCollector, "dependency_collector"
 autoload :Sandbox, "sandbox"
 require "system_command"
 require "unpack_strategy/path"

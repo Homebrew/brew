@@ -1,6 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "open3"
 require "utils/output"
 autoload :Sandbox, "sandbox"
 

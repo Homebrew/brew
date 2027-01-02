@@ -38,6 +38,16 @@ RSpec.describe Sandbox do
     end
   end
 
+  it "extracts archives without loading Formula", :every_os do
+    check = mktmpdir/"check.rb"
+    check.write <<~RUBY
+      at_exit { abort "Formula was loaded" if $LOADED_FEATURES.include?("#{HOMEBREW_LIBRARY_PATH}/formula.rb") }
+    RUBY
+    allow(sandbox).to receive(:sandbox_command) { |args, _| args.insert(1, "-r#{check}") }
+
+    expect { UnpackStrategy::Tar.new(archive).extract(to: directory) }.not_to raise_error
+  end
+
   context "with a copy of the archive" do
     let(:source) { mktmpdir/"archive.tar.gz" }
 

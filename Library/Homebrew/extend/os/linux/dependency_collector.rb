@@ -1,6 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "development_tools"
 require "os/linux/glibc"
 
 module OS
