@@ -78,7 +78,7 @@ Tier 2 configurations include:
 
 - macOS prerelease versions before they are promoted to Tier 1
 - macOS systems with outdated versions of Xcode Command Line Tools
-- Linux systems with `glibc` versions between 2.13 and 2.38 (Homebrew’s own `glibc` formula will be installed automatically)
+- Linux systems with `glibc` versions between 2.17 and 2.38 (Homebrew’s own `glibc` formula will be installed automatically)
 - Architectures not yet officially supported by Homebrew
 
 ## Tier 3

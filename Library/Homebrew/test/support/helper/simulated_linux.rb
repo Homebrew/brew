@@ -76,4 +76,4 @@ Utils.singleton_class.prepend(Test::Helper::SimulatedLinux::SystemCommands)
 Etc.singleton_class.prepend(Test::Helper::SimulatedLinux::KernelName)
 OS::Linux::Libstdcxx.system_version = Version.new(OS::LINUX_LIBSTDCXX_CI_VERSION)
 # `brew.sh` only sets this on Linux.
-ENV["HOMEBREW_LINUX_MINIMUM_GLIBC_VERSION"] ||= "2.13"
+ENV["HOMEBREW_LINUX_MINIMUM_GLIBC_VERSION"] ||= "2.17"
