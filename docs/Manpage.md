@@ -4530,9 +4530,11 @@ files:
 * `$XDG_CONFIG_HOME/homebrew/brew.env` if `$XDG_CONFIG_HOME` is set or
   `~/.homebrew/brew.env` otherwise (user-specific)
 
-User-specific environment files take precedence over prefix-specific files and
-prefix-specific files take precedence over system-wide files (unless
-`$HOMEBREW_SYSTEM_ENV_TAKES_PRIORITY` is set, see below).
+By default, Homebrew reads these files in the order shown. Each setting
+overrides the value from your shell or an earlier file. To clear an inherited
+setting, leave its value empty in your `brew.env` (e.g.
+`HOMEBREW_NO_AUTO_UPDATE=`). Run `brew config` to check which non-default
+settings are in effect.
 
 Note that these files do not support shell variable expansion (e.g. `$HOME`) or
 command execution (e.g. `$(cat file)`).
@@ -5215,12 +5217,6 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 : Suggest an `svn`(1) executable for Homebrew to use. Homebrew may prefer
   another executable for security or reliability.
-
-`HOMEBREW_SYSTEM_ENV_TAKES_PRIORITY`
-
-: If set in Homebrew's system-wide environment file (`/etc/homebrew/brew.env`),
-  the system-wide environment file will be loaded last to override any prefix or
-  user settings.
 
 `HOMEBREW_TEMP`
 

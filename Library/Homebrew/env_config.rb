@@ -749,6 +749,9 @@ module Homebrew
         description: "If set in Homebrew's system-wide environment file (`/etc/homebrew/brew.env`), " \
                      "the system-wide environment file will be loaded last to override any prefix or user settings.",
         boolean:     :set,
+        hidden:      true,
+        replacement: "the default `brew.env` file order",
+        # odeprecated: true,
       },
       HOMEBREW_TEMP:                             {
         description:  "Use this path as the temporary directory for building packages. Changing " \
@@ -948,6 +951,7 @@ module Homebrew
       force_brew_wrapper
       force_brew_wrapper_help_message
       no_force_brew_wrapper?
+      system_env_takes_priority?
 
       nil
     end
