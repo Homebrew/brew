@@ -61,14 +61,14 @@ RSpec.describe Homebrew::DevCmd::Lgtm do
 
       before do
         allow(Tap).to receive(:from_path).and_return(tap)
-        allow(tap).to receive(:formula_file?) { |file| file.start_with?("Formula/") }
+        allow(tap).to receive(:formula_file?) { |file| file.start_with?("Formula/") && file.end_with?(".rb") }
         allow(tap).to receive(:cask_file?).and_return(false)
         allow(Utils).to receive(:popen_read).with("git", "diff", "--name-only", "--no-relative",
                                                   "--diff-filter=AMR", "main")
                                             .and_return("Formula/testball.rb\nFormula/newball.rb\n")
         allow(Utils).to receive(:popen_read).with("git", "diff", "--name-only", "--no-relative",
-                                                  "--diff-filter=A", "main")
-                                            .and_return("Formula/newball.rb\n")
+                                                  "--diff-filter=AD", "main")
+                                            .and_return("Formula/newball.rb\nFormula/testball.patch\n")
         allow(Formulary).to receive(:factory).with("homebrew/core/testball").and_return(changed_formula)
         allow(Formulary).to receive(:factory).with("homebrew/core/newball").and_return(new_formula)
       end
@@ -149,7 +149,7 @@ default_remote: nil)
                                                   "--diff-filter=AMR", "main")
                                             .and_return("Casks/test-cask.rb\nCasks/new-cask.rb\n")
         allow(Utils).to receive(:popen_read).with("git", "diff", "--name-only", "--no-relative",
-                                                  "--diff-filter=A", "main")
+                                                  "--diff-filter=AD", "main")
                                             .and_return("Casks/new-cask.rb\n")
       end
 
@@ -179,13 +179,17 @@ default_remote: nil)
         allow(tap).to receive(:cask_file?) { |file| file.start_with?("Casks/") }
         allow(Utils).to receive(:popen_read).with("git", "diff", "--name-only", "--no-relative",
                                                   "--diff-filter=AMR", "main")
-                                            .and_return("Casks/test-cask.rb\nCasks/new-cask.rb\n")
+                                            .and_return("Casks/test-cask.jsonc\nCasks/new-cask.jsonc\n")
         allow(Utils).to receive(:popen_read).with("git", "diff", "--name-only", "--no-relative",
-                                                  "--diff-filter=A", "main")
-                                            .and_return("Casks/new-cask.rb\n")
+                                                  "--diff-filter=AD", "main")
+                                            .and_return(<<~EOS)
+                                              Casks/test-cask.rb
+                                              Casks/test-cask.jsonc
+                                              Casks/new-cask.jsonc
+                                            EOS
       end
 
-      it "audits changed casks with --online and new casks with --new", :aggregate_failures do
+      it "audits Ruby to JSONC conversions with --online and new JSONC casks with --new", :aggregate_failures do
         expect_brew "typecheck", "homebrew/cask"
         expect_brew "style", "--changed", "--fix"
         expect_brew "audit", "--strict", "--online", "--skip-style", "--cask", "homebrew/cask/test-cask"
@@ -241,7 +245,7 @@ default_remote: nil)
                                                   "--diff-filter=AMR", "main")
                                             .and_return("")
         allow(Utils).to receive(:popen_read).with("git", "diff", "--name-only", "--no-relative",
-                                                  "--diff-filter=A", "main")
+                                                  "--diff-filter=AD", "main")
                                             .and_return("")
         allow(Utils).to receive(:popen_read).with("git", "ls-files", "--others", "--exclude-standard", "--full-name")
                                             .and_return("Formula/newball.rb\n")

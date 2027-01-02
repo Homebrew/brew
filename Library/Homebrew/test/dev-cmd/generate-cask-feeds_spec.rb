@@ -8,6 +8,15 @@ RSpec.describe Homebrew::DevCmd::GenerateCaskFeeds do
   sig { returns(Pathname) }
   let(:repository) { CoreCaskTap.instance.path }
 
+  sig { params(message: String).void }
+  def commit(message)
+    system "git", "-C", repository.to_s, "add", ".", exception: true
+    system "git", "-C", repository.to_s, "-c", "user.name=Feed tests", "-c", "user.email=feeds@example.test",
+           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+           "commit", "--quiet", "-m", message, exception: true
+    system "git", "-C", repository.to_s, "update-ref", "refs/remotes/origin/main", "HEAD", exception: true
+  end
+
   before do
     (repository/"Casks").mkpath
     (repository/"Casks/example.rb").write <<~RUBY
@@ -21,11 +30,7 @@ RSpec.describe Homebrew::DevCmd::GenerateCaskFeeds do
     (repository/"Formula").mkpath
     (repository/"Formula/ignored.rb").write("invalid_metadata!\n")
     system "git", "-C", repository.to_s, "init", "--quiet", exception: true
-    system "git", "-C", repository.to_s, "add", ".", exception: true
-    system "git", "-C", repository.to_s, "-c", "user.name=Feed tests", "-c", "user.email=feeds@example.test",
-           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-           "commit", "--quiet", "-m", "Add cask", exception: true
-    system "git", "-C", repository.to_s, "update-ref", "refs/remotes/origin/main", "HEAD", exception: true
+    commit "Add cask"
     system "git", "-C", repository.to_s, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main",
            exception: true
   end
@@ -40,6 +45,20 @@ RSpec.describe Homebrew::DevCmd::GenerateCaskFeeds do
     expect(JSON.parse(output_path.read)).to include(
       "new" => [include("name" => "example", "versions" => ["1.0"])], "updated" => [],
     )
+  end
+
+  it "reads JSONC from the historical blob and skips a conversion without a version change" do
+    path = repository/"Casks/example.rb"
+    path.unlink
+    json = JSON.generate(version: "1.0", sha256: "a" * 64, url: "https://example.test/example.dmg",
+                         artifacts: [{ app: ["Example.app"] }])
+    path.sub_ext(".jsonc").write("// converted\n#{json}")
+    commit "Convert cask"
+    path.sub_ext(".jsonc").unlink
+    output_path = mktmpdir/"feeds.json"
+    described_class.new(["--output=#{output_path}"]).run
+    expect(JSON.parse(output_path.read))
+      .to include("new" => [include("name" => "example")], "updated" => [])
   end
 
   it "defaults to the cask tap and output path" do

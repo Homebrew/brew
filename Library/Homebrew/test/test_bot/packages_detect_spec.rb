@@ -94,6 +94,18 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
       commit_tap(tap, "Initial tap", initial: true, empty: true)
     end
 
+    it "treats Ruby to JSONC conversions as modifications and ignores tap metadata" do
+      file = write_test_file(path/"Casks/app.rb", "# cask")
+      commit_tap(tap, "Add cask")
+      file.rename(file.sub_ext(".jsonc").to_s)
+      write_test_file(path/"formula_renames.json", "{}")
+      commit_tap(tap, "Convert cask")
+
+      allow(CoreCaskTap.instance).to receive(:path).and_return(path)
+      expect(described_class.changed_packages(CoreCaskTap.instance, "HEAD~..HEAD", check_cask_paths: true))
+        .to eq(cask: [[], ["app"], []], formula: [[], [], []])
+    end
+
     it "rejects file names containing control characters" do
       write_test_file(tap.cask_dir/"app\nother.rb", "# cask")
       commit_tap(tap, "Add a cask")

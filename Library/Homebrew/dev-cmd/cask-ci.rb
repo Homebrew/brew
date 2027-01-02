@@ -108,7 +108,7 @@ module Homebrew
 
       sig { params(cask_path: String).returns(Cask::Cask) }
       def load_cask(cask_path)
-        if cask_path.end_with?(".rb")
+        if cask_path.end_with?(".rb", ".jsonc")
           Cask::CaskLoader.from_tap_path(cask_path)
         else
           Cask::CaskLoader.load(cask_path)

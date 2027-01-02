@@ -24,7 +24,7 @@ module Cask
       def self.run(cask_path)
         $stdout.sync = true
 
-        cask = if cask_path.end_with?(".rb")
+        cask = if cask_path.end_with?(".rb", ".jsonc")
           ::Cask::CaskLoader.from_tap_path(cask_path)
         else
           ::Cask::CaskLoader.load(cask_path)
@@ -68,7 +68,7 @@ module Cask
       sig { params(cask_path: String).returns(T.nilable(SystemCommand::Result)) }
       def self.generate_zap(cask_path)
         args = ["generate-zap"]
-        args << "--tap-source" if cask_path.end_with?(".rb")
+        args << "--tap-source" if cask_path.end_with?(".rb", ".jsonc")
         system_command ENV.fetch("HOMEBREW_BREW_FILE"),
                        args:         [*args, cask_path],
                        env:          { "HOME" => Dir.home(ENV.fetch("USER")) }, # GUI apps write to the account home.

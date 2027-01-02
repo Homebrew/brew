@@ -102,6 +102,14 @@ RSpec.describe Cask::Info, :cask do
   end
 
   describe ".repo_url" do
+    it "links to the JSONC definition" do
+      path = CoreCaskTap.instance.new_cask_path("example").sub_ext(".jsonc")
+      write_test_file(path, JSON.generate(version: "1.0", sha256: "a" * 64, url: "https://example.test/example.dmg",
+                                          artifacts: [{ app: ["Example.app"] }]))
+      expect(described_class.repo_url(Cask::CaskLoader.from_path(path)))
+        .to end_with("/Casks/e/example.jsonc")
+    end
+
     it "uses the remote of a tap with a custom remote" do
       tap = Tap.fetch("third-party", "tap")
       allow(tap).to receive_messages(custom_remote?: true, remote: "https://example.com/third-party/tap.git")

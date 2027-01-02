@@ -61,8 +61,14 @@ module Homebrew
 
       sig { params(tap: Tap).void }
       def check_tap(tap)
-        added_files = Utils.popen_read("git", "diff", "--name-only", "--no-relative", "--diff-filter=A", "main")
-                           .split("\n")
+        package_file = ->(file) { tap.formula_file?(file) || tap.cask_file?(file) }
+        # A format change adds and deletes the same package path with different extensions.
+        additions_and_deletions = Utils.popen_read("git", "diff", "--name-only", "--no-relative",
+                                                   "--diff-filter=AD", "main")
+                                       .lines(chomp: true)
+                                       .select(&package_file)
+                                       .map { |file| Pathname(file).sub_ext("") }
+                                       .tally
         changed_formulae = []
         new_formulae = []
         changed_casks = []
@@ -75,12 +81,14 @@ module Homebrew
              .split("\n")
              .compact_blank
              .each do |file|
-          tapped_name = "#{tap.name}/#{File.basename(file, ".rb")}"
+          package_path = Pathname(file).sub_ext("")
+          tapped_name = "#{tap.name}/#{package_path.basename}"
+          added = additions_and_deletions[package_path] == 1
 
           if tap.formula_file?(file)
-            (added_files.include?(file) ? new_formulae : changed_formulae) << tapped_name
+            (added ? new_formulae : changed_formulae) << tapped_name
           elsif tap.cask_file?(file)
-            (added_files.include?(file) ? new_casks : changed_casks) << tapped_name
+            (added ? new_casks : changed_casks) << tapped_name
           end
         end
 
@@ -100,7 +108,12 @@ module Homebrew
           puts
         end
 
-        formulae_to_test = [*changed_formulae, *new_formulae].select do |formula_name|
+        test_installed_formulae(changed_formulae + new_formulae)
+      end
+
+      sig { params(names: T::Array[String]).void }
+      def test_installed_formulae(names)
+        formulae_to_test = names.select do |formula_name|
           next true if Formulary.factory(formula_name).latest_version_installed?
 
           opoo "Skipping `brew test #{formula_name}`; the latest version is not installed."

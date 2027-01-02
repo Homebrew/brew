@@ -39,7 +39,7 @@ class AbstractCoreTap < Tap
 
   sig { override.params(file: Pathname).returns(String) }
   def formula_file_to_name(file)
-    file.basename(".rb").to_s
+    file.basename(file.extname).to_s
   end
 
   sig { override.returns(T::Boolean) }

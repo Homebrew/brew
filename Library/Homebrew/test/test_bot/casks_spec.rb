@@ -24,6 +24,37 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
     allow(Utils::Bottles).to receive(:tag).and_return(Utils::Bottles::Tag.from_symbol(:arm64_tahoe))
   end
 
+  it "checks the schema before fetching a checked-out JSONC cask" do
+    path = CoreCaskTap.instance.cask_dir/"demo.jsonc"
+    archive = TEST_FIXTURE_DIR/"cask/caffeine.zip"
+    write_test_file(path, <<~JSON)
+      {
+        "version": "1.0", "url": "file://#{archive}", "sha256": "#{archive.sha256}",
+        "artifacts": [{ "app": ["Caffeine.app"] }]
+      }
+    JSON
+    args = Homebrew::Cmd::TestBotCmd.new(%w[--only-casks --skip-online-checks]).args
+    runner.run!(["demo"], added_casks: [], args:)
+
+    expect(runner.steps.map(&:command)).to eq([
+      %w[brew style --cask demo],
+      %w[brew fetch --cask --retry demo],
+      %w[brew audit --cask demo],
+      ["Resolve dependencies", "demo"],
+      %w[brew install --cask demo],
+      %w[brew uninstall --cask demo],
+    ])
+  end
+
+  it "stops before fetching a JSONC cask when its schema check fails" do
+    allow(cask).to receive(:sourcefile_path).and_return(CoreCaskTap.instance.cask_dir/"local-caffeine.jsonc")
+    failed = instance_double(SystemCommand::Result, success?: false, merged_output: "")
+    allow(SystemCommand).to receive(:run).with("brew", hash_including(args: start_with("style"))).and_return(failed)
+    runner.run!([cask.token], added_casks: [], args: Homebrew::Cmd::TestBotCmd.new([]).args)
+
+    expect(runner.steps.map { |step| [step.name, step.status] }).to eq([["style", :failed]])
+  end
+
   it "skips disabled casks before fetching them" do
     allow(cask).to receive(:disabled?).and_return(true)
     runner.test_cask(cask.token, added_casks: [], args: Homebrew::Cmd::TestBotCmd.new([]).args)

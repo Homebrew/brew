@@ -586,6 +586,21 @@ RSpec.describe Homebrew::DevCmd::Audit do
           .to eq([["homebrew/foo/changed"], ["homebrew/foo/changed-cask"]])
       end
 
+      it "filters changed JSONC casks by platform on Linux" do
+        require "utils/ast"
+
+        tap = CoreCaskTap.instance
+        files = %w[Casks/mac.jsonc Casks/linux.jsonc]
+        files.zip(%w[macos linux]).each do |file, os|
+          write_test_file(tap.path/file, JSON.generate(version: "1", url: "https://brew.sh/archive.zip",
+                                                       sha256: "a" * 64, depends_on: { os => {} },
+                                                       artifacts: [{ binary: ["demo"] }]))
+        end
+        allow(Utils::Git).to receive(:changed_files).with(tap.path).and_return(files)
+        _, casks = tap.path.cd { described_class.new(["--changed", "--os=linux"]).audit_targets }
+        expect(casks.map(&:token)).to eq(["linux"])
+      end
+
       it "fails outside a tap" do
         expect { mktmpdir.cd { described_class.new(["--changed"]).audit_targets } }
           .to raise_error(SystemExit).and output(/`brew audit --changed` must be run inside a tap!/).to_stderr

@@ -10,6 +10,14 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaFeeds do
   let(:output_path) { mktmpdir/"feeds.json" }
   let(:repository) { CoreTap.instance.path }
 
+  def commit(message)
+    system "git", "-C", repository, "add", ".", exception: true
+    system "git", "-C", repository, "-c", "user.name=Feed tests", "-c", "user.email=feeds@example.test",
+           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+           "commit", "--quiet", "-m", message, exception: true
+    system "git", "-C", repository, "update-ref", "refs/remotes/origin/main", "HEAD", exception: true
+  end
+
   before do
     system "git", "-C", repository, "init", "--quiet", exception: true
     path.dirname.mkpath
@@ -19,11 +27,7 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaFeeds do
         sha256 "#{"a" * 64}"
       end
     RUBY
-    system "git", "-C", repository, "add", ".", exception: true
-    system "git", "-C", repository, "-c", "user.name=Feed tests", "-c", "user.email=feeds@example.test",
-           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-           "commit", "--quiet", "-m", "Update formula", exception: true
-    system "git", "-C", repository, "update-ref", "refs/remotes/origin/main", "HEAD", exception: true
+    commit "Update formula"
     system "git", "-C", repository, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main",
            exception: true
   end
@@ -60,11 +64,7 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaFeeds do
   it "leaves the previous output intact when formula metadata cannot be read", :aggregate_failures do
     output_path.write("previous data")
     path.write("class Example < Formula\n  invalid_metadata!\nend\n")
-    system "git", "-C", repository, "add", ".", exception: true
-    system "git", "-C", repository, "-c", "user.name=Feed tests", "-c", "user.email=feeds@example.test",
-           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-           "commit", "--quiet", "-m", "Invalid formula", exception: true
-    system "git", "-C", repository, "update-ref", "refs/remotes/origin/main", "HEAD", exception: true
+    commit "Invalid formula"
 
     expect { described_class.new(arguments).run }.to raise_error(/Cannot read formula metadata/)
     expect(output_path.read).to eq("previous data")

@@ -914,19 +914,15 @@ class Tap # rubocop:disable Metrics/ClassLength
   # A mapping of {Formula} names to {Formula} file paths.
   sig { overridable.returns(T::Hash[String, Pathname]) }
   def formula_files_by_name
-    @formula_files_by_name ||= formula_files.each_with_object({}) do |file, hash|
-      # If there's more than one file with the same basename: use the longer one to prioritise more specific results.
-      basename = file.basename(".rb").to_s
-      existing_file = hash[basename]
-      hash[basename] = file if existing_file.nil? || existing_file.to_s.length < file.to_s.length
-    end
+    @formula_files_by_name ||= package_files_by_name(formula_files)
   end
 
   # An array of all {Cask} files of this {Tap}.
   sig { returns(T::Array[Pathname]) }
   def cask_files
     @cask_files ||= if cask_dir.directory?
-      Pathname.glob(cask_dir/"**/*.rb").sort_by(&:to_s)
+      glob = core_cask_tap? ? "**/*.{rb,jsonc}" : "**/*.rb"
+      Pathname.glob(cask_dir/glob).sort_by(&:to_s)
     else
       []
     end
@@ -935,12 +931,7 @@ class Tap # rubocop:disable Metrics/ClassLength
   # A mapping of {Cask} tokens to {Cask} file paths.
   sig { returns(T::Hash[String, Pathname]) }
   def cask_files_by_name
-    @cask_files_by_name ||= cask_files.each_with_object({}) do |file, hash|
-      # If there's more than one file with the same basename: use the longer one to prioritise more specific results.
-      basename = file.basename(".rb").to_s
-      existing_file = hash[basename]
-      hash[basename] = file if existing_file.nil? || existing_file.to_s.length < file.to_s.length
-    end
+    @cask_files_by_name ||= package_files_by_name(cask_files)
   end
 
   # accepts the relative path of a file from {Tap}'s path
@@ -952,7 +943,7 @@ class Tap # rubocop:disable Metrics/ClassLength
   # accepts the relative path of a file from {Tap}'s path
   sig { params(file: String).returns(T::Boolean) }
   def cask_file?(file)
-    file.match?(CASK_FILE_REGEX)
+    (core_cask_tap? || file.end_with?(".rb")) && file.match?(CASK_FILE_REGEX)
   end
 
   # An array of all {Formula} names of this {Tap}.
@@ -1312,7 +1303,7 @@ class Tap # rubocop:disable Metrics/ClassLength
 
   sig { overridable.params(file: Pathname).returns(String) }
   def formula_file_to_name(file)
-    "#{name}/#{file.basename(".rb")}"
+    "#{name}/#{file.basename(file.extname)}"
   end
 
   sig { overridable.params(file: Pathname).returns(String) }
@@ -1395,12 +1386,33 @@ class Tap # rubocop:disable Metrics/ClassLength
   ZERO_OR_MORE_SUBDIRECTORIES_REGEX = %r{(?:[^/]+/)*}
   private_constant :ZERO_OR_MORE_SUBDIRECTORIES_REGEX
 
-  CASK_FILE_REGEX = %r{^Casks/#{ZERO_OR_MORE_SUBDIRECTORIES_REGEX.source}#{RUBY_FILE_NAME_REGEX.source}$}
+  CASK_FILE_REGEX = %r{^Casks/#{ZERO_OR_MORE_SUBDIRECTORIES_REGEX.source}[^/]+\.(?:rb|jsonc)$}
   private_constant :CASK_FILE_REGEX
 
   alias eql? ==
 
   private
+
+  sig { params(files: T::Array[Pathname]).returns(T::Hash[String, Pathname]) }
+  def package_files_by_name(files)
+    conflicts = Set.new
+    paths = T.let({}, T::Hash[String, Pathname])
+    files.each do |file|
+      # If there's more than one file with the same basename: use the longer one to prioritise more specific results.
+      basename = file.stem
+      existing_file = paths[basename]
+      conflicts << basename if existing_file && existing_file.extname != file.extname
+      paths[basename] = file if existing_file.nil? || existing_file.to_s.length < file.to_s.length
+    end
+    return paths if conflicts.empty?
+
+    # Keep unrelated lookups working and fail only when the conflicting name is requested.
+    conflicts.each { |basename| paths.delete(basename) }
+    paths.default_proc = lambda do |_, basename|
+      raise "#{name}/#{basename} has both Ruby and JSONC definitions." if conflicts.include?(basename)
+    end
+    paths
+  end
 
   sig { params(redirected_remote: String, redirect_target: Tap, renamed: T::Boolean).returns(T::Boolean) }
   def redirect_requires_trust?(redirected_remote, redirect_target, renamed:)

@@ -6,7 +6,7 @@ source "${HOMEBREW_LIBRARY}/Homebrew/items.sh"
 
 homebrew-casks()
 {
-  local find_include_filter='*/Casks/*\.rb'
+  local find_include_filter='.*/Casks/.*\.rb|.*/Taps/homebrew/homebrew-cask/Casks/.*\.jsonc'
   local sed_filter='s|/Casks/(.+/)?|/|'
   local grep_filter='^homebrew/cask'
 
