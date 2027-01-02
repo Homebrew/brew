@@ -2097,9 +2097,9 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     end
     brew_prefix = formula.prefix/".brew"
     brew_prefix.mkpath
-    (brew_prefix/"#{formula.name}.rb").atomic_write(
-      Utils::Bottles.without_bottle_stanza(formula_contents, Formulary.class_s(formula.name)),
-    )
+    json = formula.path.extname == ".jsonc"
+    recipe = Utils::Bottles.without_bottle_stanza(formula_contents, Formulary.class_s(formula.name), json:)
+    (brew_prefix/"#{formula.name}#{formula.path.extname}").atomic_write(recipe)
 
     keg = Keg.new(formula.prefix)
     tab = keg.tab

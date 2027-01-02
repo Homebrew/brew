@@ -75,12 +75,72 @@ Finally, `git add`, `git commit` and `git push` your formula or cask to your tap
 
 ### JSONC package definitions
 
-Only homebrew/cask supports JSONC casks during the pilot.
-Use `Casks/<token>.jsonc` to define a cask without Ruby.
-JSONC allows comments and trailing commas.
+During the pilot, only homebrew/core supports JSONC formulae and only homebrew/cask supports JSONC casks.
+JSONC allows JavaScript-style line or block comments and trailing commas.
 Homebrew ignores `.json` files when looking for packages in taps.
-Replace the Ruby file in the same commit and keep only one definition per token.
-Run `brew style --changed` to check the [cask schema](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/data/schemas/cask.json).
+Use Ruby for dynamic metadata, caveats or custom build logic.
+Use `Formula/<name>.jsonc` or `Casks/<token>.jsonc`, keeping any existing sharding.
+Replace the Ruby file and update any alias symlinks in the same commit so each package has one definition.
+Homebrew infers the package identity from its path, so any explicit formula `name` or cask `token` must match the filename.
+
+Run `brew style --changed` to validate definitions against the [formula schema](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/data/schemas/formula.json) or [cask schema](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/data/schemas/cask.json).
+The schemas describe the parsed data and can also be associated with the relevant directories in your editor.
+The loaders also check package-specific constraints such as valid bottle tags.
+
+
+Formulae and casks require a literal `url`, a string `version` and the download's lowercase `sha256`.
+Use an HTTP, HTTPS or local file URL for a stable archive and update all three fields together.
+Omit optional fields such as `desc` and `homepage` when they have no value.
+Homebrew rejects duplicate and unknown keys.
+An API response or an installation receipt has a different schema.
+
+#### Formula example
+
+A simple `Formula/z80dasm.jsonc` can build with the standard configure arguments and check the output of an installed executable.
+
+```jsonc
+{
+  "desc": "Disassembler for the Zilog Z80 microprocessor and compatibles",
+  "homepage": "https://www.tablix.org/~avian/blog/articles/z80dasm/",
+  "url": "https://www.tablix.org/~avian/z80dasm/z80dasm-1.2.0.tar.gz",
+  "version": "1.2.0",
+  "sha256": "8da2c4a58a3917a8229dec0da97e718f90ede84985424d74456575bf5acfeec8",
+  "license": "GPL-2.0-or-later",
+  "install": ["configure", "make install"],
+  "test": [{"run": "bin/z80dasm", "args": ["--help"], "output": "Z80"}]
+}
+```
+
+Choose one complete `install` sequence.
+Homebrew supplies the commands, build directories and standard arguments.
+
+| Build system | `install` | Build dependencies |
+| --- | --- | --- |
+| Autotools | `["configure", "make install"]` or `["configure", "make", "make install"]` | |
+| CMake | `["cmake", "cmake --build", "cmake --install"]` | `cmake` |
+| Meson | `["meson setup", "meson compile", "meson install"]` | `meson`, `ninja` |
+| Go | `["go build"]` | `go` |
+| Rust | `["cargo install"]` | `rust` |
+| Zig | `["zig build"]` | `zig` |
+
+Declare `build`, `runtime` and `test` dependencies with `depends_on`, for example `"depends_on": {"cmake": "build", "zlib": "runtime"}`.
+Formulae can also specify `mirrors` as an array of URLs, `revision` and `compatibility_version` as non-negative integers and `license` as a string.
+
+Each `test` or `post_install` step runs a program under `bin/`, `sbin/` or `libexec/` in the installed prefix.
+Pass literal arguments in `args`, for example `"post_install": [{"run": "bin/example", "args": ["--init"]}]`.
+Each command must succeed.
+A test can supply a string as `stdin` and require standard output to contain the string in `output`.
+Keep Ruby if you cannot preserve the functional tests.
+
+Reading a JSONC file does not execute recipe code.
+Fetching dependencies, building and running installed programs can still execute upstream code.
+Homebrew requests network isolation for builds, post-install commands and tests by default.
+Enforcement depends on the sandbox and local network policy.
+Go, Rust and Zig fetch dependencies in a separate phase.
+
+Use the usual `brew install --build-bottle`, `brew bottle --json` and `brew bottle --merge --write` workflow.
+Homebrew manages the `bottle` object.
+Rebuild bottles on migration so each keg contains the JSONC recipe.
 
 #### Cask example
 

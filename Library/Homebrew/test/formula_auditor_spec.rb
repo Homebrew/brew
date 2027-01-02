@@ -2757,17 +2757,8 @@ RSpec.describe Homebrew::FormulaAuditor do
   end
 
   describe "#changed_formulae_paths" do
-    let(:tap_path) { Pathname("#{mktmpdir}/changed-paths-tap") }
-    let(:tap) do
-      instance_double(
-        Tap,
-        git?:        true,
-        core_tap?:   false,
-        path:        tap_path,
-        formula_dir: tap_path/"Formula",
-        name:        "homebrew/core",
-      )
-    end
+    let(:tap) { Tap.fetch("homebrew/changed-paths") }
+    let(:tap_path) { mktmpdir }
     let(:target_formula) do
       build_formula_for_audit(
         tap:,
@@ -2776,6 +2767,18 @@ RSpec.describe Homebrew::FormulaAuditor do
       )
     end
     let(:auditor) { described_class.new(target_formula, git: true) }
+
+    before { allow(tap).to receive_messages(git?: true, path: tap_path) }
+
+    it "excludes tap metadata when formulae live at the root" do
+      root = Tap.fetch("user/root-formulae")
+      allow(root).to receive_messages(git?: true, path: mktmpdir)
+      write_test_file(root.path/"foo.rb", test_formula_source(name: "foo"))
+      write_test_file(root.path/"formula_renames.json", "{}")
+      allow(Utils).to receive_messages(popen_read: "base", safe_popen_read: "foo.rb\nformula_renames.json\n")
+
+      expect(auditor.changed_formulae_paths(root)).to eq([root.path/"foo.rb"])
+    end
 
     it "resolves sharded formula paths when filtering by names" do
       (tap_path/"Formula/f/foo.rb").dirname.mkpath

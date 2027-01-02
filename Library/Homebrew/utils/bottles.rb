@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "tab"
+require "package_json"
 
 module Utils
   # Helper functions for bottles.
@@ -342,8 +343,9 @@ module Utils
     end
 
     # Strip bottle declarations from the copy of a formula saved in a keg or extracted from a tap.
-    sig { params(source: String, class_name: String).returns(String) }
-    def self.without_bottle_stanza(source, class_name)
+    sig { params(source: String, class_name: String, json: T::Boolean).returns(String) }
+    def self.without_bottle_stanza(source, class_name, json: false)
+      return JSON.pretty_generate(Homebrew::PackageJSON.decode(source, jsonc: true).except("bottle")) << "\n" if json
       return source unless source.include?("bottle")
 
       require "on_system"
@@ -356,7 +358,6 @@ module Utils
       class_bodies = parsed.value.statements.body.grep(Prism::ClassNode).filter_map do |definition|
         definition.body if definition.constant_path.slice == class_name
       end
-      return source if class_bodies.empty?
 
       nodes = T.let(class_bodies, T::Array[Prism::Node])
       edits = T.let({}, T::Hash[Prism::Location, T.nilable(String)])
@@ -430,7 +431,7 @@ module Utils
       raise UsageError, error if !formula_path || Tap.from_path(formula_path) != tap
 
       real_path = formula_path.realpath
-      if formula_path.basename(".rb").to_s != formula_name || real_path.basename(".rb").to_s != formula_name ||
+      if formula_path.stem != formula_name || real_path.basename != formula_path.basename ||
          real_path.ascend.exclude?(tap.path.realpath)
         raise UsageError, error
       end

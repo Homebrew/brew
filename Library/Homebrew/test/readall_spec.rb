@@ -28,20 +28,20 @@ RSpec.describe Readall do
     it "accepts a symlink to a formula with another name" do
       alias_of_foo("bar")
 
-      expect(described_class.valid_aliases?(tap.alias_dir, tap.formula_dir)).to be(true)
+      expect(described_class.valid_aliases?(tap)).to be(true)
     end
 
     it "reports an alias that is not a symlink", :aggregate_failures do
       alias_file = write_test_file(tap.alias_dir/"bar", "")
 
-      expect { expect(described_class.valid_aliases?(tap.alias_dir, tap.formula_dir)).to be(false) }
+      expect { expect(described_class.valid_aliases?(tap)).to be(false) }
         .to output("Error: Non-symlink alias: #{alias_file}\n").to_stderr
     end
 
     it "reports an alias with the name of a formula", :aggregate_failures do
       alias_file = alias_of_foo("foo")
 
-      expect { expect(described_class.valid_aliases?(tap.alias_dir, tap.formula_dir)).to be(false) }
+      expect { expect(described_class.valid_aliases?(tap)).to be(false) }
         .to output("Error: Formula duplicating alias: #{alias_file}\n").to_stderr
     end
   end

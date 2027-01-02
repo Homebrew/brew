@@ -107,6 +107,7 @@ module Homebrew
       const :post_install_steps, Homebrew::InstallSteps::Steps, default: []
       const :pour_bottle_args, T::Hash[Symbol, Symbol], default: {}
       const :revision, Integer, default: 0
+      const :source_extension, String, default: "rb"
       const :ruby_source_checksum, String
       const :service_args, T::Array[[Symbol, BasicObject]], default: []
       const :service_name_args, T::Hash[Symbol, String], default: {}

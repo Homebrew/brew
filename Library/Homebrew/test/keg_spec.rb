@@ -157,6 +157,14 @@ RSpec.describe Keg do
       end
     end
 
+    it "reads the installed JSON recipe before consulting the current formula" do
+      allow(fallback_formula).to receive(:preserve_rpath?).and_return(true)
+      write_test_file(keg/".brew/foo.jsonc", JSON.generate(version: "1.0", url: "https://brew.sh/foo.tar.gz",
+                                                           sha256: "a" * 64, install: ["configure", "make install"]))
+
+      expect(keg.formula_preserve_rpath?).to be(false)
+    end
+
     it "falls back to the current formula when the installed formula is missing" do
       allow(fallback_formula).to receive(:preserve_rpath?).and_return(true)
 

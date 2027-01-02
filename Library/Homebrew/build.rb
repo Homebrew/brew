@@ -299,12 +299,6 @@ end
 begin
   error_pipe = Utils.forked_child_error_pipe
   formula_path = ARGV.fetch(0)
-  if formula_path.end_with?(".json")
-    raise "build.rb received an API JSON file as the formula path: #{formula_path}. " \
-          "This usually means the formula source was not downloaded from the API. " \
-          "Try clearing the cache: rm -rf $(brew --cache)/api-source"
-  end
-
   spec = ARGV.include?("--HEAD") ? :head : :stable
   # The parent passes the selected formula source, never a dependency name.
   formula = Formulary.from_path(formula_path, spec, flags: ARGV.grep(/^--/))

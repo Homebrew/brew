@@ -42,14 +42,14 @@ module Readall
     attr_accessor :warning_buffer
   end
 
-  sig { params(alias_dir: Pathname, formula_dir: Pathname).returns(T::Boolean) }
-  def self.valid_aliases?(alias_dir, formula_dir)
-    return true unless alias_dir.directory?
+  sig { params(tap: Tap).returns(T::Boolean) }
+  def self.valid_aliases?(tap)
+    return true unless tap.alias_dir.directory?
 
-    formula_basenames = Set.new(formula_dir.glob("**/*.rb").map { |formula_file| formula_file.basename.to_s })
+    formula_basenames = Set.new(tap.formula_files, &:stem)
 
     failed = T.let(false, T::Boolean)
-    alias_dir.each_child do |f|
+    tap.alias_dir.each_child do |f|
       if !f.symlink?
         onoe "Non-symlink alias: #{f}"
         failed = true
@@ -58,7 +58,7 @@ module Readall
         failed = true
       end
 
-      if formula_basenames.include?("#{f.basename}.rb")
+      if formula_basenames.include?(f.basename.to_s)
         onoe "Formula duplicating alias: #{f}"
         failed = true
       end
@@ -79,7 +79,7 @@ module Readall
       valid = cache[:valid_formulae][file]
       next if valid == true || valid&.include?(bottle_tag)
 
-      formula_name = file.basename(".rb").to_s
+      formula_name = file.basename(file.extname).to_s
       readall_formula = Formulary.load_formula(
         formula_name, file, Formulary.formula_contents(file), "ReadallNamespace",
         flags: [], ignore_errors: false
@@ -116,7 +116,7 @@ module Readall
     success = true
 
     if aliases
-      valid_aliases = valid_aliases?(tap.alias_dir, tap.formula_dir)
+      valid_aliases = valid_aliases?(tap)
       success = false unless valid_aliases
     end
 

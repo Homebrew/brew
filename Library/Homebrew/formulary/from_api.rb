@@ -17,13 +17,20 @@ module Formulary
 
       mod.const_set(:BUILD_FLAGS, flags)
 
-      ruby_source_path = "Formula/#{CoreTap.instance.new_formula_subdirectory(name)}/#{name.downcase}.rb"
+      ext = formula_struct.source_extension
+      ruby_source_path = "Formula/#{CoreTap.instance.new_formula_subdirectory(name)}/#{name.downcase}.#{ext}"
 
       klass = Class.new(::Formula) do
         @loaded_from_api = T.let(true, T.nilable(T::Boolean))
         @loaded_from_internal_api = T.let(internal_api, T.nilable(T::Boolean))
         @api_source = T.let(api_source, T.nilable(T::Hash[String, T.untyped]))
 
+        if ext == "jsonc"
+          deny_network_access!
+          source_path = CoreTap.instance.path/ruby_source_path
+          define_method(:path) { source_path }
+          define_method(:tap_path) { source_path }
+        end
         desc formula_struct.desc
         homepage formula_struct.homepage
         license formula_struct.license

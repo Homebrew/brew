@@ -27,7 +27,7 @@ class FormulaVersions
     name = if formula.is_a?(Formula)
       formula.name
     else
-      formula.basename(".rb").to_s
+      formula.basename(formula.extname).to_s
     end
     @name = T.let(name, String)
     resolved_path = formula.is_a?(Formula) ? formula.tap_path : formula
@@ -398,15 +398,14 @@ class FormulaVersions
     # path is absent in the same commit; reuse the already-loaded new path.
     formula = @formula_at_revision[revision] || begin
       nostdout do
-        Formulary.from_contents(
-          name,
-          path,
-          (source || file_contents_at_revision(revision, formula_relative_path))
-            .sub(/\A(?:(?:[ \t]*#[^\n]*\n|[ \t]*\n)|(?:=begin[^\n]*(?:\n|\z).*?^=end[^\n]*(?:\n|\z)))*/m) do |header|
-              "#{header}Formula = ScriptFileFormula = ::FormulaVersions.legacy_formula_class;"
-            end,
-          ignore_errors: true,
-        )
+        contents = source || file_contents_at_revision(revision, formula_relative_path)
+        if path.extname == ".rb"
+          header_pattern = /\A(?:(?:[ \t]*#[^\n]*\n|[ \t]*\n)|(?:=begin[^\n]*(?:\n|\z).*?^=end[^\n]*(?:\n|\z)))*/m
+          contents = contents.sub(header_pattern) do |header|
+            "#{header}Formula = ScriptFileFormula = ::FormulaVersions.legacy_formula_class;"
+          end
+        end
+        Formulary.from_contents(name, path, contents, ignore_errors: true)
       end
     rescue FormulaUnavailableError => e
       @load_error = e.cause || e

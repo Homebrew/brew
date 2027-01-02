@@ -106,6 +106,31 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
         .to eq(cask: [[], ["app"], []], formula: [[], [], []])
     end
 
+    context "with JSONC changes" do
+      before do
+        file = write_test_file(path/"Formula/f/foo.rb", "# formula")
+        removed = write_test_file(path/"Casks/removed.jsonc", "{}")
+        commit_tap(tap, "Add packages")
+        file.rename(file.sub_ext(".jsonc").to_s)
+        removed.unlink
+        write_test_file(path/"Formula/bar.jsonc", "{}")
+        write_test_file(path/"Casks/app.jsonc", "{}")
+        write_test_file(path/"Formula/release.json", "{}")
+        commit_tap(tap, "Update packages")
+      end
+
+      it "detects changes only for the matching official tap", :aggregate_failures do
+        allow(CoreTap.instance).to receive(:path).and_return(path)
+        allow(CoreCaskTap.instance).to receive(:path).and_return(path)
+        expect(described_class.changed_packages(CoreTap.instance, "HEAD~..HEAD"))
+          .to eq(formula: [["bar"], ["foo"], []], cask: [[], [], []])
+        expect(described_class.changed_packages(CoreCaskTap.instance, "HEAD~..HEAD").fetch(:cask))
+          .to eq([["app"], [], ["removed"]])
+        expect(described_class.changed_packages(tap, "HEAD~..HEAD"))
+          .to eq(formula: [[], [], ["thirdparty/names/foo"]], cask: [[], [], []])
+      end
+    end
+
     it "rejects file names containing control characters" do
       write_test_file(tap.cask_dir/"app\nother.rb", "# cask")
       commit_tap(tap, "Add a cask")
