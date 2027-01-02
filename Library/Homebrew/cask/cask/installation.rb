@@ -39,7 +39,8 @@ module Cask
 
     sig { returns(T.nilable(Pathname)) }
     def installed_caskfile
-      Caskroom.cask_installed_caskfile(token, old_tokens: own_old_tokens)
+      candidates = [token, *own_old_tokens].filter_map { |name| Caskroom.cask_installed_caskfile(name) }
+      candidates.find { |path| !installed_name_from_other_tap(path) } || candidates.first
     end
 
     sig { params(caskfile: T.nilable(Pathname)).returns(T.nilable(String)) }
@@ -53,10 +54,11 @@ module Cask
 
     sig { params(from_tap: T::Boolean).returns(T.nilable(String)) }
     def installed_version(from_tap: false)
-      return if from_tap && installed_name_from_other_tap
+      caskfile = installed_caskfile
+      return if caskfile.nil? || (from_tap && installed_name_from_other_tap(caskfile))
 
       # <caskroom_path>/.metadata/<version>/<timestamp>/Casks/<token>.{rb,json} -> <version>
-      Caskroom.cask_installed_version(token, old_tokens: own_old_tokens)
+      caskfile.dirname.dirname.dirname.basename.to_s
     end
 
     sig { returns(T.nilable(String)) }
