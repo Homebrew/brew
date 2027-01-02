@@ -98,6 +98,11 @@ Running `brew bundle dump` will record an installation to a `Brewfile` and `brew
 
 ## Adopt a manually installed app as a cask
 
+Run `brew adoptable-casks` to find casks that match manually installed apps in your configured applications directory.
+Homebrew skips Mac App Store apps and casks with conflicting links.
+It reports ambiguous matches separately.
+The scan does not download apps to verify their versions, so installation can still fail if the builds differ.
+
 Run `brew install --cask` with the `--adopt` switch:
 
 ```console

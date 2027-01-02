@@ -15,6 +15,7 @@ module Test
         KNOWN_NIL_OPTIONS = [:jobs].freeze
 
         KNOWN_PREDICATES = [
+          :adoptable?,
           :all?,
           :cargo?,
           :casks?,

@@ -64,6 +64,10 @@ List all installed formulae\.
 .SS "\fBsearch\fP \fR[\fItext\fP|\fB/\fP\fItext\fP\fB/\fP]"
 Perform a substring search of cask tokens and formula names for \fItext\fP\&\. If \fItext\fP is flanked by slashes, it is interpreted as a regular expression\. The search for \fItext\fP is extended online to \fBhomebrew/core\fP and \fBhomebrew/cask\fP\&\. If no search term is provided, all locally available formulae are listed\.
 .SH "COMMANDS"
+.SS "\fBadoptable\-casks\fP"
+List candidates for \fBbrew install \-\-cask \-\-adopt\fP on macOS\.
+.P
+The scan matches manually installed apps without downloading or verifying them\.
 .SS "\fBalias\fP \fR[\fB\-\-edit\fP] \fR[\fIalias\fP|\fIalias\fP=\fIcommand\fP]"
 Show an alias\[u2019]s command\. If no alias is given, print the whole list\.
 .TP
@@ -330,6 +334,12 @@ Dump without Homebrew tap dependencies\. Enabled by default if \fB$HOMEBREW_BUND
 .TP
 \fB\-\-no\-dump\-tap\fP
 Dump without Homebrew tap dependencies\. Enabled by default if \fB$HOMEBREW_BUNDLE_DUMP_NO_TAP\fP is set\.
+.TP
+\fB\-\-adoptable\fP
+Include casks for unmanaged macOS apps found by \fBbrew adoptable\-casks\fP\&\. Enabled by default if \fB$HOMEBREW_BUNDLE_DUMP_ADOPTABLE\fP is set\.
+.TP
+\fB\-\-no\-adoptable\fP
+Exclude casks listed by \fBbrew adoptable\-casks\fP\&\.
 .TP
 \fB\-\-mas\fP
 Dump Mac App Store dependencies\.
@@ -2970,6 +2980,9 @@ If set, \fBbrew bundle cleanup\fP will not clean up VSCode (and forks/variants) 
 .TP
 \fBHOMEBREW_BUNDLE_CLEANUP_NO_WINGET\fP
 If set, \fBbrew bundle cleanup\fP will not clean up WinGet packages\.
+.TP
+\fBHOMEBREW_BUNDLE_DUMP_ADOPTABLE\fP
+If set, enable \fBbrew bundle dump \-\-adoptable\fP by default\.
 .TP
 \fBHOMEBREW_BUNDLE_DUMP_NO_BREW\fP
 If set, \fBbrew bundle dump\fP will not dump formula dependencies\.

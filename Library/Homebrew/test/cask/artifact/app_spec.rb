@@ -32,6 +32,16 @@ RSpec.describe Cask::Artifact::App, :cask do
     deleted_path.rmdir
   end
 
+  describe "#move_action" do
+    let(:setup_cask) { nil }
+
+    it "only selects adoption for an existing app, even before staging", :aggregate_failures do
+      expect(app.move_action(adopt: true)).to eq(:move)
+      target_path.mkpath
+      expect(app.move_action(adopt: true)).to eq(:adopt)
+    end
+  end
+
   describe "install_phase" do
     it "installs the given app using the proper target directory", :aggregate_failures do
       expect(Sandbox).not_to receive(:use_for?)

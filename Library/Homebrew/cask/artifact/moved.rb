@@ -17,6 +17,19 @@ module Cask
       sig { returns(T::Boolean) }
       def adopted? = @adopted == true
 
+      # Decide how to handle the target without changing it. Adoption may still require a source comparison.
+      sig { params(adopt: T::Boolean, predecessor: T.nilable(Cask)).returns(Symbol) }
+      def move_action(adopt: false, predecessor: nil)
+        return :move unless Utils.path_occupied?(target)
+
+        # An upgrade may have removed the directory contents but left the directory itself.
+        if predecessor && target.directory? && target.children.empty? && matching_artifact?(predecessor)
+          return source.directory? ? :move : :remove_empty_directory
+        end
+
+        adopt ? :adopt : :conflict
+      end
+
       sig {
         overridable.params(
           adopt:        T::Boolean,
@@ -87,11 +100,14 @@ module Cask
           raise CaskError, "It seems the #{self.class.english_name} source '#{source}' is not there."
         end
 
-        target_occupied = Utils.path_occupied?(target)
-        if target_occupied && target.directory? && target.children.empty? && matching_artifact?(predecessor)
-          # An upgrade removed the directory contents but left the directory itself (see below).
-          remove_empty_target_for_file(command, force:)
-        elsif target_occupied && adopt
+        case move_action(adopt:, predecessor:)
+        when :remove_empty_directory
+          if target.parent.writable? && !force
+            target.rmdir
+          else
+            Utils.gain_permissions_remove(target, command:)
+          end
+        when :adopt
           ohai "Adopting existing #{self.class.english_name} at '#{target}'"
 
           if !auto_updates && !matching_source?(command, verbose:)
@@ -105,7 +121,7 @@ module Cask
           @adopted = true
 
           return post_move(command)
-        elsif target_occupied
+        when :conflict
           message = "It seems there is already #{self.class.english_article} " \
                     "#{self.class.english_name} at '#{target}'"
           raise CaskError, "#{message}." unless force
@@ -117,17 +133,6 @@ module Cask
         move_source(command:)
 
         post_move(command)
-      end
-
-      sig { params(command: T.class_of(SystemCommand), force: T::Boolean).void }
-      def remove_empty_target_for_file(command, force:)
-        return if source.directory?
-
-        if target.parent.writable? && !force
-          target.rmdir
-        else
-          Utils.gain_permissions_remove(target, command:)
-        end
       end
 
       sig { params(command: T.class_of(SystemCommand)).void }

@@ -112,6 +112,12 @@ If no search term is provided, all locally available formulae are listed.
 
 ## COMMANDS
 
+### `adoptable-casks`
+
+List candidates for `brew install --cask --adopt` on macOS.
+
+The scan matches manually installed apps without downloading or verifying them.
+
 ### `alias` \[`--edit`\] \[*`alias`*\|*`alias`*=*`command`*\]
 
 Show an alias's command. If no alias is given, print the whole list.
@@ -519,6 +525,15 @@ flags which will help with finding keg-only dependencies like `openssl`,
 
 : Dump without Homebrew tap dependencies. Enabled by default if
   `$HOMEBREW_BUNDLE_DUMP_NO_TAP` is set.
+
+`--adoptable`
+
+: Include casks for unmanaged macOS apps found by `brew adoptable-casks`.
+  Enabled by default if `$HOMEBREW_BUNDLE_DUMP_ADOPTABLE` is set.
+
+`--no-adoptable`
+
+: Exclude casks listed by `brew adoptable-casks`.
 
 `--mas`
 
@@ -4681,6 +4696,10 @@ For MDM configuration, package restrictions and policy ownership, see:
 `HOMEBREW_BUNDLE_CLEANUP_NO_WINGET`
 
 : If set, `brew bundle cleanup` will not clean up WinGet packages.
+
+`HOMEBREW_BUNDLE_DUMP_ADOPTABLE`
+
+: If set, enable `brew bundle dump --adoptable` by default.
 
 `HOMEBREW_BUNDLE_DUMP_NO_BREW`
 

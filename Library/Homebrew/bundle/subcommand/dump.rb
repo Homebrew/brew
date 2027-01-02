@@ -22,9 +22,12 @@ module Homebrew
           switch "--install", description: "Run `install` before dumping dependencies."
           switch "-f", "--force", description: "Overwrite an existing `Brewfile`."
           SubcommandContext.add_core_type_switches(self, "dump")
+          switch "--adoptable", env:         :bundle_dump_adoptable,
+                                description: "Include casks for unmanaged macOS apps found by `brew adoptable-casks`."
+          switch "--no-adoptable", description: "Exclude casks listed by `brew adoptable-casks`."
+          conflicts "--adoptable", "--no-adoptable"
           extensions.select(&:dump_supported?).each do |extension|
-            switch "--#{extension.flag}",
-                   description: extension.switch_description("Dump #{extension.banner_name}.")
+            switch "--#{extension.flag}", description: extension.switch_description("Dump #{extension.banner_name}.")
           end
           extensions.select(&:dump_disable_supported?).each do |extension|
             env = "HOMEBREW_#{extension.dump_disable_env.to_s.upcase}"
@@ -47,8 +50,7 @@ module Homebrew
                  replacement: "the default behaviour",
                  odisabled:   true
           conflicts "--describe", "--no-describe"
-          switch "--no-restart",
-                 description: "Do not add `restart_service` to formula lines."
+          switch "--no-restart", description: "Do not add `restart_service` to formula lines."
         end
 
         sig { override.void }
@@ -63,6 +65,7 @@ module Homebrew
             taps:            core_type_options.fetch(:taps),
             formulae:        core_type_options.fetch(:formulae),
             casks:           core_type_options.fetch(:casks),
+            adoptable:       args.adoptable?,
             extension_types: context.extensions.select(&:dump_supported?).to_h do |extension|
               disabled = extension.dump_disable_supported? &&
                          context.extension_dump_disabled?(args, extension)
