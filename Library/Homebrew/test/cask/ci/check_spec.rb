@@ -44,6 +44,7 @@ RSpec.describe Cask::CI::Check do
       loaded_launchjobs: [
         "application.com.apple.helpviewer.123",
         "application.com.apple.mail.123",
+        "application.com.apple.MobileSMS.123",
         "application.com.apple.Music.123",
         "application.com.apple.Safari.123",
         "application.com.apple.TextEdit.123",
