@@ -189,7 +189,7 @@ Use those files for persistent management settings; exporting a variable in the 
 ## Set central configuration with `brew.env`
 
 Follow the [central configuration steps](Homebrew-Package-Policies.md#set-central-configuration-with-brewenv) to deploy `/etc/homebrew/brew.env` and verify settings as the managing account.
-The same configuration format supports Macs and Linux systems; system settings can take priority over prefix and user defaults.
+On both macOS and Linux, users can override system defaults in their own `brew.env`.
 
 ## Restrict software and package sources
 

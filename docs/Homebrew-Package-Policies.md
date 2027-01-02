@@ -27,15 +27,13 @@ Homebrew reads environment files in this order:
 | Prefix | `$HOMEBREW_PREFIX/etc/homebrew/brew.env`                                                   |
 | User   | `~/.homebrew/brew.env`, or the `homebrew/brew.env` file under the configured XDG directory |
 
-Later files override earlier files.
-Set `HOMEBREW_SYSTEM_ENV_TAKES_PRIORITY=1` in `/etc/homebrew/brew.env` to load that file again last, overriding conflicting prefix and user settings.
+By default, later files override earlier files.
 The user file is resolved using the selected account's home and configuration directory.
 See the [environment reference](Manpage.md#environment) for XDG configuration and all available variables.
 
 1. Create a reviewed `brew.env` in your configuration repository, substituting your help-desk details:
 
    ```text
-   HOMEBREW_SYSTEM_ENV_TAKES_PRIORITY=1
    HOMEBREW_FORBIDDEN_OWNER=IT support
    HOMEBREW_FORBIDDEN_OWNER_CONTACT=https://support.example.com/homebrew
    ```
@@ -61,8 +59,7 @@ See the [environment reference](Manpage.md#environment) for XDG configuration an
 
    Confirm the expected `HOMEBREW_` settings appear, then follow the [package-policy checks](#deploy-a-central-package-policy) before deploying restrictions more widely.
 
-Prefix and user files are useful for account-specific defaults.
-The prefix owner can normally modify prefix configuration, so use the system file for centrally maintained settings.
+Use the system file for shared defaults that users can override in their own `brew.env`.
 These settings control Homebrew behaviour; they do not prevent the owner from modifying Homebrew itself or executing software outside it.
 
 ## Deploy a central package policy
@@ -71,7 +68,6 @@ These settings control Homebrew behaviour; they do not prevent the owner from mo
 2. Prepare a reviewed `brew.env`, replacing the example packages and help-desk address with your choices:
 
 ```text
-HOMEBREW_SYSTEM_ENV_TAKES_PRIORITY=1
 HOMEBREW_FORBIDDEN_FORMULAE=telnet
 HOMEBREW_FORBIDDEN_CASKS=transmission
 HOMEBREW_FORBIDDEN_TAPS=example/unreviewed

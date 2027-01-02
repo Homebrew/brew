@@ -11,6 +11,10 @@ RSpec.describe Homebrew::EnvConfig do
     it "sorts alphabetically" do
       expect(Homebrew::EnvConfig::ENVS.keys).to eql(Homebrew::EnvConfig::ENVS.keys.sort)
     end
+
+    it "hides the system environment priority setting" do
+      expect(env_config.hidden?(Homebrew::EnvConfig::ENVS.fetch(:HOMEBREW_SYSTEM_ENV_TAKES_PRIORITY))).to be(true)
+    end
   end
 
   describe ".env_method_name" do

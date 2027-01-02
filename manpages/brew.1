@@ -2864,7 +2864,7 @@ Note that environment variables must have a value set to be detected\. For examp
 .IP \(bu 4
 \fB$XDG_CONFIG_HOME/homebrew/brew\.env\fP if \fB$XDG_CONFIG_HOME\fP is set or \fB~/\.homebrew/brew\.env\fP otherwise (user\-specific)
 .P
-User\-specific environment files take precedence over prefix\-specific files and prefix\-specific files take precedence over system\-wide files (unless \fB$HOMEBREW_SYSTEM_ENV_TAKES_PRIORITY\fP is set, see below)\.
+By default, Homebrew reads these files in the order shown\. Each setting overrides the value from your shell or an earlier file\. To clear an inherited setting, leave its value empty in your \fBbrew\.env\fP (e\.g\. \fBHOMEBREW_NO_AUTO_UPDATE=\fP)\. Run \fBbrew config\fP to check which non\-default settings are in effect\.
 .P
 Note that these files do not support shell variable expansion (e\.g\. \fB$HOME\fP) or command execution (e\.g\. \fB$(cat file)\fP)\.
 .P
@@ -3351,9 +3351,6 @@ If set, Homebrew will use the \fB$SUDO_USER\fP environment variable to define th
 .TP
 \fBHOMEBREW_SVN\fP
 Suggest an \fBsvn\fP(1) executable for Homebrew to use\. Homebrew may prefer another executable for security or reliability\.
-.TP
-\fBHOMEBREW_SYSTEM_ENV_TAKES_PRIORITY\fP
-If set in Homebrew\[u2019]s system\-wide environment file (\fB/etc/homebrew/brew\.env\fP), the system\-wide environment file will be loaded last to override any prefix or user settings\.
 .TP
 \fBHOMEBREW_TEMP\fP
 Use this path as the temporary directory for building packages\. Changing this may be needed if your system temporary directory and Homebrew prefix are on different volumes, as macOS has trouble moving symlinks across volumes when the target does not yet exist\. This issue typically occurs when using FileVault or custom SSD configurations\.
