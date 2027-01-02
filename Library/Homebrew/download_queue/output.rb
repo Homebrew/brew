@@ -90,7 +90,7 @@ module Homebrew
 
     sig { returns(T::Boolean) }
     def tty_with_cursor_move_support?
-      tty && !@dumb_tty
+      tty && !@dumb_tty && !@failures_only
     end
 
     sig { params(downloadable_message: String).returns([String, String]) }

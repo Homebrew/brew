@@ -717,6 +717,14 @@ RSpec.describe Homebrew::DownloadQueue do
       expect { download_queue.fetch(heading: "Downloading Homebrew API data") }.not_to output.to_stderr
     end
 
+    it "writes nothing to a terminal" do
+      stub_colour_terminal
+      allow(retryable_download).to receive(:fetch).and_return(cached_download)
+      download_queue.enqueue(downloadable)
+
+      expect { download_queue.fetch(heading: "Downloading Homebrew API data") }.not_to output.to_stdout
+    end
+
     it "reports failed downloads" do
       download_queue.enqueue(downloadable)
 
