@@ -97,6 +97,8 @@ If you already have the cask installed, reinstall it from your tap so that Homeb
 brew reinstall --cask $YOUR_GITHUB_USERNAME/tap/foo
 ```
 
+The copy keeps the cask's name so that it replaces the one you have installed. Use its full name in a `Brewfile` or when installing on another machine: `foo` alone means the `homebrew/cask` version until that is removed.
+
 To copy an older version as `foo@1.2.3`, pass `--version=1.2.3`. This and copying a cask that has been removed both search the Git history of `homebrew/cask`, so run `brew tap --force homebrew/cask` first. As with formulae, you are then responsible for maintaining the cask.
 
 ### Naming your formulae to avoid clashes
