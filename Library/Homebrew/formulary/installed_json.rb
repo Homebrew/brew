@@ -66,6 +66,47 @@ module Formulary
       end
     end
 
+    # Only migrate metadata that Prism can recover completely from the installed recipe.
+    sig { params(source: Pathname).void }
+    def self.migrate(source)
+      prefix = source.dirname.parent
+      return if [source, source.dirname, prefix, prefix.parent].any?(&:symlink?)
+      return if source.stem != prefix.parent.basename.to_s || !source.file?
+
+      keg = Keg.new(prefix)
+      return if keg.tab.tap != CoreTap.instance
+      return if keg.tab.spec != :stable || keg.version.head?
+
+      FormulaLock.new(keg.name).with_lock do
+        target = source.sub_ext(".json")
+        next if target.exist? || target.symlink? || source.sub_ext(".jsonc").exist?
+
+        formula = read_legacy_formula(source, keg.name)
+        next if !formula || formula.pkg_version != keg.version
+
+        contents = generate(formula)
+        reloaded = Formulary.from_contents(keg.name, target, contents, from_metadata: true, tap: keg.tab.tap)
+        next if reloaded.pkg_version != keg.version || JSON.parse(generate(reloaded)) != JSON.parse(contents)
+
+        replace(source, target, contents)
+      end
+    end
+
+    sig { params(source: Pathname, name: String).returns(T.nilable(Formula)) }
+    private_class_method def self.read_legacy_formula(source, name)
+      require "formulary/from_prism_loader"
+
+      loader = Formulary::FromPrismLoader.new(name, source, source.read, tap: CoreTap.instance, from_metadata: true)
+      return if loader.definition.breadth_first_search do |child|
+        (child.is_a?(Prism::DefNode) && [:post_install, :caveats].include?(child.name)) ||
+        (child.is_a?(Prism::CallNode) && [:post_install_steps, :service].include?(child.name))
+      end
+
+      loader.get_formula(:stable)
+    rescue ArgumentError, FormulaUnreadableError, MethodDeprecatedError, FormulaSpecificationError
+      nil
+    end
+
     sig { params(formula: Formula).returns(String) }
     def self.generate(formula)
       if formula.head? || formula.post_install_defined?

@@ -43,6 +43,9 @@ Build and test code stays in the tap.
 Formulae with an `:all` bottle keep the original recipe so the bottle contents stay identical across platforms.
 Older bottles, third-party taps and formulae with a Ruby `post_install` hook can still contain the original recipe.
 
+`brew update` converts existing stable core kegs when it can read the installed Ruby recipe without executing it and verify that the JSON preserves its metadata.
+It leaves unsupported recipes in place.
+
 ## Bottle DSL (domain specific language)
 
 Bottles are specified in formula definitions by a DSL contained within a `bottle do ... end` block.

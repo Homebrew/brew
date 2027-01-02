@@ -26,6 +26,7 @@ module Homebrew
 
         Homebrew.failed = true if ENV["HOMEBREW_UPDATE_FAILED"]
         migrate_caskroom_caskfiles_to_json
+        migrate_cellar_formulae_to_json
         return if Homebrew::EnvConfig.disable_load_formula?
 
         hub = ReporterHub.new
