@@ -72,6 +72,7 @@ module Cask
         @shell_parameter_format = shell_parameter_format
         @shells = shells
         @resolved_base_name = T.let(nil, T.nilable(String))
+        @reported_paths = T.let([], T::Array[Pathname])
       end
 
       sig { returns(T::Array[T.any(Pathname, String)]) }
@@ -105,7 +106,9 @@ module Cask
                         command: SystemCommand)
         executable = staged_path_join_executable(commands.fetch(0))
         completion_commands = [executable, *commands[1..]]
-        completions = shells.map do |shell|
+        # Rolling back a failed upgrade reinstalls a version whose completions are already staged.
+        missing_shells = shells.reject { |shell| completion_artifact(shell).source.file? }
+        completions = missing_shells.map do |shell|
           popen_read_env = { "SHELL" => shell.to_s }
           {
             "shell"           => shell.to_s,
@@ -114,24 +117,52 @@ module Cask
               shell_parameter_format, shell, executable.to_s, popen_read_env
             ),
             "env"             => popen_read_env,
-            "output_path"     => completion_script_path(shell).to_s,
+            "output_path"     => completion_artifact(shell).source.to_s,
             "print_stderr"    => false,
           }
         end
 
-        if (sandbox = cask_sandbox)
-          completions.map { |completion| Pathname(completion.fetch("output_path")).dirname }.uniq.each do |directory|
-            sandbox.allow_write_path directory
-          end
+        if completions.any? && (sandbox = cask_sandbox)
           begin
+            missing_shells.each do |shell|
+              source = completion_artifact(shell).source
+              refuse_symlinks(source)
+              source.dirname.mkpath
+              sandbox.allow_write_path source.dirname
+            end
             run_cask_sandbox(sandbox, { "action" => "generated_completions", "completions" => completions })
           rescue => e
-            opoo e
+            opoo "Failed to generate completions for #{cask}: #{e}"
           end
-          return
+        else
+          completions.each { |completion| write_completion(completion, executable) }
         end
 
-        completions.each { |completion| write_completion(completion, executable) }
+        @reported_paths = []
+        shells.each do |shell|
+          artifact = completion_artifact(shell)
+          next unless artifact.source.file?
+
+          refuse_symlinks(artifact.source)
+          if unowned_file?(artifact)
+            @reported_paths << artifact.target
+            next
+          end
+
+          artifact.install_phase(adopt:, force:, verbose:, command:)
+        rescue => e
+          opoo "Failed to link #{shell} generated completions: #{e}"
+        end
+        return if @reported_paths.empty?
+
+        opoo <<~EOS
+          Some completions for #{cask} were not linked because these paths are in use:
+            #{@reported_paths.join("\n  ")}
+          Older versions of Homebrew wrote generated completions directly to these paths.
+          Homebrew cannot tell whether you created or changed them, so it left them in place.
+          If you do not need them, delete them and run:
+            brew reinstall --cask #{cask.full_name}
+        EOS
       end
 
       sig {
@@ -147,14 +178,29 @@ module Cask
       }
       def uninstall_phase(skip: false, force: false, verbose: false, successor: nil, upgrade: false,
                           reinstall: false, command: SystemCommand)
+        retained_paths = []
         shells.each do |shell|
-          path = completion_script_path(shell)
-          next unless path.exist?
+          artifact = completion_artifact(shell)
+          retained_paths << artifact.target if unowned_file?(artifact)
+          next unless artifact.target_links_to_source?
 
-          Utils.gain_permissions_remove(path, command:)
+          refuse_symlinks(artifact.source)
+          artifact.uninstall_phase(command:)
         rescue => e
           opoo "Failed to remove #{shell} generated completions: #{e}"
         end
+
+        # An upgrade, a reinstall and the cleanup of a failed installation already warn in `install_phase`.
+        retained_paths -= @reported_paths
+        return if upgrade || reinstall || retained_paths.empty?
+
+        opoo <<~EOS
+          Some completion files for #{cask} were not removed:
+            #{retained_paths.join("\n  ")}
+          Older versions of Homebrew wrote generated completions directly to these paths.
+          Homebrew cannot tell whether you created or changed them, so it left them in place.
+          Review them before deleting them manually.
+        EOS
       end
 
       private
@@ -162,6 +208,7 @@ module Cask
       sig { params(completion: T::Hash[String, T.untyped], executable: Pathname).void }
       def write_completion(completion, executable)
         output_path = Pathname(completion.fetch("output_path"))
+        refuse_symlinks(output_path)
         output_path.dirname.mkpath
         output_path.write(
           ::Utils::ShellCompletion.generate_completion_output(
@@ -175,6 +222,20 @@ module Cask
         opoo "Failed to generate #{completion.fetch("shell")} completions from #{executable}: #{e}"
       end
 
+      # An archive can ship these paths as symlinks, which could lead to files outside the cask.
+      sig { params(path: Pathname).void }
+      def refuse_symlinks(path)
+        symlink = path.ascend.take_while { |parent| parent != cask.staged_path }.find(&:symlink?)
+        raise CaskError, "refusing to follow symlink #{symlink}" if symlink
+      end
+
+      # Older versions wrote plain files to the completion directories, so nothing shows whether one is
+      # theirs or the user's. A symlink shows what it belongs to.
+      sig { params(artifact: ShellCompletion).returns(T::Boolean) }
+      def unowned_file?(artifact)
+        artifact.target.file? && !artifact.target.symlink?
+      end
+
       sig { returns(String) }
       def resolved_base_name
         @resolved_base_name ||= begin
@@ -186,17 +247,18 @@ module Cask
         @resolved_base_name
       end
 
-      sig { params(shell: Symbol).returns(Pathname) }
-      def completion_script_path(shell)
+      sig { params(shell: Symbol).returns(ShellCompletion) }
+      def completion_artifact(shell)
+        source = cask.staged_path/".homebrew-completions"/shell.to_s/resolved_base_name
         case shell
         when :bash
-          BashCompletion.new(cask, resolved_base_name).resolve_target(resolved_base_name)
+          BashCompletion.new(cask, source, target: resolved_base_name)
         when :zsh
-          ZshCompletion.new(cask, resolved_base_name).resolve_target(resolved_base_name)
+          ZshCompletion.new(cask, source, target: resolved_base_name)
         when :fish
-          FishCompletion.new(cask, resolved_base_name).resolve_target(resolved_base_name)
+          FishCompletion.new(cask, source, target: resolved_base_name)
         when :pwsh
-          PwshCompletion.new(cask, resolved_base_name).resolve_target(resolved_base_name)
+          PwshCompletion.new(cask, source, target: resolved_base_name)
         else
           raise ArgumentError, "unsupported shell: #{shell}"
         end
