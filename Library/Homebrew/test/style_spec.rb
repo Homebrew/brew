@@ -32,6 +32,11 @@ RSpec.describe Homebrew::Style do
       expect(described_class.check_style_json([file]).for_path(file)).to be_empty
     end
 
+    it "reports duplicate JSONC keys as style offences" do
+      file = write_test_file(CoreTap.instance.path/"Formula/demo.jsonc", '{"version":"1","version":"2"}')
+      expect(described_class.check_style_json([file]).for_path(file).map(&:message)).to include(/duplicate key/)
+    end
+
     test_each([
       [CoreTap, "Formula", { install: ["go build"] }],
       [CoreCaskTap, "Casks", { artifacts: [{ app: ["Demo.app"] }] }],
@@ -160,6 +165,12 @@ RSpec.describe Homebrew::Style do
   end
 
   describe ".check_style_and_print" do
+    it "prints the path of a JSONC cask whose token differs from its filename" do
+      file = write_test_file(CoreCaskTap.instance.path/"Casks/demo.jsonc", '{"token":"other"}')
+      expect { described_class.check_style_and_print([file]) }
+        .to output(/demo\.jsonc: Package token must match the filename/).to_stderr
+    end
+
     it "returns true (success) for conforming file with only audit-level violations" do
       # This file is known to use non-rocket hashes and other things that trigger audit,
       # but not regular, cop violations
