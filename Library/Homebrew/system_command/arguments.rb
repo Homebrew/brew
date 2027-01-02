@@ -17,10 +17,10 @@ class SystemCommand
           raise ArgumentError, "`$HOMEBREW_SUDO_THROUGH_SUDO_USER` set but `$SUDO_USER` unset!"
         end
 
-        user_flags += ["--prompt", "Password for %p:", "-u", homebrew_sudo_user,
-                       *askpass_flags,
-                       "-E", *env_args,
-                       "--", "/usr/bin/sudo"]
+        # `package/scripts/setup-sudo` matches this nested sudo command in its sudoers policy.
+        # Only the final command needs the requested environment.
+        user_flags += ["--prompt", "Password for %p:", "-u", homebrew_sudo_user, *askpass_flags,
+                       "--", "/usr/bin/sudo", "--prompt=Homebrew password for %p:"]
       end
       user_flags += ["-u", "root"] if @sudo_as_root
       ["/usr/bin/sudo", *user_flags, *askpass_flags, "-E", *env_args, "--"]

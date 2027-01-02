@@ -131,9 +131,10 @@ The shim leaves the caller's home for `/` when switching, except for Bundle and 
 
 #### Passwordless switching
 
-Omit `--setup-sudo` to leave sudoers unchanged and print setup instructions.
-Run `/bin/bash install.sh --setup-sudo` at any time to grant access to administrators (`%admin` on macOS, `%sudo` or `%wheel` on Linux).
-Use `--setup-sudo=alice` to grant access to a named account and repeat any custom `HOMEBREW_PKG_USER` and `--path` settings.
+During installation, `--setup-sudo` grants administrators (`%admin` on macOS, `%sudo` or `%wheel` on Linux) passwordless access as the owner.
+Use `--setup-sudo=alice` for a named account or omit the flag to leave sudoers unchanged.
+For an existing installation, run `sudo ./package/scripts/setup-sudo homebrew` from a fresh, trusted [Homebrew/brew](https://github.com/Homebrew/brew) checkout outside the prefix.
+Replace `homebrew` with the owner and add `--user=alice` or `--path=PREFIX` as needed.
 Only grant access to trusted users who may run arbitrary code as the owner and change software for everyone.
 To revoke access, remove the matching rules with `sudo visudo -f /etc/sudoers.d/homebrew`.
 
@@ -145,21 +146,16 @@ After the last installation, it also removes an unchanged installer-created acco
 
 #### Casks requiring sudo
 
-`as-brew-user` and `as-console-user` run Homebrew and its subsequent sudo calls as the selected account, including when installing or upgrading casks through `brew bundle`.
-By default, those sudo calls authenticate the selected account, even if a different account authenticated the initial user switch.
-
-`HOMEBREW_SUDO_THROUGH_SUDO_USER=1` makes Homebrew invoke sudo through the account recorded in `SUDO_USER` before running the privileged command with sudo.
-Both sudo calls must be permitted by sudoers, including their authentication requirements.
-The first still authenticates the selected account by default, so setting this variable alone does not resolve password failures.
-
-Both commands preserve this setting and the original sudo user, falling back to the calling account for sudo routing even when no account switch is needed.
-You can also enable the setting in the selected account's `brew.env`.
-For example, with the required sudoers policy already configured:
+Ask an administrator to install these casks or enable reverse sudo by adding `--setup-reverse-sudo` to `--setup-sudo` during installation.
+For an existing installation, use the same trusted checkout and owner as for [passwordless switching](#passwordless-switching).
 
 ```sh
-HOMEBREW_SUDO_THROUGH_SUDO_USER=1 brew as-brew-user bundle \
-  --file="$(realpath Brewfile)"
+sudo ./package/scripts/setup-sudo homebrew --setup-reverse-sudo
 ```
+
+Reverse sudo lets the owner run a nested sudo command as the caller after authenticating with the caller's password.
+The caller's normal sudo permissions still apply and may require a second prompt.
+The script sets `HOMEBREW_SUDO_THROUGH_SUDO_USER=1` in `$HOMEBREW_PREFIX/etc/homebrew/as-brew-user.env` for switches from non-root callers.
 
 ### Running as the console user
 

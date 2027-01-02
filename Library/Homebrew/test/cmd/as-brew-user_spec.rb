@@ -131,6 +131,24 @@ RSpec.describe Homebrew::Cmd::AsBrewUser do
     expect(stdout).to eq("-H -u brewer\n")
   end
 
+  it "routes sudo back to the caller for a managed installation" do
+    (test_root/"etc/homebrew").mkpath
+    (test_root/"etc/homebrew/as-brew-user.env").write("HOMEBREW_SUDO_THROUGH_SUDO_USER=1\n")
+    stdout, = run_as_brew_user_shell(
+      <<~SH,
+        source "#{as_brew_user_script}"
+        stat() { echo brewer; }
+        id() { echo operator; }
+        getent() { echo 'brewer:x:503:1234:Brewer:#{test_root}:/bin/false'; }
+        sudo() { printf '%s\\n' "$@"; }
+        homebrew-as-brew-user install --cask example
+      SH
+      macos_env.merge("HOMEBREW_MACOS" => "", "HOMEBREW_PREFIX" => test_root.to_s,
+                      "HOMEBREW_SUDO_THROUGH_SUDO_USER" => "", "HOMEBREW_SUDO_USER" => "untrusted"),
+    )
+    expect(stdout.lines(chomp: true)).to include("SUDO_USER=operator", "HOMEBREW_SUDO_THROUGH_SUDO_USER=1")
+  end
+
   it "refuses to switch accounts when sudo is disabled" do
     stdout, stderr, = run_as_brew_user_shell(
       <<~SH,
