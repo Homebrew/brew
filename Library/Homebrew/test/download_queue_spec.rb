@@ -705,6 +705,41 @@ RSpec.describe Homebrew::DownloadQueue do
       .not_to output(/Downloading Homebrew API data/).to_stdout
   end
 
+  context "when quiet" do
+    subject(:download_queue) { described_class.new(quiet: true) }
+
+    before { allow($stdout).to receive(:tty?).and_return(false) }
+
+    it "hides the heading and successful downloads" do
+      allow(retryable_download).to receive(:fetch).and_return(cached_download)
+      download_queue.enqueue(downloadable)
+
+      expect { download_queue.fetch(heading: "Downloading Homebrew API data") }.not_to output.to_stderr
+    end
+
+    it "writes nothing to a terminal" do
+      stub_colour_terminal
+      allow(retryable_download).to receive(:fetch).and_return(cached_download)
+      download_queue.enqueue(downloadable)
+
+      expect { download_queue.fetch(heading: "Downloading Homebrew API data") }.not_to output.to_stdout
+    end
+
+    it "reports failed downloads" do
+      download_queue.enqueue(downloadable)
+
+      expect { download_queue.fetch }.to output(/✘ Bottle testball\n.*network blew up/m).to_stderr
+    end
+
+    it "hides the details of serial downloads" do
+      allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
+      expect(retryable_download).to receive(:fetch).with(quiet: true).and_return(cached_download)
+
+      download_queue.enqueue(downloadable)
+      download_queue.fetch
+    end
+  end
+
   context "when stdout is a TTY" do
     before do
       stub_colour_terminal
