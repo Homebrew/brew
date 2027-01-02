@@ -1044,8 +1044,18 @@ module Cask
       return unless online?
       return unless cask.tap&.official?
 
-      self_submission_problem = SharedAudits.self_submission_problem(self_submission_urls)
-      add_error self_submission_problem if self_submission_problem
+      repositories = SharedAudits::NOTABILITY_REPOSITORY_REGEXES.values.filter_map { |regex| get_repo_data(regex) }
+      if (repository = repositories.find { |owner, _| SharedAudits.self_submission_for_repo_owner?(owner.to_s) })
+        reason = "the pull request author owns the `#{repository.join("/")}` repository"
+      elsif (match = SharedAudits.commit_email_domain_match(self_submission_urls))
+        stanza, domain = match
+        reason = "a commit author's email address matches the `#{stanza}` domain `#{domain}`"
+      end
+      return if reason.nil?
+
+      add_error "Self-submitted (#{reason}). " \
+                "Self-submitted casks are only accepted for exceedingly popular software. " \
+                "See https://docs.brew.sh/Acceptable-Casks#self-submitted-casks"
     end
 
     sig { void }
@@ -1600,6 +1610,8 @@ module Cask
     sig { params(repo_owner: String).returns(T::Boolean) }
     def self_submission?(repo_owner)
       return false if repo_owner.empty?
+      # `audit_self_submission` reports these in official taps, whatever their metrics.
+      return false if cask.tap&.official?
 
       SharedAudits.self_submission_for_repo_owner?(repo_owner) ||
         !SharedAudits.commit_email_domain_match(self_submission_urls).nil?

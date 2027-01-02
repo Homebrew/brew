@@ -2154,33 +2154,55 @@ RSpec.describe Cask::Audit, :cask do
 
   describe "#run! self-submission" do
     let(:audit_options) { { only: ["self_submission"], new_cask: true } }
+    let(:tap) { CoreCaskTap.instance }
     let(:cask) do
-      Cask::Cask.new("self-submission", tap: CoreCaskTap.instance) do
+      Cask::Cask.new("self-submission", tap:) do
         version "1.0"
         sha256 :no_check
-        url "https://brew.sh/self-submission.tar.gz"
-        homepage "https://brew.sh"
+        url "https://github.com/acme/app/releases/download/1.0/app.dmg"
+        homepage "https://acme.io"
       end
     end
 
-    context "when a commit author's email address matches the homepage domain" do
-      let(:self_submission_problem) { "Self-submitted (a commit author's email address matches brew.sh)" }
+    def stub_submission(repo_owner: false, email_domain: "example.com")
+      allow(SharedAudits).to receive(:self_submission_for_repo_owner?).with("acme").and_return(repo_owner)
+      allow(SharedAudits).to receive(:pull_request_commit_email_domains).and_return([email_domain])
+    end
 
-      before do
-        allow(SharedAudits).to receive(:self_submission_problem)
-          .with({ homepage: "https://brew.sh", url: "https://brew.sh/self-submission.tar.gz" })
-          .and_return(self_submission_problem)
+    it "accepts casks submitted by other people" do
+      stub_submission
+      expect(run).to pass
+    end
+
+    it "reports pull request authors who own the repository" do
+      stub_submission(repo_owner: true)
+      expect(run).to error_with(
+        "Self-submitted (the pull request author owns the `acme/app` repository). " \
+        "Self-submitted casks are only accepted for exceedingly popular software. " \
+        "See https://docs.brew.sh/Acceptable-Casks#self-submitted-casks",
+      )
+    end
+
+    it "reports commit authors whose email address matches the homepage domain" do
+      stub_submission(email_domain: "acme.io")
+      expect(run).to error_with(/a commit author's email address matches the `homepage` domain `acme\.io`/)
+    end
+
+    context "when the cask is in a third-party tap" do
+      let(:tap) { Tap.fetch("acme", "tap") }
+
+      it "accepts self-submissions" do
+        stub_submission(repo_owner: true)
+        expect(run).to pass
       end
-
-      it { is_expected.to error_with(self_submission_problem) }
     end
 
     context "when the cask is not new" do
       let(:audit_options) { super().merge(new_cask: false) }
 
       it "does not check for self-submission" do
-        expect(SharedAudits).not_to receive(:self_submission_problem)
-        run
+        stub_submission(repo_owner: true)
+        expect(run).to pass
       end
     end
   end
@@ -2329,8 +2351,9 @@ RSpec.describe Cask::Audit, :cask do
 
   describe "#run! GitHub repository notability" do
     let(:audit_options) { { only: ["github_repository"], new_cask: true } }
+    let(:tap) { Tap.fetch("acme", "tap") }
     let(:cask) do
-      Cask::Cask.new("github-repository", tap: CoreCaskTap.instance) do
+      Cask::Cask.new("github-repository", tap:) do
         version "1.0"
         sha256 :no_check
         url "https://github.com/acme/app/releases/download/1.0/app.dmg"
@@ -2344,6 +2367,18 @@ RSpec.describe Cask::Audit, :cask do
 
       expect(SharedAudits).to receive(:github).with("acme", "app", self_submission: true)
       run
+    end
+
+    context "when the cask is in an official tap" do
+      let(:tap) { CoreCaskTap.instance }
+
+      it "leaves self-submissions to the self-submission audit" do
+        allow(SharedAudits).to receive_messages(self_submission_for_repo_owner?:   true,
+                                                pull_request_commit_email_domains: ["acme.io"])
+
+        expect(SharedAudits).to receive(:github).with("acme", "app", self_submission: false)
+        run
+      end
     end
   end
 
