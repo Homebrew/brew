@@ -98,6 +98,7 @@ RSpec.describe Homebrew::Cmd::Bundle do
   end
 
   it "describes the options for dump", :aggregate_failures do
+    expect(subcommand_options("dump")["--no-adoptable"]).to eq("Exclude casks listed by `brew adoptable-casks`.")
     expect(subcommand_options("dump")["--vscode"]).to eq("Dump VSCode (and forks/variants) extensions.")
     expect(subcommand_options("dump")["--no-mas"]).to include("`dump` without Mac App Store dependencies.")
     expect(subcommand_options("dump")["--no-describe"]).to include("Description comments are the default")
@@ -131,6 +132,38 @@ RSpec.describe Homebrew::Cmd::Bundle do
 
     expect(help_text).to include("List VSCode (and forks/variants) extensions.")
     expect(help_text).not_to include("Clean up VSCode (and forks/variants) extensions.")
+  end
+
+  context "when dumping adoptable casks" do
+    sig { returns(Pathname) }
+    let(:brewfile) { mktmpdir/"Brewfile" }
+
+    before do
+      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([])
+      allow(Cask::Cask).to receive(:adoptable).and_return([Cask::Cask.new("editor") { desc "Text editor" }])
+    end
+
+    it "includes candidates with --adoptable even without installed casks" do
+      described_class.new(["dump", "--cask", "--adoptable", "--file=#{brewfile}"]).run
+
+      expect(brewfile.read).to eq("# Text editor\ncask \"editor\"\n")
+    end
+
+    it "allows the environment default to be disabled for one dump", :aggregate_failures do
+      ENV["HOMEBREW_BUNDLE_DUMP_ADOPTABLE"] = "1"
+      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([Cask::Cask.new("player")])
+      args = ["dump", "--cask", "--no-describe", "--file=#{brewfile}"]
+      described_class.new(args).run
+      expect(brewfile.read).to eq("cask \"editor\"\ncask \"player\"\n")
+
+      described_class.new([*args, "--force", "--no-adoptable"]).run
+      expect(brewfile.read).to eq("cask \"player\"\n")
+    end
+
+    it "does not scan when casks are excluded" do
+      expect(Cask::Cask).not_to receive(:adoptable)
+      described_class.new(["dump", "--tap", "--adoptable", "--file=#{brewfile}"]).run
+    end
   end
 
   context "with environment settings disabling dump types" do

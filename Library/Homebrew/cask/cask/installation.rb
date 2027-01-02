@@ -3,6 +3,70 @@
 
 module Cask
   class Cask
+    # Match unmanaged apps by destination. Only installation can compare the downloaded app.
+    sig { params(installed: T::Array[Cask]).returns(T::Array[Cask]) }
+    def self.adoptable(installed: Caskroom.casks)
+      return [] unless Homebrew::SimulateSystem.simulating_or_running_on_macos?
+
+      apps = unmanaged_apps(installed)
+      return [] if apps.empty?
+
+      casks_by_app(apps).filter_map do |target, casks|
+        if casks.size > 1
+          names = casks.map(&:full_name).sort.join(", ")
+          opoo "Skipping #{target.basename} because it matches multiple casks: #{names}"
+          next
+        end
+
+        cask = casks.fetch(0)
+        app_artifacts = cask.artifacts.grep(Artifact::App)
+        next if cask.installed? || !app_artifacts.one?
+        next if cask.artifacts.any?(Artifact::Pkg) || cask.artifacts.any?(Artifact::Installer)
+
+        app_source = app_artifacts.fetch(0).source
+        next if cask.artifacts.grep(Artifact::Symlinked).any? do |artifact|
+          next false if artifact.is_a?(Artifact::Binary) && !Homebrew::EnvConfig.cask_opts_binaries?
+
+          # Adoption will symlink the staged app to the existing target before linking helpers.
+          source = artifact.source
+          source = target/source.relative_path_from(app_source) if source.ascend.include?(app_source)
+          artifact.link_action(adopt: true, source:) == :conflict
+        end
+
+        cask
+      end
+    end
+
+    sig { params(installed: T::Array[Cask]).returns(T::Array[Pathname]) }
+    private_class_method def self.unmanaged_apps(installed)
+      managed = installed.flat_map { |cask| cask.artifacts.grep(Artifact::App).map(&:target) }
+      if HOMEBREW_PREFIX.to_s != Homebrew::DEFAULT_PREFIX
+        links = Pathname(Homebrew::DEFAULT_PREFIX).glob("Caskroom/*/*/*.app")
+        managed.concat(links.select(&:symlink?).map(&:readlink))
+      end
+
+      (Config.new.appdir.glob("*.app") - managed).select do |app|
+        !app.symlink? && (app/"Contents/Info.plist").file? && !(app/"Contents/_MASReceipt/receipt").exist?
+      end
+    end
+
+    sig { params(apps: T::Array[Pathname]).returns(T::Hash[Pathname, T::Array[Cask]]) }
+    private_class_method def self.casks_by_app(apps)
+      if CoreCaskTap.instance.use_api?
+        core_tokens = Homebrew::API::Internal.cask_tokens_including(apps.map { |app| app.basename.to_s })
+      end
+      all(core_tokens: core_tokens || CoreCaskTap.instance.cask_tokens).each_with_object({}) do |cask, matches|
+        next if cask.disabled? || cask.incompatible?
+
+        cask.artifacts.grep(Artifact::App).each do |app|
+          next unless apps.include?(app.target)
+          next if app.move_action(adopt: true) != :adopt
+
+          (matches[app.target] ||= []) << cask
+        end
+      end
+    end
+
     sig { params(caskroom_path: Pathname).returns(T::Array[[String, String]]) }
     def timestamped_versions(caskroom_path: self.caskroom_path)
       pattern = metadata_timestamped_path(version: "*", timestamp: "*", caskroom_path:).to_s

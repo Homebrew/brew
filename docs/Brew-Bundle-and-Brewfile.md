@@ -137,6 +137,10 @@ brew bundle dump --global --force
 
 If package discovery fails, `brew bundle dump` stops without writing a `Brewfile`, even with `--force`.
 
+On macOS, use `brew bundle dump --adoptable` to also include the casks listed by [`brew adoptable-casks`](Tips-and-Tricks.md#adopt-a-manually-installed-app-as-a-cask).
+Review these entries before running `brew bundle install`, which will try to adopt the existing apps.
+Set `HOMEBREW_BUNDLE_DUMP_ADOPTABLE=1` to include them by default and use `--no-adoptable` to skip them for a single dump.
+
 By default, the generated `Brewfile` also contains descriptions of each of the packages:
 
 ```console

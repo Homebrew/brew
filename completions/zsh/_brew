@@ -164,6 +164,7 @@ __brew_internal_commands() {
     '--repository:Show the location of Homebrew'\''s `git`(1) repository'
     '--taps:Display the path to Homebrew’s Taps directory'
     '--version:Print the version numbers of Homebrew, Homebrew/homebrew-core and Homebrew/homebrew-cask (if tapped) to standard output'
+    'adoptable-casks:List candidates for `brew install --cask --adopt` on macOS'
     'alias:Show an alias'\''s command'
     'analytics:Control Homebrew'\''s anonymous aggregate user behaviour analytics'
     'as-brew-user:Run a Homebrew command as the owner of `HOMEBREW_PREFIX` on macOS or Linux'
@@ -436,6 +437,15 @@ _brew___taps() {
 
 # brew --version
 _brew___version() {
+  _arguments \
+    '--debug[Display any debugging information]' \
+    '--help[Show this message]' \
+    '--quiet[Make some output more quiet]' \
+    '--verbose[Make some output more verbose]'
+}
+
+# brew adoptable-casks
+_brew_adoptable_casks() {
   _arguments \
     '--debug[Display any debugging information]' \
     '--help[Show this message]' \
@@ -923,6 +933,7 @@ edit)
         ;;
 dump)
         _arguments \
+          '(--no-adoptable)--adoptable[Include casks for unmanaged macOS apps found by `brew adoptable-casks`. Enabled by default if `$HOMEBREW_BUNDLE_DUMP_ADOPTABLE` is set]' \
           '(--no-cargo --no-cleanup-cargo --no-dump-cargo)--cargo[Dump Cargo packages]' \
           '(--no-cask --no-casks --no-cleanup-cask --no-dump-cask)--cask[Dump Homebrew cask dependencies]' \
           '--debug[Display any debugging information]' \
@@ -936,6 +947,7 @@ dump)
           '--install[Run `install` before dumping dependencies]' \
           '(--no-krew --no-cleanup-krew --no-dump-krew)--krew[Dump Krew plugins]' \
           '(--no-mas --no-cleanup-mas --no-dump-mas)--mas[Dump Mac App Store dependencies]' \
+          '(--adoptable)--no-adoptable[Exclude casks listed by `brew adoptable-casks`]' \
           '(--cargo)--no-cargo[`dump` without Cargo packages. Enabled by default if `$HOMEBREW_BUNDLE_DUMP_NO_CARGO` is set]' \
           '(--cask --casks)--no-cask[Dump without Homebrew cask dependencies. Enabled by default if `$HOMEBREW_BUNDLE_DUMP_NO_CASK` is set]' \
           '--no-describe[Do not add description comments above each line. Description comments are the default. Enabled by default if `$HOMEBREW_BUNDLE_NO_DESCRIBE` is set]' \

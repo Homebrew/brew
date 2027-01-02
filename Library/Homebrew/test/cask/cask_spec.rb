@@ -89,6 +89,110 @@ RSpec.describe Cask::Cask, :cask do
     end
   end
 
+  describe ".adoptable", :no_api do
+    let(:appdir) { Cask::Config.new.appdir }
+    let(:caffeine) { Cask::CaskLoader.load("local-caffeine") }
+
+    before do
+      Homebrew::SimulateSystem.os = :sonoma
+      stub_const("Homebrew::DEFAULT_PREFIX", HOMEBREW_PREFIX.to_s)
+      allow(described_class).to receive(:all).and_return([caffeine])
+    end
+
+    it "looks up the installed app name and matches the resolved target" do
+      renamed = Cask::CaskLoader.load("with-alt-target")
+      write_test_file(appdir/"AnotherName.app/Contents/Info.plist", "plist")
+      allow(CoreCaskTap.instance).to receive(:use_api?).and_return(true)
+      allow(Homebrew::API::Internal).to receive(:cask_tokens_including).with(["AnotherName.app"])
+                                                                       .and_return([renamed.token])
+      allow(described_class).to receive(:all).with(core_tokens: [renamed.token]).and_return([renamed])
+
+      expect(described_class.adoptable).to eq([renamed])
+    end
+
+    it "skips App Store apps and symlinks before loading casks", :aggregate_failures do
+      write_test_file(appdir/"Store.app/Contents/Info.plist", "plist")
+      write_test_file(appdir/"Store.app/Contents/_MASReceipt/receipt", "receipt")
+      write_test_file(appdir/"Original/Contents/Info.plist", "plist")
+      (appdir/"Caffeine.app").make_symlink(appdir/"Original")
+      expect(described_class).not_to receive(:all)
+
+      expect(described_class.adoptable).to be_empty
+    end
+
+    it "excludes apps managed by another cask" do
+      write_test_file(appdir/"Caffeine.app/Contents/Info.plist", "plist")
+      allow(Cask::Caskroom).to receive(:casks).and_return([Cask::CaskLoader.load("local-caffeine-clone")])
+
+      expect(described_class.adoptable).to be_empty
+    end
+
+    it "excludes apps linked from the default prefix when running in another prefix" do
+      prefix = mktmpdir
+      stub_const("Homebrew::DEFAULT_PREFIX", prefix.to_s)
+      write_test_file(appdir/"Caffeine.app/Contents/Info.plist", "plist")
+      (prefix/"Caskroom/local-caffeine/1.2.3").mkpath
+      (prefix/"Caskroom/local-caffeine/1.2.3/Caffeine.app").make_symlink(appdir/"Caffeine.app")
+
+      expect(described_class.adoptable).to be_empty
+    end
+
+    it "skips ambiguous targets and reports the matching casks", :aggregate_failures do
+      write_test_file(appdir/"Caffeine.app/Contents/Info.plist", "plist")
+      allow(described_class).to receive(:all).and_return([caffeine, Cask::CaskLoader.load("local-caffeine-clone")])
+
+      expect { expect(described_class.adoptable).to be_empty }
+        .to output(/Caffeine.app.*local-caffeine, local-caffeine-clone/).to_stderr
+    end
+
+    test_each(%w[disabled incompatible installed]) do |state|
+      it "excludes #{state} casks" do
+        write_test_file(appdir/"Caffeine.app/Contents/Info.plist", "plist")
+        allow(caffeine).to receive(:"#{state}?").and_return(true)
+
+        expect(described_class.adoptable).to be_empty
+      end
+    end
+
+    it "skips casks that would also install a package or another app" do
+      write_test_file(appdir/"Caffeine.app/Contents/Info.plist", "plist")
+      write_test_file(appdir/"AnotherName.app/Contents/Info.plist", "plist")
+      other = Cask::CaskLoader.load("with-alt-target")
+      caffeine.artifacts.add(Cask::Artifact::Pkg.new(caffeine, "Extra.pkg"))
+      other.artifacts.add(Cask::Artifact::App.new(other, "Extra.app"))
+      allow(described_class).to receive(:all).and_return([caffeine, other])
+
+      expect(described_class.adoptable).to be_empty
+    end
+
+    it "recognises a helper linked into an app before staging it", :aggregate_failures do
+      cask = Cask::CaskLoader.load("with-alt-target")
+      cask.artifacts.add(Cask::Artifact::Binary.new(cask, "Caffeine.app/Contents/MacOS/tool"))
+      allow(described_class).to receive(:all).and_return([cask])
+      plist = write_test_file(appdir/"AnotherName.app/Contents/Info.plist", "plist")
+      link = cask.config.binarydir/"tool"
+      link.make_relative_symlink(write_test_file(appdir/"AnotherName.app/Contents/MacOS/tool", "executable"))
+
+      expect(described_class.adoptable).to eq([cask])
+
+      link.unlink
+      link.make_relative_symlink(plist)
+      expect(described_class.adoptable).to be_empty
+    end
+
+    it "skips apps with conflicting helper binaries unless linking is disabled", :aggregate_failures do
+      cask = Cask::CaskLoader.load("with-embedded-binary")
+      allow(described_class).to receive(:all).and_return([cask])
+      write_test_file(appdir/"App.app/Contents/Info.plist", "plist")
+      write_test_file(cask.config.binarydir/"binary", "other executable")
+
+      expect(described_class.adoptable).to be_empty
+
+      ENV["HOMEBREW_CASK_OPTS"] = "--no-binaries"
+      expect(described_class.adoptable).to eq([cask])
+    end
+  end
+
   describe "#any_version_installed?" do
     it "matches #installed?" do
       allow(cask).to receive(:installed?).and_return(true)

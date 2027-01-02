@@ -6,6 +6,7 @@
 --repository
 --taps
 --version
+adoptable-casks
 alias
 analytics
 as-brew-user

@@ -180,6 +180,10 @@ module Homebrew
         replacement: "the default behaviour",
         odisabled:   true,
       },
+      HOMEBREW_BUNDLE_DUMP_ADOPTABLE:            {
+        description: "If set, enable `brew bundle dump --adoptable` by default.",
+        boolean:     true,
+      },
       HOMEBREW_BUNDLE_DUMP_DESCRIBE:             {
         description: "If set, add a description comment above each line in `brew bundle dump` " \
                      "unless the dependency does not have a description. Use `$HOMEBREW_BUNDLE_DESCRIBE` instead.",

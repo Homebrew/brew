@@ -98,6 +98,9 @@ module Homebrew::EnvConfig
     def bundle_describe?; end
 
     sig { returns(T::Boolean) }
+    def bundle_dump_adoptable?; end
+
+    sig { returns(T::Boolean) }
     def bundle_dump_describe?; end
 
     sig { returns(T::Boolean) }

@@ -322,6 +322,22 @@ _brew___version() {
   esac
 }
 
+_brew_adoptable_casks() {
+  local cur="${COMP_WORDS[COMP_CWORD]}"
+  case "${cur}" in
+    -*)
+      __brewcomp "
+      --debug
+      --help
+      --quiet
+      --verbose
+      "
+      return
+      ;;
+    *) ;;
+  esac
+}
+
 _brew_advisory_match() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   case "${cur}" in
@@ -919,6 +935,7 @@ edit)
         ;;
 dump)
         __brewcomp "
+        --adoptable
         --cargo
         --cask
         --debug
@@ -932,6 +949,7 @@ dump)
         --install
         --krew
         --mas
+        --no-adoptable
         --no-cargo
         --no-cask
         --no-describe
@@ -3965,6 +3983,7 @@ _brew() {
     --repository) _brew___repository ;;
     --taps) _brew___taps ;;
     --version) _brew___version ;;
+    adoptable-casks) _brew_adoptable_casks ;;
     advisory-match) _brew_advisory_match ;;
     alias) _brew_alias ;;
     analytics) _brew_analytics ;;

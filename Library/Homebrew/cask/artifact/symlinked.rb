@@ -67,8 +67,8 @@ module Cask
       end
 
       # Whether the target is this cask's symlink, even if the source has since gone.
-      sig { returns(T::Boolean) }
-      def target_links_to_source?
+      sig { params(source: Pathname).returns(T::Boolean) }
+      def target_links_to_source?(source: self.source)
         target.symlink? && (target.readlink == source || target.realpath == source.realpath)
       rescue => e
         odebug "Error checking whether #{target} links to #{source}: #{e}"
@@ -77,15 +77,15 @@ module Cask
 
       # What linking would do to the current target without changing anything:
       # `:link`, `:overwrite`, `:already_linked`, `:skip_formula` or `:conflict`.
-      sig { params(force: T::Boolean, adopt: T::Boolean, overwrite: T::Boolean).returns(Symbol) }
-      def link_action(force: false, adopt: false, overwrite: false)
+      sig { params(force: T::Boolean, adopt: T::Boolean, overwrite: T::Boolean, source: Pathname).returns(Symbol) }
+      def link_action(force: false, adopt: false, overwrite: false, source: self.source)
         return :link unless target.exist?
 
         if overwrite ||
            ((force || adopt) && target.symlink? &&
-            (target_links_to_source? || target.realpath.to_s.start_with?("#{cask.caskroom_path}/")))
+            (target_links_to_source?(source:) || target.realpath.to_s.start_with?("#{cask.caskroom_path}/")))
           :overwrite
-        elsif target_links_to_source?
+        elsif target_links_to_source?(source:)
           :already_linked
         elsif conflicting_formula
           :skip_formula

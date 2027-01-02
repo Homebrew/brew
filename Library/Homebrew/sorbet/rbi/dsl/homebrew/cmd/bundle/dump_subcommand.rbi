@@ -12,6 +12,9 @@ end
 
 module Homebrew::Cmd::Bundle::DumpSubcommand::Args
   sig { returns(T::Boolean) }
+  def adoptable?; end
+
+  sig { returns(T::Boolean) }
   def brews?; end
 
   sig { returns(T::Boolean) }
@@ -52,6 +55,9 @@ module Homebrew::Cmd::Bundle::DumpSubcommand::Args
 
   sig { returns(T::Boolean) }
   def mas?; end
+
+  sig { returns(T::Boolean) }
+  def no_adoptable?; end
 
   sig { returns(T::Boolean) }
   def no_brews?; end

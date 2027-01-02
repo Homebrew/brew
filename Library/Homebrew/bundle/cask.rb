@@ -290,8 +290,8 @@ module Homebrew
       end
 
       class << self
-        sig { override.params(describe: T::Boolean).returns(String) }
-        def dump(describe: false)
+        sig { override.params(describe: T::Boolean, casks: T::Array[::Cask::Cask]).returns(String) }
+        def dump(describe: false, casks: self.casks)
           trusted_casks = Homebrew::Trust.trusted_entries(:cask)
           casks.map do |cask|
             description = "# #{cask.desc}\n" if describe && cask.desc.present?
