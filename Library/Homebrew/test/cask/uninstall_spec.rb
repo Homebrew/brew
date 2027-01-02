@@ -327,6 +327,16 @@ RSpec.describe Cask::Uninstall, :cask do
         expect { described_class.check_dependent_casks(helper) }.not_to output.to_stderr
       end
 
+      it "protects a dependent whose renamed token collides with the removal target" do
+        other = Cask::Cask.new("new-helper", tap: Tap.fetch("other/apps"), source: "stub") { version "1.0" }
+        InstallHelper.stub_cask_installation(other)
+        app = Cask::Cask.new("app") { depends_on cask: "user/apps/new-helper" }
+        allow(Cask::Caskroom).to receive(:casks).and_return([app, *Cask::Caskroom.casks])
+
+        expect { described_class.check_dependent_casks(helper) }
+          .to output(/Refusing to uninstall old-helper\nbecause it is required by app,/).to_stderr
+      end
+
       it "does not count it as a dependent of a cask removed with it" do
         expect { described_class.check_dependent_casks(helper, Cask::Cask.new("runtime")) }.not_to output.to_stderr
       end

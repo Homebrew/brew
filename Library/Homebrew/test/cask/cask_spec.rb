@@ -125,6 +125,14 @@ RSpec.describe Cask::Cask, :cask do
       expect([cask.installed?(from_tap: true), cask.installed_version(from_tap: true),
               cask.installed_name_from_other_tap]).to eq([true, "1.0", nil])
     end
+
+    it "uses its old receipt when another tap has installed the new token" do
+      stub_install("helper-older", tap)
+      stub_install("helper-new", Tap.fetch("other/apps"))
+
+      expect([cask.installed?(from_tap: true), cask.installed_caskfile&.basename.to_s])
+        .to eq([true, "helper-older.json"])
+    end
   end
 
   context "when multiple versions are installed" do
@@ -179,8 +187,7 @@ RSpec.describe Cask::Cask, :cask do
 
   describe "load" do
     let(:tap_path) { CoreCaskTap.instance.path }
-    let(:file_dirname) { Pathname.new(__FILE__).dirname }
-    let(:relative_tap_path) { tap_path.relative_path_from(file_dirname) }
+    let(:relative_tap_path) { tap_path.relative_path_from(Pathname.pwd) }
 
     it "returns an instance of the Cask for the given token" do
       c = Cask::CaskLoader.load("local-caffeine")
