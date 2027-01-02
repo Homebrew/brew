@@ -67,7 +67,7 @@ RSpec.describe "Exception" do
   describe TapFormulaOrCaskUnavailableError do
     subject(:error) { described_class.new(tap, "foo") }
 
-    let(:tap) { instance_double(Tap, user: "u", repository: "r", to_s: "u/r", installed?: false) }
+    let(:tap) { Tap.fetch("u", "r") }
 
     it(:to_s) {
       expect(error.to_s).to match(%r{If you trust this tap, tap it explicitly and then try again:\n  brew tap u/r})
@@ -119,11 +119,17 @@ RSpec.describe "Exception" do
   describe TapFormulaUnavailableError do
     subject(:error) { described_class.new(tap, "foo") }
 
-    let(:tap) { instance_double(Tap, user: "u", repository: "r", to_s: "u/r", installed?: false) }
+    let(:tap) { Tap.fetch("u", "r") }
 
     it(:to_s) {
       expect(error.to_s).to match(%r{If you trust this tap, tap it explicitly and then try again:\n  brew tap u/r})
     }
+
+    it "suggests `--force` for homebrew/core" do
+      allow(CoreTap.instance).to receive(:installed?).and_return(false)
+
+      expect(described_class.new(CoreTap.instance, "foo").to_s).to end_with("\n  brew tap --force homebrew/core")
+    end
   end
 
   describe FormulaClassUnavailableError do

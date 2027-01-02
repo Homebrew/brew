@@ -22,6 +22,14 @@ RSpec.describe Cask::CaskError do
     end
   end
 
+  describe Cask::TapCaskUnavailableError do
+    it "suggests `--force` for homebrew/cask" do
+      allow(CoreCaskTap.instance).to receive(:installed?).and_return(false)
+
+      expect(described_class.new(CoreCaskTap.instance, "foo").to_s).to end_with("\n  brew tap --force homebrew/cask")
+    end
+  end
+
   describe Cask::CaskAlreadyCreatedError do
     it "suggests editing the existing cask" do
       expect(described_class.new("token").to_s)
