@@ -61,19 +61,13 @@ class GitHubPackages
 
   sig {
     params(bottle_tag: Utils::Bottles::Tag, tab: T::Hash[String, T.untyped])
-      .returns([T::Hash[T.any(String, Symbol), String], T.nilable(String), T.nilable(String)])
+      .returns([T::Hash[Symbol, String], T.nilable(String), T.nilable(String)])
   }
   def bottle_platform(bottle_tag, tab)
     architecture = TAB_ARCH_TO_PLATFORM_ARCHITECTURE[tab["arch"].presence || bottle_tag.standardized_arch.to_s]
     raise TypeError, "unknown tab['arch']: #{tab["arch"]}" if architecture.blank?
 
-    os = if tab["built_on"].present? && tab["built_on"]["os"].present?
-      BUILT_ON_OS_TO_PLATFORM_OS[tab["built_on"]["os"]]
-    elsif bottle_tag.linux?
-      "linux"
-    else
-      "darwin"
-    end
+    os = platform_os(bottle_tag, tab)
     raise TypeError, "unknown tab['built_on']['os']: #{tab.dig("built_on", "os")}" if os.blank?
 
     os_version = tab["built_on"]["os_version"].presence if tab["built_on"].present?
@@ -91,8 +85,21 @@ class GitHubPackages
     platform_hash = {
       architecture:,
       os:,
-      "os.version" => os_version,
+      "os.version": os_version,
     }.compact_blank
     [platform_hash, glibc_version, cpu_variant]
+  end
+
+  private
+
+  sig { params(bottle_tag: Utils::Bottles::Tag, tab: T::Hash[String, T.untyped]).returns(T.nilable(String)) }
+  def platform_os(bottle_tag, tab)
+    if tab["built_on"].present? && tab["built_on"]["os"].present?
+      BUILT_ON_OS_TO_PLATFORM_OS[tab["built_on"]["os"]]
+    elsif bottle_tag.linux?
+      "linux"
+    else
+      "darwin"
+    end
   end
 end

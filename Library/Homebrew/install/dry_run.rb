@@ -55,8 +55,10 @@ module Homebrew
       nil
     end
 
-    # The `homebrew/core` formulae, dependencies included, that would be
+    # The formulae, dependencies included, that would be
     # built from source rather than poured from a bottle.
+    # A formula from another tap only counts when its tap has a bottle for it,
+    # as one without any bottle may install a prebuilt binary.
     sig { params(formula_installers: T::Array[FormulaInstaller]).returns(T::Array[String]) }
     def self.source_build_formulae(formula_installers)
       formula_installers.flat_map do |installer|
@@ -67,7 +69,7 @@ module Homebrew
           installer.only_deps? ? dependencies : [installer.formula, *dependencies]
         end
         formulae.filter_map do |formula|
-          next unless formula.core_formula?
+          next if !formula.core_formula? && !formula.bottle_defined?
           next if installer.install_bottle_for?(formula, installer.effective_build_options_for(formula))
 
           formula.full_specified_name
@@ -75,22 +77,47 @@ module Homebrew
       end.uniq
     end
 
-    sig { params(count: Integer, dry_run: T::Boolean).returns(String) }
-    def self.source_build_heading(count, dry_run: true)
-      build_status = dry_run ? "that would build" : "built"
-      "#{count} homebrew/core #{Utils.pluralize("formula", count)} #{build_status} from source"
+    # Mark the version changes of the formulae built from source.
+    sig {
+      params(version_changes: T::Array[VersionChange], source_builds: T::Array[String])
+        .returns(T::Array[VersionChange])
+    }
+    def self.mark_source_builds(version_changes, source_builds)
+      version_changes.map do |change|
+        next change if source_builds.exclude?(change.name)
+
+        change.with(from_source: true)
+      end
     end
 
-    sig { params(summary: DependencySummary, formula: T.nilable(Formula)).void }
-    def self.print_dry_run_dependency_summary(summary, formula: nil)
-      { install: summary.fetch(:install), upgrade: summary.fetch(:upgrade) }.each do |verb, group|
+    sig {
+      params(summary: DependencySummary, formula: T.nilable(Formula)).returns(T::Array[VersionChangeSection])
+    }
+    def self.dry_run_dependency_sections(summary, formula: nil)
+      { install: summary.fetch(:install), upgrade: summary.fetch(:upgrade) }.filter_map do |verb, group|
         group = group.uniq
         next if group.empty?
 
         dependency_count = Utils.pluralize("dependency", group.count, include_count: true)
         dependent_suffix = formula ? " for #{formula.name}" : ""
-        ohai "Would #{verb} #{dependency_count}#{dependent_suffix}:"
-        puts Formatter.version_changes(group)
+        ["Would #{verb} #{dependency_count}#{dependent_suffix}:", group]
+      end
+    end
+
+    sig {
+      params(summary: DependencySummary, formula: T.nilable(Formula), aligned_with: T::Array[VersionChange]).void
+    }
+    def self.print_dry_run_dependency_summary(summary, formula: nil, aligned_with: summary.values.flatten)
+      print_version_change_sections(dry_run_dependency_sections(summary, formula:), aligned_with:)
+    end
+
+    # Print titled lists of version changes with columns aligned across the lists.
+    sig { params(sections: T::Array[VersionChangeSection], aligned_with: T::Array[VersionChange]).void }
+    def self.print_version_change_sections(sections, aligned_with:)
+      lines = Formatter.version_changes(sections.flat_map(&:last), aligned_with:)
+      sections.each do |title, version_changes|
+        ohai title
+        puts lines.shift(version_changes.count)
       end
     end
 

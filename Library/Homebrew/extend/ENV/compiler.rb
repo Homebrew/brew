@@ -36,17 +36,6 @@ module SharedEnvExtension
     end
   end
 
-  sig { returns(T.any(String, Pathname)) }
-  def determine_cc
-    case (cc = compiler)
-    when Symbol
-      COMPILER_SYMBOL_MAP.invert.fetch(cc)
-    else
-      cc
-    end
-  end
-  private :determine_cc
-
   COMPILERS.each do |compiler|
     define_method(compiler) do
       T.bind(self, SharedEnvExtension)
@@ -54,6 +43,18 @@ module SharedEnvExtension
 
       send(:cc=, send(:determine_cc))
       send(:cxx=, send(:determine_cxx))
+    end
+  end
+
+  private
+
+  sig { returns(T.any(String, Pathname)) }
+  def determine_cc
+    case (cc = compiler)
+    when Symbol
+      COMPILER_SYMBOL_MAP.invert.fetch(cc)
+    else
+      cc
     end
   end
 
@@ -70,7 +71,6 @@ module SharedEnvExtension
       Formulary.factory(gcc_version_name)
     end
   end
-  private :gcc_version_formula
 
   sig { params(name: String).void }
   def warn_about_non_apple_gcc(name)
@@ -89,9 +89,6 @@ module SharedEnvExtension
         brew install #{gcc_formula.full_name}
     EOS
   end
-  private :warn_about_non_apple_gcc
-
-  private
 
   sig { params(val: T.any(String, Pathname)).void }
   def cc=(val)
@@ -118,10 +115,5 @@ module SharedEnvExtension
         raise "Invalid value for #{source}: #{other}"
       end
     end
-  end
-
-  sig { void }
-  def check_for_compiler_universal_support
-    raise "Non-Apple GCC can't build universal binaries" if homebrew_cc&.match?(GNU_GCC_REGEXP)
   end
 end

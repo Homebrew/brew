@@ -387,6 +387,10 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     it "uses the first README mention" do
       expect(command.maintainer_since(repository_path, "quarter-end-ref", "alice", "Alice")).to eq("2020-01-02")
     end
+
+    it "is unknown for someone the README never mentioned" do
+      expect(command.maintainer_since(repository_path, "quarter-end-ref", "bob", "Bob")).to be_nil
+    end
   end
 
   context "with historical Maintainer lists" do
@@ -849,8 +853,6 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     end
 
     context "with a Markdown summary" do
-      # Keep each Sorbet signature with its let declaration.
-      # rubocop:disable RSpec/ScatteredLet
       sig { returns(Homebrew::DevCmd::Contributions) }
       let(:command) do
         described_class.new(["--maintainer-report-csv", "--from=2026-10-01", "--to=2026-11-01"])
@@ -875,7 +877,6 @@ RSpec.describe Homebrew::DevCmd::Contributions do
           File.read(Dir["brew-contributions-*.md"].fetch(0))
         end
       end
-      # rubocop:enable RSpec/ScatteredLet
 
       before do
         allow(command).to receive(:previous_maintainer_reports).with("2026-06-01").and_return([])
@@ -1150,6 +1151,16 @@ RSpec.describe Homebrew::DevCmd::Contributions do
         .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" }])
       expect(scan_repository(command, repository, local: false).fetch("alice").fetch(repository))
         .to eq(merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 0, coauthor: 0)
+    end
+
+    it "counts no merged PRs when GitHub cannot search for the author", :aggregate_failures do
+      allow(GitHub).to receive(:search_issues)
+        .and_raise(GitHub::API::ValidationFailedError.new("Validation Failed", []))
+
+      expect do
+        expect(scan_repository(command, repository, local: false).fetch("alice").fetch(repository))
+          .to eq(empty_contributions)
+      end.to output(/Couldn't search GitHub for PRs authored by alice\. Their profile might be private\./).to_stderr
     end
   end
 
@@ -1611,8 +1622,6 @@ RSpec.describe Homebrew::DevCmd::Contributions do
   end
 
   context "when scanning maintainer activity" do
-    # Keep each Sorbet signature with its let declaration.
-    # rubocop:disable RSpec/ScatteredLet
     sig { returns(Homebrew::DevCmd::Contributions) }
     let(:command) { described_class.new(["--maintainer-report-csv=2026-1"]) }
 
@@ -1621,7 +1630,6 @@ RSpec.describe Homebrew::DevCmd::Contributions do
 
     sig { returns(T::Hash[Symbol, Integer]) }
     let(:counts) { { merged_pr_merger: 25, approved_pr_review: 0, closed_issue: 0 } }
-    # rubocop:enable RSpec/ScatteredLet
 
     before do
       allow(Utils).to receive(:safe_popen_read).and_return("")
@@ -1995,5 +2003,188 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     cmd = described_class.new([])
     expect { cmd.print_contributions("example", {}, from: "2025-01-01", to: "2025-03-01") }
       .to output(/example contributed 0 times/).to_stdout
+  end
+
+  it "marks counts that reached a search cap as lower bounds" do
+    cmd = described_class.new([])
+    expect { cmd.print_contributions("example", { approved_pr_review: 100 }, from: "2025-01-01", to: "2025-03-01") }
+      .to output(<<~EOS).to_stdout
+        example contributed >=100 times (approved-review search matches) and >=100 times (total) between 2025-01-01 and 2025-03-01.
+      EOS
+  end
+
+  describe "#report_dates" do
+    test_each_hash({
+      "--maintainer-report-csv=2026-5"            => "requires YEAR-QUARTER or both `--from` and `--to`.",
+      "--maintainer-report-csv --from=2026-01-01" => "requires both `--from` and `--to`.",
+      "--maintainer-report-csv=2026-1 --from=2026-01-01 --to=2026-02-01" =>
+                                                     "Use `--maintainer-report-csv` without a value with `--from` " \
+                                                     "and `--to`.",
+    }) do |arguments, message|
+      it "rejects #{arguments}" do
+        expect { described_class.new(arguments.split).report_dates }
+          .to raise_error(SystemExit).and output(a_string_ending_with("#{message}\n")).to_stderr
+      end
+    end
+  end
+
+  describe "#github_username_for" do
+    it "skips GitHub searches for an email without a unique public account", :aggregate_failures do
+      allow(GitHub).to receive(:search).with("users", '"alice@example.com" in:email')
+                                       .and_return({ "items" => [{ "login" => "alice" }, { "login" => "alice2" }] })
+
+      expect { expect(described_class.new([]).github_username_for("alice@example.com", to: "2026-03-01")).to be_nil }
+        .to output(/Could not find a unique public GitHub account for alice@example\.com; skipping/).to_stderr
+    end
+
+    it "skips GitHub searches when GitHub rejects the email search", :aggregate_failures do
+      allow(GitHub).to receive(:search).and_raise(GitHub::API::ValidationFailedError.new("Validation Failed", []))
+
+      expect { expect(described_class.new([]).github_username_for("alice@example.com", to: "2026-03-01")).to be_nil }
+        .to output(/Could not search for a public GitHub account for alice@example\.com; skipping/).to_stderr
+    end
+  end
+
+  it "asks for a shorter reporting period when an issue has more closures than one page" do
+    allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
+      block.call("repository" => { "issues" => {
+        "nodes"    => [{ "createdAt"     => "2026-01-01T00:00:00Z",
+                         "timelineItems" => { "nodes" => [], "pageInfo" => { "hasNextPage" => true } } }],
+        "pageInfo" => { "hasNextPage" => false },
+      } })
+    end
+
+    expect { described_class.new([]).closed_issue_counts("Homebrew/brew", from: "2026-01-01", to: "2026-02-01") }
+      .to raise_error(SystemExit)
+      .and output(%r{Too many issue closures in Homebrew/brew; use a shorter reporting period\.}).to_stderr
+  end
+
+  it "warns that Lead Maintainer promotion data is incomplete without an older report", :aggregate_failures do
+    command = described_class.new(["--maintainer-report-csv=2026-1"])
+
+    expect do
+      reports = Dir.chdir(mktmpdir) do
+        Pathname("brew-contributions-2025-09-01-to-2025-12-01.csv")
+          .write("username,brew first approvals,brew total,core total,cask total\nAlice,0,25,25,0\n")
+        command.previous_maintainer_reports("2025-12-01")
+      end
+      expect(reports).to eq([{ "alice" => [true, true] }])
+    end.to output(<<~EOS).to_stderr
+      Warning: Could not find brew-contributions-2025-06-01-to-2025-09-01.csv; Lead Maintainer promotion data is incomplete.
+    EOS
+  end
+
+  describe "#run" do
+    sig { returns(T::Array[String]) }
+    def january = ["--from=2026-01-01", "--to=2026-02-01"]
+
+    # Answers every GitHub search, local Git history lookup and Git command with no activity
+    # and keeps the command from cloning the primary taps.
+    sig { void }
+    def stub_no_contributions
+      allow(GitHub).to receive_messages(search_issues: [], search_approved_pull_requests_in_user_or_organisation: [])
+      allow(Utils).to receive(:safe_popen_read).and_return("")
+      allow(SystemCommand).to receive(:run).and_return(instance_double(SystemCommand::Result))
+      [CoreTap.instance, CoreCaskTap.instance].each { |tap| allow(tap).to receive(:install) }
+    end
+
+    it "requires a maintainer report for Maintainer exemptions" do
+      expect { described_class.new(["--maintainer-exempt=alice"]).run }
+        .to raise_error(SystemExit)
+        .and output(/`--maintainer-exempt` requires `--maintainer-report-csv`\./).to_stderr
+    end
+
+    it "rejects a team without an organisation" do
+      expect { described_class.new(["--team=team"]).run }
+        .to raise_error(SystemExit).and output(%r{Team must be in the format `organisation/team`!}).to_stderr
+    end
+
+    it "rejects repositories from different organisations" do
+      expect { described_class.new(["--user=alice", "--repositories=Homebrew/brew,example/project"]).run }
+        .to raise_error(SystemExit)
+        .and output(/All repositories must be under the same user or organisation!/).to_stderr
+    end
+
+    it "reports on a team's members across the source repositories of its organisation", :aggregate_failures do
+      stub_no_contributions
+      allow(GitHub).to receive(:members_by_team).with("example", "team").and_return({ "alice" => "Alice" })
+      expect(GitHub).to receive(:organisation_repositories).with("example", "2026-01-01", "2026-02-01", true)
+                                                           .and_return(["example/project"])
+
+      expect { described_class.new(["--team=example/team", "--verbose", *january]).run }
+        .to output(<<~EOS).to_stdout
+          Date range is between 2026-01-01 and 2026-02-01.
+          Getting members for example/team...
+          Getting repositories for example...
+          alice contributed 0 times (total) between 2026-01-01 and 2026-02-01.
+        EOS
+    end
+
+    it "counts merged PRs in each of several requested repositories" do
+      stub_no_contributions
+      allow(GitHub).to receive(:search_issues)
+        .with("", is: "merged", user: "example", author: "alice", merged: "2026-01-01..2026-01-31")
+        .and_return(%w[one two other].each_with_index.map do |repository, number|
+          { "number" => number, "repository_url" => "#{GitHub::API_URL}/repos/example/#{repository}" }
+        end)
+
+      expect { described_class.new(["--user=alice", "--repositories=example/one,example/two", *january]).run }
+        .to output(/alice contributed 2 times \(merged PRs authored\), 2 times \(qualifying merged PRs\)/).to_stdout
+    end
+
+    it "treats `primary` as Homebrew's primary repositories" do
+      stub_no_contributions
+      allow(GitHub).to receive(:search_issues)
+        .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
+        .and_return([{ "number" => 1, "repository_url" => "#{GitHub::API_URL}/repos/Homebrew/homebrew-cask" }])
+
+      expect { described_class.new(["--user=alice", "--repositories=primary", *january]).run }
+        .to output(/alice contributed 1 time \(merged PRs authored\)/).to_stdout
+    end
+
+    context "without users or repositories" do
+      sig { returns(Homebrew::DevCmd::Contributions) }
+      subject(:command) { described_class.new(["--verbose", *january]) }
+
+      before do
+        stub_no_contributions
+        allow(GitHub).to receive(:members_by_team).with("Homebrew", "maintainers").and_return({ "alice" => "Alice" })
+      end
+
+      it "reports on Homebrew's maintainers" do
+        expect { command.run }.to output(<<~EOS).to_stdout
+          Date range is between 2026-01-01 and 2026-02-01.
+          Getting members for Homebrew/maintainers...
+          alice contributed 0 times (total) between 2026-01-01 and 2026-02-01.
+        EOS
+      end
+
+      it "fetches the latest commits of primary repositories that are available locally", :aggregate_failures do
+        fetch_args = ["-C", HOMEBREW_REPOSITORY, "fetch", "--quiet", "--force", "origin",
+                      "+refs/heads/*:refs/remotes/origin/*"]
+        expect(SystemCommand).to receive(:run).with(Utils::Git.git, hash_including(args: fetch_args))
+                                              .and_return(instance_double(SystemCommand::Result))
+
+        expect { command.run }
+          .to output(%r{Fetching latest commits for Homebrew/brew\.\.\.}).to_stderr.and output.to_stdout
+      end
+
+      it "taps primary repositories that are missing", :aggregate_failures do
+        expect(CoreCaskTap.instance).to receive(:install).with(force: true)
+
+        expect { command.run }
+          .to output(%r{Repository Homebrew/homebrew-cask not yet tapped\. Tapping it now\.\.\.}).to_stderr
+          .and output.to_stdout
+      end
+    end
+
+    it "requires local Git repositories for a maintainer report" do
+      stub_no_contributions
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!).with(groups: ["contributions"])
+
+      expect { described_class.new(["--maintainer-report-csv=2026-1"]).run }
+        .to raise_error(SystemExit)
+        .and output(%r{Could not find a local Git repository for Homebrew/homebrew-cask\.}).to_stderr
+    end
   end
 end

@@ -6,6 +6,7 @@ require "vulns/osv_export"
 RSpec.describe Homebrew::Vulns::OsvExport do
   def report_time = Time.utc(2026, 6, 28, 12, 0, 0)
 
+  sig { returns(Formula) }
   subject(:nvi) do
     formula("nvi") do
       T.bind(self, T.class_of(Formula))
@@ -54,7 +55,48 @@ RSpec.describe Homebrew::Vulns::OsvExport do
     end
   end
 
+  describe ".fixed_follows?" do
+    it "rejects a boundary that cannot be compared with a reviewed open range", :aggregate_failures do
+      open_range = ->(introduced) { [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => introduced }] }] }
+
+      expect(described_class.fixed_follows?(open_range.call("1.0"), "2.0")).to be true
+      expect(described_class.fixed_follows?(open_range.call("1.0"), "")).to be false
+      expect(described_class.fixed_follows?(open_range.call(""), "2.0")).to be false
+    end
+  end
+
+  describe ".reintroduction_follows?" do
+    it "rejects a boundary that cannot be compared with a reviewed terminal range", :aggregate_failures do
+      closed_range = lambda do |fixed|
+        [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "0" }, { "fixed" => fixed }] }]
+      end
+
+      expect(described_class.reintroduction_follows?(closed_range.call("1.0"), "2.0")).to be true
+      expect(described_class.reintroduction_follows?(closed_range.call("1.0"), "")).to be false
+      expect(described_class.reintroduction_follows?(closed_range.call(""), "2.0")).to be false
+    end
+  end
+
   describe ".merge_existing" do
+    it "replaces an existing record that is not valid JSON" do
+      path = (mktmpdir/"BREW-x-CVE-1.json").to_s
+      File.write(path, "not JSON")
+      record = { id: "BREW-x-CVE-1" }
+
+      expect(described_class.merge_existing(path, record)).to eq(record)
+    end
+
+    it "replaces a reviewed range that is not a mapping with the incoming range" do
+      path = (mktmpdir/"BREW-x-CVE-1.json").to_s
+      File.write(path, JSON.generate({ "id" => "BREW-x-CVE-1", "affected" => [{ "ranges" => ["unreviewed"] }] }))
+      range = { type: "ECOSYSTEM", events: [{ introduced: "0" }, { fixed: "2.0" }] }
+      incoming = { id: "BREW-x-CVE-1", affected: [{ ranges: [range] }] }
+
+      merged = described_class.merge_existing(path, incoming, close_open_ranges: true, initial_introduction: true)
+
+      expect(merged&.dig(:affected, 0, :ranges)).to eq [range]
+    end
+
     context "without truncating it or closing reviewed open ranges" do
       let(:dir) { mktmpdir.to_s }
 
@@ -426,6 +468,14 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         expect(events).to eq([{ "introduced" => "1.0" }, { "fixed" => "2.0" }])
       end
     end
+
+    it "replaces an existing record that is not a JSON object" do
+      path = File.join(mktmpdir.to_s, "BREW-x-CVE-1.json")
+      File.write(path, "[]")
+      incoming = { id: "BREW-x-CVE-1" }
+
+      expect(described_class.merge_existing(path, incoming)).to eq incoming
+    end
   end
 
   describe ".record_for" do
@@ -670,6 +720,18 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       expect(record["affected"][0]["ranges"][0]["events"][1]).to eq({ "fixed" => "1.81.6_6" })
     end
 
+    it "replaces a truncated record using the boundary from the formula history" do
+      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).and_return({})
+
+      path = (mktmpdir/"BREW-nvi-CVE-2015-2305.json").to_s
+      File.write(path, "{")
+      described_class.run([[nvi, nvi.serialized_patches]], File.dirname(path),
+                          first_fixed: ->(_f, _id) { "1.81.6_2" }, now: report_time)
+
+      record = JSON.parse(File.read(path))
+      expect(record["affected"][0]["ranges"][0]["events"][1]).to eq({ "fixed" => "1.81.6_2" })
+    end
+
     context "when formula history is unavailable" do
       let(:dir) { mktmpdir.to_s }
 
@@ -682,6 +744,20 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         )
 
         expect([written, Dir.children(dir)]).to eq [[], []]
+      end
+
+      test_each_hash({ "is not a JSON object" => "[]", "is truncated" => "{" }) do |problem, content|
+        it "keeps an existing file that #{problem}" do
+          path = "#{dir}/BREW-nvi-CVE-2015-2305.json"
+          File.write(path, content)
+
+          written = described_class.run(
+            [[nvi, nvi.serialized_patches]], dir,
+            first_fixed: ->(_f, _id) { :history_unavailable }, now: report_time
+          )
+
+          expect([written, File.read(path)]).to eq [[], content]
+        end
       end
     end
 
@@ -720,6 +796,16 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       let(:dir) { mktmpdir.to_s }
 
       before { allow(Homebrew::Vulns::OSV).to receive(:vulnerability).and_raise(Homebrew::Vulns::OSV::ApiError) }
+
+      it "leaves a truncated record untouched and exports later records", :aggregate_failures do
+        path = "#{dir}/BREW-libquicktime-CVE-2016-2399.json"
+        File.write(path, "{")
+
+        written = described_class.run([[libquicktime, libquicktime.serialized_patches]], dir, now: report_time)
+
+        expect(File.read(path)).to eq "{"
+        expect(written.map { |file| File.basename(file) }).to eq ["BREW-libquicktime-CVE-2017-9122.json"]
+      end
 
       it "still writes a record", :aggregate_failures do
         written = described_class.run([[nvi, nvi.serialized_patches]], dir, now: report_time)

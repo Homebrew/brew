@@ -18,8 +18,9 @@ RSpec.describe ErrorDuringExecution do
     end
 
     it "fails when only given a status" do
+      error = ENV["HOMEBREW_SORBET_RUNTIME"] ? TypeError : ArgumentError
       # Intentionally bypassing static arity checking to check runtime behaviour.
-      expect { T.unsafe(described_class).new(status:) }.to raise_error(ArgumentError) # rubocop:disable Sorbet/ForbidTUnsafe
+      expect { T.unsafe(described_class).new(status:) }.to raise_error(error) # rubocop:disable Sorbet/ForbidTUnsafe
     end
 
     it "does not raise an error when given both a command and a status" do

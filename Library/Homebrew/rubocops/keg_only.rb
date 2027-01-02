@@ -31,9 +31,9 @@ module RuboCop
           @offensive_node = reason
           name = Regexp.new(formula_name, Regexp::IGNORECASE)
           reason = string_content(reason).sub(name, "")
-          first_word = reason.split.fetch(0)
 
           if /\A[A-Z]/.match?(reason) && !reason.start_with?(*allowlist)
+            first_word = reason.split.fetch(0)
             problem "'#{first_word}' from the `keg_only` reason should be '#{first_word.downcase}'." do |corrector|
               reason.sub!(/\A[A-Z]/, &:downcase)
               corrector.replace(@offensive_node, "\"#{reason}\"")
@@ -44,18 +44,6 @@ module RuboCop
 
           problem "`keg_only` reason should not end with a period." do |corrector|
             corrector.replace(@offensive_node, "\"#{reason.chop}\"")
-          end
-        end
-
-        sig { params(node: RuboCop::AST::Node).void }
-        def autocorrect(node)
-          lambda do |corrector|
-            reason = string_content(node)
-            raise "unexpected empty reason" if reason.empty?
-
-            reason[0] = reason.chr.downcase
-            reason = reason.delete_suffix(".")
-            corrector.replace(node, "\"#{reason}\"")
           end
         end
       end

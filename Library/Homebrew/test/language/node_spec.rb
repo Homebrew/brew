@@ -47,6 +47,17 @@ RSpec.describe Language::Node do
         expect(path.read).to exclude("prepare").and exclude("prepack").and include("test")
       end
     end
+
+    it "warns and raises without packing when package.json is not valid JSON", :aggregate_failures do
+      mktmpdir.cd do
+        Pathname("package.json").write("{")
+        expect(Utils).not_to receive(:popen_read)
+
+        expect { described_class.pack_for_installation }
+          .to raise_error(JSON::ParserError)
+          .and output(/Could not parse package\.json/).to_stderr
+      end
+    end
   end
 
   describe "#std_npm_install_args" do
@@ -83,6 +94,29 @@ RSpec.describe Language::Node do
         "--cache=#{HOMEBREW_CACHE}/npm_cache",
         "--ignore-scripts",
       ])
+    end
+
+    it "uses a fixed cutoff when the cooldown time is pinned" do
+      ENV["HOMEBREW_RELEASE_COOLDOWN_NOW"] = "2026-04-04T12:00:00Z"
+
+      expect(described_class.npm_install_security_args).to eq([
+        "--before=2026-04-03T12:00:00Z",
+        "--cache=#{HOMEBREW_CACHE}/npm_cache",
+        "--ignore-scripts",
+      ])
+    end
+
+    it "reads a pinned cooldown time without an offset as UTC" do
+      with_env(TZ: "EST5", HOMEBREW_RELEASE_COOLDOWN_NOW: "2026-04-04T12:00:00") do
+        expect(described_class.npm_install_security_args).to include("--before=2026-04-03T12:00:00Z")
+      end
+    end
+
+    it "never shortens the cooldown when the pinned time is in the future" do
+      allow(Time).to receive(:now).and_return(Time.utc(2026, 4, 4, 12, 0, 0))
+      ENV["HOMEBREW_RELEASE_COOLDOWN_NOW"] = "2026-04-10T12:00:00Z"
+
+      expect(described_class.npm_install_security_args).to include("--before=2026-04-03T12:00:00Z")
     end
   end
 

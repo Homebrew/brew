@@ -23,56 +23,6 @@ module MachOShim
   sig { returns(T.nilable(String)) }
   def dylib_id = macho.dylib_id
 
-  sig { returns(MachOFile) }
-  def macho
-    require "macho"
-    @macho ||= MachO.open(to_s)
-  end
-  private :macho
-
-  sig { returns(T::Array[T::Hash[Symbol, Symbol]]) }
-  def mach_data
-    @mach_data ||= begin
-      machos = []
-      mach_data = []
-
-      case (macho = self.macho)
-      when MachO::FatFile
-        machos = macho.machos
-      else
-        machos << macho
-      end
-
-      machos.each do |m|
-        arch = case m.cputype
-        when :x86_64, :i386, :ppc64, :arm64, :arm then m.cputype
-        when :ppc then :ppc7400
-        else :dunno
-        end
-
-        type = case m.filetype
-        when :dylib, :bundle then m.filetype
-        when :execute then :executable
-        else :dunno
-        end
-
-        mach_data << { arch:, type: }
-      end
-
-      mach_data
-    rescue MachO::NotAMachOError
-      # Silently ignore errors that indicate the file is not a Mach-O binary ...
-      []
-    rescue
-      # ... but complain about other (parse) errors for further investigation.
-      onoe "Failed to read Mach-O binary: #{self}"
-      raise if Homebrew::EnvConfig.developer?
-
-      []
-    end
-  end
-  private :mach_data
-
   # Returns the deleted rpath, or nil when there's nothing to delete.
   sig { params(rpath: String, strict: T::Boolean, write: T::Boolean).returns(T.nilable(String)) }
   def delete_rpath(rpath, strict: true, write: true)
@@ -210,5 +160,55 @@ module MachOShim
   sig { returns(T::Boolean) }
   def mach_o_bundle?
     mach_data.any? { |m| m.fetch(:type) == :bundle }
+  end
+
+  private
+
+  sig { returns(MachOFile) }
+  def macho
+    require "macho"
+    @macho ||= MachO.open(to_s)
+  end
+
+  sig { returns(T::Array[T::Hash[Symbol, Symbol]]) }
+  def mach_data
+    @mach_data ||= begin
+      machos = []
+      mach_data = []
+
+      case (macho = self.macho)
+      when MachO::FatFile
+        machos = macho.machos
+      else
+        machos << macho
+      end
+
+      machos.each do |m|
+        arch = case m.cputype
+        when :x86_64, :i386, :ppc64, :arm64, :arm then m.cputype
+        when :ppc then :ppc7400
+        else :dunno
+        end
+
+        type = case m.filetype
+        when :dylib, :bundle then m.filetype
+        when :execute then :executable
+        else :dunno
+        end
+
+        mach_data << { arch:, type: }
+      end
+
+      mach_data
+    rescue MachO::NotAMachOError
+      # Silently ignore errors that indicate the file is not a Mach-O binary ...
+      []
+    rescue
+      # ... but complain about other (parse) errors for further investigation.
+      onoe "Failed to read Mach-O binary: #{self}"
+      raise if Homebrew::EnvConfig.developer?
+
+      []
+    end
   end
 end

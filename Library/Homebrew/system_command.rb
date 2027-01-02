@@ -197,23 +197,6 @@ class SystemCommand
     @sandbox_inheritance = T.let(nil, T.nilable(IO))
   end
 
-  private
-
-  sig { returns(T.any(Pathname, String)) }
-  attr_reader :executable
-
-  sig { returns(T::Array[T.any(String, Integer, Float, Pathname)]) }
-  attr_reader :args
-
-  sig { returns(T::Array[String]) }
-  attr_reader :input
-
-  sig { returns(T.nilable(T.any(String, Pathname))) }
-  attr_reader :chdir
-
-  sig { returns(T::Hash[String, T.nilable(T.any(String, T::Boolean, PATH))]) }
-  attr_reader :env
-
   # Result containing the output and exit status of a finished sub-process.
   class Result
     include Context
@@ -307,6 +290,8 @@ class SystemCommand
       @plist = T.let(resolved_plist, T.untyped)
     end
 
+    private
+
     sig { params(garbage: T.nilable(String)).void }
     def warn_plist_garbage(garbage)
       return unless verbose?
@@ -315,8 +300,24 @@ class SystemCommand
       opoo "Received non-XML output from #{Formatter.identifier(command.first)}:"
       $stderr.puts garbage.strip
     end
-    private :warn_plist_garbage
   end
+
+  private
+
+  sig { returns(T.any(Pathname, String)) }
+  attr_reader :executable
+
+  sig { returns(T::Array[T.any(String, Integer, Float, Pathname)]) }
+  attr_reader :args
+
+  sig { returns(T::Array[String]) }
+  attr_reader :input
+
+  sig { returns(T.nilable(T.any(String, Pathname))) }
+  attr_reader :chdir
+
+  sig { returns(T::Hash[String, T.nilable(T.any(String, T::Boolean, PATH))]) }
+  attr_reader :env
 end
 
 require_relative "system_command/execution"

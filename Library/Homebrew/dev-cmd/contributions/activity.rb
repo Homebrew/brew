@@ -21,40 +21,10 @@ module Homebrew
 
           $stderr.puts "Excluding self-merges for #{user} in #{repository}..." if progress
           counts = results.fetch(user).fetch(repository)
-          verified_merges = Set.new
-          numbers = merged_pull_requests.sort_by(&:to_i)
-          numbers.each_slice(MAX_PR_AUTHOR_BATCH) do |batch|
-            authors = pull_request_authors(repository, batch, to:)
-            batch.each do |number|
-              author = authors.fetch(number)
-              if author.nil?
-                counts[:unverified_merges] = counts.fetch(:unverified_merges, 0) + 1
-                next
-              end
-              next if author.casecmp?(github_user)
-
-              verified_merges << number
-            end
-            limit = skip_reviews_if_lead_met ? MAINTAINER_ACTIVITY_THRESHOLD : MAX_CONTRIBUTIONS
-            next if verified_merges.length < limit
-
-            counts[:merges_skipped] = 1 if batch.last != numbers.last
-            break
-          end
-          merged_pull_requests.replace(verified_merges)
-          counts[:merged_pr_merger] = [verified_merges.length, MAX_CONTRIBUTIONS].min
+          verify_merges(repository, github_user, merged_pull_requests, counts, to:, skip_reviews_if_lead_met:)
         end
 
-        repositories.each do |repository|
-          $stderr.puts "Querying issue closures in #{repository}..." if progress
-          closures = closed_issue_counts(repository, from:, to:)
-          github_users.each do |user, github_user|
-            next if github_user.nil?
-
-            results.fetch(user).fetch(repository)[:closed_issue] =
-              [closures.fetch(github_user.downcase, 0), MAX_CONTRIBUTIONS].min
-          end
-        end
+        count_issue_closures(repositories, github_users, results, from:, to:, progress:)
 
         each_maintainer_repository(github_users, repositories) do |user, github_user, repository|
           user_results = results.fetch(user)
@@ -74,9 +44,7 @@ module Homebrew
             break if reviews_complete.call
             break if counts.fetch(:approved_pr_review) >= MAX_CONTRIBUTIONS
 
-            if incomplete || (page * MAX_PR_SEARCH >= MAX_SEARCH_RESULTS && page * MAX_PR_SEARCH < total_count)
-              odie "Incomplete review search for #{user} in #{repository}.\nUse a shorter reporting period."
-            end
+            check_review_search(user, repository, page, total_count, incomplete:)
             break if page * MAX_PR_SEARCH >= total_count
 
             page += 1
@@ -84,17 +52,7 @@ module Homebrew
           counts[:reviews_skipped] = 1 if reviews_complete.call
         end
 
-        results.each do |user, user_results|
-          assessments = [false, true].freeze.map do |include_unverified|
-            activity_met(user_results.values.map do |counts|
-              contribution_count(counts.slice(*MAINTAINER_CONTRIBUTION_TYPES)) +
-                (include_unverified ? counts.fetch(:unverified_merges, 0) : 0)
-            end)
-          end
-          next if assessments.uniq.one?
-
-          odie "#{user}: unavailable PRs could change the activity assessment."
-        end
+        verify_activity_assessments(results)
         results
       end
 
@@ -115,6 +73,85 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(user: String, repository: String, page: Integer, total_count: Integer,
+               incomplete: T.nilable(T::Boolean))
+          .void
+      }
+      def check_review_search(user, repository, page, total_count, incomplete:)
+        return if !incomplete && (page * MAX_PR_SEARCH < MAX_SEARCH_RESULTS || page * MAX_PR_SEARCH >= total_count)
+
+        odie "Incomplete review search for #{user} in #{repository}.\nUse a shorter reporting period."
+      end
+
+      sig {
+        params(
+          repositories: T::Array[String],
+          github_users: T::Hash[String, T.nilable(String)],
+          results:      T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]],
+          from:         String,
+          to:           String,
+          progress:     T::Boolean,
+        ).void
+      }
+      def count_issue_closures(repositories, github_users, results, from:, to:, progress:)
+        repositories.each do |repository|
+          $stderr.puts "Querying issue closures in #{repository}..." if progress
+          closures = closed_issue_counts(repository, from:, to:)
+          github_users.each do |user, github_user|
+            next if github_user.nil?
+
+            results.fetch(user).fetch(repository)[:closed_issue] =
+              [closures.fetch(github_user.downcase, 0), MAX_CONTRIBUTIONS].min
+          end
+        end
+      end
+
+      sig { params(results: T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]).void }
+      def verify_activity_assessments(results)
+        results.each do |user, user_results|
+          assessments = [false, true].freeze.map do |include_unverified|
+            activity_met(user_results.values.map do |counts|
+              contribution_count(counts.slice(*MAINTAINER_CONTRIBUTION_TYPES)) +
+                (include_unverified ? counts.fetch(:unverified_merges, 0) : 0)
+            end)
+          end
+          next if assessments.uniq.one?
+
+          odie "#{user}: unavailable PRs could change the activity assessment."
+        end
+      end
+
+      sig {
+        params(repository: String, github_user: String, merged_pull_requests: T::Set[String],
+               counts: T::Hash[Symbol, Integer], to: String, skip_reviews_if_lead_met: T::Boolean)
+          .void
+      }
+      def verify_merges(repository, github_user, merged_pull_requests, counts, to:, skip_reviews_if_lead_met:)
+        verified_merges = Set.new
+        numbers = merged_pull_requests.sort_by(&:to_i)
+        numbers.each_slice(MAX_PR_AUTHOR_BATCH) do |batch|
+          authors = pull_request_authors(repository, batch, to:)
+          batch.each do |number|
+            author = authors.fetch(number)
+            if author.nil?
+              counts[:unverified_merges] = counts.fetch(:unverified_merges, 0) + 1
+              next
+            end
+            next if author.casecmp?(github_user)
+
+            verified_merges << number
+          end
+          limit = skip_reviews_if_lead_met ? MAINTAINER_ACTIVITY_THRESHOLD : MAX_CONTRIBUTIONS
+          next if verified_merges.length < limit
+
+          counts[:merges_skipped] = 1 if batch.last != numbers.last
+          break
+        end
+        merged_pull_requests.replace(verified_merges)
+        counts[:merged_pr_merger] = [verified_merges.length, MAX_CONTRIBUTIONS].min
+      end
 
       sig { params(counts: T::Hash[Symbol, Integer], type: Symbol).void }
       def increment_contribution_count(counts, type)

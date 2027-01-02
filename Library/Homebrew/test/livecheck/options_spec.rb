@@ -4,6 +4,7 @@
 require "livecheck/options"
 
 RSpec.describe Homebrew::Livecheck::Options do
+  sig { returns(T.class_of(Homebrew::Livecheck::Options)) }
   subject(:options) { described_class }
 
   let(:post_hash) do

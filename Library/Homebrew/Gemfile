@@ -19,13 +19,10 @@ end
 group :formula_test, optional: true do
   gem "minitest", require: false
 end
-group :livecheck, optional: true do
-  gem "ruby-progressbar", require: false
-end
 group :man, optional: true do
   gem "kramdown", require: false
 end
-group :pr_upload, :bottle, optional: true do
+group :pr_upload, :bottle, :style, optional: true do
   gem "json_schemer", require: false
 end
 group :prof, optional: true do
@@ -49,9 +46,7 @@ group :tests, optional: true do
   gem "rspec", require: false
   gem "rspec-core", require: false
   gem "rspec-expectations", require: false
-  gem "rspec-github", require: false
   gem "rspec_junit_formatter", require: false
-  gem "rspec-sorbet", require: false
   gem "simplecov", require: false
   gem "simplecov-cobertura", require: false
 end
@@ -78,6 +73,3 @@ gem "patchelf"
 gem "plist"
 gem "ruby-macho"
 gem "sorbet-runtime"
-
-# Let Dependabot update the parser vendored by `brew vendor-gems` without installing mechanize's dependencies.
-gem "mechanize", install_if: false, require: false

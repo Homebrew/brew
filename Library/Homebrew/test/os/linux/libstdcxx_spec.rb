@@ -16,6 +16,40 @@ RSpec.describe OS::Linux::Libstdcxx do
     end
   end
 
+  describe "::system_path", :integration_test do
+    let(:root) { mktmpdir }
+    let(:system_library) { root/"lib"/OS::Linux::Libstdcxx::SONAME }
+    let(:brewed_library) { HOMEBREW_PREFIX/"lib"/OS::Linux::Libstdcxx::SONAME }
+
+    # A dynamic linker that is configured to search Homebrew's libraries before its own system directory.
+    def install_ld_so
+      (root/"ld.so.conf").write "#{brewed_library.dirname}\n#{root}/without-libstdcxx\n"
+      ld_so = root/"ld.so"
+      ld_so.write <<~SH
+        #!/bin/sh
+        echo 'path.sysconfdir="#{root}"'
+        echo 'path.system_dirs[0x0]="#{system_library.dirname}"'
+      SH
+      ld_so.chmod 0755
+      ld_so.to_s
+    end
+
+    before do
+      [system_library, brewed_library].each do |library|
+        library.dirname.mkpath
+        FileUtils.cp TEST_FIXTURE_DIR/"elf/libhello.so.0", library
+      end
+    end
+
+    it "is the library in the dynamic linker's system directories rather than Homebrew's own" do
+      # The path is memoised for the life of a process, so a new one detects it.
+      stdout, = ruby_script(TEST_FIXTURE_DIR/"scripts/linux_host_detection.rb", "libstdcxx_system_path",
+                            install_ld_so, env: { "HOMEBREW_TEST_TMPDIR" => TEST_TMPDIR })
+
+      expect(JSON.parse(stdout)).to eq(system_library.to_s)
+    end
+  end
+
   describe "::system_version" do
     let(:tmpdir) { mktmpdir }
     let(:libstdcxx) { tmpdir/OS::Linux::Libstdcxx::SONAME }

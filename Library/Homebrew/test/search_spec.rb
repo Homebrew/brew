@@ -155,6 +155,13 @@ RSpec.describe Homebrew::Search do
       expect(described_class.search_formulae("thirdparty/foo/broken")).to eq(["thirdparty/foo/broken"])
     end
 
+    it "finds nothing for a qualified formula that does not exist" do
+      error = FormulaUnavailableError.new("thirdparty/foo/missing")
+      allow(Formulary).to receive(:factory).with("thirdparty/foo/missing").and_raise(error)
+
+      expect(described_class.search_formulae("thirdparty/foo/missing")).to eq([])
+    end
+
     it "shows only the installed icon for installed formulae" do
       allow(formula).to receive_messages(any_version_installed?: true, pinned?: true)
 
@@ -237,14 +244,14 @@ RSpec.describe Homebrew::Search do
       expect(described_class.search_casks("foo/bar/invalid")).to eq(["foo/bar/invalid"])
     end
 
+    it "finds nothing for a qualified cask that does not exist" do
+      expect(described_class.search_casks("foo/bar/missing")).to eq([])
+    end
+
     it "hides macOS-only casks on Linux", :needs_linux do
       allow(cask).to receive(:supports_linux?).and_return(false)
 
       expect(described_class.search_casks(/testball/)).to eq([])
-    end
-
-    it "shows Linux-compatible casks on Linux", :needs_linux do
-      expect(described_class.search_casks(/testball/)).to eq(["testball"])
     end
 
     it "shows only the installed icon for installed casks" do

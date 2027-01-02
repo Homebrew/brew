@@ -126,17 +126,68 @@ module Homebrew
 
           command = args.first
           raise UsageError, "No command to execute was specified!" if command.blank?
-          raise UsageError, "`--sandbox` requires a writable path." if sandbox_path == ""
-          raise UsageError, "`--deny-network` requires `--sandbox`." if deny_network && sandbox_path.blank?
+
+          validate_sandbox_options!(sandbox_path, deny_network:)
 
           require "bundle/brewfile"
           @dsl ||= T.let(nil, T.nilable(Homebrew::Bundle::Dsl))
           @dsl = Homebrew::Bundle::Brewfile.read(global:, file:)
 
+          setup_build_environment(@dsl)
+
+          sanitise_paths!(command)
+
+          if subcommand == "env"
+            print_environment(old_env)
+            return
+          elsif subcommand == "sh"
+            preferred_path = Utils::Shell.preferred_path(default: "/bin/bash")
+            notice = "This shell uses Homebrew's build environment."
+            ENV["HOMEBREW_FORCE_API_AUTO_UPDATE"] = nil
+            args = [Utils::Shell.shell_with_prompt("brew bundle", preferred_path:, notice:)]
+          end
+
+          require "sandbox" if sandbox_path
+
+          if services
+            require "bundle/brew_services"
+
+            exit_code = T.let(0, Integer)
+            run_services(@dsl.entries) do
+              exit_code = run_service_command(args, sandbox_path, deny_network:)
+            end
+            exit!(exit_code)
+          elsif sandbox_path
+            Sandbox.run_command(*args, writable_path: sandbox_path, deny_network:)
+          else
+            exec(*args)
+          end
+        end
+
+        sig {
+          params(args: T::Array[String], sandbox_path: T.nilable(String), deny_network: T::Boolean)
+            .returns(Integer)
+        }
+        private_class_method def self.run_service_command(args, sandbox_path, deny_network:)
+          unless sandbox_path
+            Kernel.system(*args)
+            return $CHILD_STATUS&.exitstatus || 0
+          end
+
+          begin
+            Sandbox.run_command(*args, writable_path: sandbox_path, deny_network:)
+            0
+          rescue ErrorDuringExecution => e
+            e.exitstatus || 1
+          end
+        end
+
+        sig { params(dsl: Homebrew::Bundle::Dsl).void }
+        private_class_method def self.setup_build_environment(dsl)
           require "formula"
           require "formulary"
 
-          ENV.deps = @dsl.entries.filter_map do |entry|
+          ENV.deps = dsl.entries.filter_map do |entry|
             next if entry.type != :brew
 
             Formulary.factory(entry.name)
@@ -157,76 +208,50 @@ module Homebrew
 
           # Add variable to detect being inside a `brew bundle exec` environment
           ENV["HOMEBREW_INSIDE_BUNDLE"] = "1"
+        end
 
-          sanitise_paths!(command)
+        sig { params(sandbox_path: T.nilable(String), deny_network: T::Boolean).void }
+        def self.validate_sandbox_options!(sandbox_path, deny_network:)
+          raise UsageError, "`--sandbox` requires a writable path." if sandbox_path == ""
+          raise UsageError, "`--deny-network` requires `--sandbox`." if deny_network && sandbox_path.blank?
+        end
+        private_class_method :validate_sandbox_options!
 
-          if subcommand == "env"
-            ENV.sort.each do |key, value|
-              # Skip exporting Homebrew internal variables that won't be used by other tools.
-              # Those Homebrew needs have already been set to global constants and/or are exported again later.
-              # Setting these globally can interfere with nested Homebrew invocations/environments.
-              if key.start_with?("HOMEBREW_", "PORTABLE_RUBY_")
-                ENV.delete(key)
-                next
-              end
-
-              # No need to export empty values.
-              next if value.blank?
-
-              # Skip exporting things that were the same in the old environment.
-              old_value = old_env[key]
-              next if old_value == value
-
-              # Look for PATH-like environment variables
-              if key.include?("PATH") && value.match?(PATH_LIKE_ENV_REGEX)
-                old_values = old_value.to_s.split(File::PATH_SEPARATOR)
-                path = PATH.new(value)
-                           .reject do |path_value|
-                  # Exclude existing/old values as they've already been exported.
-                  old_values.include?(path_value)
-                end
-                next if path.blank?
-
-                puts "export #{key}=\"#{Utils::Shell.sh_quote(path.to_s)}:${#{key}:-}\""
-              else
-                puts "export #{key}=\"#{Utils::Shell.sh_quote(value)}\""
-              end
+        sig { params(old_env: T::Hash[String, String]).void }
+        def self.print_environment(old_env)
+          ENV.sort.each do |key, value|
+            # Skip exporting Homebrew internal variables that won't be used by other tools.
+            # Those Homebrew needs have already been set to global constants and/or are exported again later.
+            # Setting these globally can interfere with nested Homebrew invocations/environments.
+            if key != "HOMEBREW_INSIDE_BUNDLE" && key.start_with?("HOMEBREW_", "PORTABLE_RUBY_")
+              ENV.delete(key)
+              next
             end
-            return
-          elsif subcommand == "sh"
-            preferred_path = Utils::Shell.preferred_path(default: "/bin/bash")
-            notice = "This shell uses Homebrew's build environment."
-            ENV["HOMEBREW_FORCE_API_AUTO_UPDATE"] = nil
-            args = [Utils::Shell.shell_with_prompt("brew bundle", preferred_path:, notice:)]
-          end
 
-          require "sandbox" if sandbox_path
+            # No need to export empty values.
+            next if value.blank?
 
-          if services
-            require "bundle/brew_services"
+            # Skip exporting things that were the same in the old environment.
+            old_value = old_env[key]
+            next if old_value == value
 
-            exit_code = T.let(0, Integer)
-            run_services(@dsl.entries) do
-              if sandbox_path
-                begin
-                  Sandbox.run_command(*args, writable_path: sandbox_path, deny_network:)
-                rescue ErrorDuringExecution => e
-                  exit_code = e.exitstatus || 1
-                end
-              else
-                Kernel.system(*args)
-                if (system_exit_code = $CHILD_STATUS&.exitstatus)
-                  exit_code = system_exit_code
-                end
+            # Look for PATH-like environment variables
+            if key.include?("PATH") && value.match?(PATH_LIKE_ENV_REGEX)
+              old_values = old_value.to_s.split(File::PATH_SEPARATOR)
+              path = PATH.new(value)
+                         .reject do |path_value|
+                # Exclude existing/old values as they've already been exported.
+                old_values.include?(path_value)
               end
+              next if path.blank?
+
+              puts "export #{key}=\"#{Utils::Shell.sh_quote(path.to_s)}:${#{key}:-}\""
+            else
+              puts "export #{key}=\"#{Utils::Shell.sh_quote(value)}\""
             end
-            exit!(exit_code)
-          elsif sandbox_path
-            Sandbox.run_command(*args, writable_path: sandbox_path, deny_network:)
-          else
-            exec(*args)
           end
         end
+        private_class_method :print_environment
 
         sig { params(command: String).void }
         def self.sanitise_paths!(command)
@@ -249,34 +274,7 @@ module Homebrew
             ENV.prepend_path "PATH", which_command.dirname.to_s
           end
 
-          # Replace the formula versions from the environment variables
-          ENV.deps.each do |formula|
-            formula_name = formula.name
-            formula_version = Homebrew::Bundle.formula_versions_from_env(formula_name)
-            next unless formula_version
-
-            ENV.each do |key, value|
-              opt = %r{/opt/#{Regexp.escape(formula_name)}([/:]|\z)}
-              next unless value.match(opt)
-
-              cellar = "/Cellar/#{formula_name}/#{formula_version}\\1"
-
-              # Look for PATH-like environment variables
-              ENV[key] = if key.include?("PATH") && value.match?(PATH_LIKE_ENV_REGEX)
-                rejected_opts = []
-                path = PATH.new(value)
-                           .reject do |path_value|
-                  rejected_opts << path_value if path_value.match?(opt)
-                end
-                rejected_opts.each do |path_value|
-                  path.prepend(path_value.gsub(opt, cellar))
-                end
-                path.to_s
-              else
-                value.gsub(opt, cellar)
-              end
-            end
-          end
+          replace_formula_versions!
 
           # Ensure brew bundle exec/sh/env commands have access to other tools in the PATH
           if (homebrew_path = ENV.fetch("HOMEBREW_PATH", nil))
@@ -308,6 +306,37 @@ module Homebrew
           end
         end
 
+        # Replace the formula versions from the environment variables
+        sig { void }
+        private_class_method def self.replace_formula_versions!
+          ENV.deps.each do |formula|
+            formula_name = formula.name
+            formula_version = Homebrew::Bundle.formula_versions_from_env(formula_name)
+            next unless formula_version
+
+            opt = %r{/opt/#{Regexp.escape(formula_name)}([/:]|\z)}
+            cellar = "/Cellar/#{formula_name}/#{formula_version}\\1"
+            ENV.each do |key, value|
+              next unless value.match?(opt)
+
+              # Look for PATH-like environment variables
+              ENV[key] = if key.include?("PATH") && value.match?(PATH_LIKE_ENV_REGEX)
+                rejected_opts = []
+                path = PATH.new(value)
+                           .reject do |path_value|
+                  rejected_opts << path_value if path_value.match?(opt)
+                end
+                rejected_opts.each do |path_value|
+                  path.prepend(path_value.gsub(opt, cellar))
+                end
+                path.to_s
+              else
+                value.gsub(opt, cellar)
+              end
+            end
+          end
+        end
+
         sig {
           params(
             entries: T::Array[Homebrew::Bundle::Dsl::Entry],
@@ -331,16 +360,7 @@ module Homebrew
 
           return if entries_formulae.empty?
 
-          conflicts = entries_formulae.to_h do |entry, formula|
-            [
-              entry,
-              (
-                formula.versioned_formulae_names +
-                  formula.conflicts.map(&:name) +
-                  Array(entry.options[:conflicts_with]).map(&:to_s)
-              ).uniq,
-            ]
-          end
+          conflicts = service_conflicts(entries_formulae)
 
           # The formula + everything that could possible conflict with the service
           names_to_query = entries_formulae.flat_map do |entry, formula|
@@ -378,6 +398,23 @@ module Homebrew
             raise "Failed to get service info for #{entry.name}" if info.nil?
 
             yield entry, info, service_file, conflicting_services
+          end
+        end
+
+        sig {
+          params(entries_formulae: T::Hash[Homebrew::Bundle::Dsl::Entry, Formula])
+            .returns(T::Hash[Homebrew::Bundle::Dsl::Entry, T::Array[String]])
+        }
+        private_class_method def self.service_conflicts(entries_formulae)
+          entries_formulae.to_h do |entry, formula|
+            [
+              entry,
+              (
+                formula.versioned_formulae_names +
+                  formula.conflicts.map(&:name) +
+                  Array(entry.options[:conflicts_with]).map(&:to_s)
+              ).uniq,
+            ]
           end
         end
 

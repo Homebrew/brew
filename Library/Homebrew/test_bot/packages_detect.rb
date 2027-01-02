@@ -78,80 +78,42 @@ module Homebrew
 
       sig { returns([T.nilable(String), String, String, String]) }
       def revision_range
-        url = nil
         origin_ref = "origin/HEAD"
 
         github_repository = ENV.fetch("GITHUB_REPOSITORY", nil)
         github_ref = ENV.fetch("GITHUB_REF", nil)
 
-        if github_ref.present? && github_repository.present? && %r{refs/pull/(\d+)/merge} =~ github_ref
-          url = "https://github.com/#{github_repository}/pull/#{Regexp.last_match(1)}/checks"
-        end
+        url = pull_request_checks_url(github_repository, github_ref)
 
         github_sha = ENV.fetch("GITHUB_SHA", nil)
         if github_repository.blank? || github_sha.blank? || github_ref.blank?
-          missing = %w[GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF].select { |key| ENV[key].blank? }
-          docker_flags = missing.map { |key| "--env #{key}" }.join(" ")
-          if GitHub::Actions.env_set?
-            odie <<~EOS
-              Missing GitHub Actions environment variables: #{missing.join(", ")}
-              If running in a container, pass them through to it:
-                docker run #{docker_flags}
-            EOS
-          elsif ENV["CI"]
-            onoe <<~EOS
-              Unknown CI provider.
-              If this is GitHub Actions in a container, pass its variables through to it:
-                docker run #{docker_flags}
-            EOS
-          elsif @tap
-            if @tap.git_repository.origin_branch_name
-              diff_start_sha1 = rev_parse(origin_ref)
+          github_actions = GitHub::Actions.env_set?
+          if github_actions || ENV["CI"]
+            missing = %w[GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF].select { |key| ENV[key].blank? }
+            docker_flags = missing.map { |key| "--env #{key}" }.join(" ")
+            if github_actions
+              odie <<~EOS
+                Missing GitHub Actions environment variables: #{missing.join(", ")}
+                If running in a container, pass them through to it:
+                  docker run #{docker_flags}
+              EOS
             else
-              origin_ref = "HEAD"
-              diff_start_sha1 = rev_parse("HEAD^")
+              onoe <<~EOS
+                Unknown CI provider.
+                If this is GitHub Actions in a container, pass its variables through to it:
+                  docker run #{docker_flags}
+              EOS
             end
+          elsif @tap
+            origin_ref, diff_start_sha1 = local_revision_base(@tap)
             diff_end_sha1 = current_sha1
           end
-        elsif (tap = self.tap.presence) && tap.full_name.casecmp(github_repository)&.zero?
-          # Use GitHub Actions variables for pull request jobs.
-          if (base_ref = ENV.fetch("GITHUB_BASE_REF", nil)).present?
-            unless tap.official?
-              test git.to_s, "-C", repository.to_s, "fetch",
-                   "origin", "+refs/heads/#{base_ref}"
-            end
-            origin_ref = "origin/#{base_ref}"
-            diff_start_sha1 = rev_parse(origin_ref)
-            diff_end_sha1 = github_sha
-          # Use GitHub Actions variables for merge group jobs.
-          elsif ENV.fetch("GITHUB_EVENT_NAME", nil) == "merge_group"
-            origin_ref = "origin/main" if rev_parse(origin_ref).blank?
-            diff_start_sha1 = rev_parse(origin_ref)
-            raise UsageError, "Cannot resolve merge group base #{origin_ref}." if diff_start_sha1.blank?
-
-            diff_end_sha1 = github_sha
-          # Use GitHub Actions variables for branch jobs.
-          else
-            test git.to_s, "-C", repository.to_s, "fetch", "origin", "+#{github_ref}" unless tap.official?
-            origin_ref = "origin/#{github_ref.gsub(%r{^refs/heads/}, "")}"
-            diff_end_sha1 = diff_start_sha1 = github_sha
-          end
+        elsif (tap = self.tap.presence) && tap.full_name.casecmp?(github_repository)
+          origin_ref, diff_start_sha1 = github_revision_base(tap, github_ref, github_sha)
+          diff_end_sha1 = github_sha
         end
 
-        if diff_start_sha1.present? && diff_end_sha1.present?
-          merge_base_sha1 =
-            Utils.safe_popen_read(git, "-C", repository, "merge-base",
-                                  diff_start_sha1, diff_end_sha1).strip
-          diff_start_sha1 = merge_base_sha1 if merge_base_sha1.present?
-        elsif origin_ref == "HEAD"
-          # A newly created tap can have a single commit and no remote.
-          diff_start_sha1 = Utils.safe_popen_read(git, "-C", repository, "hash-object", "-t", "tree", File::NULL).chomp
-        end
-
-        diff_start_sha1 = current_sha1 if diff_start_sha1.blank?
-        diff_end_sha1 = current_sha1 if diff_end_sha1.blank?
-
-        [url, origin_ref, diff_start_sha1, diff_end_sha1]
+        [url, origin_ref, *resolve_revision_range(origin_ref, diff_start_sha1, diff_end_sha1)]
       end
 
       # Returns the added, modified and deleted package names in a Git revision range.
@@ -207,18 +169,137 @@ module Homebrew
 
       private
 
+      sig { params(args: Homebrew::Cmd::TestBotCmd::Args, diff_end_sha1: String, diff_start_sha1: String).void }
+      def report_empty_changes(args, diff_end_sha1, diff_start_sha1)
+        if @testing_formulae.blank? && @testing_casks.blank? && !args.only_casks? &&
+           @deleted_formulae.blank? && !args.only_packages_detect? &&
+           diff_start_sha1 == diff_end_sha1 &&
+           (ENV["GITHUB_EVENT_NAME"] != "push")
+          raise UsageError, "Did not find any formulae or commits to test!"
+        end
+      end
+
+      sig {
+        params(origin_ref: String, diff_start_sha1: T.nilable(String), diff_end_sha1: T.nilable(String))
+          .returns([String, String])
+      }
+      def resolve_revision_range(origin_ref, diff_start_sha1, diff_end_sha1)
+        if diff_start_sha1.present? && diff_end_sha1.present?
+          merge_base_sha1 =
+            Utils.safe_popen_read(git, "-C", repository, "merge-base",
+                                  diff_start_sha1, diff_end_sha1).strip
+          diff_start_sha1 = merge_base_sha1 if merge_base_sha1.present?
+        elsif origin_ref == "HEAD"
+          # A newly created tap can have a single commit and no remote.
+          diff_start_sha1 = Utils.safe_popen_read(git, "-C", repository, "hash-object", "-t", "tree", File::NULL).chomp
+        end
+
+        diff_start_sha1 = current_sha1 if diff_start_sha1.blank?
+        diff_end_sha1 = current_sha1 if diff_end_sha1.blank?
+
+        [diff_start_sha1, diff_end_sha1]
+      end
+
+      sig { params(tap: Tap).returns([String, String]) }
+      def local_revision_base(tap)
+        return ["HEAD", rev_parse("HEAD^")] unless tap.git_repository.origin_branch_name
+
+        ["origin/HEAD", rev_parse("origin/HEAD")]
+      end
+
+      sig { params(github_repository: T.nilable(String), github_ref: T.nilable(String)).returns(T.nilable(String)) }
+      def pull_request_checks_url(github_repository, github_ref)
+        return if github_ref.blank? || github_repository.blank?
+
+        if (match = github_ref.match(%r{refs/pull/(\d+)/merge}))
+          "https://github.com/#{github_repository}/pull/#{match[1]}/checks"
+        end
+      end
+
+      sig { params(tap: Tap, github_ref: String, github_sha: String).returns([String, String]) }
+      def github_revision_base(tap, github_ref, github_sha)
+        # Use GitHub Actions variables for pull request jobs.
+        if (base_ref = ENV.fetch("GITHUB_BASE_REF", nil)).present?
+          unless tap.official?
+            test git.to_s, "-C", repository.to_s, "fetch",
+                 "origin", "+refs/heads/#{base_ref}"
+          end
+          origin_ref = "origin/#{base_ref}"
+          diff_start_sha1 = rev_parse(origin_ref)
+        # Use GitHub Actions variables for merge group jobs.
+        elsif ENV.fetch("GITHUB_EVENT_NAME", nil) == "merge_group"
+          origin_ref = "origin/HEAD"
+          origin_ref = "origin/main" if rev_parse(origin_ref).blank?
+          diff_start_sha1 = rev_parse(origin_ref)
+          raise UsageError, "Cannot resolve merge group base #{origin_ref}." if diff_start_sha1.blank?
+        # Use GitHub Actions variables for branch jobs.
+        else
+          test git.to_s, "-C", repository.to_s, "fetch", "origin", "+#{github_ref}" unless tap.official?
+          origin_ref = "origin/#{github_ref.gsub(%r{^refs/heads/}, "")}"
+          diff_start_sha1 = github_sha
+        end
+        [origin_ref, diff_start_sha1]
+      end
+
       sig { params(args: Homebrew::Cmd::TestBotCmd::Args).void }
       def detect_packages!(args:)
         test_header(:PackagesDetect, method: :detect_packages!)
 
         url, origin_ref, diff_start_sha1, diff_end_sha1 = revision_range
 
+        print_revisions(url, origin_ref, diff_start_sha1, diff_end_sha1, dry_run: args.dry_run?)
+
+        modified_formulae = []
+
+        if diff_start_sha1 != diff_end_sha1 && (tap = self.tap.presence)
+          packages = self.class.changed_packages(tap, "#{diff_start_sha1}..#{diff_end_sha1}",
+                                                 check_cask_paths: tap.core_cask_tap?)
+          @added_formulae, modified_formulae, @deleted_formulae = packages.fetch(:formula) unless args.only_casks?
+          unless args.only_formulae?
+            @added_casks, modified_casks, @deleted_casks = packages.fetch(:cask)
+            @testing_casks = @added_casks | modified_casks
+          end
+        end
+
+        modified_formulae = select_test_formulae!(modified_formulae, args)
+
+        # TODO: Remove `GITHUB_EVENT_NAME` check when package detection
+        #       is fixed for branch jobs.
+        report_empty_changes(args, diff_end_sha1, diff_start_sha1)
+
+        # Remove all duplicates.
+        @testing_formulae.uniq!
+
+        @formulae_to_fetch = formulae_needing_fetch(diff_start_sha1, diff_end_sha1)
+
+        summary = {
+          testing_formulae:  @testing_formulae,
+          added_formulae:    @added_formulae,
+          modified_formulae:,
+          deleted_formulae:  @deleted_formulae,
+          formulae_to_fetch: @formulae_to_fetch,
+        }
+        if args.only_packages_detect? || @testing_casks.present? || @deleted_casks.present?
+          summary.merge!(testing_casks: @testing_casks, added_casks: @added_casks,
+                         modified_casks: modified_casks.to_a, deleted_casks: @deleted_casks)
+        end
+        puts
+        summary.each do |label, names|
+          puts format("    %<label>-17s %<names>s", label:, names: names.join(" ").presence || "(none)")
+        end
+      end
+
+      sig {
+        params(url: T.nilable(String), origin_ref: String, diff_start_sha1: String, diff_end_sha1: String,
+               dry_run: T::Boolean).void
+      }
+      def print_revisions(url, origin_ref, diff_start_sha1, diff_end_sha1, dry_run:)
         if (tap = self.tap.presence)
           tap_origin_ref_revision_args =
             [git, "-C", tap.path.to_s, "log", "-1", "--format=%h (%s)", origin_ref]
-          tap_origin_ref_revision = if args.dry_run?
+          tap_origin_ref_revision = if dry_run
             # May fail on dry run as we've not fetched.
-            Utils.popen_read(*tap_origin_ref_revision_args).strip
+            Utils.popen_read(*tap_origin_ref_revision_args)
           else
             Utils.safe_popen_read(*tap_origin_ref_revision_args)
           end.strip
@@ -240,19 +321,13 @@ module Homebrew
     diff_start_sha1   #{start_revision}
     diff_end_sha1     #{end_revision}
         EOS
+      end
 
-        modified_formulae = []
-
-        if diff_start_sha1 != diff_end_sha1 && (tap = self.tap.presence)
-          packages = self.class.changed_packages(tap, "#{diff_start_sha1}..#{diff_end_sha1}",
-                                                 check_cask_paths: tap.core_cask_tap?)
-          @added_formulae, modified_formulae, @deleted_formulae = packages.fetch(:formula) unless args.only_casks?
-          unless args.only_formulae?
-            @added_casks, modified_casks, @deleted_casks = packages.fetch(:cask)
-            @testing_casks = @added_casks | modified_casks
-          end
-        end
-
+      sig {
+        params(modified_formulae: T::Array[String], args: Homebrew::Cmd::TestBotCmd::Args)
+          .returns(T::Array[String])
+      }
+      def select_test_formulae!(modified_formulae, args)
         portable = /\Aportable-/
         if args.test_default_formula?
           @added_formulae = @added_formulae.grep_v(portable)
@@ -267,54 +342,7 @@ module Homebrew
         end
 
         @testing_formulae += @added_formulae + modified_formulae
-
-        # TODO: Remove `GITHUB_EVENT_NAME` check when package detection
-        #       is fixed for branch jobs.
-        if @testing_formulae.blank? && @testing_casks.blank? && !args.only_casks? &&
-           @deleted_formulae.blank? && !args.only_packages_detect? &&
-           diff_start_sha1 == diff_end_sha1 &&
-           (ENV["GITHUB_EVENT_NAME"] != "push")
-          raise UsageError, "Did not find any formulae or commits to test!"
-        end
-
-        # Remove all duplicates.
-        @testing_formulae.uniq!
-
-        # We only need to do a fetch test on formulae that have had a change in the pkg version or bottle block.
-        # These fetch tests only happen in merge queues.
-        @formulae_to_fetch = if diff_start_sha1 == diff_end_sha1 || ENV["GITHUB_EVENT_NAME"] != "merge_group"
-          []
-        else
-          require "formula_versions"
-
-          @testing_formulae.reject do |formula_name|
-            latest_formula = Formula[formula_name]
-
-            # nil = formula not found, false = bottles changed, true = bottles not changed
-            equal_bottles = FormulaVersions.new(latest_formula).formula_at_revision(diff_start_sha1) do |old_formula|
-              old_formula.pkg_version == latest_formula.pkg_version &&
-                old_formula.bottle_specification == latest_formula.bottle_specification
-            end
-
-            equal_bottles # only exclude the true case (bottles not changed)
-          end
-        end
-
-        summary = {
-          testing_formulae:  @testing_formulae,
-          added_formulae:    @added_formulae,
-          modified_formulae:,
-          deleted_formulae:  @deleted_formulae,
-          formulae_to_fetch: @formulae_to_fetch,
-        }
-        if args.only_packages_detect? || @testing_casks.present? || @deleted_casks.present?
-          summary.merge!(testing_casks: @testing_casks, added_casks: @added_casks,
-                         modified_casks: modified_casks.to_a, deleted_casks: @deleted_casks)
-        end
-        puts
-        summary.each do |label, names|
-          puts format("    %<label>-17s %<names>s", label:, names: names.join(" ").presence || "(none)")
-        end
+        modified_formulae
       end
 
       sig { params(ref: String).returns(String) }
@@ -325,6 +353,25 @@ module Homebrew
       sig { returns(String) }
       def current_sha1
         rev_parse("HEAD")
+      end
+
+      sig { params(diff_start_sha1: String, diff_end_sha1: String).returns(T::Array[String]) }
+      def formulae_needing_fetch(diff_start_sha1, diff_end_sha1)
+        # We only need to do a fetch test on formulae that have had a change in the pkg version or bottle block.
+        # These fetch tests only happen in merge queues.
+        return [] if diff_start_sha1 == diff_end_sha1 || ENV["GITHUB_EVENT_NAME"] != "merge_group"
+
+        require "formula_versions"
+
+        @testing_formulae.reject do |formula_name|
+          latest_formula = Formula[formula_name]
+
+          # Only exclude unchanged bottles. A missing formula returns nil.
+          FormulaVersions.new(latest_formula).formula_at_revision(diff_start_sha1) do |old_formula|
+            old_formula.pkg_version == latest_formula.pkg_version &&
+              old_formula.bottle_specification == latest_formula.bottle_specification
+          end
+        end
       end
     end
   end

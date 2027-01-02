@@ -24,13 +24,6 @@ class Sandbox
       @prepared_writable_paths.clear
     end
 
-    private
-
-    sig { returns(SandboxProfile) }
-    attr_reader :profile
-
-    public
-
     sig { returns(T::Hash[String, Symbol]) }
     def writable_paths
       profile.rules.each_with_object({}) do |rule, paths|
@@ -43,12 +36,18 @@ class Sandbox
         when :regex
           raise ArgumentError, "Linux sandbox does not support regex path filters: #{filter.path}"
         else
+          # Unreachable: `Sandbox#path_filter` only builds filters of the types handled above.
+          # simplecov:disable
           raise ArgumentError, "Invalid path filter type: #{filter.type}"
+          # simplecov:enable
         end
       end
     end
 
     private
+
+    sig { returns(SandboxProfile) }
+    attr_reader :profile
 
     sig { params(allow: T::Boolean, operation: String).returns(T::Array[String]) }
     def profile_paths(allow:, operation:)

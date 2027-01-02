@@ -846,14 +846,7 @@ class ErrorDuringExecution < RuntimeError
   }
   def initialize(cmd, status:, output: nil, secrets: [])
     redacted_cmd = Formatter.redact_secrets(cmd.shelljoin.gsub('\=', "="), secrets)
-    cmd = cmd.map do |arg|
-      case arg
-      when String then Formatter.redact_secrets(arg, secrets)
-      when Array then arg.map { |value| Formatter.redact_secrets(value, secrets) }
-      when Hash then arg.transform_values { |value| Formatter.redact_secrets(value, secrets) if value }
-      else arg
-      end
-    end
+    cmd = redact_command(cmd, secrets)
     @cmd = cmd
     @status = status
     output = output&.map { |type, line| [type, Formatter.redact_secrets(line, secrets)] }
@@ -910,6 +903,26 @@ class ErrorDuringExecution < RuntimeError
   sig { returns(String) }
   def stderr
     Array(output).select { |type,| type == :stderr }.map(&:last).join
+  end
+
+  private
+
+  sig {
+    params(
+      cmd:     T::Array[T.nilable(T.any(Pathname, String, T::Array[String], T::Hash[String, T.nilable(String)]))],
+      secrets: T::Array[String],
+    )
+      .returns(T::Array[T.nilable(T.any(Pathname, T::Array[String], String, T::Hash[String, T.nilable(String)]))])
+  }
+  def redact_command(cmd, secrets)
+    cmd.map do |arg|
+      case arg
+      when String then Formatter.redact_secrets(arg, secrets)
+      when Array then arg.map { |value| Formatter.redact_secrets(value, secrets) }
+      when Hash then arg.transform_values { |value| Formatter.redact_secrets(value, secrets) if value }
+      else arg
+      end
+    end
   end
 end
 

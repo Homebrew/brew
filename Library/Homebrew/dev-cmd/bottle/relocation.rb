@@ -26,40 +26,20 @@ module Homebrew
       }
       def keg_contain?(string, keg, ignores, runtime_names = nil,
                        binary_relocation_files: [], binary_relocation_diagnostics: [])
-        @put_string_exists_header, @put_filenames = nil
-
-        print_filename = lambda do |str, filename|
-          unless @put_string_exists_header
-            opoo "String '#{str}' still exists in these files:"
-            @put_string_exists_header = T.let(true, T.nilable(T::Boolean))
-          end
-
-          @put_filenames ||= T.let([], T.nilable(T::Array[T.any(String, Pathname)]))
-
-          return false if @put_filenames.include?(filename)
-
-          puts Formatter.error(filename.to_s)
-          @put_filenames << filename
-        end
-
         result = T.let(false, T::Boolean)
 
-        keg.each_unique_file_matching(string) do |file|
+        include_movabs = Hardware::CPU.intel? && string == HOMEBREW_PREFIX.to_s
+        keg.each_unique_file_matching(string, include_movabs:) do |file|
           next if Metafiles::EXTENSIONS.include?(file.extname) # Skip document files.
 
           linked_libraries = Keg.file_linked_libraries(file, string)
           text_matches = Keg.text_matches_in_file(file, string, ignores, linked_libraries, runtime_names)
           next if linked_libraries.empty? && text_matches.empty?
 
+          report_linked_libraries(string, file, linked_libraries, result:)
+
           result = true
-          if args.verbose?
-            print_filename.call(string, file)
-            linked_libraries.each { |lib| puts " #{Tty.bold}-->#{Tty.reset} links to #{lib}" }
-          end
-
-          next if text_matches.empty?
-
-          if keg.binary_file?(file)
+          if text_matches.any? && keg.binary_file?(file)
             relative_path = file.relative_path_from(keg.to_path)
             binary_relocation_files << relative_path unless binary_relocation_files.include?(relative_path)
             text_matches.each do |match, offset|
@@ -86,6 +66,15 @@ module Homebrew
         end
 
         keg_contain_absolute_symlink_starting_with?(string, keg) || result
+      end
+
+      sig { params(string: String, file: Pathname, linked_libraries: T::Array[String], result: T::Boolean).void }
+      def report_linked_libraries(string, file, linked_libraries, result:)
+        return unless args.verbose?
+
+        opoo "String '#{string}' still exists in these files:" unless result
+        puts Formatter.error(file.to_s)
+        linked_libraries.each { |lib| puts " #{Tty.bold}-->#{Tty.reset} links to #{lib}" }
       end
 
       sig { params(string: String, keg: Keg).returns(T::Boolean) }

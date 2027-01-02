@@ -20,10 +20,55 @@ module Homebrew
       FileUtils.mkdir_p directory
       ENV[DIRECTORY_ENV] = directory
       Kernel.at_exit { store_results!(directory) }
+      record_forked_children!(directory)
+    end
+
+    # A forked child of the test process never reaches the `at_exit` handler that
+    # stores its coverage, as it ends with `exec` or `exit!`.
+    def self.record_forked_children!(directory)
+      @forked_child_directory = directory
+      @test_process_id = Process.pid
+      [Kernel, Process].each { |mod| mod.singleton_class.prepend(SaveBeforeLeaving) }
+      # A bare `exec` or `exit!` is a private method of every object.
+      Kernel.prepend(Module.new do
+        include SaveBeforeLeaving
+
+        # A `private` section would have to define these inherited methods again.
+        private :exec, :exit! # rubocop:disable Style/AccessModifierDeclarations
+      end)
+    end
+
+    module SaveBeforeLeaving
+      def exec(...)
+        Homebrew::TestIntegrationCoverage.dump_forked_child!
+        super
+      end
+
+      def exit!(...)
+        Homebrew::TestIntegrationCoverage.dump_forked_child!
+        super
+      end
+    end
+
+    # Reading the counters takes longer than most children live, so only do it for
+    # the children of examples tagged `:fork_coverage`.
+    def self.dump_forked_child!
+      return if Process.pid == @test_process_id || !RSpec.current_example&.metadata&.key?(:fork_coverage)
+
+      root = File.expand_path("../../..", __dir__)
+      coverage = Coverage.peek_result.select do |path, _|
+        path.start_with?("#{root}/") && !path.start_with?("#{root}/vendor/")
+      end
+      # Process IDs are reused, so they do not identify a child on their own.
+      result_path = File.join(@forked_child_directory, [
+        "fork", Process.pid, Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond), "json"
+      ].join("."))
+      File.write("#{result_path}.tmp", JSON.generate(coverage))
+      File.rename("#{result_path}.tmp", result_path)
     end
 
     def self.start!
-      Coverage.start(lines: true, branches: true, eval: true)
+      Coverage.start(lines: true, branches: true)
       Kernel.at_exit { dump! }
     end
 

@@ -34,19 +34,22 @@ class LinkageChecker
     end
   end
 
-  sig { params(puts_output: T::Boolean, strict: T::Boolean).void }
+  sig { params(puts_output: T::Boolean, strict: T::Boolean).returns(String) }
   def display_test_output(puts_output: true, strict: false)
-    display_items("Missing libraries", @broken_dylibs, puts_output:)
-    display_items("Broken dependencies", @broken_deps, puts_output:)
-    display_items("Unwanted system libraries", @unwanted_system_dylibs, puts_output:)
-    display_items("Conflicting libraries", @version_conflict_deps, puts_output:)
-    display_items("Indirect dependencies with linkage", @indirect_deps, puts_output:)
-    display_items("Unexpected linkage for no_linkage dependencies", @unexpected_linkage_deps, puts_output:)
-    display_items("Undeclared dependencies with linkage", @undeclared_deps, puts_output:)
-    return unless strict
-
-    display_items("Files with missing rpath", @files_missing_rpaths, puts_output:)
-    display_items "@executable_path references in libraries", @executable_path_dylibs, puts_output:
+    output = [
+      display_items("Missing libraries", @broken_dylibs, puts_output:),
+      display_items("Broken dependencies", @broken_deps, puts_output:),
+      display_items("Unwanted system libraries", @unwanted_system_dylibs, puts_output:),
+      display_items("Conflicting libraries", @version_conflict_deps, puts_output:),
+      display_items("Indirect dependencies with linkage", @indirect_deps, puts_output:),
+      display_items("Unexpected linkage for no_linkage dependencies", @unexpected_linkage_deps, puts_output:),
+      display_items("Undeclared dependencies with linkage", @undeclared_deps, puts_output:),
+    ]
+    if strict
+      output << display_items("Files with missing rpath", @files_missing_rpaths, puts_output:)
+      output << display_items("@executable_path references in libraries", @executable_path_dylibs, puts_output:)
+    end
+    output.compact.join("\n")
   end
 
   private

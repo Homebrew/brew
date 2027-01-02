@@ -33,79 +33,17 @@ module Homebrew
 
       sig { override.void }
       def run
-        if (tap_with_name = args.named.first&.then { Tap.with_formula_name(it) })
-          source_tap, name = tap_with_name
-        else
-          name = args.named.fetch(0).downcase
-          source_tap = CoreTap.instance
-        end
+        input = args.named.fetch(0)
+        source_tap, name = Tap.with_formula_name(input) || [CoreTap.instance, input.downcase]
         raise TapFormulaUnavailableError.new(source_tap, name) unless source_tap.installed?
 
         destination_tap = Tap.fetch(args.named.fetch(1))
-        unless Homebrew::EnvConfig.developer?
-          odie "Cannot extract formula to homebrew/core!" if destination_tap.core_tap?
-          odie "Cannot extract formula to homebrew/cask!" if destination_tap.core_cask_tap?
-          odie "Cannot extract formula to the same tap!" if destination_tap == source_tap
-        end
+        validate_extraction_taps(source_tap, destination_tap)
         destination_tap.install unless destination_tap.installed?
 
         repo = source_tap.path
-        start_rev = args.git_revision || "HEAD"
-        pattern = if source_tap.core_tap?
-          [source_tap.new_formula_path(name), repo/"Formula/#{name}.rb"].uniq
-        else
-          # A formula can technically live in the root directory of a tap or in any of its subdirectories
-          [repo/"#{name}.rb", repo/"**/#{name}.rb"]
-        end
-
-        rev = T.let(nil, T.nilable(String))
-        formula = T.let(nil, T.nilable(Formula))
         version = args.version
-        ohai "Searching repository history"
-        if args.version
-          version_segments = Gem::Version.new(version).segments if Gem::Version.correct?(version)
-          result = ""
-          loop do
-            rev = rev.nil? ? start_rev : "#{rev}~1"
-            rev, (path,) = Utils::Git.last_revision_commit_of_files(repo, pattern, before_commit: rev)
-            if rev.nil? && source_tap.shallow?
-              odie <<~EOS
-                Could not find #{name} but #{source_tap} is a shallow clone!
-                Try again after running:
-                  git -C "#{source_tap.path}" fetch --unshallow
-              EOS
-            elsif rev.nil? || path.nil?
-              odie "Could not find #{name}! The formula or version may not have existed."
-            end
-
-            file = repo/path
-            result = Utils::Git.last_revision_of_file(repo, file, before_commit: rev)
-            if result.empty?
-              odebug "Skipping revision #{rev} - file is empty at this revision"
-              next
-            end
-
-            formula = formula_at_revision(repo, name, file, rev)
-            break if formula.nil? || formula.version == version
-
-            if version_segments && Gem::Version.correct?(formula.version.to_s)
-              test_formula_version_segments = Gem::Version.new(formula.version.to_s).segments
-              if version_segments.length < test_formula_version_segments.length
-                odebug "Apply semantic versioning with #{test_formula_version_segments}"
-                break if version_segments == test_formula_version_segments.first(version_segments.length)
-              end
-            end
-
-            odebug "Trying #{formula.version} from revision #{rev} against desired #{version}"
-          end
-        else
-          rev, (path,) = Utils::Git.last_revision_commit_of_files(repo, pattern, before_commit: start_rev)
-          odie "Could not find #{name}! The formula or version may not have existed." if rev.nil? || path.nil?
-          file = repo/path
-          formula = formula_at_revision(repo, name, file, rev)
-          result = Utils::Git.file_at_commit(repo, file, rev)
-        end
-        odie "Could not find #{name}! The formula or version may not have existed." if formula.nil?
+        formula, result, rev = find_formula_revision(source_tap, name, version)
         version ||= formula.version
 
         # The class name has to be renamed to match the new filename,
@@ -139,10 +77,39 @@ module Homebrew
         path.dirname.mkpath
         path.write result
 
-        write_local_patches(formula, repo, rev, destination_tap, version: version.to_s, name:)
+        patches = formula.patchlist + formula.resources.flat_map(&:patches)
+        patches.grep(LocalPatch).map { |patch| Pathname(patch.file).cleanpath }.uniq.each do |patch_file|
+          patch_contents = Utils::Git.file_at_commit(repo, patch_file, rev)
+          odie "Could not find #{patch_file} at revision #{rev}!" if patch_contents.blank?
+
+          patch_path = destination_tap.path/patch_file
+          if patch_path.exist?
+            next if patch_path.read == patch_contents
+
+            odie <<~EOS unless args.force?
+              Destination patch already exists: #{patch_path}
+              To overwrite it and continue anyways, run:
+                brew extract --force --version=#{version} #{name} #{destination_tap.name}
+            EOS
+            odebug "Overwriting existing patch at #{patch_path}"
+            patch_path.delete
+          end
+          ohai "Writing #{patch_file} from revision #{rev} to:", patch_path
+          patch_path.dirname.mkpath
+          patch_path.write patch_contents
+        end
       end
 
       private
+
+      sig { params(source_tap: Tap, destination_tap: Tap).void }
+      def validate_extraction_taps(source_tap, destination_tap)
+        return if Homebrew::EnvConfig.developer?
+
+        odie "Cannot extract formula to homebrew/core!" if destination_tap.core_tap?
+        odie "Cannot extract formula to homebrew/cask!" if destination_tap.core_cask_tap?
+        odie "Cannot extract formula to the same tap!" if destination_tap == source_tap
+      end
 
       sig { params(repo: Pathname, name: String, file: Pathname, rev: String).returns(T.nilable(Formula)) }
       def formula_at_revision(repo, name, file, rev)
@@ -213,13 +180,7 @@ module Homebrew
           end
         end
 
-        Module.class_eval do
-          if method_defined?(:old_method_missing) || private_method_defined?(:old_method_missing)
-            send(:alias_method, :method_missing, :old_method_missing)
-            send(:private, :method_missing)
-            send(:undef_method, :old_method_missing)
-          end
-        end
+        restore_method_missing
 
         Resource.class_eval do
           if method_defined?(:old_method_missing) || private_method_defined?(:old_method_missing)
@@ -239,31 +200,86 @@ module Homebrew
         DependencyCollector.clear_cache
       end
 
-      sig {
-        params(formula: Formula, repo: Pathname, rev: String, destination_tap: Tap, version: String,
-               name: String).void
-      }
-      def write_local_patches(formula, repo, rev, destination_tap, version:, name:)
-        patches = formula.patchlist + formula.resources.flat_map(&:patches)
-        patches.grep(LocalPatch).map { |patch| Pathname(patch.file).cleanpath }.uniq.each do |patch_file|
-          patch_contents = Utils::Git.file_at_commit(repo, patch_file, rev)
-          odie "Could not find #{patch_file} at revision #{rev}!" if patch_contents.blank?
+      sig { params(source_tap: Tap, name: String, version: T.nilable(String)).returns([Formula, String, String]) }
+      def find_formula_revision(source_tap, name, version)
+        repo = source_tap.path
+        start_rev = args.git_revision || "HEAD"
+        pattern = formula_paths(source_tap, name, repo)
 
-          patch_path = destination_tap.path/patch_file
-          if patch_path.exist?
-            next if patch_path.read == patch_contents
+        rev = T.let(nil, T.nilable(String))
+        formula = T.let(nil, T.nilable(Formula))
+        ohai "Searching repository history"
+        if version
+          version_segments = Gem::Version.new(version).segments if Gem::Version.correct?(version)
+          result = ""
+          loop do
+            rev = rev.nil? ? start_rev : "#{rev}~1"
+            rev, file = last_formula_revision(source_tap, pattern, name, rev, check_shallow: true)
+            result = Utils::Git.last_revision_of_file(repo, file, before_commit: rev)
+            if result.empty?
+              odebug "Skipping revision #{rev} - file is empty at this revision"
+              next
+            end
 
-            odie <<~EOS unless args.force?
-              Destination patch already exists: #{patch_path}
-              To overwrite it and continue anyways, run:
-                brew extract --force --version=#{version} #{name} #{destination_tap.name}
-            EOS
-            odebug "Overwriting existing patch at #{patch_path}"
-            patch_path.delete
+            formula = formula_at_revision(repo, name, file, rev)
+            break if formula.nil? || formula.version == version
+
+            if version_segments && Gem::Version.correct?(formula.version.to_s)
+              test_formula_version_segments = Gem::Version.new(formula.version.to_s).segments
+              if version_segments.length < test_formula_version_segments.length
+                odebug "Apply semantic versioning with #{test_formula_version_segments}"
+                break if version_segments == test_formula_version_segments.first(version_segments.length)
+              end
+            end
+
+            odebug "Trying #{formula.version} from revision #{rev} against desired #{version}"
           end
-          ohai "Writing #{patch_file} from revision #{rev} to:", patch_path
-          patch_path.dirname.mkpath
-          patch_path.write patch_contents
+        else
+          rev, file = last_formula_revision(source_tap, pattern, name, start_rev, check_shallow: false)
+          formula = formula_at_revision(repo, name, file, rev)
+          result = Utils::Git.file_at_commit(repo, file, rev)
+        end
+        odie "Could not find #{name}! The formula or version may not have existed." if formula.nil?
+        [formula, result, rev]
+      end
+
+      sig {
+        params(source_tap: Tap, pattern: T::Array[Pathname], name: String, before_commit: String,
+               check_shallow: T::Boolean).returns([String, Pathname])
+      }
+      def last_formula_revision(source_tap, pattern, name, before_commit, check_shallow:)
+        rev, (path,) = Utils::Git.last_revision_commit_of_files(source_tap.path, pattern, before_commit:)
+        if rev.nil? && check_shallow && source_tap.shallow?
+          odie <<~EOS
+            Could not find #{name} but #{source_tap} is a shallow clone!
+            Try again after running:
+              git -C "#{source_tap.path}" fetch --unshallow
+          EOS
+        elsif rev.nil? || path.nil?
+          odie "Could not find #{name}! The formula or version may not have existed."
+        end
+
+        [rev, source_tap.path/path]
+      end
+
+      sig { void }
+      def restore_method_missing
+        Module.class_eval do
+          if method_defined?(:old_method_missing) || private_method_defined?(:old_method_missing)
+            send(:alias_method, :method_missing, :old_method_missing)
+            send(:private, :method_missing)
+            send(:undef_method, :old_method_missing)
+          end
+        end
+      end
+
+      sig { params(source_tap: Tap, name: String, repo: Pathname).returns(T::Array[Pathname]) }
+      def formula_paths(source_tap, name, repo)
+        if source_tap.core_tap?
+          [source_tap.new_formula_path(name), repo/"Formula/#{name}.rb"].uniq
+        else
+          # A formula can technically live in the root directory of a tap or in any of its subdirectories
+          [repo/"#{name}.rb", repo/"**/#{name}.rb"]
         end
       end
     end

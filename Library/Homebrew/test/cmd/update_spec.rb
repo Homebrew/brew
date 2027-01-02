@@ -9,6 +9,7 @@ require "cmd/update"
 
 RSpec.describe Homebrew::Cmd::Update do
   def update_script = HOMEBREW_LIBRARY_PATH.parent.parent/"Library/Homebrew/cmd/update.sh"
+  sig { returns(Pathname) }
   let(:test_root) do
     (HOMEBREW_LIBRARY_PATH.parent.parent/"tmp").mkpath
     Pathname(Dir.mktmpdir("brew-update-", "#{HOMEBREW_LIBRARY_PATH.parent.parent}/tmp"))
@@ -155,9 +156,9 @@ RSpec.describe Homebrew::Cmd::Update do
 
   test_each(%w[git curl]) do |tool|
     context "with an ordinary #{tool} failure" do
-      let(:executable) { test_root/tool }
+      let(:executable) { Pathname("#{test_root}/#{tool}") }
 
-      let(:selection_cache) { write_test_file(test_root/"cache/tool-selection"/tool, "cached selection") }
+      let(:selection_cache) { write_test_file(test_root/"cache/tool-selection/#{tool}", "cached selection") }
 
       before do
         setup_update_utils

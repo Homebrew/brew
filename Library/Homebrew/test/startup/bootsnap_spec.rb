@@ -87,6 +87,16 @@ RSpec.describe Homebrew::Bootsnap do
         expect([load_path_cache.read, gem_directories.read]).to eq(["stale", "old-gem-1.0"])
       end
 
+      it "ignores an unreadable cache in read-only mode" do
+        ENV["HOMEBREW_BOOTSNAP_READONLY"] = "1"
+        expect(Bootsnap).not_to receive(:setup)
+
+        [Errno::EACCES, Errno::EPERM].each do |error|
+          allow(File).to receive(:read).with(gem_directories.to_s).and_raise(error)
+          described_class.load!
+        end
+      end
+
       it "uses a current cache in read-only mode" do
         ENV["HOMEBREW_BOOTSNAP_READONLY"] = "1"
         gem_directories.write("new-gem-1.0")

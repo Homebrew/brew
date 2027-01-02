@@ -47,49 +47,13 @@ module Homebrew
 
       sig { override.void }
       def run
-        if (args.dir.present? || args.file.present?) && args.named.present?
-          raise UsageError, "Cannot use `--dir` or `--file` when specifying a tap."
-        elsif args.fix? && args.named.present?
-          raise UsageError, "Cannot use `--fix` when specifying a tap."
-        end
+        validate_tap_options
 
         update = args.update? || args.update_all?
         groups = update ? Utils::GemSetup.valid_gem_groups : ["typecheck"]
         Utils::GemSetup.install_bundler_gems!(groups:)
 
-        if update
-          HOMEBREW_LIBRARY_PATH.cd do
-            workers = args.debug? ? ["--workers=1"] : []
-            SystemCommand.safe_system "bundle", "exec", "tapioca", "annotations"
-            # Compilers read the signatures of methods, which are discarded unless runtime typechecking is enabled.
-            env = { "HOMEBREW_SORBET_RUNTIME" => "1" }
-            SystemCommand.safe_system("bundle", "exec", "tapioca", "dsl", args: workers, env:)
-            # Prefer adding args here: Library/Homebrew/sorbet/tapioca/config.yml
-            tapioca_args = args.update_all? ? ["--all"] : []
-
-            ohai "Updating Tapioca RBI files..."
-            SystemCommand.safe_system "bundle", "exec", "tapioca", "gem", args: tapioca_args
-
-            ohai "Trimming RuboCop RBI because by default it's massive..."
-            trim_rubocop_rbi
-
-            if args.suggest_typed?
-              ohai "Checking if we can bump Sorbet `typed` sigils..."
-              # --sorbet needed because of https://github.com/Shopify/spoom/issues/488
-              #
-              # Use the native sorbet binary directly to avoid Ruby version conflicts.
-              # spoom's exec uses Bundler.with_unbundled_env which can cause `#!/usr/bin/env ruby`
-              # scripts to use the wrong Ruby version (e.g., system Ruby 2.6 on macOS).
-              sorbet_path = Gem::Specification.find_by_name("sorbet-static").full_gem_path
-              sorbet_bin = File.join(sorbet_path, "libexec", "sorbet")
-              system "bundle", "exec", "spoom", "srb", "bump", "--from", "false", "--to", "true",
-                     "--sorbet", sorbet_bin
-              system "bundle", "exec", "spoom", "srb", "bump", "--from", "true", "--to", "strict",
-                     "--sorbet", sorbet_bin
-            end
-          end
-          return
-        end
+        return update_rbis if update
 
         srb_exec = %w[bundle exec srb tc]
 
@@ -105,29 +69,7 @@ module Homebrew
           srb_exec << "--autocorrect"
         end
 
-        if args.lsp?
-          srb_exec << "--lsp"
-          if (watchman = which("watchman", ORIGINAL_PATHS))
-            srb_exec << "--watchman-path" << watchman.to_s
-          else
-            srb_exec << "--disable-watchman"
-          end
-          # Sorbet's LSP builds URIs from paths relative to its input directory, so use the
-          # editor's workspace (the repository root) and ignore everything we don't typecheck.
-          repo_root = "../.."
-          srb_exec << "--no-config" << "--dir" << repo_root
-          # TODO: use `Pathname#each_line(chomp: true)` once Sorbet includes
-          # https://github.com/sorbet/sorbet/pull/11086.
-          File.foreach(HOMEBREW_LIBRARY_PATH/"sorbet/config", chomp: true) do |flag|
-            next if flag.start_with?("--dir")
-
-            srb_exec << flag.sub("--ignore=/", "--ignore=/Library/Homebrew/")
-          end
-          # `.watchmanconfig` lists the directories outside `Library/Homebrew` except `Library/Taps`:
-          # Watchman's `watch-project` resolves taps to this watch, so it must not hide them.
-          ignored_dirs = JSON.parse((HOMEBREW_LIBRARY_PATH/repo_root/".watchmanconfig").read).fetch("ignore_dirs")
-          [".git", "Library/Taps", *ignored_dirs].each { |dir| srb_exec << "--ignore" << "/#{dir}" }
-        end
+        add_lsp_options(srb_exec) if args.lsp?
 
         HOMEBREW_LIBRARY_PATH.cd do
           ignore = args.ignore
@@ -179,7 +121,10 @@ module Homebrew
           RuboCop::Cop::IgnoredMethods
           RuboCop::Cop::IgnoredNode
           RuboCop::Cop::IgnoredPattern
+          RuboCop::Cop::Layout::ClassStructure
+          RuboCop::Cop::Layout::EmptyLineBetweenDefs
           RuboCop::Cop::LazyLoader
+          RuboCop::Cop::Lint::UselessMethodDefinition
           RuboCop::Cop::MethodComplexity
           RuboCop::Cop::MethodPreference
           RuboCop::Cop::Metrics::BlockNesting
@@ -190,6 +135,10 @@ module Homebrew
           RuboCop::Cop::ProjectIndexHelp
           RuboCop::Cop::RangeHelp
           RuboCop::Cop::Registry
+          RuboCop::Cop::Style::AccessModifierDeclarations
+          RuboCop::Cop::Style::BisectedAttrAccessor
+          RuboCop::Cop::Style::ClassMethodsDefinitions
+          RuboCop::Cop::Style::RedundantInitialize
           RuboCop::Cop::Util
           RuboCop::DirectiveComment
           RuboCop::Error
@@ -235,6 +184,40 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def validate_tap_options
+        return if args.named.blank?
+        if args.dir.present? || args.file.present?
+          raise UsageError, "Cannot use `--dir` or `--file` when specifying a tap."
+        end
+        raise UsageError, "Cannot use `--fix` when specifying a tap." if args.fix?
+      end
+
+      sig { params(srb_exec: T::Array[String]).void }
+      def add_lsp_options(srb_exec)
+        srb_exec << "--lsp"
+        if (watchman = which("watchman", ORIGINAL_PATHS))
+          srb_exec << "--watchman-path" << watchman.to_s
+        else
+          srb_exec << "--disable-watchman"
+        end
+        # Sorbet's LSP builds URIs from paths relative to its input directory, so use the
+        # editor's workspace (the repository root) and ignore everything we don't typecheck.
+        repo_root = "../.."
+        srb_exec << "--no-config" << "--dir" << repo_root
+        # TODO: use `Pathname#each_line(chomp: true)` once Sorbet includes
+        # https://github.com/sorbet/sorbet/pull/11086.
+        File.foreach(HOMEBREW_LIBRARY_PATH/"sorbet/config", chomp: true) do |flag|
+          next if flag.start_with?("--dir")
+
+          srb_exec << flag.sub("--ignore=/", "--ignore=/Library/Homebrew/")
+        end
+        # `.watchmanconfig` lists the directories outside `Library/Homebrew` except `Library/Taps`:
+        # Watchman's `watch-project` resolves taps to this watch, so it must not hide them.
+        ignored_dirs = JSON.parse((HOMEBREW_LIBRARY_PATH/repo_root/".watchmanconfig").read).fetch("ignore_dirs")
+        [".git", "Library/Taps", *ignored_dirs].each { |dir| srb_exec << "--ignore" << "/#{dir}" }
+      end
 
       sig { params(constant_path: T.any(Prism::ConstantPathNode, Prism::Node)).returns(T::Array[String]) }
       def extract_constant_path_parts(constant_path)
@@ -294,6 +277,40 @@ module Homebrew
         return header if output_lines.empty?
 
         output_lines.join
+      end
+
+      sig { void }
+      def update_rbis
+        HOMEBREW_LIBRARY_PATH.cd do
+          workers = args.debug? ? ["--workers=1"] : []
+          SystemCommand.safe_system "bundle", "exec", "tapioca", "annotations"
+          # Compilers read the signatures of methods, which are discarded unless runtime typechecking is enabled.
+          env = { "HOMEBREW_SORBET_RUNTIME" => "1" }
+          SystemCommand.safe_system("bundle", "exec", "tapioca", "dsl", args: workers, env:)
+          # Prefer adding args here: Library/Homebrew/sorbet/tapioca/config.yml
+          tapioca_args = args.update_all? ? ["--all"] : []
+
+          ohai "Updating Tapioca RBI files..."
+          SystemCommand.safe_system "bundle", "exec", "tapioca", "gem", args: tapioca_args
+
+          ohai "Trimming RuboCop RBI because by default it's massive..."
+          trim_rubocop_rbi
+
+          if args.suggest_typed?
+            ohai "Checking which Sorbet `typed` sigils can be raised..."
+            # --sorbet needed because of https://github.com/Shopify/spoom/issues/488
+            #
+            # Use the native sorbet binary directly to avoid Ruby version conflicts.
+            # spoom's exec uses Bundler.with_unbundled_env which can cause `#!/usr/bin/env ruby`
+            # scripts to use the wrong Ruby version (e.g., system Ruby 2.6 on macOS).
+            sorbet_path = Gem::Specification.find_by_name("sorbet-static").full_gem_path
+            sorbet_bin = File.join(sorbet_path, "libexec", "sorbet")
+            system "bundle", "exec", "spoom", "srb", "bump", "--from", "false", "--to", "true",
+                   "--sorbet", sorbet_bin
+            system "bundle", "exec", "spoom", "srb", "bump", "--from", "true", "--to", "strict",
+                   "--sorbet", sorbet_bin
+          end
+        end
       end
     end
   end

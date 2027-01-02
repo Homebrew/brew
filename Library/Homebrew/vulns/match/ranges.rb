@@ -22,29 +22,7 @@ module Homebrew
         override = @overrides&.advisory_override(formula_name, hit.identifiers) if formula_name
         return if !override&.state && current_prerelease_boundary?(hit)
 
-        subjects = hit.evidence
-                      .reject { |ev| ev.strategy == :distro && ev.subject_version.nil? }
-                      .group_by(&:resource)
-                      .map do |_, evidence|
-          results = evidence.filter_map do |ev|
-            status = evidence_range_status(ev, ev.subject_version)
-            [status, ev] if status
-          end
-          results.find { |s, _| s.affected? } || results.find { |s, _| s.fixed? } || results.first
-        end
-        results = subjects.compact
-        selected = results.find { |s, _| s.affected? }
-        selected ||= results.find { |s, _| s.fixed? } || results.first unless subjects.include?(nil)
-        return selected unless override
-
-        status, evidence = selected ||
-                           (results.find { |candidate, _| candidate.state == override.state } if override.state) ||
-                           [nil, hit.primary_evidence]
-        state = override.state || status&.state
-        return selected unless state
-
-        fixed_in = override.fixed_in_overridden ? override.fixed_in : status&.fixed_in
-        [Vulnerability::RangeStatus.new(state:, fixed_in:).freeze, evidence]
+        subject_range_status(hit, override)
       end
 
       # Reuse the same ambiguity rule as historical observations for every
@@ -127,10 +105,50 @@ module Homebrew
             end
           when :not_applicable then :never_affected
           when nil then :history_unavailable
-          else raise TypeError, "unexpected historical aggregate: #{aggregate.inspect}"
+          # Unreachable: `aggregate_state_at` only returns the values handled above.
+          else raise TypeError, "unexpected historical aggregate: #{aggregate.inspect}" # simplecov:disable
           end
         end
         result || :never_affected
+      end
+
+      private
+
+      sig {
+        params(hit: Homebrew::Vulns::Match::Hit, override: T.nilable(Homebrew::Vulns::AdvisoryOverrides::Entry))
+          .returns(T.nilable([Vulnerability::RangeStatus, Evidence]))
+      }
+      def subject_range_status(hit, override)
+        subjects = hit.versioned_evidence.group_by(&:resource).map do |_, evidence|
+          results = evidence.filter_map do |ev|
+            status = evidence_range_status(ev, ev.subject_version)
+            [status, ev] if status
+          end
+          preferred_status(results)
+        end
+        results = subjects.compact
+        selected = preferred_status(results, unresolved: subjects.include?(nil))
+        return selected unless override
+
+        status, evidence = selected ||
+                           (results.find { |candidate, _| candidate.state == override.state } if override.state) ||
+                           [nil, hit.primary_evidence]
+        state = override.state || status&.state
+        return selected unless state
+
+        fixed_in = override.fixed_in_overridden ? override.fixed_in : status&.fixed_in
+        [Vulnerability::RangeStatus.new(state:, fixed_in:).freeze, evidence]
+      end
+
+      sig {
+        params(results: T::Array[[Vulnerability::RangeStatus, Evidence]], unresolved: T::Boolean)
+          .returns(T.nilable([Vulnerability::RangeStatus, Evidence]))
+      }
+      def preferred_status(results, unresolved: false)
+        affected = results.find { |status, _| status.affected? }
+        return affected if affected || unresolved
+
+        results.find { |status, _| status.fixed? } || results.first
       end
     end
   end

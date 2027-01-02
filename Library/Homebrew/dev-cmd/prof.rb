@@ -26,6 +26,17 @@ module Homebrew
         named_args :command, min: 1
       end
 
+      sig { override.params(argv: T::Array[String], formula: T.nilable(Formula)).void }
+      def initialize(argv = ARGV.freeze, formula: nil)
+        super
+      rescue OptionParser::InvalidOption
+        # The invalid option could have been meant for the subcommand.
+        # Suggest `brew prof list -r` -> `brew prof -- list -r`
+        command = (argv - ["--"]).join(" ")
+        puts "Try `brew prof -- #{command}` instead."
+        raise
+      end
+
       sig { override.void }
       def run
         Utils::GemSetup.install_bundler_gems!(groups: ["prof"], setup_path: false) unless args.timings?
@@ -34,7 +45,13 @@ module Homebrew
         FileUtils.mkdir_p "prof"
         cmd = args.named.fetch(0)
 
-        case Commands.path(cmd)&.extname
+        internal_cmd = Commands::HOMEBREW_INTERNAL_COMMAND_ALIASES.fetch(cmd, cmd)
+        # Bash commands also have a Ruby file that only declares their arguments.
+        bash_cmd = (Commands.valid_internal_cmd?(internal_cmd) || Commands.valid_internal_dev_cmd?(internal_cmd)) &&
+                   AbstractCommand.command(internal_cmd)&.ruby_cmd? == false
+        cmd_extname = Commands.path(cmd)&.extname
+
+        case bash_cmd ? ".sh" : cmd_extname
         when ".rb"
           # expected file extension so we do nothing
         when ".sh"
@@ -104,13 +121,6 @@ module Homebrew
           # in non-interactive runs but launching a browser is not.
           Utils::Browser.open output_filename if $stdout.tty?
         end
-      rescue OptionParser::InvalidOption => e
-        ofail e
-
-        # The invalid option could have been meant for the subcommand.
-        # Suggest `brew prof list -r` -> `brew prof -- list -r`
-        args = ARGV - ["--"]
-        puts "Try `brew prof -- #{args.join(" ")}` instead."
       end
     end
   end

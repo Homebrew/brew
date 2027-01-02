@@ -80,7 +80,7 @@ module Homebrew
 
       sig { void }
       def report_unbottled
-        use_all_formulae = args.named.blank? && (args.total? || args.dependents?)
+        use_all_formulae = sort_by_dependents?
 
         ohai "Getting formulae..." if args.named.blank?
 
@@ -90,29 +90,7 @@ module Homebrew
           formulae = all_formulae = Formula.all
           @sort = T.let(" (sorted by number of dependents)", T.nilable(String)) if args.dependents?
         else
-          formula_installs = {}
-
-          ohai "Getting analytics data..."
-          analytics = Homebrew::API::Analytics.fetch "install", 90
-
-          if analytics.blank?
-            raise UsageError,
-                  "default sort by analytics data requires " \
-                  "`$HOMEBREW_NO_GITHUB_API` and `$HOMEBREW_NO_ANALYTICS` to be unset."
-          end
-
-          formulae = analytics["items"].filter_map do |i|
-            f = i["formula"].split.first
-            next if f.include?("/")
-            next if formula_installs[f].present?
-
-            formula_installs[f] = i["count"]
-            begin
-              Formula[f]
-            rescue FormulaUnavailableError
-              nil
-            end
-          end
+          formulae, formula_installs = most_installed_formulae
           @sort = T.let(" (sorted by installs in the last 90 days; top 10,000 only)", T.nilable(String))
 
           all_formulae = Formula.all
@@ -121,23 +99,10 @@ module Homebrew
         formulae = bottle_candidates(formulae)
         all_formulae = bottle_candidates(all_formulae)
 
-        ohai "Populating dependency tree..."
-
-        deps_hash = {}
-        uses_hash = {}
-
-        all_formulae.each do |f|
-          deps = Dependency.expand(f, cache_key: "unbottled") do |_, dep|
-            next Dependable::PRUNE if dep.optional?
-          end.map(&:to_formula)
-          deps_hash[f.name] = deps
-
-          deps.each { |dep| (uses_hash[dep.name] ||= []) << f }
-        end
+        deps_hash, dependent_counts = dependency_tree(all_formulae)
 
         if args.dependents?
-          formula_dependents = {}
-          formulae = formulae.sort_by { |f| formula_dependents[f.name] = uses_hash[f.name]&.length || 0 }.reverse
+          formulae = formulae.sort_by { |f| dependent_counts.fetch(f.name, 0) }.reverse
         elsif use_all_formulae
           output_total(formulae)
           return
@@ -146,7 +111,7 @@ module Homebrew
         noun, hash = if args.named.present?
           [nil, {}]
         elsif args.dependents?
-          ["dependents", formula_dependents]
+          ["dependents", dependent_counts]
         else
           ["installs", formula_installs]
         end
@@ -154,6 +119,59 @@ module Homebrew
         return if hash.nil?
 
         output_unbottled(formulae, deps_hash, noun, hash)
+      end
+
+      sig { returns(T::Boolean) }
+      def sort_by_dependents?
+        args.named.blank? && (args.total? || args.dependents?)
+      end
+
+      sig {
+        params(formulae: T::Array[Formula]).returns([T::Hash[String, T::Array[Formula]], T::Hash[String, Integer]])
+      }
+      def dependency_tree(formulae)
+        ohai "Populating dependency tree..."
+
+        deps_hash = {}
+        dependent_counts = Hash.new(0)
+
+        formulae.each do |f|
+          deps = Dependency.expand(f, cache_key: "unbottled") do |_, dep|
+            next Dependable::PRUNE if dep.optional?
+          end.map(&:to_formula)
+          deps_hash[f.name] = deps
+
+          deps.each { |dep| dependent_counts[dep.name] += 1 }
+        end
+        [deps_hash, dependent_counts]
+      end
+
+      sig { returns([T::Array[Formula], T::Hash[String, T.any(String, Integer)]]) }
+      def most_installed_formulae
+        formula_installs = {}
+
+        ohai "Getting analytics data..."
+        analytics = Homebrew::API::Analytics.fetch "install", 90
+
+        if analytics.blank?
+          raise UsageError,
+                "default sort by analytics data requires " \
+                "`$HOMEBREW_NO_GITHUB_API` and `$HOMEBREW_NO_ANALYTICS` to be unset."
+        end
+
+        formulae = analytics["items"].filter_map do |i|
+          f = i["formula"].split.first
+          next if f.include?("/")
+          next if formula_installs[f].present?
+
+          formula_installs[f] = i["count"]
+          begin
+            Formula[f]
+          rescue FormulaUnavailableError
+            nil
+          end
+        end
+        [formulae, formula_installs]
       end
 
       # Portable formulae are handled separately.
@@ -186,10 +204,6 @@ module Homebrew
 
         formulae.each do |f|
           name = f.name.downcase
-          if f.disabled?
-            puts "#{Tty.bold}#{Tty.green}#{name}#{Tty.reset}: formula disabled" if args.named.present?
-            next
-          end
           if (reason = unsupported_reason(f))
             puts "#{Tty.bold}#{Tty.red}#{name}#{Tty.reset}: #{reason}" if args.named.present?
             next

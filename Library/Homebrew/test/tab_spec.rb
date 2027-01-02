@@ -5,6 +5,7 @@ require "tab"
 require "formula"
 
 RSpec.describe Tab do
+  sig { returns(Tab) }
   subject(:tab) do
     described_class.new(
       homebrew_version:        HOMEBREW_VERSION,
@@ -39,6 +40,7 @@ RSpec.describe Tab do
   let(:time) { Time.now.to_i }
   let(:unused_options) { Options.create(%w[--with-baz --without-qux]) }
   let(:used_options) { Options.create(%w[--with-foo --without-bar]) }
+  sig { returns(Formula) }
   let(:f) do
     formula(url: "foo-1.0")
   end
@@ -103,6 +105,17 @@ RSpec.describe Tab do
 
   test_each(%w[bar baz]) do |option|
     it("was built without #{option}") { expect(tab).not_to be_built_with(option) }
+  end
+
+  specify "#without?", :aggregate_failures do
+    expect(tab.without?("bar")).to be(true)
+    expect(tab.without?("foo")).to be(false)
+  end
+
+  specify "#bottle?", :aggregate_failures do
+    expect(tab.bottle?).to be(false)
+    tab.built_as_bottle = true
+    expect(tab.bottle?).to be(true)
   end
 
   it "records how the formula was installed" do
@@ -355,6 +368,14 @@ RSpec.describe Tab do
     end
   end
 
+  describe "::from_file" do
+    it "returns the same tab for a string and a pathname" do
+      path = TEST_FIXTURE_DIR/"receipt.json"
+
+      expect(described_class.from_file(path.to_s)).to be(described_class.from_file(path))
+    end
+  end
+
   describe "::from_file_content" do
     it "can parse an old formula Tab file" do
       path = TEST_FIXTURE_DIR/"receipt_old.json"
@@ -363,6 +384,13 @@ RSpec.describe Tab do
         installed_on_request: false,
         runtime_dependencies: nil,
       )
+    end
+
+    it "treats a receipt without a spec in a HEAD keg as a HEAD installation" do
+      content = (TEST_FIXTURE_DIR/"receipt_old.json").read
+      path = HOMEBREW_CELLAR/"foo/HEAD-1234567/INSTALL_RECEIPT.json"
+
+      expect(described_class.from_file_content(content, path).spec).to eq(:head)
     end
 
     it "raises a parse exception message including the Tab filename" do
@@ -531,6 +559,13 @@ RSpec.describe Tab do
       expect(tab.other_tap_name(f, f.name)).to eq("user/repo/#{f.name}")
     end
 
+    it "returns nil when the receipt names an invalid tap" do
+      write_test_file(receipt_tap.new_formula_path(f.name), "")
+      tab.tap = "invalid-tap-name"
+
+      expect(tab.other_tap_name(f, f.name)).to be_nil
+    end
+
     it "returns nil when the receipt's tap is not installed" do
       FileUtils.touch CoreTap.instance.formula_dir/"#{f.name}.rb"
 
@@ -600,6 +635,14 @@ RSpec.describe Tab do
       f.prefix.mkpath
 
       expect(tab_for_keg.tabfile).to eq(f_tab_path)
+    end
+  end
+
+  describe "::for_name" do
+    it "creates a Tab for a formula without an installed keg" do
+      stub_formula_loader f
+
+      expect(described_class.for_name(f.name).source).to include("path" => f.specified_path.to_s)
     end
   end
 
@@ -687,7 +730,7 @@ RSpec.describe Tab do
       compiler:                tab.compiler,
       runtime_dependencies:    tab.runtime_dependencies,
       arch:                    tab.arch.to_s,
-      built_on:                include("os" => tab.built_on["os"]),
+      built_on:                include("os" => tab.built_on&.fetch("os")),
     }
   end
 

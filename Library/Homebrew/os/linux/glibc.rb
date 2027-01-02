@@ -5,10 +5,8 @@ module OS
   module Linux
     # Helper functions for querying `glibc` information.
     module Glibc
-      module_function
-
       sig { returns(Version) }
-      def system_version
+      def self.system_version
         @system_version ||= T.let(nil, T.nilable(Version))
         @system_version ||= begin
           version = Utils.popen_read("/usr/bin/ldd", "--version")[/ (\d+\.\d+)/, 1]
@@ -21,7 +19,7 @@ module OS
       end
 
       sig { returns(Version) }
-      def version
+      def self.version
         @version ||= T.let(nil, T.nilable(Version))
         @version ||= begin
           version = Utils.popen_read(HOMEBREW_PREFIX/"opt/glibc/bin/ldd", "--version")[/ (\d+\.\d+)/, 1]
@@ -34,17 +32,17 @@ module OS
       end
 
       sig { returns(Version) }
-      def minimum_version
+      def self.minimum_version
         Version.new(ENV.fetch("HOMEBREW_LINUX_MINIMUM_GLIBC_VERSION"))
       end
 
       sig { returns(T::Boolean) }
-      def below_minimum_version?
+      def self.below_minimum_version?
         system_version < minimum_version
       end
 
       sig { returns(T::Boolean) }
-      def below_ci_version?
+      def self.below_ci_version?
         system_version < LINUX_GLIBC_CI_VERSION
       end
     end

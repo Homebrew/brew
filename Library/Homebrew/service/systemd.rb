@@ -19,15 +19,7 @@ module Homebrew
       options << "Type=#{service_type}"
       options << "ExecStart=#{cmd}"
 
-      if @keep_alive.present?
-        if @keep_alive[:always].present? || @keep_alive[:crashed].present?
-          # Use on-failure instead of always to allow manual stops via systemctl
-          options << "Restart=on-failure"
-        elsif @keep_alive.key?(:successful_exit)
-          restart_policy = @keep_alive[:successful_exit] ? "on-success" : "on-failure"
-          options << "Restart=#{restart_policy}"
-        end
-      end
+      add_restart_options(options)
       options << "RestartSec=#{restart_delay}" if @restart_delay.present?
       options << "TimeoutStopSec=#{@stop_timeout}" if @stop_timeout.present?
       options << "Nice=#{@nice}" if @nice.present?
@@ -36,10 +28,8 @@ module Homebrew
       options << "StandardInput=file:#{File.expand_path(@input_path)}" if @input_path.present?
       options << "StandardOutput=append:#{File.expand_path(@log_path)}" if @log_path.present?
       options << "StandardError=append:#{File.expand_path(@error_log_path)}" if @error_log_path.present?
-      if (env_vars = effective_environment_variables).present?
-        options += env_vars.map do |k, v|
-          "Environment=\"#{k}=#{v}\""
-        end
+      effective_environment_variables.each do |key, value|
+        options << "Environment=\"#{key}=#{value}\""
       end
 
       <<~SYSTEMD
@@ -69,9 +59,15 @@ module Homebrew
     # Returns a `String` systemd unit timer.
     sig { returns(String) }
     def to_systemd_timer
+      unit = "#{service_name}.service"
+      install = ["WantedBy=timers.target"]
       options = []
       options << "Persistent=true" if @run_type == RUN_TYPE_CRON
-      options << "OnUnitActiveSec=#{@interval}" if @run_type == RUN_TYPE_INTERVAL
+      if @run_type == RUN_TYPE_INTERVAL
+        # OnUnitActiveSec needs an initial service start after each boot.
+        install << "Also=#{unit}"
+        options << "OnUnitActiveSec=#{@interval}"
+      end
 
       if @run_type == RUN_TYPE_CRON
         minutes = if @cron[:Minute] == "*"
@@ -93,12 +89,27 @@ module Homebrew
         Description=Homebrew generated timer for #{@formula.name}
 
         [Install]
-        WantedBy=timers.target
+        #{install.join("\n")}
 
         [Timer]
-        Unit=#{service_name}.service
+        Unit=#{unit}
         #{options.join("\n")}
       SYSTEMD
+    end
+
+    private
+
+    sig { params(options: T::Array[String]).void }
+    def add_restart_options(options)
+      return if @keep_alive.blank?
+
+      if @keep_alive[:always].present? || @keep_alive[:crashed].present?
+        # Use on-failure instead of always to allow manual stops via systemctl
+        options << "Restart=on-failure"
+      elsif @keep_alive.key?(:successful_exit)
+        restart_policy = @keep_alive[:successful_exit] ? "on-success" : "on-failure"
+        options << "Restart=#{restart_policy}"
+      end
     end
   end
 end

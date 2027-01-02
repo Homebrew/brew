@@ -82,6 +82,10 @@ RSpec.describe Dependency do
       expect(dep).not_to eql(build)
     end
 
+    it "differs from an object that is not a dependency" do
+      expect(dep).not_to eq(dep.name)
+    end
+
     it "distinguishes macOS bounds", :aggregate_failures do
       uses_from_macos_ventura = UsesFromMacOSDependency.new("foo", [], bounds: { since: :ventura })
       uses_from_macos_sonoma = UsesFromMacOSDependency.new("foo", [], bounds: { since: :sonoma })
@@ -200,6 +204,60 @@ RSpec.describe Dependency do
     end
   end
 
+  describe "#formula_loaders" do
+    it "returns every loader for a formula found in multiple taps" do
+      loaders = %w[user/one user/two].map do |tap|
+        instance_double(Formulary::FormulaLoader, name: "foo", tap: Tap.fetch(tap))
+      end
+      allow(Formulary).to receive(:loader_for).with("foo", warn: false)
+                                              .and_raise(TapFormulaAmbiguityError.new("foo", loaders))
+
+      expect(described_class.new("foo").formula_loaders).to eq(loaders)
+    end
+  end
+
+  describe "#installed? with minimum_version and an outdated keg" do
+    subject(:dependency) { described_class.new("testball") }
+
+    let(:revision) { 0 }
+    # Sorbet resolves the `formula` helper to the subject of `dependency_expansion_spec.rb`.
+    let(:testball) do
+      formula_revision = revision
+      Class.new(Formula) do
+        url "https://brew.sh/testball-1.0.tgz"
+        revision formula_revision
+      end.new("testball", CoreTap.instance.new_formula_path("testball"), :stable)
+    end
+
+    before do
+      stub_formula_loader(testball)
+      outdated_keg = HOMEBREW_CELLAR/"testball/0.9"
+      (outdated_keg/"bin").mkpath
+      testball.opt_prefix.dirname.mkpath
+      FileUtils.ln_s outdated_keg, testball.opt_prefix
+    end
+
+    it "is true for a keg newer than the minimum version" do
+      expect(dependency.installed?(minimum_version: Version.new("0.8"))).to be(true)
+    end
+
+    it "is false for a keg older than the minimum version" do
+      expect(dependency.installed?(minimum_version: Version.new("1.0"))).to be(false)
+    end
+
+    it "is true for a keg at the minimum version when the formula has no revision" do
+      expect(dependency.installed?(minimum_version: Version.new("0.9"))).to be(true)
+    end
+
+    context "when the formula has a revision" do
+      let(:revision) { 1 }
+
+      it "is false for a keg at the minimum version" do
+        expect(dependency.installed?(minimum_version: Version.new("0.9"))).to be(false)
+      end
+    end
+  end
+
   describe "Dependency#satisfied? with bottle_os_version" do
     subject(:dependency) { described_class.new("foo") }
 
@@ -213,7 +271,7 @@ RSpec.describe Dependency do
   end
 
   describe "UsesFromMacOSDependency#installed? with bottle_os_version" do
-    subject(:uses_from_macos) { described_class.new("foo", bounds: { since: :sonoma }) }
+    subject(:uses_from_macos) { UsesFromMacOSDependency.new("foo", bounds: { since: :sonoma }) }
 
     it "accepts macOS bottle_os_version parameter" do
       expect { uses_from_macos.installed?(bottle_os_version: "macOS 14") }.not_to raise_error

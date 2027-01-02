@@ -3,6 +3,8 @@
 
 require "os/linux/ld"
 
+autoload :PatchELF, "patchelf"
+
 # {Pathname} extension for dealing with ELF files.
 # @see https://en.wikipedia.org/wiki/Executable_and_Linkable_Format#File_header
 module ELFShim
@@ -58,9 +60,10 @@ module ELFShim
     super
   end
 
-  sig { params(offset: Integer).returns(Integer) }
+  sig { params(offset: Integer).returns(T.nilable(Integer)) }
   def read_uint8(offset)
-    read(1, offset).unpack1("C")
+    # `read` returns `nil` at the end of a truncated file.
+    read(1, offset).to_s.unpack1("C")
   end
 
   sig { params(offset: Integer).returns(Integer) }
@@ -281,10 +284,8 @@ module ELFShim
     # for anything unusual, such as a truncated file, to leave it to patchelf.rb.
     sig { params(file: File).returns(T.nilable(Fields)) }
     def read_directly(file)
-      ident = read_bytes(file, 0, IDENT_BYTESIZE)
-      return unless ident.start_with?(MAGIC_NUMBER_ASCII)
-      return unless [ELFCLASS32, ELFCLASS64].include?(ident.getbyte(CLASS_OFFSET))
-      return unless [ELFDATA2LSB, ELFDATA2MSB].include?(ident.getbyte(DATA_OFFSET))
+      ident = read_identification(file)
+      return unless ident
 
       elf64 = ident.getbyte(CLASS_OFFSET) == ELFCLASS64
       # `unpack` directives for the specification's Elf_Half, Elf_Word and
@@ -326,6 +327,16 @@ module ELFShim
         read_fields(file, offset, program_header_bytesize, program_header_layout)
       end
 
+      read_program_headers(file, program_headers, address)
+    rescue EOFError
+      nil
+    end
+
+    sig {
+      params(file: File, program_headers: T::Array[T::Hash[Symbol, Integer]], address: String)
+        .returns(T.nilable(Fields))
+    }
+    def read_program_headers(file, program_headers, address)
       # Like elftools, use the first program header of each type.
       interpreter_header = program_headers.find { |program_header| program_header.fetch(:p_type) == PT_INTERP }
       interpreter = if interpreter_header
@@ -337,6 +348,26 @@ module ELFShim
         return Fields.new(dynamic_elf: false, dylib_id: nil, needed: [], interpreter:, rpath: nil, dt_flags_1: nil)
       end
 
+      read_dynamic_fields(file, dynamic_header, program_headers, address, interpreter)
+    end
+
+    sig { params(file: File).returns(T.nilable(String)) }
+    def read_identification(file)
+      ident = read_bytes(file, 0, IDENT_BYTESIZE)
+      return unless ident.start_with?(MAGIC_NUMBER_ASCII)
+      return unless [ELFCLASS32, ELFCLASS64].include?(ident.getbyte(CLASS_OFFSET))
+      return unless [ELFDATA2LSB, ELFDATA2MSB].include?(ident.getbyte(DATA_OFFSET))
+
+      ident
+    end
+
+    sig {
+      params(file: File, dynamic_header: T::Hash[Symbol, Integer],
+             program_headers: T::Array[T::Hash[Symbol, Integer]], address: String,
+             interpreter: T.nilable(String))
+        .returns(T.nilable(Fields))
+    }
+    def read_dynamic_fields(file, dynamic_header, program_headers, address, interpreter)
       # The dynamic section's [d_tag, d_val] pairs up to DT_NULL. Like elftools,
       # use the first entry for each tag, which is the one `assoc` finds.
       entries = read_bytes(file, dynamic_header.fetch(:p_offset), dynamic_header.fetch(:p_filesz))
@@ -350,12 +381,7 @@ module ELFShim
       return unless (strtab = entries.assoc(DT_STRTAB)&.last)
 
       # Map the string table's address to a file offset as elftools does.
-      strtab_header = program_headers.find do |program_header|
-        p_vaddr = program_header.fetch(:p_vaddr)
-        program_header.fetch(:p_type) == PT_LOAD &&
-          strtab >= [p_vaddr & -program_header.fetch(:p_align), p_vaddr - program_header.fetch(:p_offset)].max &&
-          strtab < p_vaddr + program_header.fetch(:p_filesz)
-      end
+      strtab_header = string_table_header(program_headers, strtab)
       return if strtab_header.nil?
 
       strtab_offset = strtab - strtab_header.fetch(:p_vaddr) + strtab_header.fetch(:p_offset)
@@ -370,8 +396,19 @@ module ELFShim
         rpath:       (read_string(file, strtab_offset + rpath_index) if rpath_index),
         dt_flags_1:  entries.assoc(DT_FLAGS_1)&.last,
       )
-    rescue EOFError
-      nil
+    end
+
+    sig {
+      params(program_headers: T::Array[T::Hash[Symbol, Integer]], strtab: Integer)
+        .returns(T.nilable(T::Hash[Symbol, Integer]))
+    }
+    def string_table_header(program_headers, strtab)
+      program_headers.find do |program_header|
+        p_vaddr = program_header.fetch(:p_vaddr)
+        program_header.fetch(:p_type) == PT_LOAD &&
+          strtab >= [p_vaddr & -program_header.fetch(:p_align), p_vaddr - program_header.fetch(:p_offset)].max &&
+          strtab < p_vaddr + program_header.fetch(:p_filesz)
+      end
     end
 
     sig { params(file: File, offset: Integer, bytesize: Integer).returns(String) }
@@ -426,6 +463,11 @@ module ELFShim
         @dt_flags_1.anybits?(DF_1_NODEFLIB)
       end
 
+      search_linker_paths(basename, nodeflib_flag:)
+    end
+
+    sig { params(basename: Pathname, nodeflib_flag: T::Boolean).returns(::Pathname) }
+    def search_linker_paths(basename, nodeflib_flag:)
       linker_library_paths = OS::Linux::Ld.library_paths
       linker_system_dirs = OS::Linux::Ld.system_dirs
 
@@ -470,19 +512,10 @@ module ELFShim
   # Don't cache the patcher; it keeps the ELF file open so long as it is alive.
   # Instead, for read-only access to the ELF file's metadata, fetch it and cache
   # it with {Metadata}.
-  # PatchELF is loaded lazily inside this method, so avoid evaluating its return
-  # type at runtime before the constant is defined.
-  T::Sig::WithoutRuntime.sig { returns(::PatchELF::Patcher) }
+  sig { returns(::PatchELF::Patcher) }
   def patchelf_patcher
-    require "patchelf"
     ::PatchELF::Patcher.new to_s, on_error: :silent
   end
-
-  sig { returns(Metadata) }
-  def metadata
-    @metadata ||= Metadata.new(self)
-  end
-  private :metadata
 
   sig { returns(T.nilable(String)) }
   def dylib_id
@@ -492,6 +525,13 @@ module ELFShim
   sig { params(except: Symbol, resolve_variable_references: T::Boolean).returns(T::Array[String]) }
   def dynamically_linked_libraries(except: :none, resolve_variable_references: true)
     metadata.dylibs
+  end
+
+  private
+
+  sig { returns(Metadata) }
+  def metadata
+    @metadata ||= Metadata.new(self)
   end
 end
 require "os/linux/elf/os"

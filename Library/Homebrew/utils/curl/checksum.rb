@@ -3,8 +3,6 @@
 
 module Utils
   module Curl
-    module_function
-
     sig {
       params(
         url:               String,
@@ -16,7 +14,7 @@ module Utils
         referer:           T.nilable(String),
       ).returns(T::Hash[Symbol, T.untyped])
     }
-    def curl_http_content_headers_and_checksum(
+    module_function def curl_http_content_headers_and_checksum(
       url, specs: {}, hash_needed: false, head_only: false,
       use_homebrew_curl: false, user_agent: :default, referer: nil
     )
@@ -54,44 +52,18 @@ module Utils
       responses = parsed_output[:responses]
 
       final_url = curl_response_last_location(responses)
-      headers = if responses.last.present?
-        status_code = responses.last[:status_code]
-        responses.last[:headers]
-      else
-        {}
+      headers = {}
+      if (response = responses.last).present?
+        status_code = response[:status_code]
+        headers = response[:headers]
       end
-      etag_header = Array(headers["etag"]).last
-      etag = etag_header[ETAG_VALUE_REGEX, 1] if etag_header.present?
+      etag = Array(headers["etag"]).last.to_s[ETAG_VALUE_REGEX, 1]
       content_length = headers["content-length"]
 
       if !head_only && status.success? && (file_path = file.path)
         file_hash = Digest::SHA256.file(file_path).hexdigest if hash_needed
 
-        # Only load file contents for text-based content comparison on small files.
-        # Large binary files don't benefit from content comparison.
-        max_read_size = 100 * 1024 * 1024
-        if File.size(file_path) <= max_read_size
-          open_args = {}
-          content_type = Array(headers["content-type"]).last
-
-          # Try to get encoding from Content-Type header, then from a `<meta>` tag
-          # outside comments in the first 1024 bytes as browsers do.
-          charset = content_type[/;\s*charset\s*=\s*"?([^\s";]+)/i, 1] if content_type
-          charset ||= File.binread(file_path, 1024)
-                          .to_s
-                          .gsub(/<!--.*?(?:-->|\z)/m, "")[/<meta[^>]*[\s;]charset\s*=\s*["']?([\w-]+)/i, 1]
-          begin
-            if charset
-              encoding = Encoding.find(charset)
-              # Content is compared with ASCII regexes, which raise on e.g. UTF-16.
-              open_args[:encoding] = encoding if encoding.ascii_compatible?
-            end
-          rescue ArgumentError
-            # Unknown charset
-          end
-
-          file_contents = File.read(file_path, **open_args)
-        end
+        file_contents = read_text_content(file_path, Array(headers["content-type"]).last)
       end
 
       {
@@ -109,5 +81,34 @@ module Utils
     ensure
       file&.unlink
     end
+
+    sig { params(file_path: String, content_type: T.nilable(String)).returns(T.nilable(String)) }
+    module_function def read_text_content(file_path, content_type)
+      # Only load file contents for text-based content comparison on small files.
+      # Large binary files don't benefit from content comparison.
+      max_read_size = 100 * 1024 * 1024
+      return if File.size(file_path) > max_read_size
+
+      open_args = {}
+
+      # Try to get encoding from Content-Type header, then from a `<meta>` tag
+      # outside comments in the first 1024 bytes as browsers do.
+      charset = content_type[/;\s*charset\s*=\s*"?([^\s";]+)/i, 1] if content_type
+      charset ||= File.binread(file_path, 1024)
+                      .to_s
+                      .gsub(/<!--.*?(?:-->|\z)/m, "")[/<meta[^>]*[\s;]charset\s*=\s*["']?([\w-]+)/i, 1]
+      begin
+        if charset
+          encoding = Encoding.find(charset)
+          # Content is compared with ASCII regexes, which raise on e.g. UTF-16.
+          open_args[:encoding] = encoding if encoding.ascii_compatible?
+        end
+      rescue ArgumentError
+        # Unknown charset
+      end
+
+      File.read(file_path, **open_args)
+    end
+    private_class_method :read_text_content
   end
 end

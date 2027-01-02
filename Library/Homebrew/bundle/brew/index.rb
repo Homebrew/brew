@@ -84,7 +84,7 @@ module Homebrew
 
       sig { params(name: String).returns(T.nilable(T::Hash[Symbol, T.untyped])) }
       def self.formulae_by_name(name)
-        T.cast(formulae_by_full_name(name), T.nilable(T::Hash[Symbol, T.untyped])) || @formulae_by_name&.[](name)
+        T.cast(formulae_by_full_name(name), T.nilable(T::Hash[Symbol, T.untyped]))
       end
 
       sig { returns(T::Hash[String, String]) }

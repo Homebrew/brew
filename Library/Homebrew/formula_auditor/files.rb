@@ -32,67 +32,19 @@ module Homebrew
           unversioned_name = unversioned_formula.basename(".rb")
           problem "#{formula} is versioned but no #{unversioned_name} formula exists"
         end
-      elsif formula.stable? &&
-            !@versioned_formula &&
-            (versioned_formulae = formula.versioned_formulae - [formula]) &&
-            versioned_formulae.present?
-        versioned_aliases, unversioned_aliases = formula.aliases.partition { |a| /.@\d/.match?(a) }
-        last_alias_version = versioned_formulae.map(&:name).fetch(-1).split("@").fetch(-1)
-
-        alias_name_major = "#{formula.name}@#{formula.version.major}"
-        alias_name_major_minor = "#{formula.name}@#{formula.version.major_minor}"
-        alias_name = if last_alias_version.split(".").length == 1
-          alias_name_major
-        else
-          alias_name_major_minor
-        end
-        valid_main_alias_names = [alias_name_major, alias_name_major_minor].uniq
-
-        # Also accept versioned aliases with names of other aliases, but do not require them.
-        valid_other_alias_names = unversioned_aliases.flat_map do |name|
-          %W[
-            #{name}@#{formula.version.major}
-            #{name}@#{formula.version.major_minor}
-          ].uniq
-        end
-
-        unless @core_tap
-          [versioned_aliases, valid_main_alias_names, valid_other_alias_names].each do |array|
-            array.map! { |a| "#{formula.tap}/#{a}" }
-          end
-        end
-
-        valid_versioned_aliases = versioned_aliases & valid_main_alias_names
-        invalid_versioned_aliases = versioned_aliases - valid_main_alias_names - valid_other_alias_names
-
-        latest_versioned_formula = versioned_formulae.map(&:name).first
-
-        if valid_versioned_aliases.empty? && alias_name != latest_versioned_formula
-          if formula.tap
-            relative_path = formula.path.to_s.gsub(formula.tap!.path.to_s, "..")
-            problem <<~EOS
-              Formula has other versions so create a versioned alias:
-                cd #{formula.tap!.alias_dir}
-                ln -s #{relative_path} #{alias_name}
-            EOS
-          else
-            problem "Formula has other versions so create an alias named '#{alias_name}'."
-          end
-        end
-
-        if invalid_versioned_aliases.present?
-          problem <<~EOS
-            Formula has invalid versioned aliases:
-              #{invalid_versioned_aliases.join("\n  ")}
-          EOS
-        end
+      elsif formula.stable? && !@versioned_formula
+        versioned_formulae = formula.versioned_formulae - [formula]
+        check_versioned_aliases(versioned_formulae) if versioned_formulae.present?
       end
 
-      return if !formula.core_formula? || formula.path == formula.tap!.new_formula_path(formula.name)
+      return unless formula.core_formula?
+
+      expected_path = formula.tap!.new_formula_path(formula.name)
+      return if formula.path == expected_path
 
       problem <<~EOS
         Formula is in wrong path:
-          Expected: #{formula.tap!.new_formula_path(formula.name)}
+          Expected: #{expected_path}
             Actual: #{formula.path}
       EOS
     end
@@ -127,6 +79,59 @@ module Homebrew
         The installation seems to be empty. Please ensure the prefix
         is set correctly and expected files are installed.
         The prefix configure/make argument may be case-sensitive.
+      EOS
+    end
+
+    private
+
+    sig { params(versioned_formulae: T::Array[Formula]).void }
+    def check_versioned_aliases(versioned_formulae)
+      versioned_aliases, unversioned_aliases = formula.aliases.partition { |a| /.@\d/.match?(a) }
+      last_alias_version = versioned_formulae.fetch(-1).name.split("@").fetch(-1)
+
+      major = formula.version.major
+      major_minor = formula.version.major_minor
+      valid_main_alias_names = ["#{formula.name}@#{major}", "#{formula.name}@#{major_minor}"].uniq
+      alias_name = if last_alias_version.split(".").length == 1
+        valid_main_alias_names.fetch(0)
+      else
+        valid_main_alias_names.fetch(-1)
+      end
+
+      # Also accept versioned aliases with names of other aliases, but do not require them.
+      valid_other_alias_names = unversioned_aliases.flat_map do |name|
+        ["#{name}@#{major}", "#{name}@#{major_minor}"]
+      end
+
+      unless @core_tap
+        [versioned_aliases, valid_main_alias_names, valid_other_alias_names].each do |array|
+          array.map! { |a| "#{formula.tap}/#{a}" }
+        end
+      end
+
+      valid_versioned_aliases = versioned_aliases & valid_main_alias_names
+      invalid_versioned_aliases = versioned_aliases - valid_main_alias_names - valid_other_alias_names
+
+      latest_versioned_formula = versioned_formulae.fetch(0).name
+
+      if valid_versioned_aliases.empty? && alias_name != latest_versioned_formula
+        if formula.tap
+          relative_path = formula.path.to_s.gsub(formula.tap!.path.to_s, "..")
+          problem <<~EOS
+            Formula has other versions so create a versioned alias:
+              cd #{formula.tap!.alias_dir}
+              ln -s #{relative_path} #{alias_name}
+          EOS
+        else
+          problem "Formula has other versions so create an alias named '#{alias_name}'."
+        end
+      end
+
+      return if invalid_versioned_aliases.blank?
+
+      problem <<~EOS
+        Formula has invalid versioned aliases:
+          #{invalid_versioned_aliases.join("\n  ")}
       EOS
     end
   end

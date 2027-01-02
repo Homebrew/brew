@@ -57,8 +57,6 @@ class SBOM
     nil
   end
 
-  private
-
   sig { params(spdx: SPDXHash, supplement: SPDXHash).void }
   def self.merge_spdx_supplement(spdx, supplement)
     ["documentDescribes", "packages", "relationships"].each do |key|

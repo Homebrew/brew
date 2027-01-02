@@ -4,6 +4,12 @@
 require "utils/formatter"
 
 RSpec.describe Formatter do
+  describe "::arrow" do
+    it "prefixes the string with an uncoloured arrow by default" do
+      expect(described_class.arrow("Pouring")).to eq("==> Pouring")
+    end
+  end
+
   describe "::columns" do
     before do
       allow($stdout).to receive(:tty?).and_return(true)
@@ -48,6 +54,13 @@ RSpec.describe Formatter do
         "cffi     2.1.1",
         "libgit2  1.9   -> 1.10",
       ])
+    end
+
+    it "aligns entries with those of another list" do
+      another_list = [version_change("libgit2", "1.9.7_3", "1.9.8", size: "1MB")]
+
+      expect(described_class.version_changes([version_change("b4", "0.15", "0.16")], aligned_with: another_list))
+        .to eq(["b4       0.15    -> 0.16"])
     end
 
     it "aligns a large mixed list of package names and versions" do

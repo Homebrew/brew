@@ -20,58 +20,21 @@ module Utils
           "There is no replacement."
         end
 
-        unless disable_on.nil?
-          if disable_on > Time.now
-            will_be_disabled_message = " and will be disabled on #{disable_on.strftime("%Y-%m-%d")}"
-          else
-            disable = true
-          end
-        end
-
-        verb = if disable
-          "disabled"
-        else
-          "deprecated#{will_be_disabled_message}"
-        end
+        disable = true if disable_on && disable_on <= Time.now
+        verb = deprecation_verb(disable_on, disable:)
 
         # Try to show the most relevant location in message, i.e. (if applicable):
         # - Location in a formula.
         # - Location of caller of deprecated method (if all else fails).
         backtrace = caller
 
-        # Don't throw deprecations at all for cached, .brew or .metadata files.
-        return if backtrace.any? do |line|
-          next true if line.include?(HOMEBREW_CACHE.to_s)
-          next true if line.include?("/.brew/")
-          next true if line.include?("/.metadata/")
+        return if ignore_deprecation?(backtrace)
 
-          next false unless line.match?(HOMEBREW_TAP_PATH_REGEX)
-
-          path = Pathname(line.split(":", 2).first)
-          next false unless path.file?
-          next false unless path.readable?
-
-          formula_contents = path.read
-          formula_contents.include?(" deprecate! ") || formula_contents.include?(" disable! ")
-        end
-
-        tap_message = T.let(nil, T.nilable(String))
-
-        backtrace.each do |line|
-          next unless (match = line.match(HOMEBREW_TAP_PATH_REGEX))
-
-          require "tap"
-
-          tap = Tap.fetch(match[:user], match[:repository])
-          tap_message = "\n#{issue_reporting_message(tap)}\n  #{line.sub(/^(.*:\d+):.*$/, '\1')}\n\n"
-          break
-        end
+        tap_message = deprecation_tap_message(backtrace)
         file, line, = backtrace.first.split(":")
         line = line.to_i if line.present?
 
-        message = "Calling #{method} is #{verb}. #{replacement_message}"
-        message << tap_message if tap_message
-        message.freeze
+        message = "Calling #{method} is #{verb}. #{replacement_message}#{tap_message}".freeze
 
         disable = true if disable_for_developers && Homebrew::EnvConfig.developer?
         if disable || Homebrew.raise_deprecation_exceptions?
@@ -100,6 +63,48 @@ module Utils
                     caller:                 send(:caller))
         # This odeprecated should stick around indefinitely.
         odeprecated(method, replacement, disable: true, disable_on:, disable_for_developers:, caller:)
+      end
+
+      private
+
+      sig { params(disable_on: T.nilable(Time), disable: T::Boolean).returns(String) }
+      def deprecation_verb(disable_on, disable:)
+        return "disabled" if disable
+        return "deprecated" unless disable_on
+
+        "deprecated and will be disabled on #{disable_on.strftime("%Y-%m-%d")}"
+      end
+
+      sig { params(backtrace: T::Array[String]).returns(T.nilable(String)) }
+      def deprecation_tap_message(backtrace)
+        backtrace.each do |line|
+          next unless (match = line.match(HOMEBREW_TAP_PATH_REGEX))
+
+          require "tap"
+
+          tap = Tap.fetch(match[:user].to_s, match[:repository].to_s)
+          return "\n#{issue_reporting_message(tap)}\n  #{line.sub(/^(.*:\d+):.*$/, '\1')}\n\n"
+        end
+        nil
+      end
+
+      sig { params(backtrace: T::Array[String]).returns(T::Boolean) }
+      def ignore_deprecation?(backtrace)
+        # Don't throw deprecations at all for cached, .brew or .metadata files.
+        backtrace.any? do |line|
+          next true if line.include?(HOMEBREW_CACHE.to_s)
+          next true if line.include?("/.brew/")
+          next true if line.include?("/.metadata/")
+
+          next false unless line.match?(HOMEBREW_TAP_PATH_REGEX)
+
+          path = Pathname(line.split(":", 2).fetch(0))
+          next false unless path.file?
+          next false unless path.readable?
+
+          formula_contents = path.read
+          formula_contents.include?(" deprecate! ") || formula_contents.include?(" disable! ")
+        end
       end
     end
   end

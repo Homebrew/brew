@@ -36,7 +36,9 @@ RSpec.describe Cask::Caskroom do
         path = Pathname(dir)/"Caskroom"
         allow(described_class).to receive(:path).and_return(path)
         allow(described_class).to receive(:caskroom_group_correct?).with(path).and_return(false)
-        expect(described_class).to receive(:chgrp_path).with(path, nil)
+        allow(SystemCommand).to receive(:run).and_call_original
+        expect(SystemCommand).to receive(:run)
+          .with("chgrp", args: [described_class.expected_caskroom_group, path], sudo: nil)
 
         described_class.ensure_caskroom_exists
       end
@@ -83,6 +85,19 @@ RSpec.describe Cask::Caskroom do
       end
     end
 
+    it "explains the sudo prompt when the parent is not writable in a terminal" do
+      path = mktmpdir.tap { |dir| dir.chmod(0555) }/"Caskroom"
+      allow(described_class).to receive_messages(path:, caskroom_group_correct?: true)
+      allow(SystemCommand).to receive_messages(run: nil, sudo_available?: true)
+      allow($stdout).to receive(:tty?).and_return(true)
+      ENV.delete("SUDO_ASKPASS")
+
+      expect(described_class).to receive(:ohai)
+        .with("Creating Caskroom directory: #{path}", "Using `sudo` to create it and set its ownership.")
+
+      described_class.ensure_caskroom_exists
+    end
+
     it "skips sudo on Linux when the parent is user-writable", :aggregate_failures, :needs_linux do
       Dir.mktmpdir do |dir|
         path = Pathname(dir)/"Caskroom"
@@ -115,12 +130,14 @@ RSpec.describe Cask::Caskroom do
       expect(described_class.expected_caskroom_group).to eq("brewer")
     end
 
-    test_each([false, true]) do |raises|
-      it "uses a safe fallback for an unsuccessful group lookup (raises: #{raises})" do
-        ENV["HOMEBREW_NO_SUDO"] = "1"
-        allow(Etc).to receive(:getgrgid).with(Process.egid) { raise ArgumentError if raises }
+    context "when the group lookup is unsuccessful", :every_os do
+      test_each([false, true]) do |raises|
+        it "uses a safe fallback (raises: #{raises})" do
+          ENV["HOMEBREW_NO_SUDO"] = "1"
+          allow(Etc).to receive(:getgrgid).with(Process.egid) { raise ArgumentError if raises }
 
-        expect(described_class.expected_caskroom_group).to eq(OS.linux? ? "root" : Process.egid.to_s)
+          expect(described_class.expected_caskroom_group).to eq(OS.linux? ? "root" : Process.egid.to_s)
+        end
       end
     end
 
@@ -278,6 +295,24 @@ RSpec.describe Cask::Caskroom do
       end
     end
 
+    context "with an untrusted cask whose install receipt cannot be parsed" do
+      before do
+        ENV["HOMEBREW_REQUIRE_TAP_TRUST"] = "1"
+        write_test_file(test_tap.cask_dir/"#{token}.rb", 'raise "untrusted cask evaluated"')
+
+        dir = mktmpdir
+        allow(described_class).to receive(:path).and_return(dir)
+        setup_cask_metadata(dir, token, tap: test_tap, version: "1.0")
+        (dir/token/".metadata"/AbstractTab::FILENAME).write("{")
+      end
+
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
+
+      it "skips the cask" do
+        expect(described_class.casks(tokens: [token])).to be_empty
+      end
+    end
+
     context "with a cask also installed under an old token" do
       before do
         tap = Tap.fetch("thirdparty", "foo")
@@ -412,6 +447,29 @@ RSpec.describe Cask::Caskroom do
           "1.0",
           [{ app: ["Unreadable.app"] }],
         ])
+      end
+    end
+
+    context "with an installed JSON caskfile" do
+      sig { returns(String) }
+      def token = "current"
+
+      sig { params(json: String).returns(String) }
+      def migrate(json)
+        caskfile = write_installed_caskfile(token, json, extension: "json")
+        write_receipt(token, [{ "app" => ["Current.app"] }])
+        described_class.migrate_caskfile_to_json(caskfile)
+        caskfile.read
+      end
+
+      it "does not rewrite one with only the staged source path of the URL" do
+        json = '{"url_specs":{"only_path":"current"}}'
+
+        expect(migrate(json)).to eq(json)
+      end
+
+      it "removes data that the receipt or path provides" do
+        expect(JSON.parse(migrate('{"homepage":"https://brew.sh"}'))).to eq({})
       end
     end
 
@@ -608,6 +666,31 @@ RSpec.describe Cask::Caskroom do
         described_class.migrate_caskfile_to_json(caskfile)
 
         expect(JSON.parse(caskfile.read)).to eq({ "artifacts" => [{ "app" => ["Current.app"] }] })
+      end
+    end
+
+    context "when the migrated JSON differs from the recovered cask" do
+      sig { returns(String) }
+      def token = "differing-json"
+
+      sig { returns(Pathname) }
+      let!(:caskfile) { write_installed_caskfile(token, "{", extension: "json") }
+
+      before do
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with(token).and_return(
+          instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new(token) { app "Current.app" }),
+        )
+        allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile).and_call_original
+        allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile).with(caskfile, api_fallback: false)
+                                                                         .and_return(Cask::Cask.new(token))
+      end
+
+      it "restores the original JSON", :aggregate_failures do
+        expect { described_class.migrate_caskfile_to_json(caskfile) }.to raise_error(
+          RuntimeError, "migrated Cask metadata differs from the original after preserving version and artifacts"
+        )
+        expect(caskfile.read).to eq("{")
       end
     end
 

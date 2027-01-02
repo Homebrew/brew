@@ -7,7 +7,21 @@ First time contributing to Homebrew? Read our [Code of Conduct](https://github.c
 * [Homebrew/discussions](https://github.com/orgs/Homebrew/discussions) is the place for community discussions around Homebrew.
 * Our issues and pull requests are for maintainers and contributors to discuss work to be done, not users or contributors asking questions about Homebrew usage or disagreeing with changes already made.
 
+### Report a security vulnerability
+
+Read [Homebrew's security policy](https://github.com/Homebrew/brew/security/policy) before submitting a report.
+Report suspected vulnerabilities in `brew` only through [GitHub's private security advisory form](https://github.com/Homebrew/brew/security/advisories/new).
+Do not open a public issue or submit your report anywhere else, even privately.
+We take a closer look at credible security concerns even if no user has encountered the problem.
+
+GitHub replaced HackerOne as the only service authorised to receive Homebrew vulnerability reports.
+We pay no bug bounties and have not authorised any third party to offer rewards on our behalf.
+
 ### Report a bug
+
+For bugs in `Homebrew/brew`, describe how you encountered the bug or link to another user's report.
+Do not use `brew ruby` in your reproduction steps.
+We close pull requests for edge cases nobody has encountered.
 
 * Run `brew update` twice.
 * Run and read `brew doctor`.

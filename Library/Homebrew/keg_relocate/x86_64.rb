@@ -2,6 +2,19 @@
 # frozen_string_literal: true
 
 class Keg
+  sig { params(old_prefix: String).returns(Regexp) }
+  def self.movabs_prefix_pattern(old_prefix)
+    # Allow intervening stores and loads, but never skip another movabs.
+    pattern = "#{old_prefix}/".b.bytes.each_slice(MOVABS_OPERAND_BYTESIZE).map do |bytes|
+      chunk = bytes.pack("C*")
+      remaining_bytes = MOVABS_OPERAND_BYTESIZE - chunk.bytesize
+      "#{MOVABS_INSTRUCTION_REGEX}(#{Regexp.escape(chunk)}).{#{remaining_bytes}}"
+    end
+    Regexp.new(pattern.join("(?:(?!#{MOVABS_INSTRUCTION_REGEX}).){0,#{MOVABS_MAX_GAP_BYTESIZE}}?"),
+               Regexp::MULTILINE | Regexp::NOENCODING)
+  end
+  private_class_method :movabs_prefix_pattern
+
   # Compilers can copy a path using successive movabs operands. Only replace
   # complete prefixes in executable x86-64 ELF sections, keeping operand sizes.
   sig { params(binary: String, old_prefix: String, new_prefix: String).void }
@@ -14,14 +27,7 @@ class Keg
     elf = ELFTools::ELFFile.new(StringIO.new(binary))
     return if elf.header.e_machine.to_i != ELFTools::Constants::EM::EM_X86_64
 
-    # Allow intervening stores and loads, but never skip another movabs.
-    pattern = "#{old_prefix}/".b.bytes.each_slice(MOVABS_OPERAND_BYTESIZE).map do |bytes|
-      chunk = bytes.pack("C*")
-      remaining_bytes = MOVABS_OPERAND_BYTESIZE - chunk.bytesize
-      "#{MOVABS_INSTRUCTION_REGEX}(#{Regexp.escape(chunk)}).{#{remaining_bytes}}"
-    end
-    pattern = Regexp.new(pattern.join("(?:(?!#{MOVABS_INSTRUCTION_REGEX}).){0,#{MOVABS_MAX_GAP_BYTESIZE}}?"),
-                         Regexp::MULTILINE | Regexp::NOENCODING)
+    pattern = movabs_prefix_pattern(old_prefix)
     padded_prefix = new_prefix.b.ljust(old_prefix.bytesize, "/")
     replacement = "#{padded_prefix}/"
     elf.sections.each do |section|

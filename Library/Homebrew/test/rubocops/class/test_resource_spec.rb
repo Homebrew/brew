@@ -111,6 +111,24 @@ RSpec.describe RuboCop::Cop::FormulaAudit::TestResource, :config do
     expect_no_corrections
   end
 
+  it "reports resources using a custom resource class without autocorrecting them" do
+    expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tar.gz"
+
+        test do
+          resource "fixture", Resource::Local do
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Declare test resources outside `test do` using `resource "name", :test do`.
+            url "https://example.com/fixture.tar.gz"
+          end
+          resource("fixture").stage testpath
+        end
+      end
+    RUBY
+
+    expect_no_corrections
+  end
+
   it "reports conditional resources without making them unconditional" do
     expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
       class Foo < Formula

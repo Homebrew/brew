@@ -140,27 +140,7 @@ module Homebrew
           "samples"        => samples.map(&:serialize),
         })
         output.write("#{report}\n")
-        ohai "Benchmark results"
-        puts "#{"operation".ljust(10)}#{"workload".ljust(15)}#{"batch".rjust(5)}#{"wall".rjust(10)}  slowest phases"
-        samples.group_by { |sample| [sample.operation, sample.workload, sample.batch_size] }
-               .each do |(operation, workload, batch_size), workload_samples|
-          means = PHASES.union(workload_samples.flat_map { |sample| sample.phase_totals_microseconds.keys })
-                        .to_h do |phase|
-            [phase, workload_samples.sum { |sample| sample.phase_totals_microseconds.fetch(phase, 0) } /
-              workload_samples.length]
-          end
-          slowest = means.reject { |_, total| total.zero? }
-                         .max_by(3) { |_, total| total }
-                         .map do |phase, total|
-                           milliseconds = total / 1000
-                           "#{phase} #{milliseconds}ms"
-                         end
-          wall = workload_samples.sum(&:wall_time_seconds) / workload_samples.length
-          workload_column = workload.tr("_", " ").ljust(15)
-          wall_column = format("%.3fs", wall).rjust(10)
-          puts "#{operation.ljust(10)}#{workload_column}#{batch_size.to_s.rjust(5)}" \
-               "#{wall_column}  #{slowest.join(", ")}"
-        end
+        print_results(samples)
         ohai "Full results written to #{output}"
       end
 
@@ -245,6 +225,31 @@ module Homebrew
       sig { params(formula: String).void }
       def remove_formula(formula)
         brew!("uninstall", "--force", "--ignore-dependencies", "--formula", formula)
+      end
+
+      sig { params(samples: T::Array[Sample]).void }
+      def print_results(samples)
+        ohai "Benchmark results"
+        puts "#{"operation".ljust(10)}#{"workload".ljust(15)}#{"batch".rjust(5)}#{"wall".rjust(10)}  slowest phases"
+        samples.group_by { |sample| [sample.operation, sample.workload, sample.batch_size] }
+               .each do |(operation, workload, batch_size), workload_samples|
+          means = PHASES.union(workload_samples.flat_map { |sample| sample.phase_totals_microseconds.keys })
+                        .to_h do |phase|
+            [phase, workload_samples.sum { |sample| sample.phase_totals_microseconds.fetch(phase, 0) } /
+              workload_samples.length]
+          end
+          slowest = means.reject { |_, total| total.zero? }
+                         .max_by(3) { |_, total| total }
+                         .map do |phase, total|
+                           milliseconds = total / 1000
+                           "#{phase} #{milliseconds}ms"
+                         end
+          wall = workload_samples.sum(&:wall_time_seconds) / workload_samples.length
+          workload_column = workload.tr("_", " ").ljust(15)
+          wall_column = format("%.3fs", wall).rjust(10)
+          puts "#{operation.ljust(10)}#{workload_column}#{batch_size.to_s.rjust(5)}" \
+               "#{wall_column}  #{slowest.join(", ")}"
+        end
       end
     end
   end

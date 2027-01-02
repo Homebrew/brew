@@ -27,13 +27,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  syntax:
-    if: github.repository_owner == 'Homebrew'
+  # `needs` is static. Only PRs and pushes wait for syntax before running other jobs.
+  syntax-gate:
+    name: syntax (pull_request)
+    if: github.repository_owner == 'Homebrew' && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    steps:
+    steps: &syntax-steps
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
@@ -62,15 +64,38 @@ jobs:
 
       - run: brew typecheck
 
+  push-syntax:
+    name: syntax (push)
+    if: github.repository_owner == 'Homebrew' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps: *syntax-steps
+
+  queue-syntax:
+    name: syntax (merge_group)
+    if: github.repository_owner == 'Homebrew' && github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    steps: *syntax-steps
+
+  # Keep one required `syntax` check without showing expressions in skipped job names.
+  syntax:
+    needs: [syntax-gate, push-syntax, queue-syntax]
+    if: always() && github.repository_owner == 'Homebrew'
+    runs-on: ubuntu-slim
+    steps:
+      - name: Require a successful syntax check
+        run: test "${{ contains(needs.*.result, 'success') }}" = true
+
   tap-syntax:
     name: tap syntax
-    needs: syntax
-    if: github.repository_owner == 'Homebrew'
+    needs: &syntax-gates [syntax-gate, push-syntax]
+    if: &after-syntax >-
+      !cancelled() && github.repository_owner == 'Homebrew' &&
+      (github.event_name == 'merge_group' || contains(needs.*.result, 'success'))
     runs-on: macos-26
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: shallow
           cask: shallow
@@ -100,15 +125,17 @@ jobs:
 
   formula-audit:
     name: formula audit
-    needs: syntax
-    if: github.repository_owner == 'Homebrew' && github.event_name != 'push'
+    needs: syntax-gate
+    if: &after-syntax-except-push >-
+      !cancelled() && github.repository_owner == 'Homebrew' && github.event_name != 'push' &&
+      (github.event_name == 'merge_group' || needs.syntax-gate.result == 'success')
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/homebrew/brew:main
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: true
           cask: false
@@ -130,8 +157,8 @@ jobs:
 
   cask-audit:
     name: ${{ matrix.name }}
-    needs: syntax
-    if: github.repository_owner == 'Homebrew' && github.event_name != 'push'
+    needs: syntax-gate
+    if: *after-syntax-except-push
     runs-on: ${{ matrix.runs-on }}
     container:
       image: ${{ matrix.container }}
@@ -149,7 +176,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: ${{ matrix.tap-mode }}
           cask: ${{ matrix.tap-mode }}
@@ -173,18 +200,19 @@ jobs:
 
   vendored-gems:
     name: vendored gems
-    needs: syntax
+    needs: *syntax-gates
+    if: *after-syntax
     runs-on: ubuntu-latest
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
 
       - name: Configure Git user
-        uses: Homebrew/actions/git-user-config@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/git-user-config@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           username: BrewTestBot
 
@@ -206,8 +234,8 @@ jobs:
   update-test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runs-on }}
-    needs: syntax
-    if: github.event_name != 'push'
+    needs: syntax-gate
+    if: *after-syntax-except-push
     strategy:
       fail-fast: false
       matrix:
@@ -219,7 +247,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
@@ -232,7 +260,8 @@ jobs:
 
   tests:
     name: ${{ matrix.name }}
-    if: github.repository_owner == 'Homebrew'
+    needs: *syntax-gates
+    if: *after-syntax
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 30
     permissions:
@@ -250,6 +279,8 @@ jobs:
             load-only: false
             shard: 1
             shard-count: 2
+            runtime-cache: tests-online-linux-1-of-2
+            runtime-log: parallel_runtime_rspec.online.log.shard-1-of-2
           - name: tests (online, 2/2)
             test-flags: --online --coverage --profile 3
             runs-on: ubuntu-latest
@@ -257,6 +288,8 @@ jobs:
             load-only: false
             shard: 2
             shard-count: 2
+            runtime-cache: tests-online-linux-2-of-2
+            runtime-log: parallel_runtime_rspec.online.log.shard-2-of-2
           - name: tests (generic OS, 1/2)
             test-flags: --generic --coverage --profile 3
             runs-on: ubuntu-latest
@@ -264,6 +297,8 @@ jobs:
             load-only: false
             shard: 1
             shard-count: 2
+            runtime-cache: tests-generic-linux-1-of-2
+            runtime-log: parallel_runtime_rspec.generic.log.shard-1-of-2
           - name: tests (generic OS, 2/2)
             test-flags: --generic --coverage --profile 3
             runs-on: ubuntu-latest
@@ -271,6 +306,8 @@ jobs:
             load-only: false
             shard: 2
             shard-count: 2
+            runtime-cache: tests-generic-linux-2-of-2
+            runtime-log: parallel_runtime_rspec.generic.log.shard-2-of-2
           - name: tests (Linux, 1/2)
             test-flags: --coverage --profile 3
             runs-on: ubuntu-24.04
@@ -278,6 +315,8 @@ jobs:
             load-only: false
             shard: 1
             shard-count: 2
+            runtime-cache: tests-linux-1-of-2
+            runtime-log: parallel_runtime_rspec.log.shard-1-of-2
           - name: tests (Linux, 2/2)
             test-flags: --coverage --profile 3
             runs-on: ubuntu-24.04
@@ -285,24 +324,35 @@ jobs:
             load-only: false
             shard: 2
             shard-count: 2
-          - name: tests (macOS, 1/2)
+            runtime-cache: tests-linux-2-of-2
+            runtime-log: parallel_runtime_rspec.log.shard-2-of-2
+          - name: tests (macOS, 1/3)
             test-flags: --coverage --profile 3
             runs-on: macos-26
             online: false
             load-only: false
             shard: 1
-            shard-count: 2
-            runtime-cache: tests-macos-1-of-2
-            runtime-log: parallel_runtime_rspec${{ github.event_name == 'pull_request' && '.online' || '' }}.log.shard-1-of-2
-          - name: tests (macOS, 2/2)
+            shard-count: 3
+            runtime-cache: tests-macos-1-of-3
+            runtime-log: parallel_runtime_rspec${{ github.event_name == 'pull_request' && '.online' || '' }}.log.shard-1-of-3
+          - name: tests (macOS, 2/3)
             test-flags: --coverage --profile 3
             runs-on: macos-26
             online: false
             load-only: false
             shard: 2
-            shard-count: 2
-            runtime-cache: tests-macos-2-of-2
-            runtime-log: parallel_runtime_rspec${{ github.event_name == 'pull_request' && '.online' || '' }}.log.shard-2-of-2
+            shard-count: 3
+            runtime-cache: tests-macos-2-of-3
+            runtime-log: parallel_runtime_rspec${{ github.event_name == 'pull_request' && '.online' || '' }}.log.shard-2-of-3
+          - name: tests (macOS, 3/3)
+            test-flags: --coverage --profile 3
+            runs-on: macos-26
+            online: false
+            load-only: false
+            shard: 3
+            shard-count: 3
+            runtime-cache: tests-macos-3-of-3
+            runtime-log: parallel_runtime_rspec${{ github.event_name == 'pull_request' && '.online' || '' }}.log.shard-3-of-3
           - name: tests (no Sorbet)
             test-flags: --coverage --profile 3
             runs-on: ubuntu-24.04
@@ -329,7 +379,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           # Check formula names against the tap on macOS and the API on Linux.
           core: ${{ runner.os == 'macOS' && !matrix.load-only && 'shallow' || 'false' }}
@@ -356,33 +406,30 @@ jobs:
       - name: Install Bundler RubyGems
         run: brew install-bundler-gems --groups=all
 
-      - name: Install fish and Subversion
-        if: matrix.load-only != true
-        run: brew install fish subversion
-
-      - name: Install Linux test shells
-        if: runner.os == 'Linux' && matrix.load-only != true
+      - name: Install test shells and Subversion
+        if: &run-with-coverage matrix.load-only != true && (github.event_name == 'pull_request' || matrix.online != true)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y tcsh zsh
+          formulae=(fish subversion)
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            formulae+=(tcsh zsh)
+          fi
+          brew install "${formulae[@]}"
 
-      - name: Create parallel test log directory
-        run: mkdir tests
-
-      - name: Restore parallel tests log
-        if: matrix.runtime-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Cache parallel tests log
+        if: *run-with-coverage
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/parallel_runtime_rspec.log
           key: ${{ matrix.runtime-cache }}-parallel-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          # The unsharded Linux run can seed new shards, including PR-only online tests.
           restore-keys: |
             ${{ matrix.runtime-cache }}-parallel-runtime-
-            ${{ runner.os }}-${{ matrix.test-flags }}-parallel_runtime_rspec-
+            ${{ case(runner.os == 'Linux' && matrix.shard-count > 0, 'tests-no-sorbet-linux-parallel-runtime-', '') }}
 
       - name: Stage parallel tests log
-        if: matrix.runtime-cache
+        if: *run-with-coverage
         run: |
-          mkdir -p "$TEST_RUNTIME_PATH"
+          mkdir -p tests "$TEST_RUNTIME_PATH"
           if [[ -f tests/parallel_runtime_rspec.log ]]; then
             cp tests/parallel_runtime_rspec.log "$TEST_RUNTIME_PATH/$RUNTIME_LOG"
           fi
@@ -420,21 +467,19 @@ jobs:
           SHARD_COUNT: ${{ matrix.shard-count }}
 
       - name: Collect parallel tests log
-        if: success() && matrix.runtime-cache
-        run: cp "$TEST_RUNTIME_PATH/$RUNTIME_LOG" tests/parallel_runtime_rspec.log
+        if: *run-with-coverage
+        run: |
+          # File size changes move specs between shards. Keep their last timings
+          # for worker balancing, with this run's measurements taking precedence.
+          touch tests/parallel_runtime_rspec.log
+          awk -F: '!seen[$1]++' "$TEST_RUNTIME_PATH/$RUNTIME_LOG" tests/parallel_runtime_rspec.log > tests/merged.log
+          mv tests/merged.log tests/parallel_runtime_rspec.log
         env:
           RUNTIME_LOG: ${{ matrix.runtime-log }}
           TEST_RUNTIME_PATH: ${{ steps.set-up-homebrew.outputs.repository-path }}/Library/Homebrew/tests
 
-      - name: Save parallel tests log
-        if: success() && matrix.runtime-cache
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: tests/parallel_runtime_rspec.log
-          key: ${{ matrix.runtime-cache }}-parallel-runtime-${{ github.run_id }}-${{ github.run_attempt }}
-
       - name: Get RSpec JUnit XML filenames
-        if: matrix.load-only != true
+        if: *run-with-coverage
         id: junit_xml
         working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
         run: |
@@ -442,25 +487,39 @@ jobs:
           filenames=$(find Library/Homebrew/test/junit -name 'rspec*.xml' -print | tr '\n' ',')
           echo "filenames=${filenames%,}" >> "$GITHUB_OUTPUT"
 
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        if: matrix.load-only != true && (github.event_name == 'pull_request' || matrix.online != true)
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        if: *run-with-coverage
         with:
           working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
           files: ${{ steps.junit_xml.outputs.filenames }}
           disable_search: true
           report_type: test_results
 
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        if: matrix.load-only != true && (github.event_name == 'pull_request' || matrix.online != true)
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        if: *run-with-coverage
         with:
           working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
           files: Library/Homebrew/test/coverage/coverage.xml
           disable_search: true
+          # The `codecov/project` check would otherwise only use the reports that arrived.
+          fail_ci_if_error: true
+
+  coverage:
+    needs: tests
+    # Without a status function this would be skipped along with the syntax job for another event.
+    if: ${{ !cancelled() && needs.tests.result == 'success' }}
+    runs-on: ubuntu-slim
+    steps:
+      - name: Report the combined coverage of every test job
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          run_command: send-notifications
+          fail_ci_if_error: true
 
   test-bot:
     name: ${{ matrix.name }}
-    needs: syntax
-    if: github.repository_owner == 'Homebrew' && github.event_name != 'push'
+    needs: syntax-gate
+    if: *after-syntax-except-push
     runs-on: ${{ matrix.runs-on }}
     container:
       image: ${{ matrix.container }}
@@ -493,6 +552,11 @@ jobs:
           - name: test-bot (Linux Homebrew glibc)
             runs-on: ubuntu-latest
             container: ghcr.io/homebrew/ubuntu22.04:6.0.22
+            glibc: true
+          - name: test-bot (Linux arm64 Homebrew glibc)
+            runs-on: ubuntu-24.04-arm
+            container: ghcr.io/homebrew/ubuntu22.04:6.0.22
+            glibc: true
           - name: test-bot (macOS arm64)
             runs-on: macos-26
           - name: test-bot (macOS arm64, padded prefix)
@@ -503,12 +567,11 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
-          # macOS runs `brew audit --git` on the tip and intentionally skips
-          # comparisons with older revisions. Linux covers those checks for
-          # the same default formulae using the full core history.
-          core: ${{ case(runner.os == 'macOS', 'shallow', 'true') }}
+          # Linux containers already have the full core history for `brew audit --git`.
+          # Runners without a container audit the same default formulae at the tip.
+          core: ${{ case(!!matrix.container, 'true', 'shallow') }}
           cask: false
 
       - name: Set up padded bottle prefix
@@ -521,6 +584,12 @@ jobs:
           test "$("${padded_prefix}/bin/brew" --prefix)" = "${padded_prefix}"
           echo "${padded_prefix}/bin" >> "${GITHUB_PATH}"
 
+      - name: Test glibc bottles at shorter prefixes
+        if: matrix.glibc
+        run: bash -x "$(brew --repository)/.github/scripts/test-glibc.sh"
+        env:
+          HOMEBREW_NO_INSTALL_FROM_API: 1
+
       - run: brew test-bot --only-cleanup-before
 
       - run: brew install gnu-tar
@@ -531,7 +600,7 @@ jobs:
         run: echo "HOMEBREW_TESTS_NO_SORBET_RUNTIME=1" >> "$GITHUB_ENV"
 
       - name: Setup environment variables
-        if: matrix.name == 'test-bot (Linux Homebrew glibc)'
+        if: matrix.glibc
         run: |
           # Set environment variables to bypass `brew doctor` failures and disable
           # recursive Sorbet runtime checks for speed on Tier >=2 configurations
@@ -553,22 +622,18 @@ jobs:
           JSON_TAB: ${{ case(!!matrix.system-tar, '', '1') }}
 
   bundle-and-services:
-    name: ${{ matrix.name }}
-    needs: syntax
-    if: github.repository_owner == 'Homebrew' && github.event_name != 'push'
-    runs-on: ${{ matrix.runs-on }}
+    name: bundle and services
+    needs: syntax-gate
+    if: *after-syntax-except-push
+    runs-on: ${{ case(matrix.os == 'macOS', 'macos-latest', 'ubuntu-latest') }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: bundle and services (Linux)
-            runs-on: ubuntu-latest
-          - name: bundle and services (macOS)
-            runs-on: macos-latest
+        os: [Linux, macOS]
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
@@ -615,12 +680,12 @@ jobs:
             runs-on: ubuntu-latest
           - name: analytics (macOS)
             runs-on: macos-latest
-    needs: syntax
-    if: github.repository_owner == 'Homebrew' && github.event_name != 'push'
+    needs: syntax-gate
+    if: *after-syntax-except-push
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
 
       - name: Cache Homebrew Bundler RubyGems
         id: cache

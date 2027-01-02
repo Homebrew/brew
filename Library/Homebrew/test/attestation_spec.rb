@@ -12,9 +12,10 @@ RSpec.describe Homebrew::Attestation do
   def fake_bottle_digest = "6647e78fa0031ae48458496a4c46dee645fa8f8dda44d35f3a095627590e77b1"
 
   def build_bottle(name: "gmp", version: "6.3.0", tag: "arm64_linux",
-                   filename: "#{name}--#{version}.#{tag}.bottle.1.tar.gz", owner: nil)
+                   filename: "#{name}--#{version}.#{tag}.bottle.1.tar.gz", owner: nil,
+                   root_url: HOMEBREW_BOTTLE_DEFAULT_DOMAIN)
     instance_double(Bottle, name:, attestation_bundle: published_bundle,
-                    url:      "https://ghcr.io/v2/homebrew/core/#{name}/blobs/sha256:#{fake_bottle_digest}",
+                    url:      "#{root_url}/#{name}/blobs/sha256:#{fake_bottle_digest}",
                     resource: instance_double(Resource, checksum: Checksum.new(fake_bottle_digest), owner:),
                     filename: instance_double(Bottle::Filename, name:, version:, tag:, to_s: filename))
   end
@@ -22,16 +23,44 @@ RSpec.describe Homebrew::Attestation do
   before { Homebrew::Attestation::Verifier.verified_bundles.clear }
 
   describe "::required?" do
+    let(:core_bottle) do
+      build_bottle(owner: formula("figlet") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/figlet-1.0.tar.gz"
+      end)
+    end
+
+    let(:tap) { Tap.fetch("thirdparty", "tap") }
+    let(:tap_bottle) do
+      build_bottle(owner: formula("figlet", tap:) do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/figlet-1.0.tar.gz"
+      end)
+    end
+
+    test_each_hash({
+      "requires none of a bottle of a third-party tap that does not attest" => false,
+      "requires one of a bottle of a third-party tap that says it attests"  => true,
+    }) do |requirement, declared|
+      it requirement do
+        allow(tap).to receive(:attestations_required?).and_return(declared)
+
+        expect(described_class.required?(Utils::Bottles::Tag.from_symbol(:arm64_linux), tap_bottle)).to be(declared)
+      end
+    end
+
     it "requires an attestation only of bottles for systems Homebrew still builds bottles for" do
       oldest_supported = MacOSVersion.new(HOMEBREW_MACOS_OLDEST_SUPPORTED).to_sym
       tags = [:"arm64_#{oldest_supported}", :arm64_linux, :x86_64_linux, :all, :arm64_big_sur, oldest_supported]
 
-      expect(tags.select { |tag| described_class.required?(Utils::Bottles::Tag.from_symbol(tag), "figlet") })
+      expect(tags.select { |tag| described_class.required?(Utils::Bottles::Tag.from_symbol(tag), core_bottle) })
         .to eq(tags.first(4))
     end
 
     it "requires an attestation of the bottles of `portable-ruby`, which are still built for an old macOS" do
-      expect(described_class.required?(Utils::Bottles::Tag.from_symbol(:big_sur), "portable-ruby")).to be(true)
+      allow(core_bottle).to receive(:name).and_return("portable-ruby")
+
+      expect(described_class.required?(Utils::Bottles::Tag.from_symbol(:big_sur), core_bottle)).to be(true)
     end
   end
 
@@ -66,6 +95,18 @@ RSpec.describe Homebrew::Attestation do
     it "verifies a homebrew/core bottle against the bundle published with it" do
       expect(described_class.check_formula_attestation(fake_bottle).dig("verificationResult", "verifiedTimestamps"))
         .to eq([{ "timestamp" => "2026-09-02T14:33:41Z" }])
+    end
+
+    it "reports when local JSON prevents verification without blaming the bottle", :aggregate_failures do
+      stub_const("HOMEBREW_USING_PORTABLE_RUBY", false)
+      stub_const("JSON::VERSION", "2.19.1")
+
+      expect { Utils::Attestation.check_attestation(fake_bottle, quiet: true) }
+        .to raise_error(CannotInstallFormulaError) do |error|
+          expect(error.message).to include("Cannot verify the build provenance attestation for gmp",
+                                           "JSON 2.19.1", "`brew vendor-install ruby`")
+          expect(error.message).not_to include("maliciously inserted")
+        end
     end
 
     test_each_hash({
@@ -109,15 +150,81 @@ RSpec.describe Homebrew::Attestation do
         .to raise_error(Homebrew::Attestation::MissingAttestationError, /none published/)
     end
 
-    it "does not verify bottles from other taps" do
-      allow(fake_bottle.resource).to receive(:owner)
-        .and_return(formula("fformula-name", tap: Tap.fetch("thirdparty", "tap")) do
+    context "with a bottle from a third-party tap" do
+      let(:tap) { Tap.fetch("thirdparty", "tap") }
+      let(:fake_bottle) do
+        build_bottle(owner: formula("gmp", tap:) do
           T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/fformula-name-1.0.tar.gz"
-        end)
+          url "https://brew.sh/gmp-6.3.0.tar.gz"
+        end, root_url: "https://ghcr.io/v2/thirdparty/tap")
+      end
 
-      expect { described_class.check_formula_attestation fake_bottle }
-        .to raise_error(Homebrew::Attestation::UnsupportedTapError, %r{not from Homebrew/core})
+      before do
+        # The repository that signed the fixture stands in for the tap's.
+        allow(tap).to receive(:remote).and_return("git@github.com:homebrew/homebrew-core.git")
+        allow(fake_bottle).to receive(:github_packages_manifest_resource)
+          .and_return(instance_double(Resource::BottleManifest))
+      end
+
+      it "verifies the bottle under the policy of the repository that its tap's custom remote names" do
+        expect(described_class.check_formula_attestation(fake_bottle).dig("verificationResult", "verifiedTimestamps"))
+          .to eq([{ "timestamp" => "2026-09-02T14:33:41Z" }])
+      end
+
+      it "rejects a bundle that another repository than the tap's signed" do
+        allow(tap).to receive(:remote).and_call_original
+
+        expect { described_class.check_formula_attestation fake_bottle }
+          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /source repository does not match/)
+      end
+
+      it "reports a bottle that was published without a bundle as having no attestation" do
+        allow(fake_bottle).to receive(:attestation_bundle).and_return(nil)
+
+        expect { described_class.check_formula_attestation fake_bottle }
+          .to raise_error(Homebrew::Attestation::MissingAttestationError, /none published/)
+      end
+
+      it "reports a bottle that cannot have an attestation, from a tap that attests, as having none" do
+        allow(tap).to receive(:attestations_required?).and_return(true)
+        allow(fake_bottle).to receive_messages(github_packages_manifest_resource: nil, attestation_bundle: nil)
+
+        expect { described_class.check_formula_attestation fake_bottle }
+          .to raise_error(Homebrew::Attestation::MissingAttestationError, /none published/)
+      end
+
+      it "does not verify a bottle of a tap whose remote is not a GitHub repository" do
+        allow(tap).to receive(:remote).and_return("https://gitlab.com/thirdparty/homebrew-tap")
+
+        expect { described_class.check_formula_attestation fake_bottle }
+          .to raise_error(Homebrew::Attestation::UnsupportedTapError, /cannot have attestations/)
+      end
+
+      it "verifies a Homebrew/core bottle that the tap's formula uses under Homebrew/core's policy" do
+        allow(tap).to receive(:remote).and_call_original
+        allow(fake_bottle).to receive(:url).and_return("#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/gmp/blobs/sha256:abc")
+
+        expect { described_class.check_formula_attestation fake_bottle }.not_to raise_error
+      end
+
+      it "does not verify a bottle that is not on GitHub Packages" do
+        allow(fake_bottle).to receive(:github_packages_manifest_resource).and_return(nil)
+
+        expect { described_class.check_formula_attestation fake_bottle }
+          .to raise_error(Homebrew::Attestation::UnsupportedTapError, /cannot have attestations/)
+      end
+    end
+  end
+
+  describe "::backfill_subject" do
+    it "commits a bottle from a mirror to its URL on the default domain" do
+      ENV["HOMEBREW_BOTTLE_DOMAIN"] = "https://mirror.example"
+      allow(fake_bottle).to receive(:url).and_return("https://mirror.example/gmp/blobs/sha256:#{fake_bottle_digest}")
+      allow(fake_bottle.filename).to receive(:github_packages).and_return("gmp--6.3.0.bottle.1.tar.gz")
+      default_domain_url = "#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/gmp/blobs/sha256:#{fake_bottle_digest}"
+
+      expect(described_class.backfill_subject(fake_bottle))
+        .to eq("#{Digest::SHA256.hexdigest(default_domain_url)}--gmp--6.3.0.arm64_linux.bottle.1.tar.gz")
     end
   end
 
@@ -144,8 +251,10 @@ RSpec.describe Homebrew::Attestation do
 
   describe "::verify_bundle" do
     def digest = "6647e78fa0031ae48458496a4c46dee645fa8f8dda44d35f3a095627590e77b1"
+    sig { returns(T::Hash[String, T.untyped]) }
     subject(:bundle) { JSON.parse((TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read) }
 
+    sig { returns(OpenSSL::X509::Certificate) }
     let(:leaf) do
       OpenSSL::X509::Certificate.new(
         bundle.fetch("verificationMaterial").fetch("certificate").fetch("rawBytes").unpack1("m0"),
@@ -283,9 +392,29 @@ RSpec.describe Homebrew::Attestation do
         .to raise_error(Homebrew::Attestation::InvalidAttestationError, /None of in-toto subjects matches/)
     end
 
-    it "rejects a repository without a trust policy" do
-      expect { described_class.verify_bundle(JSON.generate(bundle), digest, "thirdparty/homebrew-tap") }
-        .to raise_error(Homebrew::Attestation::InvalidAttestationError, /no trust policy/)
+    context "with a repository that has no trust policy of its own, like a third-party tap's" do
+      before { stub_const("Homebrew::Attestation::Verifier::POLICIES", []) }
+
+      it "verifies a bundle that the repository signed, in whatever case it is named" do
+        expect(verified_digests("publish-commit-bottles", digest, "homebrew/Homebrew-Core")).to include(digest)
+      end
+
+      it "rejects a bundle that another repository signed" do
+        expect { described_class.verify_bundle(JSON.generate(bundle), digest, "thirdparty/homebrew-tap") }
+          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /source repository does not match/)
+      end
+    end
+
+    it "holds a repository to its own trust policy in whatever case it is named" do
+      stub_const("Homebrew::Attestation::Verifier::POLICIES", [
+        Homebrew::Attestation::Verifier::Policy.new(
+          repository: signing_repo, repository_id: "52855516", owner_id: "1503512",
+          workflows: ["dispatch-rebottle.yml"], refs: { "refs/heads/main" => nil }
+        ),
+      ])
+
+      expect { verified_digests("publish-commit-bottles", digest, "homebrew/HOMEBREW-CORE") }
+        .to raise_error(Homebrew::Attestation::InvalidAttestationError, /SANs do not match/)
     end
 
     it "rejects a tampered statement" do
@@ -362,18 +491,27 @@ RSpec.describe Homebrew::Attestation do
         .to raise_error(Homebrew::Attestation::InvalidAttestationError)
     end
 
-    test_each(%w[2.13.0 2.14.0 2.18.0 2.19.0 2.19.1 2.19.2.pre]) do |json_version|
+    it "skips the JSON version check on Portable Ruby" do
+      stub_const("HOMEBREW_USING_PORTABLE_RUBY", true)
+      hide_const("JSON::VERSION")
+
+      expect(verified_digests("publish-commit-bottles", digest, signing_repo)).to include(digest)
+    end
+
+    test_each(%w[2.13.0 2.14.0 2.18.0 2.18.2 2.18.3.pre 2.19.0 2.19.1 2.19.2.pre]) do |json_version|
       it "refuses JSON #{json_version} before parsing untrusted input" do
+        stub_const("HOMEBREW_USING_PORTABLE_RUBY", false)
         stub_const("JSON::VERSION", json_version)
         allow(JSON).to receive(:parse).and_raise("untrusted input reached the parser")
 
         expect { described_class.verify_bundle('{"%%":1,"%%":2}', digest, signing_repo) }
-          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /requires JSON >= 2\.19\.2/)
+          .to raise_error(Homebrew::Attestation::VerificationUnavailableError, /JSON #{Regexp.escape(json_version)}/)
       end
     end
 
-    test_each(%w[2.19.2 2.20.0 3.0.0 3.1.0]) do |json_version|
+    test_each(%w[2.18.3 2.19.2 2.20.0 3.0.0 3.1.0]) do |json_version|
       it "allows verification with JSON #{json_version}" do
+        stub_const("HOMEBREW_USING_PORTABLE_RUBY", false)
         stub_const("JSON::VERSION", json_version)
 
         expect(verified_digests("publish-commit-bottles", digest, signing_repo)).to include(digest)
@@ -393,6 +531,14 @@ RSpec.describe Homebrew::Attestation do
         message: "attestation verification failed: ArgumentError",
         cause:   nil,
       )
+    end
+
+    it "rejects a trusted root whose validity period does not end at a time" do
+      root = JSON.parse((HOMEBREW_LIBRARY_PATH/"attestation/trusted_root.json").read)
+      root.fetch("certificateAuthorities").fetch(0).fetch("validFor")["end"] = 1
+
+      expect { verifier.parse_trusted_root(JSON.generate(root)) }
+        .to raise_error(Homebrew::Attestation::InvalidAttestationError, "invalid trust validity period")
     end
 
     def proof = entry.inclusion_proof

@@ -10,9 +10,7 @@ module Homebrew
         require "utils/ast"
         require "utils/pypi"
 
-        if args.revision.present? && args.tag.nil? && args.version.nil?
-          raise UsageError, "`--revision` must be passed with either `--tag` or `--version`!"
-        end
+        validate_revision
 
         # As this command is simplifying user-run commands then let's just use a
         # user path, too.
@@ -21,26 +19,7 @@ module Homebrew
         # Use the user's browser, too.
         ENV["BROWSER"] = Homebrew::EnvConfig.browser
 
-        @tap_retried = T.let(false, T.nilable(T::Boolean))
-        begin
-          formula = args.named.to_formulae.first
-          raise FormulaUnspecifiedError if formula.blank?
-
-          raise ArgumentError, "This formula is disabled!" if DeprecateDisable.disabled_on_all_platforms?(formula)
-          if formula.deprecation_reason == :does_not_build
-            raise ArgumentError, "This formula is deprecated and does not build!"
-          end
-
-          tap = formula.tap
-          raise ArgumentError, "This formula is not in a tap!" if tap.blank?
-          raise ArgumentError, "This formula's tap is not a Git repository!" unless tap.git?
-        rescue ArgumentError => e
-          odie e.message if @tap_retried
-
-          CoreTap.instance.install(force: true)
-          @tap_retried = true
-          retry
-        end
+        formula, tap = formula_and_tap
 
         Homebrew::Bump.check_not_autobumped!(tap, formula.name, type: "formula")
 
@@ -48,8 +27,7 @@ module Homebrew
           odie "You have too many PRs open: close or merge some first!"
         end
 
-        formula_spec = formula.stable
-        odie "#{formula}: no stable specification found!" if formula_spec.blank?
+        odie "#{formula}: no stable specification found!" if formula.stable.blank?
 
         # This will be run by `brew audit` later so run it first to not start
         # spamming during normal output.
@@ -82,6 +60,49 @@ module Homebrew
         end
 
         restore_on_audit_failure = false
+        submit_formula_bump(formula, tap, commits)
+      ensure
+        restore_checkout(undo) if undo && (args.write_pr_to || restore_on_audit_failure)
+      end
+
+      private
+
+      sig { void }
+      def validate_revision
+        return if args.revision.blank? || args.tag || args.version
+
+        raise UsageError, "`--revision` must be passed with either `--tag` or `--version`!"
+      end
+
+      sig { returns([Formula, Tap]) }
+      def formula_and_tap
+        retried = T.let(false, T::Boolean)
+        begin
+          formula = args.named.to_formulae.first
+          raise FormulaUnspecifiedError if formula.blank?
+
+          raise ArgumentError, "This formula is disabled!" if DeprecateDisable.disabled_on_all_platforms?(formula)
+          if formula.deprecation_reason == :does_not_build
+            raise ArgumentError, "This formula is deprecated and does not build!"
+          end
+
+          tap = formula.tap
+          raise ArgumentError, "This formula is not in a tap!" if tap.blank?
+          raise ArgumentError, "This formula's tap is not a Git repository!" unless tap.git?
+        rescue ArgumentError => e
+          odie e.message if retried
+
+          CoreTap.instance.install(force: true)
+          retried = true
+          retry
+        end
+
+        [formula, tap]
+      end
+
+      sig { params(formula: Formula, tap: Tap, commits: T::Array[PreparedBump]).void }
+      def submit_formula_bump(formula, tap, commits)
+        bump_synced = args.bump_synced
         new_formula_version = commits.fetch(0).new_version
 
         pr_title = if bump_synced.nil?
@@ -137,13 +158,16 @@ module Homebrew
         )
         return if url.blank?
 
+        open_pull_request(url)
+      end
+
+      sig { params(url: String).void }
+      def open_pull_request(url)
         if args.no_browse?
           puts url
         else
           Utils::Browser.open url
         end
-      ensure
-        restore_checkout(undo) if undo && (args.write_pr_to || restore_on_audit_failure)
       end
     end
   end

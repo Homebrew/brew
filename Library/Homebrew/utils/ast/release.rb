@@ -15,14 +15,7 @@ module Utils
           return false
         end
 
-        # `brew audit --fix` may also have corrected the case of artifacts.
-        [:app, :binary, :installer, :pkg].each do |name|
-          checkout.artifact_paths(name).zip(proposal.artifact_paths(name)).uniq.each do |current, corrected|
-            next if corrected.nil? || current == corrected || !current.casecmp?(corrected)
-
-            checkout.replace_stanza_value(name, current, corrected)
-          end
-        end
+        correct_artifact_case(checkout, proposal)
 
         checkout = new(checkout.process)
         [checkout, proposal].each(&:blank_bump_values!)
@@ -33,6 +26,15 @@ module Utils
           return false
         end
 
+        valid_release_changes?(version, checkout, proposal)
+      end
+
+      sig {
+        params(version: String, checkout: CaskAST,
+               proposal: CaskAST)
+          .returns(T::Boolean)
+      }
+      private_class_method def self.valid_release_changes?(version, checkout, proposal)
         releases = ARCHES.keys.map do |arch|
           [checkout.evaluated_release_values(arch), proposal.evaluated_release_values(arch)]
         end
@@ -53,12 +55,24 @@ module Utils
         end
       end
 
+      sig { params(checkout: CaskAST, proposal: CaskAST).void }
+      private_class_method def self.correct_artifact_case(checkout, proposal)
+        # `brew audit --fix` may also have corrected the case of artifacts.
+        [:app, :binary, :installer, :pkg].each do |name|
+          checkout.artifact_paths(name).zip(proposal.artifact_paths(name)).uniq.each do |current, corrected|
+            next if corrected.nil? || current == corrected || !current.casecmp?(corrected)
+
+            checkout.replace_stanza_value(name, current, corrected)
+          end
+        end
+      end
+
       # The version and checksum strings evaluated on an architecture.
       sig { params(arch: Symbol).returns(T::Hash[Symbol, T::Array[String]]) }
       def evaluated_release_values(arch)
         other_blocks = [:on_arm, :on_intel] - [:"on_#{arch}"]
         calls = arch_nodes(arch).flat_map { |node| node.each_node(:send).to_a }.grep(SendNode).reject do |call|
-          call.each_ancestor(:block).any? { |block| other_blocks.include?(block.method_name) }
+          call.each_ancestor(:block).grep(BlockNode).any? { |block| other_blocks.include?(block.method_name) }
         end
         [:version, :sha256].to_h do |name|
           values = calls.select { |call| call.receiver.nil? && call.method?(name) }

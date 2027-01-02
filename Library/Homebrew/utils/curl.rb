@@ -7,13 +7,13 @@ require "open3"
 require "timeout"
 
 require "utils/timer"
-require "utils/curl/responses"
 require "system_command"
 require "utils/curl/args"
 require "utils/curl/checksum"
 require "utils/curl/content"
 require "utils/curl/download"
 require "utils/curl/headers"
+require "utils/curl/responses"
 
 module Utils
   # Helper function for interacting with `curl`.
@@ -84,41 +84,32 @@ module Utils
                      :HTTP_STATUS_LINE_REGEX,
                      :HTTPS_REDIRECT_CURL_ARGS, :PROGRESS_BAR_REGEX
 
-    include Responses
-    extend Responses
-
-    private :http_status_ok?, :parse_curl_output, :curl_response_last_location,
-            :curl_response_follow_redirections, :parse_curl_response,
-            :url_protected_by_cloudflare?, :url_protected_by_incapsula?
-
-    module_function
-
     sig { params(use_homebrew_curl: T::Boolean).returns(T.any(Pathname, String)) }
-    def curl_executable(use_homebrew_curl: false)
+    module_function def curl_executable(use_homebrew_curl: false)
       return HOMEBREW_BREWED_CURL_PATH if use_homebrew_curl
 
       @curl_executable ||= T.let(HOMEBREW_SHIMS_PATH/"shared/curl", T.nilable(T.any(Pathname, String)))
     end
 
     sig { returns(String) }
-    def curl_path
+    module_function def curl_path
       @curl_path ||= Utils.popen_read(curl_executable, "--homebrew=print-path").chomp
       odie("Failed to get curl path") if @curl_path.blank?
       @curl_path
     end
 
     sig { void }
-    def clear_path_cache
+    module_function def clear_path_cache
       ENV.delete("HOMEBREW_CURL_VERSION")
       ENV.delete("HOMEBREW_CURL_VERSION_PATH")
       @curl_path = T.let(nil, T.nilable(String))
       @curl_version = nil
-      @curl_supports_fail_with_body = T.let(nil, T.nilable(T::Hash[T.any(Pathname, String), T::Boolean]))
-      @curl_supports_tls13 = T.let(nil, T.nilable(T::Hash[T.any(Pathname, String), T::Boolean]))
+      @curl_supports_fail_with_body = T.let(nil, T.nilable(T::Hash[String, T::Boolean]))
+      @curl_supports_tls13 = T.let(nil, T.nilable(T::Hash[String, T::Boolean]))
     end
 
     sig { params(use_homebrew_curl: T::Boolean).returns(Version) }
-    def curl_version(use_homebrew_curl: false)
+    module_function def curl_version(use_homebrew_curl: false)
       if use_homebrew_curl
         require "keg"
 
@@ -148,7 +139,7 @@ module Utils
     end
 
     sig { returns(T::Boolean) }
-    def curl_supports_fail_with_body?
+    module_function def curl_supports_fail_with_body?
       @curl_supports_fail_with_body ||= Hash.new { |h, key| h[key] = curl_version >= Version.new("7.76.0") }
       @curl_supports_fail_with_body[curl_path]
     end
@@ -156,7 +147,7 @@ module Utils
     # Arguments that return an error when the HTTP response code is 400 or greater and, when the curl in use
     # supports `--fail-with-body`, continue to return body content.
     sig { params(use_homebrew_curl: T::Boolean).returns(T::Array[String]) }
-    def curl_fail_with_body_args(use_homebrew_curl: false)
+    module_function def curl_fail_with_body_args(use_homebrew_curl: false)
       # `--fail-with-body` needs curl 7.76.0, so older curls drop the body instead.
       return ["--fail"] if !use_homebrew_curl && !curl_supports_fail_with_body?
 
@@ -166,7 +157,7 @@ module Utils
 
     # Arguments that write the HTTP response code between `prefix` and `suffix` after the response.
     sig { params(prefix: String, suffix: String).returns(T::Array[String]) }
-    def curl_http_code_write_out_args(prefix: "", suffix: "")
+    module_function def curl_http_code_write_out_args(prefix: "", suffix: "")
       # This is a Curl format token, not a Ruby one.
       # rubocop:disable Style/FormatStringToken
       ["--write-out", "#{prefix}%{http_code}#{suffix}"]
@@ -174,7 +165,7 @@ module Utils
     end
 
     sig { returns(T::Boolean) }
-    def curl_supports_tls13?
+    module_function def curl_supports_tls13?
       @curl_supports_tls13 ||= Hash.new do |h, key|
         h[key] = SystemCommand.quiet_system(curl_executable, args: curl_args("--tlsv1.3", "--head", "https://brew.sh/"))
       end

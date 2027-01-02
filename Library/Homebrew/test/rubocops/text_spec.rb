@@ -80,6 +80,32 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text, :config do
       RUBY
     end
 
+    it "reports an offense if the `keg_only` reason includes `HOMEBREW_PREFIX` (in homebrew/core)" do
+      expect_offense(<<~'RUBY', "/homebrew-core/")
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          homepage "https://brew.sh"
+
+          keg_only "it conflicts with #{HOMEBREW_PREFIX}/bin/foo"
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `keg_only` reason should not include `$HOMEBREW_PREFIX` as it creates confusing `brew info` output.
+        end
+      RUBY
+    end
+
+    it "reports an offense if `xcodebuild` is called without an Xcode dependency" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          homepage "https://brew.sh"
+
+          def install
+            xcodebuild "-arch", Hardware::CPU.arch, "SYMROOT=build"
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `xcodebuild` needs an Xcode dependency
+          end
+        end
+      RUBY
+    end
+
     it "reports an offense if `go get` is executed" do
       expect_offense(<<~RUBY)
         class Foo < Formula

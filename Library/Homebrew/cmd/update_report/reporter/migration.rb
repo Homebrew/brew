@@ -71,44 +71,51 @@ class Reporter
   def diff
     @diff ||= T.let(nil, T.nilable(String))
     @diff ||= if installed_from_api?
-      # Hack `git diff` output with regexes to look like `git diff-tree` output.
-      # This saves duplicating the #report logic.
-      diff_output = Utils.popen_read("git", "diff", "--no-ext-diff", api_names_before_txt, api_names_txt)
-      header_regex = /^(---|\+\+\+) /
-      add_delete_characters = ["+", "-"].freeze
-
-      api_dir_prefix = self.api_dir_prefix
-      raise ArgumentError, "#{tap} needs an API directory prefix to diff" if api_dir_prefix.nil?
-
-      api_dir_prefix_basename = api_dir_prefix.basename
-
-      diff_hash = diff_output.lines.each_with_object({}) do |line, hash|
-        next if line.match?(header_regex)
-        next unless add_delete_characters.include?(line[0])
-
-        name = line.chomp.delete_prefix("+").delete_prefix("-")
-        file = "#{api_dir_prefix_basename}/#{name}.rb"
-
-        hash[file] ||= 0
-        if line.start_with?("+")
-          hash[file] += 1
-        elsif line.start_with?("-")
-          hash[file] -= 1
-        end
-      end
-
-      diff_hash.filter_map do |file, count|
-        if count.positive?
-          "A #{file}"
-        elsif count.negative?
-          "D #{file}"
-        end
-      end.join("\n")
+      api_diff
     else
       Utils.popen_read(
         "git", "-C", tap.path, "diff-tree", "-r", "--name-status", "--diff-filter=AMDR",
         "-M85%", "--end-of-options", initial_revision, current_revision
       )
     end
+  end
+
+  private
+
+  sig { returns(String) }
+  def api_diff
+    # Hack `git diff` output with regexes to look like `git diff-tree` output.
+    # This saves duplicating the #report logic.
+    diff_output = Utils.popen_read("git", "diff", "--no-ext-diff", api_names_before_txt, api_names_txt)
+    header_regex = /^(---|\+\+\+) /
+    add_delete_characters = ["+", "-"].freeze
+
+    api_dir_prefix = self.api_dir_prefix
+    raise ArgumentError, "#{tap} needs an API directory prefix to diff" if api_dir_prefix.nil?
+
+    api_dir_prefix_basename = api_dir_prefix.basename
+
+    diff_hash = diff_output.lines.each_with_object({}) do |line, hash|
+      next if line.match?(header_regex)
+      next unless add_delete_characters.include?(line[0])
+
+      name = line.chomp.delete_prefix("+").delete_prefix("-")
+      file = "#{api_dir_prefix_basename}/#{name}.rb"
+
+      hash[file] ||= 0
+      if line.start_with?("+")
+        hash[file] += 1
+      elsif line.start_with?("-")
+        hash[file] -= 1
+      end
+    end
+
+    diff_hash.filter_map do |file, count|
+      if count.positive?
+        "A #{file}"
+      elsif count.negative?
+        "D #{file}"
+      end
+    end.join("\n")
   end
 end

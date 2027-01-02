@@ -61,23 +61,6 @@ module Homebrew
           raise "Invalid uv upgrade plan for #{name}: #{output.inspect}"
         end
 
-        sig { params(name: String, source: T.nilable(String)).returns(String) }
-        def upgrade_requirement(name, source:)
-          return "#{name} @ #{source}" if source.present?
-
-          packages
-          requirement = @requirements&.[](normalize_name(name))
-          "#{name}#{requirement}"
-        end
-        private :upgrade_requirement
-
-        sig { params(name: String).returns(String) }
-        def tool_python(name)
-          File.join(command_output(package_manager_executable!, args: ["tool", "dir"]).strip,
-                    name.split("[", 2).first.to_s.downcase.gsub(/[-_.]+/, "-"), "bin", "python")
-        end
-        private :tool_python
-
         sig {
           override.params(
             name:       String,
@@ -144,6 +127,23 @@ module Homebrew
         sig { override.params(name: String, executable: Pathname).returns(T::Boolean) }
         def uninstall_package!(name, executable: Pathname.new(""))
           Bundle.system(executable.to_s, "tool", "uninstall", name, verbose: false)
+        end
+
+        private
+
+        sig { params(name: String, source: T.nilable(String)).returns(String) }
+        def upgrade_requirement(name, source:)
+          return "#{name} @ #{source}" if source.present?
+
+          packages
+          requirement = @requirements&.[](normalize_name(name))
+          "#{name}#{requirement}"
+        end
+
+        sig { params(name: String).returns(String) }
+        def tool_python(name)
+          File.join(command_output(package_manager_executable!, args: ["tool", "dir"]).strip,
+                    name.split("[", 2).first.to_s.downcase.gsub(/[-_.]+/, "-"), "bin", "python")
         end
       end
     end

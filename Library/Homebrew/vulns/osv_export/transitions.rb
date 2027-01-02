@@ -21,47 +21,58 @@ module Homebrew
         return incoming_ranges if !existing_ranges.is_a?(Array) || existing_ranges.empty?
 
         incoming_ranges = Array(incoming_ranges)
-        if initial_introduction && multiple_intervals?(incoming_ranges)
-          return existing_ranges.map.with_index do |range, index|
-            next range if range_state(range) != :invalid
-
-            replace_invalid_range(range, incoming_ranges[index] || incoming_ranges.first)
-          end
+        if !initial_introduction || !multiple_intervals?(incoming_ranges)
+          fixed_version = explicit_fixed(incoming_ranges)
+          introduced_version = explicit_reintroduction(incoming_ranges) unless initial_introduction
         end
-        fixed_version = explicit_fixed(incoming_ranges)
-        introduced_version = explicit_reintroduction(incoming_ranges)
-        has_invalid = existing_ranges.any? { |range| range_state(range) == :invalid }
-        return existing_ranges if fixed_version.nil? && introduced_version.nil? && !has_invalid
+        if unchanged_ranges?(existing_ranges, fixed_version, introduced_version)
+          return existing_ranges
+        end
 
         existing_ranges.map.with_index do |range, index|
-          case range_state(range)
-          when :invalid
-            replace_invalid_range(range, incoming_ranges[index] || incoming_ranges.first)
-          when :open
-            next range if !fixed_version || (range["type"] || range[:type]) != "ECOSYSTEM"
+          state = range_state(range)
+          if state == :invalid
+            next replace_invalid_range(range, incoming_ranges[index] || incoming_ranges.first)
+          end
+          next range if (range["type"] || range[:type]) != "ECOSYSTEM"
 
-            events = Array(range["events"])
-            last_event_index = last_range_event_index(events)
-            last_event = events[last_event_index] if last_event_index
-            if last_event && (last_event["limit"] || last_event[:limit]) == "*"
-              events = events.dup
-              events[last_event_index] = { "fixed" => fixed_version }
-            else
-              events << { "fixed" => fixed_version }
-            end
-            range.merge("events" => events)
+          case state
+          when :open
+            next range unless fixed_version
+
+            range.merge("events" => fixed_range_events(Array(range["events"]), fixed_version))
           when :terminal
-            next range if initial_introduction || !introduced_version
-            next range if (range["type"] || range[:type]) != "ECOSYSTEM"
+            next range unless introduced_version
 
             events = Array(range["events"])
             range.merge("events" => [*events, { "introduced" => introduced_version }])
-          else
-            range
           end
         end
       end
       private_class_method :merge_range_transitions
+
+      sig {
+        params(existing_ranges: T::Array[Object], fixed_version: T.nilable(String),
+               introduced_version: T.nilable(String))
+          .returns(T::Boolean)
+      }
+      private_class_method def self.unchanged_ranges?(existing_ranges, fixed_version, introduced_version)
+        !fixed_version && !introduced_version && existing_ranges.none? { |range| range_state(range) == :invalid }
+      end
+
+      sig { params(events: T::Array[Object], fixed_version: String).returns(T::Array[Object]) }
+      def self.fixed_range_events(events, fixed_version)
+        last_event_index = last_range_event_index(events)
+        last_event = events[last_event_index] if last_event_index
+        if last_event_index && last_event.is_a?(Hash) && (last_event["limit"] || last_event[:limit]) == "*"
+          events = events.dup
+          events[last_event_index] = { "fixed" => fixed_version }
+        else
+          events << { "fixed" => fixed_version }
+        end
+        events
+      end
+      private_class_method :fixed_range_events
 
       sig { params(range: T.anything, replacement: T.anything).returns(T.anything) }
       def self.replace_invalid_range(range, replacement)

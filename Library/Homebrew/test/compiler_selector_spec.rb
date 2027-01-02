@@ -8,6 +8,7 @@ RSpec.describe CompilerSelector do
   subject(:selector) { described_class.new(software_spec, versions, compilers) }
 
   let(:compilers) { [:clang, :gnu] }
+  sig { returns(SoftwareSpec) }
   let(:software_spec) { SoftwareSpec.new }
   let(:cc) { :clang }
   let(:versions) { class_double(DevelopmentTools, clang_build_version: Version.new("600")) }
@@ -89,7 +90,7 @@ RSpec.describe CompilerSelector do
       expect(selector.compiler).to eq("gcc-11")
     end
 
-    it "raises an error when gcc or llvm is missing (hash syntax)" do
+    it "raises an error when gcc or llvm is missing (hash syntax)", :every_os do
       software_spec.fails_with(:clang)
       software_spec.fails_with(gcc: "12")
       software_spec.fails_with(gcc: "11")
@@ -104,6 +105,68 @@ RSpec.describe CompilerSelector do
       software_spec.fails_with(:gcc)
 
       expect { selector.compiler }.to raise_error(CompilerSelectionError)
+    end
+  end
+
+  describe "#compiler with the unsupported llvm compiler" do
+    let(:compilers) { [:llvm, :clang] }
+
+    it "skips it" do
+      expect(selector.compiler).to eq(:clang)
+    end
+  end
+
+  describe "::select_for" do
+    before do
+      allow(DevelopmentTools).to receive_messages(default_compiler:    :clang,
+                                                  clang_build_version: Version.new("1700"),
+                                                  llvm_clang_version:  Version.new("21.1.0"))
+      allow(DevelopmentTools).to receive(:gcc_version).and_return(Version::NULL)
+      allow(DevelopmentTools).to receive(:gcc_version).with("gcc-12").and_return(Version.new("12.1"))
+      allow(Formulary).to receive(:factory).with(described_class.preferred_gcc)
+                                           .and_raise(FormulaUnavailableError.new("gcc"))
+      software_spec.fails_with(:clang)
+    end
+
+    it "prefers LLVM Clang to GCC when Clang is the default compiler" do
+      expect(described_class.select_for(software_spec)).to eq(:llvm_clang)
+    end
+
+    it "prefers GCC to LLVM Clang for a formula that depends on GCC" do
+      software_spec.depends_on("gcc@12")
+
+      expect(described_class.select_for(software_spec)).to eq("gcc-12")
+    end
+
+    it "keeps preferring LLVM Clang for a formula that also depends on LLVM" do
+      software_spec.depends_on("gcc")
+      software_spec.depends_on("llvm")
+
+      expect(described_class.select_for(software_spec)).to eq(:llvm_clang)
+    end
+
+    it "only considers a GCC build dependency when not testing the formula", :aggregate_failures do
+      software_spec.depends_on("gcc" => :build)
+
+      expect(described_class.select_for(software_spec)).to eq("gcc-12")
+      expect(described_class.select_for(software_spec, testing_formula: true)).to eq(:llvm_clang)
+    end
+
+    it "only considers a GCC test dependency when testing the formula", :aggregate_failures do
+      software_spec.depends_on("gcc" => :test)
+
+      expect(described_class.select_for(software_spec)).to eq(:llvm_clang)
+      expect(described_class.select_for(software_spec, testing_formula: true)).to eq("gcc-12")
+    end
+
+    it "uses the given compilers instead of the default priority" do
+      expect(described_class.select_for(software_spec, [:gnu, :llvm_clang])).to eq("gcc-12")
+    end
+
+    it "prefers GCC when it is the default compiler" do
+      allow(DevelopmentTools).to receive(:default_compiler).and_return(:gcc)
+
+      expect(described_class.select_for(software_spec)).to eq("gcc-12")
     end
   end
 

@@ -15,18 +15,10 @@ module Homebrew
       }
       def self.batch_install_homebrew!(entries, no_upgrade:, verbose:, force:, quiet:)
         actionable = entries.select do |entry|
-          if entry.cls.preinstall!(entry.name, **entry.options, no_upgrade:, verbose:)
-            puts Formatter.success("#{entry.verb} #{entry.name}")
-            true
-          else
-            puts "Using #{entry.name}" unless quiet
-            false
-          end
+          preinstall_batch_entry!(entry, no_upgrade:, verbose:, quiet:)
         end
 
-        install_args = []
-        install_args << "--adopt" if !force && actionable.any? { |entry| entry.cls == Cask }
-        install_args.push("--force", "--overwrite") if force
+        install_args = batch_install_args(actionable, force:)
         batch_succeeded = actionable.empty? || with_env("HOMEBREW_NO_INSTALL_UPGRADE" => nil) do
           Bundle.brew("install", *install_args, *actionable.map(&:install_name), verbose:)
         end
@@ -63,6 +55,28 @@ module Homebrew
       end
       private_class_method :batch_install_homebrew!
 
+      sig { params(actionable: T::Array[InstallableEntry], force: T::Boolean).returns(T::Array[String]) }
+      private_class_method def self.batch_install_args(actionable, force:)
+        install_args = []
+        install_args << "--adopt" if !force && actionable.any? { |entry| entry.cls == Cask }
+        install_args.push("--force", "--overwrite") if force
+        install_args
+      end
+
+      sig {
+        params(entry: InstallableEntry, no_upgrade: T::Boolean, verbose: T::Boolean, quiet: T::Boolean,
+               batch_options: EntryOptions).returns(T::Boolean)
+      }
+      private_class_method def self.preinstall_batch_entry!(entry, no_upgrade:, verbose:, quiet:, batch_options: {})
+        if entry.cls.preinstall!(entry.name, **entry.options, **batch_options, no_upgrade:, verbose:)
+          puts Formatter.success("#{entry.verb} #{entry.name}")
+          true
+        else
+          puts "Using #{entry.name}" unless quiet
+          false
+        end
+      end
+
       sig {
         params(
           entries:    T::Array[InstallableEntry],
@@ -78,13 +92,7 @@ module Homebrew
         batch_options[:npm_packages] = entries.map(&:name) if cls == Npm
         failure = 0
         actionable = entries.select do |entry|
-          if cls.preinstall!(entry.name, **entry.options, **batch_options, no_upgrade:, verbose:)
-            puts Formatter.success("#{entry.verb} #{entry.name}")
-            true
-          else
-            puts "Using #{entry.name}" unless quiet
-            false
-          end
+          preinstall_batch_entry!(entry, no_upgrade:, verbose:, quiet:, batch_options:)
         rescue => e
           report_install_error(entry.name, e)
           failure += 1

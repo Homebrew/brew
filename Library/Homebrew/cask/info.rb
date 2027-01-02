@@ -89,20 +89,7 @@ module Cask
 
     sig { params(cask: Cask).returns(T::Array[::Utils::InfoDisplay::InstalledVersion]) }
     def self.installed_section_rows(cask)
-      base_token = cask.token.split("@", 2).fetch(0)
-      matching_token = ->(token) { token == base_token || token.start_with?("#{base_token}@") }
-      tokens = Caskroom.tokens
-      renamed_tokens = (tokens.empty? ? [] : Tap.to_a).flat_map do |tap|
-        (tap.cask_renames.keys | tap.tap_migrations.keys).intersection(tokens).select do |token|
-          resolved = CaskLoader.tap_cask_token_type("#{tap}/#{token}", warn: false)
-          resolved && matching_token.call(resolved.first)
-        end
-      end
-      related_tokens = tokens.select { |token| matching_token.call(token) || renamed_tokens.include?(token) }
-      related_casks = [*Caskroom.casks(tokens: related_tokens), cask].uniq(&:token).select do |other|
-        other.token == base_token || other.token.start_with?("#{base_token}@")
-      end
-      related_casks.sort_by(&:full_name).filter_map do |installed_cask|
+      related_casks(cask).sort_by(&:full_name).filter_map do |installed_cask|
         installed_version = installed_cask.installed_version(from_tap: true)
         next if installed_version.blank?
 
@@ -132,6 +119,23 @@ module Cask
           details:,
           warning: ("#{versioned_staged_path} (#{Formatter.error("does not exist")})" unless path_exists),
         )
+      end
+    end
+
+    sig { params(cask: Cask).returns(T::Array[Cask]) }
+    private_class_method def self.related_casks(cask)
+      base_token = cask.token.split("@", 2).fetch(0)
+      matching_token = ->(token) { token == base_token || token.start_with?("#{base_token}@") }
+      tokens = Caskroom.tokens
+      renamed_tokens = (tokens.empty? ? [] : Tap.to_a).flat_map do |tap|
+        (tap.cask_renames.keys | tap.tap_migrations.keys).intersection(tokens).select do |token|
+          resolved = CaskLoader.tap_cask_token_type("#{tap}/#{token}", warn: false)
+          resolved && matching_token.call(resolved.first)
+        end
+      end
+      related_tokens = tokens.select { |token| matching_token.call(token) || renamed_tokens.include?(token) }
+      [*Caskroom.casks(tokens: related_tokens), cask].uniq(&:token).select do |other|
+        matching_token.call(other.token)
       end
     end
 

@@ -38,6 +38,36 @@ RSpec.describe Homebrew::TestIntegrationCoverage do
     end
   end
 
+  context "with a forked child that calls exec" do
+    sig { returns(String) }
+    let(:source) { (HOMEBREW_LIBRARY_PATH/"test/support/helper/integration_mocks.rb").to_s }
+
+    sig { params(metadata: T::Hash[Symbol, T::Boolean]).returns(T::Array[Integer]) }
+    def recorded_branches(metadata)
+      directory = mktmpdir
+      script = <<~RUBY
+        RSpec = Struct.new(:current_example).new(Struct.new(:metadata).new(#{metadata}))
+        Coverage.start(lines: true, branches: true)
+        Homebrew::TestIntegrationCoverage.record_forked_children!(ARGV.fetch(0))
+        load ARGV.fetch(1)
+        Process.wait(fork { Homebrew::Diagnostic::Checks.new.check_integration_test; exec("/usr/bin/true") })
+      RUBY
+      helper = HOMEBREW_LIBRARY_PATH/"test/support/helper/integration_coverage"
+      Open3.capture3(*HOMEBREW_RUBY_EXEC_ARGS, "-r#{helper}", "-e", script, directory.to_s, source)
+      directory.glob("fork.*.json").flat_map do |path|
+        JSON.parse(path.read).fetch(source).fetch("branches").values.flat_map(&:values)
+      end
+    end
+
+    it "records the branches that the child of a tagged example ran" do
+      expect(recorded_branches({ fork_coverage: true })).to include(1)
+    end
+
+    it "does not record the child of any other example" do
+      expect(recorded_branches({})).to be_empty
+    end
+  end
+
   context "with multiple child results" do
     sig { returns(T::Array[SimpleCov::Result]) }
     subject(:stored_results) { [] }

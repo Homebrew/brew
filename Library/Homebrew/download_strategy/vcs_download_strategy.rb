@@ -7,6 +7,9 @@ autoload :Sandbox, "sandbox"
 class VCSDownloadStrategy < AbstractDownloadStrategy
   abstract!
 
+  # The `trunk:` key is the repository itself and string keys are its externals, which can also be called "trunk".
+  Revisions = T.type_alias { T::Hash[T.any(Symbol, String), String] } # rubocop:disable Homebrew/NoUnionHashKeys
+
   sig { override.returns(Pathname) }
   attr_reader :cached_location
 
@@ -18,7 +21,7 @@ class VCSDownloadStrategy < AbstractDownloadStrategy
       version:   T.nilable(T.any(String, Version)),
       tag:       T.nilable(String),
       branch:    T.nilable(String),
-      revisions: T.nilable(T::Hash[T.any(Symbol, String), String]),
+      revisions: T.nilable(Revisions),
       revision:  T.nilable(String),
       meta:      T.anything,
     ).void

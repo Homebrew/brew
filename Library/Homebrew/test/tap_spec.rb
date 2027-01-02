@@ -5,8 +5,10 @@ require "securerandom"
 require "utils/output"
 
 RSpec.describe Tap do
+  sig { returns(Tap) }
   subject(:homebrew_foo_tap) { described_class.fetch("Homebrew", "foo") }
 
+  sig { returns(Pathname) }
   def path = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo"
   def formula_file = path/"Formula/foo.rb"
   def alias_file = path/"Aliases/bar"
@@ -94,6 +96,12 @@ RSpec.describe Tap do
       system "git", "add", "--all"
       system "git", "commit", "-m", "init"
     end
+  end
+
+  # `Tap` calls `ohai` on `$stderr`, which the stream RSpec captures output with lacks.
+  def with_stderr_ohai
+    $stderr.extend(Utils::Output::Mixin)
+    yield
   end
 
   def setup_completion(link:)
@@ -244,6 +252,13 @@ RSpec.describe Tap do
     it "keeps an explicit port on a GitHub remote rather than turning it into a path" do
       expect(described_class.normalize_remote("https://github.com:443/Homebrew/homebrew-core"))
         .to eq("https://github.com:443/homebrew/homebrew-core")
+    end
+  end
+
+  describe "::remote_to_reference" do
+    it "keeps the normalised remote when its repository is not a valid tap name" do
+      expect(described_class.remote_to_reference("https://example.com/../Foo"))
+        .to eq("https://example.com/../foo")
     end
   end
 
@@ -1301,6 +1316,25 @@ RSpec.describe Tap do
         expect(Utils.popen_read("git", "-C", test_tap.path, "config", "remote.origin.url").chomp).to eq("-u:evil")
       end
     end
+
+    context "with a same-name redirect" do
+      let(:test_tap) { described_class.fetch("samename", "foo") }
+
+      before do
+        require "trust"
+
+        init_remote(test_tap.path, "https://github.com/samename/homebrew-foo")
+      end
+
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"samename" }
+
+      it "reports the new remote", :trust_store do
+        redirect = "warning: redirecting to ssh://example.test/foo\n"
+        expect { with_stderr_ohai { test_tap.update_remote_from_git_redirect!(redirect) } }
+          .to output(%r{Redirected tap samename/foo remote to ssh://example\.test/foo\nNot trusted tap: samename/foo})
+          .to_stderr
+      end
+    end
   end
 
   describe "#fix_remote_configuration" do
@@ -1341,6 +1375,26 @@ RSpec.describe Tap do
         test_tap.fix_remote_configuration(requested_remote: "-u:evil")
       end
     end
+
+    context "when the remote renamed its default branch" do
+      let(:test_tap) { described_class.fetch("someone", "branchy") }
+
+      before do
+        touch path/"README"
+        setup_git_repo
+        test_tap.path.dirname.mkpath
+        system "git", "clone", path.to_s, test_tap.path.to_s
+        system "git", "-C", path.to_s, "branch", "-m", "trunk"
+      end
+
+      after { FileUtils.rm_rf test_tap.path.parent }
+
+      it "renames the local branch to match", :aggregate_failures do
+        expect { with_stderr_ohai { test_tap.fix_remote_configuration } }
+          .to output(%r{someone/branchy: changed default branch name from \S+ to trunk}).to_stderr
+        expect(test_tap.git_branch).to eq("trunk")
+      end
+    end
   end
 
   specify "Git variant" do
@@ -1367,6 +1421,25 @@ RSpec.describe Tap do
 
   specify "#private?", :needs_network do
     expect(homebrew_foo_tap).to be_private
+  end
+
+  describe "#private? when GitHub cannot be asked" do
+    it "assumes that a tap on its default remote is private" do
+      setup_git_repo
+      allow(GitHub).to receive(:private_repo?).with("Homebrew/homebrew-foo").and_raise(GitHub::API::Error)
+
+      expect(homebrew_foo_tap).to be_private
+    end
+  end
+
+  describe "#should_report_analytics?" do
+    it "is true only for an installed public tap", :aggregate_failures do
+      setup_git_repo
+      allow(GitHub).to receive(:private_repo?).with("Homebrew/homebrew-foo").and_return(false)
+
+      expect(homebrew_foo_tap.should_report_analytics?).to be(true)
+      expect(described_class.fetch("someone", "missing").should_report_analytics?).to be(false)
+    end
   end
 
   describe "#install" do
@@ -1520,6 +1593,18 @@ RSpec.describe Tap do
 
       expect { tap.install clone_target: "https://evil.example/repo" }.to raise_error(SystemExit)
       expect(tap).not_to be_installed
+    end
+
+    it "explains which restrictions refuse the tap" do
+      allow(Homebrew::EnvConfig).to receive_messages(allowed_taps: "other/repo", forbidden_taps: "user/repo")
+
+      expect { described_class.fetch("user", "repo").install }
+        .to raise_error(SystemExit)
+        .and output(<<~EOS).to_stderr
+          Error: The installation of the user/homebrew-repo was requested but this tap
+          was not allowed by you in `$HOMEBREW_ALLOWED_TAPS` and
+          was forbidden by you in `$HOMEBREW_FORBIDDEN_TAPS`.
+        EOS
     end
 
     it "raises an error when the remote doesn't match", :aggregate_failures do
@@ -1740,6 +1825,84 @@ RSpec.describe Tap do
       expect(tap).not_to be_installed
       expect(HOMEBREW_TAP_DIRECTORY/"user").not_to exist
     end
+
+    it "refuses a deprecated official tap" do
+      expect { described_class.fetch("Homebrew", "apache").install }
+        .to raise_error(SystemExit)
+        .and output(%r{homebrew/apache was deprecated}).to_stderr
+    end
+
+    it "points a tap from the old Caskroom organisation at its new name" do
+      expect { described_class.fetch("caskroom", "fonts").install }
+        .to raise_error(SystemExit)
+        .and output(%r{caskroom/fonts was moved\. Tap homebrew/cask-fonts instead\.}).to_stderr
+    end
+
+    it "explains that the cask tap is unnecessary when using the API", :aggregate_failures do
+      allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(false)
+      expect(SystemCommand).not_to receive(:run!)
+
+      expect { CoreCaskTap.instance.install }
+        .to raise_error(SystemExit)
+        .and output(%r{homebrew/cask does not need to be tapped because Homebrew uses its API}).to_stderr
+    end
+
+    it "includes the owner's contact details when refusing a forbidden tap", :aggregate_failures do
+      ENV["HOMEBREW_FORBIDDEN_TAPS"] = "user/repo"
+      ENV["HOMEBREW_FORBIDDEN_OWNER_CONTACT"] = "Ask the security team."
+      expect(SystemCommand).not_to receive(:run!)
+
+      expect { described_class.fetch("user", "repo").install }
+        .to raise_error(SystemExit)
+        .and output(/ in `\$HOMEBREW_FORBIDDEN_TAPS`\.\nAsk the security team\./).to_stderr
+    end
+
+    context "with a shallow clone" do
+      let(:tap) { described_class.fetch("someone", "shallow") }
+
+      let(:remote) { "file://#{path}" }
+
+      before do
+        touch path/"README"
+        setup_git_repo
+        system "git", "-C", path.to_s, "commit", "--allow-empty", "-m", "second"
+        tap.path.dirname.mkpath
+        system "git", "clone", "--depth=1", remote, tap.path.to_s
+      end
+
+      after { FileUtils.rm_rf tap.path.parent }
+
+      it "fetches the rest of its history", :aggregate_failures do
+        expect { with_stderr_ohai { tap.install(clone_target: remote) } }
+          .to output(%r{Unshallowing someone/shallow}).to_stderr
+        expect(tap.shallow?).to be(false)
+      end
+    end
+
+    context "when tapping a private tap from its default remote" do
+      let(:tap) { described_class.fetch("someone", "private") }
+
+      before do
+        touch path/"README"
+        setup_git_repo
+        setup_completion link: false
+        # Clone the local repository rather than reaching GitHub.
+        local_remotes = { tap.default_remote => "file://#{path}" }
+        allow(SystemCommand).to receive(:run!).and_wrap_original do |run, executable, **options|
+          run.call(executable, **options, args: options.fetch(:args).map { |arg| local_remotes.fetch(arg, arg) })
+        end
+        allow(Utils).to receive(:popen_read).and_call_original
+        allow(Utils).to receive(:popen_read).with("git", "-C", tap.path, "config", "--get", "credential.helper")
+                                            .and_return("")
+      end
+
+      after { FileUtils.rm_rf tap.path.parent }
+
+      it "suggests an SSH remote to avoid repeated credential prompts" do
+        expect { with_stderr_ohai { tap.install } }
+          .to output(%r{git remote set-url origin git@github\.com:someone/homebrew-private\.git}).to_stderr
+      end
+    end
   end
 
   describe "#uninstall" do
@@ -1812,6 +1975,25 @@ RSpec.describe Tap do
       expect(tap).not_to be_installed
       expect(files.select(&:exist?)).to be_empty
       expect(HOMEBREW_PREFIX/"share/man/man1").not_to exist
+    end
+  end
+
+  describe "#ensure_installed!" do
+    it "tries to install a tap that is not installed" do
+      expect { described_class.fetch("caskroom", "cask").ensure_installed! }
+        .to raise_error(SystemExit)
+        .and output(%r{caskroom/cask was moved\. Tap homebrew/cask instead\.}).to_stderr
+    end
+  end
+
+  describe "#worktree_source_tap_path_for" do
+    it "returns nil when no worktree of the repository holds the tap" do
+      repository = mktmpdir
+      (repository/".git").write "gitdir: #{mktmpdir}/.git/modules/brew\n"
+      allow(Utils).to receive(:popen_read).with("git", "-C", repository, "worktree", "list", "--porcelain")
+                                          .and_return("worktree #{repository}\nHEAD 0000\n")
+
+      expect(homebrew_foo_tap.worktree_source_tap_path_for(path: repository)).to be_nil
     end
   end
 
@@ -1914,6 +2096,12 @@ RSpec.describe Tap do
       homebrew_foo_tap.config.delete(:foo)
       expect(homebrew_foo_tap.config[:foo]).to be_nil
     end
+
+    specify "#config stores a false value" do
+      homebrew_foo_tap.config[:foo] = false
+
+      expect(homebrew_foo_tap.config[:foo]).to be false
+    end
   end
 
   describe ".each" do
@@ -1999,6 +2187,22 @@ RSpec.describe Tap do
         CoreCaskTap.instance,
         described_class.fetch("homebrew/foo"),
       )
+    end
+  end
+
+  describe "#attestations_required?" do
+    test_each_hash({ "says so"           => ['{ "required": true }', true],
+                     "says they are not" => ['{ "required": false }', false],
+                     "is a list"         => ["[]", false],
+                     "is null"           => ["null", false],
+                     "is not JSON"       => ['{ "required": true', false],
+                     "has no such file"  => [nil, false] }) do |file, (contents, required)|
+      it "is #{required} for a tap whose `attestations.json` #{file}" do
+        homebrew_foo_tap.path.mkpath
+        (homebrew_foo_tap.path/Tap::HOMEBREW_TAP_ATTESTATIONS_FILE).write(contents) if contents
+
+        expect(homebrew_foo_tap.attestations_required?).to be(required)
+      end
     end
   end
 
@@ -2101,6 +2305,48 @@ RSpec.describe Tap do
         formula_hash: { "foo" => "foo1", "bar" => "bar1" },
       }
       expect(homebrew_foo_tap.style_exceptions).to eq expected_result
+    end
+  end
+
+  describe "#audit_exceptions with unreadable lists" do
+    it "warns about invalid JSON and skips lists it cannot read", :aggregate_failures do
+      (path/"audit_exceptions/invalid.json").write("{")
+      ln_s "missing.json", path/"audit_exceptions/dangling.json"
+      (path/"audit_exceptions/valid.json").write('["foo"]')
+
+      expect { expect(homebrew_foo_tap.audit_exceptions).to eq({ valid: ["foo"] }) }
+        .to output(/invalid\.json contains invalid JSON/).to_stderr
+    end
+  end
+
+  describe "#audit_exception" do
+    it "looks a formula up in a hash of exceptions", :aggregate_failures do
+      (path/"audit_exceptions/pins.json").write('{ "foo": "1.0", "bar": ["2.0", "3.0"] }')
+
+      expect(homebrew_foo_tap.audit_exception(:pins, "foo")).to eq("1.0")
+      expect(homebrew_foo_tap.audit_exception(:pins, "foo", "2.0")).to be(false)
+      expect(homebrew_foo_tap.audit_exception(:pins, "bar", "3.0")).to be(true)
+    end
+  end
+
+  describe "#autobump" do
+    it "reads the autobump list of a tap that is not in the API" do
+      (path/".github").mkpath
+      (path/".github/autobump.txt").write("foo\nbar\n")
+
+      expect(homebrew_foo_tap.autobump).to eq(%w[foo bar])
+    end
+
+    it "is empty for a tap without an autobump list" do
+      expect(homebrew_foo_tap.autobump).to eq([])
+    end
+  end
+
+  describe "#synced_versions_formulae" do
+    it "reads the groups of formulae whose versions are kept in sync" do
+      (path/"synced_versions_formulae.json").write('[["foo", "bar"]]')
+
+      expect(homebrew_foo_tap.synced_versions_formulae).to eq([%w[foo bar]])
     end
   end
 
@@ -2218,6 +2464,24 @@ RSpec.describe Tap do
       expect { core_tap.uninstall }.to raise_error(RuntimeError)
     end
 
+    specify "#uninstall is not forbidden when using the API" do
+      allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(false)
+      FileUtils.rm_rf core_tap.path
+
+      expect { core_tap.uninstall }.to raise_error(TapUnavailableError)
+    ensure
+      (core_tap.path/"Formula").mkpath
+    end
+
+    describe "#linuxbrew_core?", :no_api do
+      it "is true only for the former Linuxbrew core repository", :aggregate_failures do
+        expect(core_tap.linuxbrew_core?).to be(false)
+
+        allow(core_tap).to receive(:remote_repository).and_return("Linuxbrew/homebrew-core")
+        expect(core_tap.linuxbrew_core?).to be(true)
+      end
+    end
+
     specify "#autobump reads public formula API metadata", :aggregate_failures do
       core_tap.remove_instance_variable(:@autobump) if core_tap.instance_variable_defined?(:@autobump)
       expect(Homebrew::API::Internal).not_to receive(:formula_hashes)
@@ -2321,6 +2585,42 @@ RSpec.describe Tap do
           audit_exceptions:    eq({ formula_list: formula_list_file_contents }),
           style_exceptions:    eq({ formula_hash: formula_list_file_contents }),
         )
+      end
+    end
+  end
+
+  describe CoreCaskTap do
+    subject(:cask_tap) { described_class.instance }
+
+    describe "#ensure_installed!", :no_api do
+      before do
+        # Refuse the installation before it can reach the network.
+        ENV["HOMEBREW_FORBIDDEN_TAPS"] = "homebrew/cask"
+        allow(SystemCommand).to receive(:run!).and_raise("unexpected Git command")
+      end
+
+      it "tries to install the tap when the API is not used" do
+        expect { cask_tap.ensure_installed! }
+          .to raise_error(SystemExit)
+          .and output(%r{installation of the Homebrew/homebrew-cask was requested}).to_stderr
+      end
+
+      it "leaves the tap alone when the API was only disabled automatically" do
+        ENV["HOMEBREW_AUTOMATICALLY_SET_NO_INSTALL_FROM_API"] = "1"
+
+        expect { cask_tap.ensure_installed! }.not_to raise_error
+      end
+    end
+
+    describe "#should_report_analytics?" do
+      it "is true when using the API" do
+        allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(false)
+
+        expect(cask_tap.should_report_analytics?).to be(true)
+      end
+
+      it "is false for a tap that is not installed when not using the API", :no_api do
+        expect(cask_tap.should_report_analytics?).to be(false)
       end
     end
   end

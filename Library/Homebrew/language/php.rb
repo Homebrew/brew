@@ -14,8 +14,6 @@ module Language
 
       requires_ancestor { Formula }
 
-      module_function
-
       # A regex to match potential shebang permutations.
       PHP_SHEBANG_REGEX = %r{\A#! ?(?:/usr/bin/(?:env )?)?php( |$)}
 
@@ -24,7 +22,7 @@ module Language
 
       # @private
       sig { params(php_path: T.any(String, Pathname)).returns(Utils::Shebang::RewriteInfo) }
-      def php_shebang_rewrite_info(php_path)
+      module_function def php_shebang_rewrite_info(php_path)
         Utils::Shebang::RewriteInfo.new(
           PHP_SHEBANG_REGEX,
           PHP_SHEBANG_MAX_LENGTH,
@@ -33,7 +31,7 @@ module Language
       end
 
       sig { params(formula: Formula).returns(Utils::Shebang::RewriteInfo) }
-      def detected_php_shebang(formula = T.cast(self, Formula))
+      module_function def detected_php_shebang(formula = T.cast(self, Formula))
         php_deps = formula.deps.select(&:required?).map(&:name).grep(/^php(@.+)?$/)
         raise ShebangDetectionError.new("PHP", "formula does not depend on PHP") if php_deps.empty?
         raise ShebangDetectionError.new("PHP", "formula has multiple PHP dependencies") if php_deps.length > 1

@@ -32,6 +32,14 @@ RSpec.describe Homebrew::Reinstall do
     end
   end
 
+  describe ".reinstall_pkgconf_if_needed!" do
+    it "reinstalls nothing without a `pkgconf` that was built for another macOS SDK", :every_os do
+      expect(described_class).not_to receive(:reinstall_formula)
+
+      described_class.reinstall_pkgconf_if_needed!
+    end
+  end
+
   describe ".reinstall_formula" do
     context "when reinstalling the same version from source" do
       sig { returns(Testball) }
@@ -106,6 +114,23 @@ RSpec.describe Homebrew::Reinstall do
       expect(test_formula.rack.glob("*/{old,new}")).to eq([prefix/"new"])
     end
 
+    it "explains how to remove a backup keg that cannot be removed" do
+      test_formula = Testball.new
+      (test_formula.prefix/"old").mkpath
+      Keg.new(test_formula.prefix).link
+      context = described_class.build_install_context(test_formula, flags: [])
+      backup_keg = Pathname("#{context.keg}.reinstall")
+      allow(context.formula_installer).to receive_messages(install: nil, finish: nil)
+      allow(FileUtils).to receive(:rm_r).and_call_original
+      allow(FileUtils).to receive(:rm_r).with(backup_keg).and_raise(Errno::EACCES)
+
+      expect { described_class.reinstall_formula(context) }
+        .to raise_error(SystemExit).and output(<<~EOS).to_stderr
+          Error: Could not remove testball backup keg! Do so manually:
+            sudo rm -rf #{backup_keg}
+        EOS
+    end
+
     context "when reinstall was already attempted" do
       sig { returns(Formula) }
       subject(:test_formula) { Formula["testball"] }
@@ -160,6 +185,22 @@ RSpec.describe Homebrew::Reinstall do
       expect(keg_path).not_to exist
       expect(backup/"bin/test").to exist
       expect((backup/"bin/test").read).to eq("current")
+    end
+  end
+
+  describe ".backup with a keg that cannot be renamed" do
+    it "explains how to fix its permissions" do
+      keg_path = HOMEBREW_CELLAR/"testball/0.1"
+      (keg_path/"bin").mkpath
+      keg = Keg.new(keg_path)
+      allow(keg).to receive(:rename).and_raise(Errno::EACCES)
+      ENV["USER"] = "brewtester"
+
+      expect { described_class.backup(keg) }
+        .to raise_error(SystemExit).and output(<<~EOS).to_stderr
+          Error: Could not rename testball keg! Check/fix its permissions:
+            sudo chown -R brewtester #{keg}
+        EOS
     end
   end
 end

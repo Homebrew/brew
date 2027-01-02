@@ -6,10 +6,8 @@ require "utils/shell"
 
 module Utils
   module Browser
-    module_function
-
     sig { params(args: T.any(String, Pathname)).void }
-    def open(*args)
+    def self.open(*args)
       browser = Homebrew::EnvConfig.browser
       browser ||= OS::PATH_OPEN if defined?(OS::PATH_OPEN)
       return unless browser

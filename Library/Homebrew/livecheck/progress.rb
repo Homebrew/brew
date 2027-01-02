@@ -7,38 +7,51 @@ module Homebrew
     class Progress
       sig { params(total: Integer, enabled: T::Boolean).void }
       def initialize(total:, enabled:)
+        @total = total
+        @enabled = enabled
+        @current = T.let(0, Integer)
         return unless enabled
 
         Tty.with($stderr) do |stderr|
           stderr.puts Formatter.headline("Running checks", color: :blue)
         end
 
-        require "ruby-progressbar"
-        bar = ProgressBar.create(
-          total:,
-          progress_mark:  "#",
-          remainder_mark: ".",
-          format:         " %t: [%B] %c/%C ",
-          output:         $stderr,
-        )
-        @bar = T.let(bar, T.nilable(ProgressBar::Base))
+        render
       end
 
       sig { void }
       def increment
-        @bar&.increment
+        return unless @enabled
+
+        @current += 1
+        render
       end
 
       sig { void }
       def finish
-        bar = @bar
-        return unless bar
+        return unless @enabled
 
-        bar.finish
+        $stderr.puts
         Tty.with($stderr) do |stderr|
           erase = "#{Tty.up}#{Tty.erase_line}" * 2
           stderr.print "#{Tty.begin_synchronized_update}#{erase}#{Tty.end_synchronized_update}" unless erase.empty?
         end
+      end
+
+      private
+
+      sig { void }
+      def render
+        count = "#{@current}/#{@total}"
+        prefix = " Progress: ["
+        suffix = "] #{count}"
+        width = Tty.width - prefix.length - suffix.length - 1
+        if width.positive? && @total.positive?
+          filled = width * @current / @total
+          bar = ("#" * filled).ljust(width, ".")
+          count = "#{prefix}#{bar}#{suffix}"
+        end
+        $stderr.print "\r#{count}#{Tty.clear_to_end}"
       end
     end
   end

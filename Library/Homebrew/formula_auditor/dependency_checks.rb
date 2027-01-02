@@ -22,33 +22,9 @@ module Homebrew
         problem "Dependency '#{dep.name}' was renamed; use new name '#{dep_f.name}'."
       end
 
-      if @core_tap &&
-         @new_formula &&
-         !dep.uses_from_macos? &&
-         dep_f.keg_only? &&
-         dep_f.keg_only_reason&.provided_by_macos? &&
-         formula.requirements.none?(LinuxRequirement) &&
-         !formula.tap&.audit_exception(:provided_by_macos_depends_on_allowlist, dep.name)
-        new_formula_problem(
-          "Dependency '#{dep.name}' is provided by macOS; " \
-          "please replace 'depends_on' with 'uses_from_macos'.",
-        )
-      end
+      check_keg_only_dependency(dep, dep_f)
 
-      unless @core_tap
-        dep.options.each do |opt|
-          next if dep_f.option_defined?(opt)
-          next if dep_f.requirements.any? do |r|
-            if r.recommended?
-              opt.name == "with-#{r.name}"
-            elsif r.optional?
-              opt.name == "without-#{r.name}"
-            end
-          end
-
-          problem "Dependency '#{dep}' does not define option: #{opt.name.inspect}"
-        end
-      end
+      check_dependency_options(dep, dep_f) unless @core_tap
 
       problem "Don't use 'git' as a dependency (it's always available)" if @new_formula && dep.name == "git"
 
@@ -70,16 +46,44 @@ module Homebrew
         problem "Dependency '#{dep.name}' is an alias; use the canonical name '#{dep_f.full_name}'."
       end
 
-      if dep.tags.intersect?([:recommended, :optional])
-        problem "Formulae in homebrew/core should not have optional or recommended dependencies"
-      end
+      return unless dep.tags.intersect?([:recommended, :optional])
 
-      return if dep.name != "libomp" || !Homebrew::SimulateSystem.simulating_or_running_on_linux?
-
-      problem "Formulae in homebrew/core should not use 'libomp' on Linux"
+      problem "Formulae in homebrew/core should not have optional or recommended dependencies"
     end
 
     private
+
+    sig { params(dep: Dependency, dep_f: Formula).void }
+    def check_keg_only_dependency(dep, dep_f)
+      if @core_tap &&
+         @new_formula &&
+         !dep.uses_from_macos? &&
+         dep_f.keg_only? &&
+         dep_f.keg_only_reason&.provided_by_macos? &&
+         formula.requirements.none?(LinuxRequirement) &&
+         !formula.tap&.audit_exception(:provided_by_macos_depends_on_allowlist, dep.name)
+        new_formula_problem(
+          "Dependency '#{dep.name}' is provided by macOS; " \
+          "please replace 'depends_on' with 'uses_from_macos'.",
+        )
+      end
+    end
+
+    sig { params(dep: Dependency, dep_f: Formula).void }
+    def check_dependency_options(dep, dep_f)
+      dep.options.each do |opt|
+        next if dep_f.option_defined?(opt)
+        next if dep_f.requirements.any? do |r|
+          if r.recommended?
+            opt.name == "with-#{r.name}"
+          elsif r.optional?
+            opt.name == "without-#{r.name}"
+          end
+        end
+
+        problem "Dependency '#{dep}' does not define option: #{opt.name.inspect}"
+      end
+    end
 
     sig { params(dep: Dependency, dep_f: Formula).void }
     def check_dependency_status(dep, dep_f)
@@ -123,6 +127,10 @@ module Homebrew
         Dependency '#{dep.name}' has a #{os_req} requirement. Either move the
         dependency inside an `on_#{os_req.downcase}` block or add `depends_on :#{os_req.downcase}`.
       EOS
+
+      return if dep.name != "libomp" || !Homebrew::SimulateSystem.simulating_or_running_on_linux?
+
+      problem "Formulae in homebrew/core should not use 'libomp' on Linux"
     end
   end
 end

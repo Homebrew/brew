@@ -38,13 +38,7 @@ module Homebrew
         downgraded_resources = resource_update_results.select { |_, v| v == :downgraded }
 
         # Check if there are any resources that still need manual update:
-        unchecked_resources = commit_formula.resources.select do |resource|
-          next false if resource.name.start_with?("homebrew-")
-          next false if resource_update_results.key?(resource.name)
-          next false if resource.livecheck.formula == :parent
-
-          true
-        end
+        unchecked_resources = unchecked_resources(commit_formula, resource_update_results)
 
         if failed_updates.any? || (!resources_checked && unchecked_resources.any?)
           formula_checkboxes << "- [ ] `resource` blocks have been checked for updates."
@@ -125,6 +119,20 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(commit_formula: Formula, resource_update_results: T::Hash[String, Symbol])
+          .returns(T::Array[Resource])
+      }
+      def unchecked_resources(commit_formula, resource_update_results)
+        commit_formula.resources.select do |resource|
+          next false if resource.name.start_with?("homebrew-")
+          next false if resource_update_results.key?(resource.name)
+          next false if resource.livecheck.formula == :parent
+
+          true
+        end
+      end
 
       sig {
         params(formula: Formula, tap_remote_repo: String, state: T.nilable(String),

@@ -12,17 +12,9 @@ module Homebrew
 
         private
 
-        sig { params(from: T.nilable(String), to: T.nilable(String)).returns(String) }
+        sig { params(from: String, to: String).returns(String) }
         def time_period(from:, to:)
-          if from && to
-            "between #{from} and #{to}"
-          elsif from
-            "after #{from}"
-          elsif to
-            "before #{to}"
-          else
-            "in all time"
-          end
+          "between #{from} and #{to}"
         end
 
         sig {
@@ -40,13 +32,7 @@ module Homebrew
                                            maintainer_since_dates:, from:, to:)
           require "csv"
 
-          exempt_usernames = (args.maintainer_exempt || []).map do |username|
-            MAINTAINER_USER_RENAMES.fetch(username.downcase, username).downcase
-          end.uniq
-          unmatched_exempt = exempt_usernames - results.keys.map(&:downcase)
-          if unmatched_exempt.present?
-            opoo "Exempt usernames not listed in this maintainer report: #{Utils::Text.to_sentence(unmatched_exempt)}."
-          end
+          exempt_usernames = exempt_maintainers(results.keys)
 
           period_end = Date.iso8601(to)
           repository_totals = results.to_h do |user, repositories|
@@ -54,14 +40,7 @@ module Homebrew
               contribution_count(counts.slice(*MAINTAINER_CONTRIBUTION_TYPES))
             end]
           end
-          capped_users = results.filter_map do |user, repositories|
-            capped = repositories.values.any? do |counts|
-              counts.fetch(:reviews_skipped, 0).positive? || counts.fetch(:merges_skipped, 0).positive? ||
-                counts.fetch(:unverified_merges, 0).positive? ||
-                counts.slice(*MAINTAINER_CONTRIBUTION_TYPES).values.any? { |count| count >= MAX_CONTRIBUTIONS }
-            end
-            user.downcase if capped
-          end
+          capped_users = capped_maintainers(results)
           activity_end = activity_period_end(period_end)
           activity_start = activity_end.prev_month(ACTIVITY_PERIOD_MONTHS).iso8601
           activity = maintainer_activity_report(activity_start, activity_end.iso8601,
@@ -78,20 +57,20 @@ module Homebrew
             qualifying_total = contribution_count(grand_total.slice(*MAINTAINER_CONTRIBUTION_TYPES))
             maintainer_since = maintainer_since_dates.fetch(user)
             maintainer_since_date = Date.iso8601(maintainer_since) if maintainer_since
-            lead_maintainer = lead_maintainers.key?(user.downcase)
+            username = user.downcase
+            lead_maintainer = lead_maintainers.key?(username)
             role = lead_maintainer ? "Lead Maintainer" : "Maintainer"
-            user_activity = activity[user.downcase]
+            user_activity = activity[username]
+            maintainer_activity, lead_activity = user_activity
             potential_role = if user_activity
               potential_maintainer_role(user, role, maintainer_since_date:, period_end:, activity: user_activity,
                                         previous_reports:)
             end
 
-            exempt = exempt_usernames.include?(user.downcase)
-            if exempt && (potential_role == "None" || (potential_role.nil? && role == "Maintainer"))
-              potential_role = "Maintainer"
-            end
+            exempt = exempt_usernames.include?(username)
+            potential_role = exempt_maintainer_role(potential_role, role, exempt:)
 
-            capped = capped_users.include?(user.downcase)
+            capped = capped_users.include?(username)
 
             [
               user,
@@ -101,11 +80,11 @@ module Homebrew
               *PRIMARY_REPOS.flat_map do |repository|
                 counts = user_repositories.fetch(repository)
                 [*counts.values_at(*MAINTAINER_CONTRIBUTION_TYPES),
-                 repository_totals.fetch(user.downcase).fetch(repository)]
+                 repository_totals.fetch(username).fetch(repository)]
               end,
               qualifying_total,
-              user_activity&.fetch(0),
-              user_activity&.fetch(1),
+              maintainer_activity,
+              lead_activity,
               exempt,
               capped,
               role,
@@ -113,21 +92,47 @@ module Homebrew
             ]
           end
           CSV.generate do |csv|
-            csv << [
-              "username", "name", "since", "tenure days",
-              *PRIMARY_REPOS.flat_map do |repository|
-                repository = repository_name(repository)
-                brew_repository = repository == "brew"
-                [
-                  "#{repository} merged", brew_repository ? "brew first approvals" : "#{repository} approvals",
-                  "#{repository} issues closed", "#{repository} total"
-                ]
-              end,
-              "total", "maintainer met", "lead met", "maintainer exempt", "capped", "role",
-              *(include_potential_role ? ["potential new role"] : [])
-            ]
+            csv << maintainer_report_headers(include_potential_role:)
             rows.each { |row| csv << row }
           end
+        end
+
+        sig { params(potential_role: T.nilable(String), role: String, exempt: T::Boolean).returns(T.nilable(String)) }
+        def exempt_maintainer_role(potential_role, role, exempt:)
+          if exempt && (potential_role == "None" || (potential_role.nil? && role == "Maintainer"))
+            return "Maintainer"
+          end
+
+          potential_role
+        end
+
+        sig { params(include_potential_role: T::Boolean).returns(T::Array[String]) }
+        def maintainer_report_headers(include_potential_role:)
+          [
+            "username", "name", "since", "tenure days",
+            *PRIMARY_REPOS.flat_map do |repository|
+              repository = repository_name(repository)
+              brew_repository = repository == "brew"
+              [
+                "#{repository} merged", brew_repository ? "brew first approvals" : "#{repository} approvals",
+                "#{repository} issues closed", "#{repository} total"
+              ]
+            end,
+            "total", "maintainer met", "lead met", "maintainer exempt", "capped", "role",
+            *(include_potential_role ? ["potential new role"] : [])
+          ]
+        end
+
+        sig { params(usernames: T::Array[String]).returns(T::Array[String]) }
+        def exempt_maintainers(usernames)
+          exempt_usernames = (args.maintainer_exempt || []).map do |username|
+            MAINTAINER_USER_RENAMES.fetch(username.downcase, username).downcase
+          end.uniq
+          unmatched_exempt = exempt_usernames - usernames.map(&:downcase)
+          if unmatched_exempt.present?
+            opoo "Exempt usernames not listed in this maintainer report: #{Utils::Text.to_sentence(unmatched_exempt)}."
+          end
+          exempt_usernames
         end
 
         sig { params(totals: T::Hash[String, T::Hash[Symbol, Integer]]).returns(String) }
@@ -246,6 +251,15 @@ module Homebrew
             "- Maintainer activity: **#{maintainer_activity.count(true)}/#{maintainer_activity.length} met**; " \
             "#{maintainer_activity.count(nil)} unknown#{exempt_note}.",
           ]
+          activity_summary_table(lead_activity, table, summary)
+        end
+
+        sig {
+          params(lead_activity: T::Array[T.nilable(T::Boolean)], table: T::Array[String],
+                 summary: T::Array[String])
+            .returns(T::Array[String])
+        }
+        def activity_summary_table(lead_activity, table, summary)
           unless lead_activity.empty?
             summary << "- Lead activity (Lead Maintainers): **#{lead_activity.count(true)}/#{lead_activity.length} " \
                        "met**; #{lead_activity.count(nil)} unknown."
@@ -292,6 +306,18 @@ module Homebrew
         sig { params(from: Date, to: Date).returns(String) }
         def summary_period(from, to)
           "#{from.iso8601} through #{to.prev_day.iso8601}"
+        end
+
+        sig { params(results: T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]).returns(T::Array[String]) }
+        def capped_maintainers(results)
+          results.filter_map do |user, repositories|
+            capped = repositories.values.any? do |counts|
+              counts.fetch(:reviews_skipped, 0).positive? || counts.fetch(:merges_skipped, 0).positive? ||
+                counts.fetch(:unverified_merges, 0).positive? ||
+                counts.slice(*MAINTAINER_CONTRIBUTION_TYPES).values.any? { |count| count >= MAX_CONTRIBUTIONS }
+            end
+            user.downcase if capped
+          end
         end
       end
     end

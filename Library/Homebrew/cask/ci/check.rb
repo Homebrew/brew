@@ -15,7 +15,7 @@ module Cask
       Snapshot = T.type_alias { T::Hash[Symbol, T::Array[String]] }
 
       APPLE_LAUNCHJOBS_REGEX = /\A(?:application\.)?com\.apple\.
-        (AppStore|helpviewer|installer|mail|Music|Preview|Safari|shortcuts|
+        (AppStore|helpviewer|installer|mail|MobileSMS|Music|Preview|Safari|shortcuts|
          systemevents|systempreferences|Terminal|TextEdit)
         (?:\.|$)/x
       private_constant :APPLE_LAUNCHJOBS_REGEX

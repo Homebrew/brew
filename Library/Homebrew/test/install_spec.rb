@@ -26,6 +26,26 @@ RSpec.describe Homebrew::Install do
     end
   end
 
+  describe "::perform_preinstall_checks before the diagnostics" do
+    before { allow(Homebrew::Diagnostic).to receive(:checks) }
+
+    it "refuses to install on a PowerPC Mac", :needs_macos do
+      allow(Hardware::CPU).to receive(:ppc?).and_return(true)
+
+      expect { described_class.perform_preinstall_checks }
+        .to raise_error(SystemExit).and output(/Homebrew does not support PowerPC Macs\./).to_stderr
+    end
+
+    it "carries on when a required directory cannot be created" do
+      blocking_file = mktmpdir/"file"
+      FileUtils.touch blocking_file
+      allow(Keg).to receive(:must_exist_directories).and_return([blocking_file/"directory"])
+      expect(Homebrew::Diagnostic).to receive(:checks).with(:fatal_preinstall_checks)
+
+      described_class.perform_preinstall_checks
+    end
+  end
+
   describe ".check_prefix" do
     before do
       stub_const("HOMEBREW_PREFIX", Pathname("/opt/homebrew"))
@@ -93,6 +113,147 @@ RSpec.describe Homebrew::Install do
                                                    keg_only_reason: KegOnlyReason.new(:provided_by_macos, ""))
 
       expect { described_class.install_formula?(installed_formula, force: true) }.to output(/reinstall/).to_stderr
+    end
+
+    sig { params(formula: Formula, version: String).returns(Keg) }
+    def keg_with_receipt(formula, version)
+      prefix = formula.rack/version
+      prefix.mkpath
+      tab = Tab.empty
+      tab.tabfile = prefix/AbstractTab::FILENAME
+      tab.write
+      Keg.new(prefix)
+    end
+
+    it "refuses to install a HEAD-only formula without `--HEAD`" do
+      allow(installed_formula).to receive(:stable).and_return(nil)
+
+      expect { described_class.install_formula?(installed_formula) }
+        .to raise_error(SystemExit).and output(<<~EOS).to_stderr
+          Error: testball is a HEAD-only formula.
+          To install it, run:
+            brew install --HEAD testball
+        EOS
+    end
+
+    it "suggests reinstalling an optlinked keg-only formula", :aggregate_failures do
+      keg_with_receipt(installed_formula, "0.1").optlink
+      allow(installed_formula).to receive(:keg_only?).and_return(true)
+
+      expect do
+        expect(described_class.install_formula?(installed_formula)).to be(false)
+      end.to output(<<~EOS).to_stderr
+        Warning: testball 0.1 is already installed and up-to-date.
+        To reinstall 0.1, run:
+          brew reinstall testball
+      EOS
+    end
+
+    it "explains how to upgrade a pinned keg-only formula", :aggregate_failures do
+      keg_with_receipt(installed_formula, "0.0.1").optlink
+      allow(installed_formula).to receive_messages(keg_only?: true, pinned?: true)
+
+      expect do
+        expect(described_class.install_formula?(installed_formula)).to be(false)
+      end.to output(<<~EOS).to_stderr
+        Error: testball 0.0.1 is already installed.
+        To upgrade to 0.1, run:
+          brew unpin testball && brew upgrade testball
+      EOS
+    end
+
+    it "upgrades a linked outdated formula", :aggregate_failures do
+      ENV.delete("HOMEBREW_NO_INSTALL_UPGRADE")
+      keg_with_receipt(installed_formula, "0.0.1").link
+
+      expect do
+        expect(described_class.install_formula?(installed_formula)).to be(true)
+      end.to output("testball 0.0.1 is already installed but outdated (so it will be upgraded).\n").to_stdout
+    end
+
+    it "explains how to upgrade a linked outdated formula when upgrades on install are disabled",
+       :aggregate_failures do
+      ENV["HOMEBREW_NO_INSTALL_UPGRADE"] = "1"
+      keg_with_receipt(installed_formula, "0.0.1").link
+
+      expect do
+        expect(described_class.install_formula?(installed_formula)).to be(false)
+      end.to output(<<~EOS).to_stderr
+        Error: testball 0.0.1 is already installed
+        To upgrade to 0.1, run:
+          brew upgrade testball
+      EOS
+    end
+
+    it "asks to unlink the stable version before installing HEAD", :aggregate_failures, :no_api do
+      head_formula = formula("testhead", spec: :head) do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/testhead-1.0.tar.gz"
+        head "https://brew.sh/testhead.git"
+      end
+      keg_with_receipt(head_formula, "1.0").link
+
+      expect do
+        expect(described_class.install_formula?(head_formula, head: true)).to be(false)
+      end.to output("Error: testhead 1.0 is already installed\nTo install HEAD, first run:\n  brew unlink testhead\n")
+        .to_stderr
+    end
+
+    it "names the linked version when another version is already installed", :aggregate_failures do
+      installed_formula.bin.mkpath
+      keg_with_receipt(installed_formula, "0.0.1").link
+
+      expect do
+        expect(described_class.install_formula?(installed_formula)).to be(false)
+      end.to output("Warning: testball 0.1 is already installed.\nThe currently linked version is: 0.0.1\n")
+        .to_stderr
+    end
+
+    it "reinstalls an unlinked installed version when overwriting" do
+      installed_formula.bin.mkpath
+
+      expect(described_class.install_formula?(installed_formula, overwrite: true)).to be(true)
+    end
+
+    it "explains how to migrate a formula installed under its old name", :aggregate_failures do
+      allow(installed_formula).to receive_messages(migration_needed?: true, oldnames_to_migrate: ["oldball"])
+
+      expect do
+        expect(described_class.install_formula?(installed_formula)).to be(false)
+      end.to output(<<~EOS).to_stderr
+        Warning: oldball is already installed, it's just not migrated.
+        To migrate this formula, run:
+          brew migrate testball
+        Or to force-install it, run:
+          brew install testball --force
+      EOS
+    end
+
+    context "when an older formula it replaces is installed" do
+      sig { returns(Formula) }
+      let(:old_formula) { formula("old-testball", url: "https://brew.sh/old-testball-1.0.tar.gz") }
+
+      before do
+        old_formula.prefix.mkpath
+        allow(installed_formula).to receive(:old_installed_formulae).and_return([old_formula])
+      end
+
+      it "suggests linking the older formula if it is unlinked", :aggregate_failures do
+        expect do
+          expect(described_class.install_formula?(installed_formula)).to be(false)
+        end.to output(<<~EOS).to_stderr
+          Warning: old-testball 1.0 is already installed but is not linked.
+          To link this version, run:
+            brew link old-testball
+        EOS
+      end
+
+      it "says that the linked older formula is already installed" do
+        Keg.new(old_formula.prefix).link
+
+        expect { described_class.install_formula?(installed_formula) }
+          .to output("Warning: old-testball 1.0 is already installed.\n").to_stderr
+      end
     end
   end
 
@@ -215,6 +376,16 @@ RSpec.describe Homebrew::Install do
 
       expect { described_class.install_formula(installer, upgrade: true) }.not_to change(keg, :linked?)
     end
+
+    it "reports the original failure when the previous keg cannot be linked again", :aggregate_failures do
+      keg = instance_double(Keg, linked?: true, unlink: nil)
+      installer = FormulaInstaller.new(installed_formula)
+      allow(Homebrew::Upgrade).to receive(:outdated_kegs).and_return([keg])
+      allow(installer).to receive(:install).and_raise("build failed")
+      expect(keg).to receive(:link).and_raise("link failed")
+
+      expect { described_class.install_formula(installer, upgrade: true) }.to raise_error("build failed")
+    end
   end
 
   describe "::install_formulae" do
@@ -244,9 +415,7 @@ RSpec.describe Homebrew::Install do
           described_class.install_formulae([FormulaInstaller.new(test_formula, ignore_deps: true)], dry_run: true)
         end.to output(<<~EOS).to_stdout
           ==> Would upgrade 1 formula:
-          keg-only 1.0 -> 2.0
-          ==> 1 homebrew/core formula that would build from source
-          keg-only
+          keg-only 1.0 -> 2.0 (from source)
         EOS
       end
     end
@@ -268,9 +437,7 @@ RSpec.describe Homebrew::Install do
                                            dry_run: true, dry_run_action: "reinstall")
         end.to output(<<~EOS).to_stdout
           ==> Would reinstall 1 formula:
-          installed 2.0
-          ==> 1 homebrew/core formula that would build from source
-          installed
+          installed 2.0 (from source)
         EOS
       end
     end
@@ -308,9 +475,7 @@ RSpec.describe Homebrew::Install do
             described_class.install_formulae([installer], dry_run: true)
           end.to output(<<~EOS).to_stdout
             ==> Would install 1 dependency for requested:
-            dependency 1.0
-            ==> 1 homebrew/core formula that would build from source
-            dependency
+            dependency 1.0 (from source)
           EOS
         end
       end
@@ -342,12 +507,10 @@ RSpec.describe Homebrew::Install do
           described_class.install_formulae([installer], dry_run: true)
         end.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
-          testball 0.2 (500B)
+          testball            0.2  (500B)
           ==> Would install 2 dependencies for testball:
           bottled-dependency  1.0
-          source-dependency   1.0
-          ==> 1 homebrew/core formula that would build from source
-          source-dependency
+          source-dependency   1.0  (from source)
         EOS
       end
     end
@@ -368,9 +531,7 @@ RSpec.describe Homebrew::Install do
           described_class.install_formulae([FormulaInstaller.new(test_formula, ignore_deps: true)], dry_run: true)
         end.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
-          current 2.0
-          ==> 1 homebrew/core formula that would build from source
-          current
+          current 2.0 (from source)
         EOS
       end
     end
@@ -387,9 +548,7 @@ RSpec.describe Homebrew::Install do
           expected_version = optlinked ? "1.9" : "1.10"
           expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
             ==> Would upgrade 1 formula:
-            multiple #{expected_version} -> 2.0
-            ==> 1 homebrew/core formula that would build from source
-            multiple
+            multiple #{expected_version} -> 2.0 (from source)
           EOS
         end
       end
@@ -409,9 +568,7 @@ RSpec.describe Homebrew::Install do
           described_class.install_formulae([FormulaInstaller.new(test_formula, ignore_deps: true)], dry_run: true)
         end.to output(<<~EOS).to_stdout
           ==> Would install 1 formula:
-          stale 2.0
-          ==> 1 homebrew/core formula that would build from source
-          stale
+          stale 2.0 (from source)
         EOS
       end
     end
@@ -432,9 +589,7 @@ RSpec.describe Homebrew::Install do
           end
           expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
             ==> Would install 1 formula:
-            incomplete 2.0
-            ==> 1 homebrew/core formula that would build from source
-            incomplete
+            incomplete 2.0 (from source)
           EOS
         end
       end
@@ -457,11 +612,39 @@ RSpec.describe Homebrew::Install do
           end
           expect { print_install_plan(test_formula) }.to output(<<~EOS).to_stdout
             ==> Would upgrade 1 formula:
-            mixed 1.0 -> 2.0
-            ==> 1 homebrew/core formula that would build from source
-            mixed
+            mixed 1.0 -> 2.0 (from source)
           EOS
         end
+      end
+    end
+
+    context "with a formula from another tap" do
+      sig { returns(Tap) }
+      let(:other_tap) { Tap.fetch("other", "tap") }
+
+      it "marks a formula its tap only has a bottle for on another system" do
+        bottled_elsewhere = formula("tapped", tap: other_tap, url: "https://brew.sh/tapped-2.0") do
+          T.bind(self, T.class_of(Formula))
+
+          bottle do
+            sha256 arm64_sequoia: "deadbeef" * 8
+          end
+        end
+        allow(bottled_elsewhere).to receive(:bottle_tag?).and_return(false)
+
+        expect { print_install_plan(bottled_elsewhere) }.to output(<<~EOS).to_stdout
+          ==> Would install 1 formula:
+          other/tap/tapped 2.0 (from source)
+        EOS
+      end
+
+      it "leaves a formula its tap has no bottle for unmarked" do
+        unbottled = formula("prebuilt", tap: other_tap, url: "https://brew.sh/prebuilt-2.0")
+
+        expect { print_install_plan(unbottled) }.to output(<<~EOS).to_stdout
+          ==> Would install 1 formula:
+          other/tap/prebuilt 2.0
+        EOS
       end
     end
 

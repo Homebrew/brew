@@ -608,6 +608,18 @@ RSpec.describe FormulaInstaller do
 
       include_context "with a bottle"
 
+      def unfetchable_manifest
+        manifest = instance_double(Resource::BottleManifest, downloaded_and_valid?: false)
+        allow(manifest).to receive(:fetch).and_raise(DownloadError.new(downloadable, RuntimeError.new("timed out")))
+        manifest
+      end
+
+      def listed_manifest
+        manifest = instance_double(Resource::BottleManifest, downloaded_and_valid?: false)
+        allow(manifest).to receive(:fetch).with(quiet: true) { calls << :fetch_manifest }
+        manifest
+      end
+
       before do
         allow(installer).to receive(:verify_bottle_attestation?).and_return(true)
         allow(downloadable).to receive(:fetch_tab)
@@ -640,6 +652,37 @@ RSpec.describe FormulaInstaller do
         installer.pour
 
         expect(calls).to eq([:stage])
+      end
+
+      it "verifies and stages it when a tap that need not attest cannot fetch its manifest" do
+        allow(downloadable).to receive(:github_packages_platform_manifest_resource).and_return(unfetchable_manifest)
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).with(downloadable).and_return(false)
+        installer.pour
+
+        expect(calls).to eq([:verify, :stage])
+      end
+
+      it "verifies and stages it when a tap that need not attest cannot fetch its index" do
+        allow(downloadable).to receive(:fetch_tab).and_raise(DownloadError.new(downloadable, RuntimeError.new("404")))
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).with(downloadable).and_return(false)
+        installer.pour
+
+        expect(calls).to eq([:verify, :stage])
+      end
+
+      it "fetches the manifest that its index, fetched with its tab, lists" do
+        allow(downloadable).to receive(:fetch_tab) do
+          allow(downloadable).to receive(:github_packages_platform_manifest_resource).and_return(listed_manifest)
+        end
+        installer.pour
+        expect(calls).to eq([:fetch_manifest, :verify, :stage])
+      end
+
+      it "does not stage it when a tap that attests cannot fetch its manifest" do
+        allow(downloadable).to receive(:github_packages_platform_manifest_resource).and_return(unfetchable_manifest)
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).with(downloadable).and_return(true)
+
+        expect { installer.pour }.to raise_error(DownloadError)
       end
     end
 
@@ -675,6 +718,40 @@ RSpec.describe FormulaInstaller do
       end).to_stderr
     end
 
+    context "when the formula has no bottle stanza" do
+      let(:f) { formula("local", url: "https://brew.sh/local-1.0.tar.gz") }
+      let(:tab) do
+        Tab.new(built_prefix: "/short", source: { "versions" => {} }, binary_relocation_files: [],
+                bottle_relocatable: true)
+      end
+
+      before do
+        allow(tab).to receive(:write)
+        allow(f).to receive(:local_bottle_path).and_return(Pathname("local.bottle.tar.gz"))
+      end
+
+      it "replaces placeholders without patching a relocatable local bottle", :aggregate_failures do
+        expect(keg).to receive(:replace_placeholders_with_locations)
+        expect(keg).not_to receive(:relocate_build_prefix)
+
+        installer.pour
+      end
+
+      it "keeps the length check for older local bottles with an empty file list" do
+        allow(tab).to receive(:bottle_relocatable).and_return(nil)
+        expect(keg).to receive(:relocate_build_prefix).with(keg, "/short", HOMEBREW_PREFIX, files: []).and_return([])
+
+        installer.pour
+      end
+
+      it "does not allow a manifest to override a pinned cellar" do
+        allow(f).to receive(:local_bottle_path).and_return(nil)
+        expect(keg).to receive(:relocate_build_prefix).with(keg, "/short", HOMEBREW_PREFIX, files: []).and_return([])
+
+        installer.pour
+      end
+    end
+
     context "with a padded bottle" do
       def bottle_cellar = Utils::Bottles.tag.default_cellar
       def built_prefix = "/#{"p" * 63}"
@@ -687,6 +764,19 @@ RSpec.describe FormulaInstaller do
           .and_return(relocated_files)
         expect(tab).to receive(:relocated_build_prefix=).with(built_prefix)
         expect(tab).to receive(:relocated_files=).with(relocated_files)
+
+        installer.pour
+      end
+    end
+
+    context "with an :any_shorter bottle" do
+      def bottle_cellar = :any_shorter
+
+      it "patches the default build prefix when the tab omits it" do
+        prefix = Pathname(Utils::Bottles.tag.default_cellar).parent.to_s
+        expect(keg).to receive(:relocate_build_prefix)
+          .with(keg, prefix, HOMEBREW_PREFIX, files: nil)
+          .and_return([])
 
         installer.pour
       end
@@ -860,6 +950,22 @@ RSpec.describe FormulaInstaller do
         # rubocop:enable Homebrew/NoInstanceVariableAccessInTests
       end
     end
+
+    context "without the download queue" do
+      let(:installer) { described_class.new(deno) }
+
+      it "fetches the bottle's tab straight away" do
+        expect(installer.selected_bottle).to receive(:fetch_tab).with(quiet: true)
+
+        installer.fetch_bottle_tab(quiet: true)
+      end
+
+      it "carries on without a tab when the bottle manifest is unavailable" do
+        allow(installer.selected_bottle).to receive(:fetch_tab).and_raise(Resource::BottleManifest::Error)
+
+        expect { installer.fetch_bottle_tab }.not_to raise_error
+      end
+    end
   end
 
   describe "#enqueue_fetch" do
@@ -906,6 +1012,17 @@ RSpec.describe FormulaInstaller do
       installer.enqueue_fetch
     end
 
+    it "removes the cached bottle when the formula cannot be installed", :aggregate_failures do
+      cached_download = bottle.cached_download
+      cached_download.dirname.mkpath
+      FileUtils.touch cached_download
+      allow(installer).to receive(:fetch_dependencies)
+      allow(download_queue).to receive(:enqueue).and_raise(CannotInstallFormulaError)
+
+      expect { installer.enqueue_fetch }.to raise_error(CannotInstallFormulaError)
+      expect(cached_download).not_to exist
+    end
+
     context "when verifying attestations" do
       let(:formula) { TestballBottle.new(tap: CoreTap.instance) }
 
@@ -921,10 +1038,10 @@ RSpec.describe FormulaInstaller do
         installer.enqueue_fetch
       end
 
-      it "enqueues a third-party tap's bottle unverified, sparing it a manifest that is not checked" do
+      it "enqueues a third-party tap's bottle with verification of whatever attestation it has" do
         allow(formula).to receive(:tap).and_return(Tap.fetch("thirdparty", "tap"))
         allow(installer).to receive(:fetch_dependencies)
-        expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: false)
+        expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: true)
 
         installer.enqueue_fetch
       end
@@ -1051,6 +1168,23 @@ RSpec.describe FormulaInstaller do
         end
       end
     end
+
+    context "with a linked dependency" do
+      let(:linked_formula) { formula("homebrew-linked-dependency", url: "foo-1.0") }
+
+      before do
+        (linked_formula.prefix/"bin").mkpath
+        FileUtils.touch linked_formula.prefix/"bin/homebrew-linked-dependency"
+        Keg.new(linked_formula.prefix).link
+      end
+
+      it "keeps it linked" do
+        dependency = instance_double(Dependency, options: Options.new)
+        installer, = described_class.new(Testball.new).prepare_dependency(dependency, linked_formula)
+
+        expect(installer.link_keg).to be(true)
+      end
+    end
   end
 
   describe "#verified_dependency_installers" do
@@ -1174,6 +1308,20 @@ RSpec.describe FormulaInstaller do
       installer.install_dependency(dependency)
     end
 
+    it "refuses to replace a dependency installed from another tap" do
+      dependency_formula.prefix.mkpath
+      tab = Tab.empty
+      tab.tabfile = dependency_formula.prefix/AbstractTab::FILENAME
+      tab.source["tap"] = "homebrew-other/tap"
+      tab.write
+      allow(dependency_formula).to receive_messages(latest_version_installed?: true, tap: CoreTap.instance)
+
+      expect { installer.install_dependency(dependency) }.to raise_error(SystemExit).and output(<<~EOS).to_stderr
+        Error: outdated-dependency is already installed from homebrew-other/tap!
+        Please `brew uninstall outdated-dependency` first.
+      EOS
+    end
+
     it "keeps the new keg without a backup when post-install is interrupted", :aggregate_failures do
       prefix = dependency_formula.prefix
       (prefix/"old").mkpath
@@ -1269,6 +1417,19 @@ RSpec.describe FormulaInstaller do
         installer = described_class.new(test_formula, link_keg: false, installed_on_request: false)
         expect { installer.check_conflicts }.not_to raise_error
       end
+    end
+
+    it "ignores a conflict from a tap that is not installed" do
+      untapped = Tap.fetch("homebrew-untapped", "conflicts")
+      allow(Formulary).to receive(:factory).with("#{untapped}/other")
+                                           .and_raise(TapFormulaUnavailableError.new(untapped, "other"))
+      f = formula("homebrew-untapped-conflict") do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        conflicts_with "homebrew-untapped/conflicts/other"
+      end
+
+      expect { described_class.new(f).check_conflicts }.not_to output.to_stderr
     end
 
     it "ignores conflicts that name the formula being installed" do
@@ -1475,6 +1636,13 @@ RSpec.describe FormulaInstaller do
         expect(installer.show_header?).to be(true)
       end
     end
+
+    context "without dependencies to install" do
+      it "says so when only installing dependencies" do
+        expect { described_class.new(Testball.new, only_deps: true).install_dependencies([]) }
+          .to output("All dependencies for testball are satisfied.\n").to_stdout
+      end
+    end
   end
 
   describe "#expand_dependencies_for_formula" do
@@ -1546,6 +1714,7 @@ RSpec.describe FormulaInstaller do
     end
     def build_bottle? = false
     let(:build_from_source_formulae) { [] }
+    sig { returns(FormulaInstaller) }
     let(:installer) { described_class.new(f, build_bottle: build_bottle?, build_from_source_formulae:) }
 
     before do
@@ -1697,6 +1866,14 @@ RSpec.describe FormulaInstaller do
       allow(f).to receive(:deps).and_return([build_dep, Dependency.new(runtime_dep_formula.name)])
 
       expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
+    end
+
+    it "upgrades it if it was built against the formula being installed" do
+      keg = instance_double(Keg, runtime_dependencies: [{ "full_name" => f.full_name }])
+      allow(build_dep.to_formula).to receive_messages(any_installed_keg: keg, deps: [])
+      allow(f).to receive(:deps).and_return([build_dep])
+
+      expect(installer.expand_dependencies_for_formula(f).map(&:name)).to eq([build_dep.name])
     end
 
     context "if one is upgraded" do
@@ -1938,6 +2115,15 @@ RSpec.describe FormulaInstaller do
         allow(keg_only_formula).to receive(:link_overwrite_formulae).and_return([unversioned_formula])
 
         fi = described_class.new(keg_only_formula)
+
+        expect(fi.link_keg).to be false
+      end
+
+      it "does not link by default when it is installed on request" do
+        allow(unversioned_formula).to receive(:any_version_installed?).and_return(false)
+        allow(keg_only_formula).to receive(:link_overwrite_formulae).and_return([unversioned_formula])
+
+        fi = described_class.new(keg_only_formula, installed_on_request: true)
 
         expect(fi.link_keg).to be false
       end
@@ -2319,6 +2505,40 @@ RSpec.describe FormulaInstaller do
       end
     end
 
+    it "rejects forcing a bottle for a formula without one" do
+      installer = described_class.new(Testball.new, force_bottle: true)
+
+      expect { installer.check_install_sanity }
+        .to raise_error(CannotInstallFormulaError, "`--force-bottle` passed but testball has no bottle!")
+    end
+
+    context "with a dependency built for another CPU architecture" do
+      let(:f) do
+        formula("homebrew-foreign-arch-dependent") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          depends_on "homebrew-foreign-arch-dependency"
+        end
+      end
+
+      before do
+        dependency = formula("homebrew-foreign-arch-dependency", url: "foo-1.0")
+        stub_formula_loader dependency
+        dependency.prefix.mkpath
+        tab = Tab.empty
+        tab.tabfile = dependency.prefix/AbstractTab::FILENAME
+        tab.arch = "vax"
+        tab.write
+      end
+
+      it "refuses to install against it" do
+        expect { described_class.new(f).check_install_sanity }.to raise_error(CannotInstallFormulaError, <<~EOS)
+          homebrew-foreign-arch-dependent dependencies not built for the #{Hardware::CPU.arch} CPU architecture:
+            homebrew-foreign-arch-dependency was built for vax
+        EOS
+      end
+    end
+
     it "does not assign a support tier when a bottle is unavailable" do
       installer = described_class.new(Testball.new, ignore_deps: true)
       allow(Homebrew).to receive(:default_prefix?).and_return(true)
@@ -2330,6 +2550,20 @@ RSpec.describe FormulaInstaller do
         If no compatible bottle is available, you can try to install from source with:
           brew install --build-from-source testball
       EOS
+    end
+
+    it "reports a formula's frozen reason for not pouring its bottle" do
+      unpourable = formula("unpourable", url: "https://brew.sh/unpourable-1.0.tar.gz") do
+        T.bind(self, T.class_of(Formula))
+        pour_bottle? do
+          reason "The bottle needs a frozen reason."
+          satisfy { false }
+        end
+      end
+      allow(Homebrew).to receive(:default_prefix?).and_return(true)
+
+      expect { described_class.new(unpourable, ignore_deps: true).check_install_sanity }
+        .to raise_error(CannotInstallFormulaError, /^unpourable: the bottle needs a frozen reason\.$/)
     end
 
     context "without a bottle" do
@@ -2615,6 +2849,16 @@ RSpec.describe FormulaInstaller do
           .to raise_error(CannotInstallFormulaError, /#{f_name}'s licenses are all forbidden/)
       end
     end
+
+    context "with an invalid licence identifier" do
+      before { ENV["HOMEBREW_FORBIDDEN_LICENSES"] = "Not-A-Real-Licence" }
+
+      it "warns that the licence will not be forbidden" do
+        expect { described_class.new(Testball.new).forbidden_license_check }
+          .to output(/`\$HOMEBREW_FORBIDDEN_LICENSES` contains invalid license identifiers: Not-A-Real-Licence$/)
+          .to_stderr
+      end
+    end
   end
 
   describe "#forbidden_tap_check" do
@@ -2656,6 +2900,14 @@ RSpec.describe FormulaInstaller do
 
         expect { fi.forbidden_tap_check }.to raise_error(CannotInstallFormulaError, /has the tap #{f_tap}/)
       end
+
+      it "includes the owner's contact instructions" do
+        ENV["HOMEBREW_FORBIDDEN_OWNER_CONTACT"] = "Ask the platform team."
+        fi = described_class.new(Formulary.factory("#{f_tap}/#{f_name}"))
+
+        expect { fi.forbidden_tap_check }
+          .to raise_error(CannotInstallFormulaError, /`\$HOMEBREW_FORBIDDEN_TAPS`\.\nAsk the platform team\.\z/)
+      end
     end
 
     context "with a third-party tap outside the allowlist" do
@@ -2682,6 +2934,18 @@ RSpec.describe FormulaInstaller do
         fi = described_class.new(f)
 
         expect { fi.forbidden_tap_check }.to raise_error(CannotInstallFormulaError, /has the tap #{f_tap}/)
+      end
+
+      it "explains both restrictions when the tap is also forbidden" do
+        allow(Tap).to receive(:forbidden_taps).and_return([f_tap.name])
+        f = Formulary.factory("#{f_tap}/#{f_name}")
+
+        expect { described_class.new(f).forbidden_tap_check }
+          .to raise_error(CannotInstallFormulaError, <<~EOS.chomp)
+            The installation of #{f_tap}/#{f_name} has the tap #{f_tap}
+            but this tap was not allowed by you in `$HOMEBREW_ALLOWED_TAPS` and
+            was forbidden by you in `$HOMEBREW_FORBIDDEN_TAPS`.
+          EOS
       end
     end
 
@@ -2748,6 +3012,16 @@ RSpec.describe FormulaInstaller do
 
         expect { fi.forbidden_tap_check }.to raise_error(CannotInstallFormulaError, /from the #{dep_tap} tap but/)
       end
+
+      it "explains the restriction" do
+        f = Formulary.factory(f_name)
+
+        expect { described_class.new(f).forbidden_tap_check }
+          .to raise_error(CannotInstallFormulaError, <<~EOS.chomp)
+            The installation of #{f_name} has a dependency #{dep_tap}/#{dep_name}
+            from the #{dep_tap} tap but this tap was forbidden by you in `$HOMEBREW_FORBIDDEN_TAPS`.
+          EOS
+      end
     end
   end
 
@@ -2771,6 +3045,47 @@ RSpec.describe FormulaInstaller do
         expect do
           installer.forbidden_formula_check
         end.to raise_error(CannotInstallFormulaError, /#{f_name} was forbidden/)
+      end
+
+      it "includes the owner's contact instructions" do
+        installer
+        ENV["HOMEBREW_FORBIDDEN_OWNER_CONTACT"] = "Ask the platform team."
+
+        expect { installer.forbidden_formula_check }
+          .to raise_error(CannotInstallFormulaError, /`\$HOMEBREW_FORBIDDEN_FORMULAE`\.\nAsk the platform team\.\n\z/)
+      end
+    end
+
+    context "with a tapped formula forbidden by its full name" do
+      let(:installer) do
+        tapped_formula = formula("homebrew-forbidden-tapped", tap: Tap.fetch("homebrew/forbidden"), url: "foo-1.0")
+        ENV["HOMEBREW_FORBIDDEN_FORMULAE"] = tapped_formula.full_name
+        described_class.new(tapped_formula)
+      end
+
+      it "rejects the formula" do
+        expect { installer.forbidden_formula_check(formula_only: true) }.to raise_error(
+          CannotInstallFormulaError,
+          %r{The installation of homebrew/forbidden/homebrew-forbidden-tapped was forbidden},
+        )
+      end
+    end
+
+    context "with a tapped dependency and an unrelated forbidden formula" do
+      let(:installer) do
+        ENV["HOMEBREW_FORBIDDEN_FORMULAE"] = "homebrew-unrelated-formula"
+        dependency = formula("homebrew-allowed-dependency", tap: Tap.fetch("homebrew/forbidden"), url: "foo-1.0")
+        stub_formula_loader dependency
+        dependent = formula("homebrew-allowed-dependent") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          depends_on "homebrew/forbidden/homebrew-allowed-dependency"
+        end
+        described_class.new(dependent)
+      end
+
+      it "accepts the formula" do
+        expect { installer.forbidden_formula_check }.not_to raise_error
       end
     end
 
@@ -2802,6 +3117,40 @@ RSpec.describe FormulaInstaller do
       it "rejects the dependent formula" do
         expect { installer.forbidden_formula_check }
           .to raise_error(CannotInstallFormulaError, /#{dep_name} formula was forbidden/)
+      end
+    end
+
+    context "with a tapped dependency forbidden by its short name" do
+      let(:dep_name) { "homebrew-forbidden-tapped-dependency-formula" }
+      let(:dep_path) { Tap.fetch("homebrew/forbidden").new_formula_path(dep_name) }
+
+      let(:installer) do
+        ENV["HOMEBREW_FORBIDDEN_FORMULAE"] = dep_name
+        dep_path.parent.mkpath
+        dep_path.write <<~RUBY
+          class #{Formulary.class_s(dep_name)} < Formula
+            url "foo"
+            version "0.1"
+          end
+        RUBY
+
+        f_name = "homebrew-forbidden-tapped-dependent-formula"
+        f_path = CoreTap.instance.new_formula_path(f_name)
+        f_path.write <<~RUBY
+          class #{Formulary.class_s(f_name)} < Formula
+            url "foo"
+            version "0.1"
+            depends_on "homebrew/forbidden/#{dep_name}"
+          end
+        RUBY
+        described_class.new(Formulary.factory(f_name))
+      end
+
+      after { FileUtils.rm_r(dep_path.parent.parent) }
+
+      it "rejects the dependent formula" do
+        expect { installer.forbidden_formula_check }
+          .to raise_error(CannotInstallFormulaError, /but the #{dep_name} formula was forbidden/)
       end
     end
   end
@@ -2964,6 +3313,69 @@ RSpec.describe FormulaInstaller do
         expect { fi.prelude_fetch }.to raise_error(CannotInstallFormulaError, /was forbidden/)
       end
     end
+
+    context "with a deprecated formula" do
+      let(:deprecated_formula) do
+        formula("homebrew-deprecated-formula") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          deprecate! date: "2020-01-01", because: :unmaintained
+        end
+      end
+
+      it "warns and carries on" do
+        expect { described_class.new(deprecated_formula, ignore_deps: true).prelude_fetch }
+          .to output(/homebrew-deprecated-formula has been deprecated because it is not maintained upstream/)
+          .to_stderr
+      end
+    end
+
+    context "with a disabled formula" do
+      let(:disabled_formula) do
+        formula("homebrew-disabled-formula") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          disable! date: "2020-01-01", because: :unmaintained
+        end
+      end
+
+      it "refuses to install it" do
+        expect { described_class.new(disabled_formula, ignore_deps: true).prelude_fetch }
+          .to raise_error(CannotInstallFormulaError, /has been disabled because it is not maintained upstream/)
+      end
+
+      it "only warns when forced" do
+        expect { described_class.new(disabled_formula, ignore_deps: true, force: true).prelude_fetch }
+          .to output(/homebrew-disabled-formula has been disabled because it is not maintained upstream/)
+          .to_stderr
+      end
+    end
+
+    context "with an implicit dependency resolved before the prelude" do
+      let(:dependency_formula) { formula("homebrew-implicit-dependency", url: "foo-1.0") }
+
+      let(:installer) do
+        f = formula("homebrew-implicit-dependent", url: "foo-1.0")
+        allow(f).to receive(:deps).and_return([Dependency.new(dependency_formula.name, [:implicit])])
+        installer = described_class.new(f)
+        installer.download_queue = instance_double(Homebrew::DownloadQueue, enqueue: nil)
+        installer
+      end
+
+      before do
+        stub_formula_loader dependency_formula
+        installer.compute_dependencies
+      end
+
+      it "enqueues the dependency's download", :aggregate_failures do
+        expect(installer.download_queue).to receive(:enqueue)
+          .with(dependency_formula.resource, check_attestation: false)
+
+        installer.prelude_fetch(metadata_only: true)
+
+        expect(described_class.fetched).to include(dependency_formula)
+      end
+    end
   end
 
   specify "install fails with BuildError when a system() call fails", :uses_sandbox do
@@ -3092,6 +3504,22 @@ RSpec.describe FormulaInstaller do
         expect(path).not_to exist
       end
     end
+
+    context "with a definition that cannot be rendered" do
+      let(:test_formula) { Testball.new }
+
+      before do
+        service = Homebrew::Service.new(test_formula)
+        allow(test_formula).to receive_messages(service?: true, service:)
+        allow(service).to receive(:command?).and_raise("invalid service definition")
+      end
+
+      it "reports the failure without stopping the installation" do
+        expect { described_class.new(test_formula).install_service }
+          .to output(a_string_starting_with("Error: Failed to install service files\n")).to_stderr
+          .and output(a_string_starting_with("invalid service definition\n")).to_stdout
+      end
+    end
   end
 
   describe "#fix_dynamic_linkage" do
@@ -3103,6 +3531,17 @@ RSpec.describe FormulaInstaller do
       expect(keg).not_to receive(:fix_dynamic_linkage)
 
       installer.fix_dynamic_linkage(keg)
+    end
+
+    it "reports a failure without stopping the installation", :aggregate_failures do
+      installer = described_class.new(Testball.new)
+      keg = instance_double(Keg, absolute_symlinks?: true)
+      allow(keg).to receive(:fix_dynamic_linkage).and_raise("unreadable binary")
+
+      expect { installer.fix_dynamic_linkage(keg) }
+        .to output(a_string_starting_with("Error: Failed to fix install linkage\n")).to_stderr
+        .and output(/\Aunreadable binary\nThe formula built, but you may encounter issues/).to_stdout
+      expect(installer.show_summary_heading?).to be(true)
     end
   end
 
@@ -3274,7 +3713,7 @@ RSpec.describe FormulaInstaller do
 
         allow(installer).to receive(:build_argv).and_return([])
         allow(Sandbox).to receive_messages(available?: true, avoid_nested_sandboxing?: false, new: sandbox)
-        allow(sandbox).to receive_messages(record_log: nil, allow_read_if_exists: nil,
+        allow(sandbox).to receive_messages(allow_read_if_exists: nil,
                                            allow_write_temp_and_cache: nil, allow_write_log: nil, allow_cvs: nil,
                                            allow_fossil: nil,
                                            allow_write_xcode: nil, allow_write_cellar: nil, deny_read_home: nil,
@@ -3290,6 +3729,423 @@ RSpec.describe FormulaInstaller do
 
         installer.build
       end
+    end
+
+    context "with an interactive build" do
+      let(:test_formula) { formula("homebrew-interactive-build", url: "foo-1.0") }
+
+      let(:sandbox) { instance_double(Sandbox).as_null_object }
+
+      before do
+        (test_formula.prefix/"bin").mkpath
+        FileUtils.touch test_formula.prefix/"bin/homebrew-interactive-build"
+        allow(Sandbox).to receive_messages(new: sandbox, use_for?: true)
+      end
+
+      it "lets the build shell write to the home directory", :aggregate_failures do
+        expect(sandbox).to receive(:allow_write_path).with(Dir.home)
+        expect(sandbox).not_to receive(:deny_read_home)
+
+        described_class.new(test_formula, interactive: true).build
+      end
+    end
+  end
+
+  describe "#include_test?" do
+    it "is true only when the formula's test dependencies were requested", :aggregate_failures do
+      formula = Testball.new
+
+      expect(described_class.new(formula, include_test_formulae: [formula.full_name]).include_test?).to be(true)
+      expect(described_class.new(formula).include_test?).to be(false)
+    end
+  end
+
+  describe "#sanitized_argv_options" do
+    it "builds from source when debug symbols are requested" do
+      installer = described_class.new(Testball.new, debug_symbols: true)
+
+      expect(installer.sanitized_argv_options).to include("--debug-symbols", "--build-from-source")
+    end
+
+    it "passes on the requested build environment" do
+      expect(described_class.new(Testball.new, env: "super").sanitized_argv_options).to include("--env=super")
+    end
+
+    it "uses the standard build environment for formulae that need it" do
+      std_formula = formula("homebrew-std-env") do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        env :std
+      end
+
+      expect(described_class.new(std_formula).sanitized_argv_options).to include("--env=std")
+    end
+  end
+
+  describe "#pour_bottle? with a bottle the formula declines to pour" do
+    let(:installer) do
+      unpourable_formula = formula("homebrew-unpourable-bottle") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/unpourable-bottle-1.0.tar.gz"
+
+        bottle do
+          sha256 cellar: :any_skip_relocation,
+                 Utils::Bottles.tag.to_sym => "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97"
+        end
+
+        pour_bottle? do
+          reason(+"The bottle needs a shorter prefix.")
+          satisfy { false }
+        end
+      end
+      described_class.new(unpourable_formula, ignore_deps: true)
+    end
+
+    it "explains why the formula is built from source" do
+      expect { installer.pour_bottle?(output_warning: true) }.to output(<<~EOS).to_stderr
+        Warning: Building homebrew-unpourable-bottle from source:
+          The bottle needs a shorter prefix.
+      EOS
+    end
+
+    it "refuses to build a core formula from source in the default prefix" do
+      allow(Homebrew).to receive(:default_prefix?).and_return(true)
+      allow(installer.formula).to receive(:tap).and_return(CoreTap.instance)
+
+      expect { installer.check_install_sanity }.to raise_error(CannotInstallFormulaError, <<~EOS)
+        homebrew-unpourable-bottle: the bottle needs a shorter prefix.
+        If no compatible bottle is available, you can try to install from source with:
+          brew install --build-from-source homebrew-unpourable-bottle
+      EOS
+    end
+  end
+
+  describe "#compute_dependencies with requirements" do
+    let(:f) do
+      satisfied = Class.new(Requirement)
+      unsatisfied = stub_const("UnsatisfiedTestRequirement", Class.new(Requirement))
+      unsatisfied.fatal true
+      unsatisfied.satisfy false
+      formula("homebrew-requirements") do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        depends_on satisfied
+        depends_on unsatisfied
+      end
+    end
+
+    it "only keeps the requirements that are not satisfied" do
+      requirements = described_class.new(f).expand_requirements
+
+      expect(requirements.transform_values { |reqs| reqs.map(&:name) }).to eq({ f => ["unsatisfiedtest"] })
+    end
+
+    it "ignores the formula's own requirements when only installing its dependencies" do
+      expect(described_class.new(f, only_deps: true).expand_requirements).to be_empty
+    end
+
+    it "prints unsatisfied requirements and stops for a fatal one" do
+      expect { described_class.new(f).compute_dependencies }
+        .to raise_error(UnsatisfiedRequirements)
+        .and output("homebrew-requirements: UnsatisfiedTestRequirement unsatisfied!\n").to_stderr
+    end
+  end
+
+  describe "#verified_dependency_installers with an unavailable dependency" do
+    it "is empty" do
+      f = formula("homebrew-unavailable-dependent") do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        depends_on "homebrew-unavailable-dependency"
+      end
+
+      expect(described_class.new(f).verified_dependency_installers).to eq([])
+    end
+  end
+
+  describe "#install" do
+    before do
+      allow(Homebrew::Install).to receive(:perform_build_from_source_checks)
+      allow(DevelopmentTools).to receive(:installed?).and_return(true)
+    end
+
+    it "warns when a more recent version than the one being installed is available" do
+      newer = formula("homebrew-older-version", url: "foo-2.0")
+      allow(Formulary).to receive(:factory).with("homebrew-older-version", force_bottle: false).and_return(newer)
+      installer = described_class.new(formula("homebrew-older-version", url: "foo-1.0"),
+                                      ignore_deps: true, only_deps: true)
+
+      expect { installer.install }
+        .to output("Warning: homebrew-older-version 2.0 is available and more recent than version 1.0.\n").to_stderr
+    ensure
+      # Release the formula lock that `install` holds until `finish`.
+      installer&.finish
+    end
+
+    it "refuses to build a bottle against a dependency without a bottle" do
+      stub_formula_loader formula("homebrew-unbottled-dependency", url: "foo-1.0"), call_original: true
+      f = formula("homebrew-bottle-build") do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        depends_on "homebrew-unbottled-dependency"
+      end
+
+      expect { described_class.new(f, build_bottle: true).install }
+        .to raise_error(UnbottledError, /built from source\.\n  homebrew-unbottled-dependency\n/)
+    end
+
+    it "warns about deprecated options before building" do
+      CoreTap.instance.new_formula_path("homebrew-deprecated-option").write <<~RUBY
+        class HomebrewDeprecatedOption < Formula
+          url "foo-1.0"
+          option "with-new", "Build with the new thing"
+          deprecated_option "with-old" => "with-new"
+        end
+      RUBY
+      f = Formulary.factory("homebrew-deprecated-option", flags: ["--with-old"])
+      allow(Sandbox).to receive(:run_or_fork).and_raise("build stopped")
+
+      expect { described_class.new(f, ignore_deps: true).install }
+        .to raise_error("build stopped")
+        .and output(/^Warning: homebrew-deprecated-option: --with-old was deprecated; using --with-new instead\.$/)
+        .to_stderr
+    end
+
+    context "with a local bottle" do
+      let(:f) do
+        f = TestballBottle.new
+        f.local_bottle_path = TEST_FIXTURE_DIR/"bottles/testball_bottle-0.1.yosemite.bottle.tar.gz"
+        f
+      end
+
+      it "removes the keg when the bottle cannot be poured", :aggregate_failures do
+        allow(Utils::Bottles).to receive(:load_tab).and_raise("unreadable install receipt")
+
+        expect { described_class.new(f, ignore_deps: true).install }.to raise_error("unreadable install receipt")
+        expect(f.rack).not_to exist
+      end
+
+      it "keeps the bottle's formula in a keg built from source instead" do
+        allow(Sandbox).to receive(:run_or_fork) do
+          (f.prefix/"bin").mkpath
+          FileUtils.touch f.prefix/"bin/helloworld"
+        end
+        # An installer whose parent already holds the formula locks does not take or release them.
+        allow(described_class).to receive(:locked).and_return([f])
+
+        described_class.new(f, ignore_deps: true, build_from_source_formulae: [f.full_name]).install
+
+        expect((f.prefix/".brew/testball_bottle.rb").read).to include("class TestballBottle < Formula")
+      end
+    end
+  end
+
+  describe "#install_dependency with a linked dependency at its latest version" do
+    let(:dependency_formula) { formula("homebrew-installed-dependency", url: "foo-1.0") }
+
+    let(:dependency) do
+      instance_double(Dependency, to_formula: dependency_formula, name: dependency_formula.name,
+                                  options: Options.new)
+    end
+
+    let(:keg) { Keg.new(dependency_formula.prefix) }
+
+    let(:tab) { Tab.empty }
+
+    before do
+      (dependency_formula.prefix/"bin").mkpath
+      FileUtils.touch dependency_formula.prefix/"bin/homebrew-installed-dependency"
+      tab.tabfile = dependency_formula.prefix/AbstractTab::FILENAME
+      tab.write
+      keg.link
+    end
+
+    it "restores it after refusing to replace an installation from another tap", :aggregate_failures do
+      tab.source["tap"] = "homebrew-other/tap"
+      tab.write
+
+      expect { described_class.new(Testball.new).install_dependency(dependency) }
+        .to raise_error(SystemExit)
+        .and output(%r{homebrew-installed-dependency is already installed from homebrew-other/tap!}).to_stderr
+      expect([keg.linked?, Pathname("#{keg}.tmp").exist?]).to eq([true, false])
+    end
+
+    it "restores it without an error when its installation was already attempted", :aggregate_failures do
+      described_class.attempted << dependency_formula
+
+      expect { described_class.new(Testball.new).install_dependency(dependency) }.not_to raise_error
+      expect([keg.linked?, Pathname("#{keg}.tmp").exist?]).to eq([true, false])
+    end
+  end
+
+  describe "#finish with a built keg", :no_api do
+    before do
+      allow(Homebrew::Install).to receive(:global_post_install)
+      allow(Homebrew::EnvConfig).to receive(:sbom?).and_return(false)
+    end
+
+    def installer_for_built_keg(name, **options)
+      f = formula(name, url: "foo-1.0")
+      # Some of these share a name with a real formula, so never look up their siblings.
+      allow(f).to receive(:link_overwrite_formulae).and_return([])
+      (f.prefix/"bin").mkpath
+      FileUtils.touch f.prefix/"bin/#{name}"
+      described_class.new(f, **options)
+    end
+
+    it "explains how to run a skipped post-install step" do
+      installer = installer_for_built_keg("homebrew-skipped-postinstall", skip_post_install: true)
+
+      expect { installer.finish }.to output(a_string_including(<<~EOS)).to_stdout
+        Skipping 'post_install' on request
+        You can run it manually using:
+          brew postinstall homebrew-skipped-postinstall
+      EOS
+    end
+
+    it "explains how to run the post-install step left out of a bottle build" do
+      installer = installer_for_built_keg("homebrew-bottle-postinstall", build_bottle: true)
+
+      expect { installer.finish }.to output(a_string_including(<<~EOS)).to_stdout
+        Skipping 'post_install' while building a bottle
+        You can run it manually using:
+          brew postinstall homebrew-bottle-postinstall
+      EOS
+    end
+
+    it "uses the certificates from a newly installed ca-certificates when they are forced" do
+      ENV["HOMEBREW_FORCE_BREWED_CA_CERTIFICATES"] = "1"
+      installer = installer_for_built_keg("ca-certificates", skip_post_install: true)
+      installer.finish
+      pkgetc = installer.formula.pkgetc
+
+      expect(ENV.to_h.slice("SSL_CERT_FILE", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH")).to eq(
+        "SSL_CERT_FILE" => "#{pkgetc}/cert.pem", "GIT_SSL_CAINFO" => "#{pkgetc}/cert.pem",
+        "GIT_SSL_CAPATH" => pkgetc.to_s
+      )
+    end
+
+    it "checks whether Git is available again after installing it" do
+      expect(Utils::Git).to receive(:clear_available_cache)
+
+      installer_for_built_keg("git", skip_post_install: true).finish
+    end
+
+    it "uses a newly installed curl when the system curl is too old" do
+      allow(DevelopmentTools).to receive(:curl_handles_most_https_certificates?).and_return(false)
+      installer = installer_for_built_keg("curl", skip_post_install: true)
+      installer.finish
+
+      expect(ENV.fetch("HOMEBREW_CURL")).to eq("#{installer.formula.opt_bin}/curl")
+    end
+  end
+
+  describe "#link with a keg", :no_api do
+    let(:f) { formula("homebrew-link-keg", url: "foo-1.0") }
+
+    let(:keg) { Keg.new(f.prefix) }
+
+    let(:linked_file) { HOMEBREW_PREFIX/"bin/homebrew-link-keg" }
+
+    before do
+      (f.prefix/"bin").mkpath
+      (f.prefix/"bin/homebrew-link-keg").write("from the keg")
+    end
+
+    it "only links the opt prefix when linking is skipped", :aggregate_failures do
+      expect { described_class.new(f, skip_link: true).link(keg) }.to output(a_string_including(<<~EOS)).to_stdout
+        Skipping 'link' on request
+        You can run it manually using:
+          brew link homebrew-link-keg
+      EOS
+      expect([keg.optlinked?, keg.linked?]).to eq([true, false])
+    end
+
+    it "reports a failure to link the opt prefix" do
+      error = Keg::LinkError.new(keg, f.prefix, f.opt_prefix, RuntimeError.new("opt is not writable"))
+      allow(keg).to receive(:optlink).and_raise(error)
+
+      expect { described_class.new(f, skip_link: true, quiet: true).link(keg) }
+        .to output("Error: Failed to create #{f.opt_prefix}\n").to_stderr
+        .and output("Builds that depend on homebrew-link-keg may fail.\nopt is not writable\n").to_stdout
+    end
+
+    it "relinks a keg that was already marked as linked", :aggregate_failures do
+      keg.link
+
+      expect { described_class.new(f).link(keg) }
+        .to output("Warning: This keg was marked linked already, continuing anyway\n").to_stderr
+      expect(keg).to be_linked
+    end
+
+    it "explains how to retry when the keg cannot be linked", :aggregate_failures do
+      error = Keg::LinkError.new(keg, f.bin, HOMEBREW_PREFIX/"bin", RuntimeError.new("bin is not writable"))
+      allow(keg).to receive(:link).and_raise(error)
+      installer = described_class.new(f)
+
+      expect { installer.link(keg) }
+        .to output("Error: Could not link homebrew-link-keg into #{HOMEBREW_PREFIX}.\n").to_stderr
+        .and output("bin is not writable\n\nYou can try again using:\n  brew link homebrew-link-keg\n").to_stdout
+      expect(installer.show_summary_heading?).to be(true)
+    end
+
+    context "with a file in the way" do
+      before do
+        linked_file.dirname.mkpath
+        linked_file.write("in the way")
+      end
+
+      it "lists the conflicting files when the formula may not overwrite them", :aggregate_failures do
+        expect { described_class.new(f).link(keg) }
+          .to output("Error: Could not link homebrew-link-keg into #{HOMEBREW_PREFIX}.\n").to_stderr
+          .and output(/\nPossible conflicting files are:\n#{Regexp.escape(linked_file.to_s)}\n/).to_stdout
+        expect(linked_file.read).to eq("in the way")
+      end
+
+      it "backs up the files that the formula may overwrite", :aggregate_failures do
+        allow(f).to receive(:link_overwrite?).with(linked_file).and_return(true)
+        backup_dir = HOMEBREW_CACHE/"Backup"
+
+        expect { described_class.new(f).link(keg) }
+          .to output("Warning: These files were overwritten during the `brew link` step:\n").to_stderr
+          .and output("#{linked_file}\n\nThey have been backed up to: #{backup_dir}\n").to_stdout
+        expect([(backup_dir/"bin/homebrew-link-keg").read, linked_file.read]).to eq(["in the way", "from the keg"])
+      end
+
+      it "restores the backed up files when linking fails unexpectedly", :aggregate_failures do
+        allow(f).to receive(:link_overwrite?).with(linked_file).and_return(true)
+        attempts = 0
+        allow(keg).to receive(:link).and_wrap_original do |original, **options|
+          raise "disk failure" if (attempts += 1) > 1
+
+          original.call(**options)
+        end
+
+        expect { described_class.new(f, debug: true).link(keg) }.to raise_error("disk failure")
+          .and output(/^Error: An unexpected error prevented linking homebrew-link-keg into/).to_stderr
+        expect(linked_file.read).to eq("in the way")
+      end
+    end
+  end
+
+  describe "#problem_if_output" do
+    it "warns about an audit problem and asks for a summary heading", :aggregate_failures do
+      installer = described_class.new(Testball.new)
+
+      expect { installer.problem_if_output("Unexpected files in bin") }
+        .to output("Warning: Unexpected files in bin\n").to_stderr
+      expect(installer.show_summary_heading?).to be(true)
+    end
+  end
+
+  describe "#clean" do
+    it "carries on with the installation when cleaning fails", :aggregate_failures do
+      installer = described_class.new(Testball.new)
+      allow(Cleaner).to receive(:new).and_raise("unreadable keg")
+
+      expect { installer.clean }
+        .to output(a_string_starting_with("Warning: The cleaning step did not complete successfully\n")).to_stderr
+      expect([Homebrew.failed?, installer.show_summary_heading?]).to eq([true, true])
     end
   end
 end

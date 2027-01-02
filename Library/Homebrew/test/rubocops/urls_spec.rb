@@ -19,6 +19,10 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls, :config do
       "msg" => "Please use https:// for http://tools.ietf.org/tools/rfcmarkup/rfcmarkup-1.119.tgz",
       "col" => 2,
     }, {
+      "url" => "http://code.google.com/p/foo/downloads/foo-1.0.tar.gz",
+      "msg" => "Please use https:// for http://code.google.com/p/foo/downloads/foo-1.0.tar.gz",
+      "col" => 2,
+    }, {
       "url" => "https://apache.org/dyn/closer.cgi?path=/apr/apr-1.7.0.tar.bz2",
       "msg" => "https://apache.org/dyn/closer.cgi?path=/apr/apr-1.7.0.tar.bz2 should be: " \
                "https://www.apache.org/dyn/closer.lua?path=apr/apr-1.7.0.tar.bz2",
@@ -76,10 +80,19 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls, :config do
       "msg" => "Please use https:// for http://downloads.sourceforge.net/project/foo/foo/2/foo-2.zip",
       "col" => 2,
     }, {
+      "url" => "https://downloads.sourceforge.net/project/foo/foo-1.0.tar.gz?use_mirror=autoselect",
+      "msg" => "Don't use \"?use_mirror\" in SourceForge URLs (`url` is " \
+               "https://downloads.sourceforge.net/project/foo/foo-1.0.tar.gz?use_mirror=autoselect).",
+      "col" => 2,
+    }, {
+      "url" => "https://downloads.sf.net/project/foo/foo-1.0.tar.gz",
+      "msg" => "Use \"https://downloads.sourceforge.net\" instead of \"downloads.sf.net\" (`url` is " \
+               "https://downloads.sf.net/project/foo/foo-1.0.tar.gz)",
+      "col" => 2,
+    }, {
       "url" => "http://http.debian.net/debian/dists/foo/",
       "msg" => <<~EOS,
-        Please use a secure mirror for Debian URLs.
-        We recommend:
+        Use a secure Debian mirror, e.g.
           https://deb.debian.org/debian/dists/foo/
       EOS
       "col" => 2,
@@ -122,6 +135,11 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls, :config do
     }, {
       "url" => "https://github.com/foo/bar/tarball/v1.2.3",
       "msg" => "Use /archive/ URLs for GitHub tarballs (`url` is https://github.com/foo/bar/tarball/v1.2.3).",
+      "col" => 2,
+    }, {
+      "url" => "https://github.com/foo/bar/archive/v1.2.3.tar.gz",
+      "msg" => "Use \"refs/tags/v1.2.3\" or \"refs/heads/v1.2.3\" for GitHub references (`url` is " \
+               "https://github.com/foo/bar/archive/v1.2.3.tar.gz).",
       "col" => 2,
     }, {
       "url" => "https://codeload.github.com/foo/bar/tar.gz/v0.1.1",
@@ -226,6 +244,27 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls, :config do
           url "https://ftpmirror.fnu.org/foo/foo-1.0.tar.gz"
           mirror "https://ftpmirror.fnu.org/foo/foo-1.0.tar.gz"
           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ URL should not be duplicated as a mirror: https://ftpmirror.fnu.org/foo/foo-1.0.tar.gz
+        end
+      RUBY
+    end
+
+    it "reports an offense for an Apache closer `mirror`" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url "https://brew.sh/apr-1.7.6.tar.bz2"
+          mirror "https://www.apache.org/dyn/closer.lua?path=apr/apr-1.7.6.tar.bz2"
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ https://www.apache.org/dyn/closer.lua?path=apr/apr-1.7.6.tar.bz2 should be: https://archive.apache.org/dist/apr/apr-1.7.6.tar.bz2
+        end
+      RUBY
+    end
+
+    it "reports no offenses for a plain HTTP `mirror` listed after its HTTPS `url`" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url "https://ftpmirror.gnu.org/foo/foo-1.0.tar.gz"
+          mirror "http://ftpmirror.gnu.org/foo/foo-1.0.tar.gz"
         end
       RUBY
     end

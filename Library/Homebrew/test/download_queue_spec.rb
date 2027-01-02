@@ -3,13 +3,16 @@
 
 require "concurrent/atomic/atomic_fixnum"
 require "concurrent/atomic/count_down_latch"
+require "concurrent/promises"
 require "download_queue"
 
 RSpec.describe Homebrew::DownloadQueue do
+  sig { returns(Homebrew::DownloadQueue) }
   subject(:download_queue) { described_class.new }
 
   def cached_download = HOMEBREW_CACHE/"downloads/testball--0.1.tar.gz"
 
+  sig { returns(Downloadable) }
   let(:downloadable) do
     instance_double(
       Downloadable,
@@ -24,6 +27,7 @@ RSpec.describe Homebrew::DownloadQueue do
       staged_path_from_download_queue: nil,
     )
   end
+  sig { returns(Homebrew::RetryableDownload) }
   let(:retryable_download) { instance_double(Homebrew::RetryableDownload) }
 
   def checksum_mismatch
@@ -161,6 +165,29 @@ RSpec.describe Homebrew::DownloadQueue do
 
     expect { download_queue.fetch(allow_failures: true) }.to output(/✘/).to_stderr
     expect(Homebrew).not_to have_failed
+  end
+
+  it "does not report a download cancelled by an interrupt as a failure in serial mode", :aggregate_failures do
+    allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
+    allow(retryable_download).to receive(:fetch).and_raise(Interrupt)
+
+    download_queue.enqueue(downloadable)
+
+    expect { download_queue.fetch }.not_to output.to_stderr
+    expect(download_queue.failed_downloads).to be_empty
+  end
+
+  it "reports a failed download command by its own output and error", :aggregate_failures do
+    command_error = ErrorDuringExecution.new(["curl", "https://brew.sh/testball-0.1.tar.gz"],
+                                             status: 22, output: [[:stderr, "curl: (22) Not Found\n"]])
+    allow(retryable_download).to receive(:fetch).and_raise(DownloadError.new(downloadable, command_error))
+
+    download_queue.enqueue(downloadable)
+
+    expect { download_queue.fetch }.to output(
+      /\A✘ Bottle testball\nError: curl: \(22\) Not Found\nFailure while executing; `curl \S+` exited with 22\./,
+    ).to_stderr
+    expect(download_queue.failed_downloads).to eq([downloadable])
   end
 
   context "with a corrupt cached download" do
@@ -586,6 +613,29 @@ RSpec.describe Homebrew::DownloadQueue do
     end
   end
 
+  context "with a pending download of unknown total size", timeout: 5 do
+    before do
+      stub_colour_terminal(width: 80)
+      progress_drawn = Queue.new
+      allow(downloadable).to receive_messages(fetched_size: 512, total_size: nil)
+      allow(downloadable).to receive(:phase) do
+        progress_drawn << true
+        :downloading
+      end
+      # Keep the download pending until its progress has been drawn.
+      allow(retryable_download).to receive(:fetch) do
+        progress_drawn.pop(timeout: 5)
+        cached_download
+      end
+
+      download_queue.enqueue(downloadable)
+    end
+
+    it "fills in for the missing total size" do
+      expect { download_queue.fetch }.to output(include("Downloading 512.0 B/-------")).to_stdout
+    end
+  end
+
   context "with characters echoed before a download progress row" do
     before do
       stub_colour_terminal(width: 80)
@@ -759,6 +809,23 @@ RSpec.describe Homebrew::DownloadQueue do
 
       expect { download_queue.fetch(verbose: true) }.to output("==> Download locations\n#{fetched_download}\n")
         .to_stdout
+    end
+  end
+
+  context "when interrupted during fetch setup", :aggregate_failures do
+    before do
+      download_queue.downloads[downloadable] = Concurrent::Promises.fulfilled_future(cached_download)
+      allow(Context).to receive(:current).and_raise(Interrupt)
+    end
+
+    it "clears the queue and re-raises the interrupt" do
+      expect { download_queue.fetch(verbose: true) }.to raise_error(Interrupt)
+      expect(download_queue.downloads).to be_empty
+    end
+
+    it "keeps unfetched downloads queued when fetching only one class" do
+      expect { download_queue.fetch(only: Resource::BottleManifest) }.to raise_error(Interrupt)
+      expect(download_queue.downloads.keys).to eq([downloadable])
     end
   end
 
@@ -1004,10 +1071,31 @@ RSpec.describe Homebrew::DownloadQueue do
         download_queue.enqueue(cached_bottle, check_attestation: true)
         download_queue.fetch
       end
+
+      it "checks a bottle of a tap that does not attest when its index cannot be downloaded" do
+        bottle = cached_bottle
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).and_return(false)
+        expect(Utils::Attestation).to receive(:check_attestation).with(bottle, quiet: true)
+
+        download_queue.enqueue(bottle, check_attestation: true)
+        download_queue.fetch
+      end
+
+      it "fails a bottle of a tap that attests when its index cannot be downloaded", :aggregate_failures do
+        bottle = cached_bottle
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).and_return(true)
+        expect(Utils::Attestation).not_to receive(:check_attestation)
+
+        download_queue.enqueue(bottle, check_attestation: true)
+        expect { download_queue.fetch }.to output(/network blew up/).to_stderr
+      end
     end
 
     context "when the bottle's own manifest is not downloaded" do
       def platform_manifest = instance_double(Resource::BottleManifest, downloaded_and_valid?: false)
+
+      # A bottle of a tap that attests, as a Homebrew/core one is.
+      before { allow(Homebrew::Attestation).to receive(:attesting_tap?).and_return(true) }
 
       it "downloads it before checking the attestation", :aggregate_failures do
         expect(retryable_download).to receive(:fetch).ordered.and_return(cached_download)
@@ -1025,6 +1113,15 @@ RSpec.describe Homebrew::DownloadQueue do
         download_queue.enqueue(bottle, check_attestation: true)
         expect { download_queue.fetch }.to output(/network blew up/).to_stderr
         expect(download_queue.failed_downloads).to eq([bottle])
+      end
+
+      it "checks a bottle of a tap that does not attest without its own manifest when that cannot be downloaded" do
+        bottle = cached_bottle
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).and_return(false)
+        expect(Utils::Attestation).to receive(:check_attestation).with(bottle, quiet: true)
+
+        download_queue.enqueue(bottle, check_attestation: true)
+        download_queue.fetch
       end
 
       it "reports a manifest with the wrong checksum as the manifest's failure" do

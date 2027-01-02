@@ -9,11 +9,12 @@ module Homebrew
     module Formula
       # Methods for generating FormulaStruct instances from API data.
       module FormulaStructGenerator
-        module_function
+        FormulaHash = T.type_alias { T::Hash[String, T.untyped] }
+        private_constant :FormulaHash
 
-        sig { params(hash: T::Hash[String, T.untyped], bottle_tag: Utils::Bottles::Tag).returns(FormulaStruct) }
-        def generate_formula_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag)
-          hash = Homebrew::API.merge_variations(hash, bottle_tag:).dup.deep_stringify_keys
+        sig { params(hash: FormulaHash, bottle_tag: Utils::Bottles::Tag).returns(FormulaStruct) }
+        def self.generate_formula_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag)
+          hash = Homebrew::API.merge_variations(hash, bottle_tag:).deep_stringify_keys
 
           hash["bottle_checksums"] = begin
             files = hash.dig("bottle", "stable", "files") || {}
@@ -41,15 +42,8 @@ module Homebrew
             hash[key] = args
           end
 
-          hash["head_url_args"] = begin
-            # Fall back to "" to satisfy the type checker. If the head URL is missing, head_present will be false.
-            url = hash.dig("urls", "head", "url") || ""
-            specs = {
-              branch: hash.dig("urls", "head", "branch"),
-              using:  hash.dig("urls", "head", "using")&.to_sym,
-            }.compact_blank
-            [url, specs]
-          end
+          process_urls(hash)
+          hash["stable_version"] = hash.dig("versions", "stable")
 
           if (keg_only_hash = hash["keg_only_reason"])
             reason = Utils.convert_to_string_or_symbol(keg_only_hash.fetch("reason"))
@@ -70,95 +64,99 @@ module Homebrew
 
           hash["ruby_source_checksum"] = hash.dig("ruby_source_checksum", "sha256")
 
-          if (service_hash = hash["service"])
-            service_hash = Homebrew::Service.from_hash(service_hash)
-
-            hash["service_run_args"], hash["service_run_kwargs"] = case (run = service_hash[:run])
-            when Hash
-              [[], run]
-            when Array, String
-              [[run], {}]
-            else
-              [[], {}]
-            end
-
-            hash["service_name_args"] = service_hash[:name]
-
-            hash["service_args"] = service_hash.filter_map do |key, arg|
-              [key.to_sym, arg] if key != :name && key != :run
-            end
+          if (service = hash["service"])
+            process_service(hash, service)
           end
 
-          hash["stable_checksum"] = hash.dig("urls", "stable", "checksum")
-
-          hash["stable_url_args"] = begin
-            url = hash.dig("urls", "stable", "url")
-            specs = {
-              tag:      hash.dig("urls", "stable", "tag"),
-              revision: hash.dig("urls", "stable", "revision"),
-              using:    hash.dig("urls", "stable", "using")&.to_sym,
-            }.compact_blank
-            [url, specs]
-          end
-
-          hash["stable_version"] = hash.dig("versions", "stable")
-
-          # Do dependency processing last because it's more involved and depends on other fields
-          hash["requirements_array"] = hash["requirements"]
-
-          stable_dependency_hash = {
-            "dependencies"             => hash["dependencies"] || [],
-            "build_dependencies"       => hash["build_dependencies"] || [],
-            "test_dependencies"        => hash["test_dependencies"] || [],
-            "recommended_dependencies" => hash["recommended_dependencies"] || [],
-            "optional_dependencies"    => hash["optional_dependencies"] || [],
-            "no_linkage_dependencies"  => hash["no_linkage_dependencies"] || [],
-            "uses_from_macos"          => hash["uses_from_macos"] || [],
-            "uses_from_macos_bounds"   => hash["uses_from_macos_bounds"] || [],
-          }
-
-          stable_dependencies, stable_uses_from_macos = process_dependencies_and_requirements(
-            stable_dependency_hash,
-            hash["requirements_array"],
-            :stable,
-          )
-
-          # hash["head_dependencies"] is always present unless the stable and head deps are identical
-          head_dependency_hash = hash["head_dependencies"] || stable_dependency_hash
-          head_dependencies, head_uses_from_macos = process_dependencies_and_requirements(
-            head_dependency_hash,
-            hash["requirements_array"],
-            :head,
-          )
-
-          hash["stable_dependencies"] = stable_dependencies
-          hash["stable_patches"] = hash["patches"] || []
-          hash["stable_uses_from_macos"] = stable_uses_from_macos
-          hash["head_dependencies"] = head_dependencies
-          hash["head_uses_from_macos"] = head_uses_from_macos
-
-          # Should match FormulaStruct::PREDICATES
-          hash["bottle_present"] = hash["bottle"].present?
-          hash["deprecate_present"] = hash["deprecate_args"].present?
-          hash["disable_present"] = hash["disable_args"].present?
-          hash["head_present"] = hash.dig("urls", "head").present?
-          hash["keg_only_present"] = hash["keg_only_reason"].present?
-          hash["no_autobump_present"] = hash["no_autobump_message"].present?
-          hash["pour_bottle_present"] = hash["pour_bottle_only_if"].present?
-          hash["service_present"] = hash["service"].present?
-          hash["service_run_present"] = hash.dig("service", "run").present?
-          hash["service_name_present"] = hash.dig("service", "name").present?
-          hash["stable_present"] = hash.dig("urls", "stable").present?
-
-          active_spec = hash["stable_present"] ? :stable : :head
-          hash["incompatible"] = process_requirements(hash["requirements_array"] || [], active_spec).any? do |args|
-            requirement = DependencyCollector.new.build(args)
-            requirement.required? && !requirement.platform_supported?(bottle_tag)
-          end
+          process_formula_dependencies(hash, bottle_tag:)
 
           FormulaStruct.from_hash(hash)
         end
 
+        sig { params(hash: FormulaHash, bottle_tag: Utils::Bottles::Tag).void }
+        private_class_method def self.process_formula_dependencies(hash, bottle_tag:)
+          # Do dependency processing last because it's more involved and depends on other fields
+          requirements = hash["requirements"]
+          hash["requirements_array"] = requirements
+
+          stable_dependency_hash = %w[
+            dependencies build_dependencies test_dependencies recommended_dependencies optional_dependencies
+            no_linkage_dependencies uses_from_macos uses_from_macos_bounds
+          ].to_h { |key| [key, hash[key] || []] }
+          # hash["head_dependencies"] is always present unless the stable and head deps are identical
+          head_dependency_hash = hash["head_dependencies"] || stable_dependency_hash
+          hash["stable_dependencies"], hash["stable_uses_from_macos"] =
+            process_dependencies_and_requirements(stable_dependency_hash, requirements, :stable)
+          hash["head_dependencies"], hash["head_uses_from_macos"] =
+            process_dependencies_and_requirements(head_dependency_hash, requirements, :head)
+          hash["stable_patches"] = hash["patches"] || []
+
+          process_predicates(hash)
+          active_spec = hash["stable_present"] ? :stable : :head
+          hash["incompatible"] = process_requirements(requirements || [], active_spec).any? do |args|
+            requirement = DependencyCollector.new.build(args)
+            requirement.required? && !requirement.platform_supported?(bottle_tag)
+          end
+        end
+
+        sig { params(hash: T::Hash[String, Object], service: T::Hash[String, Object]).void }
+        private_class_method def self.process_service(hash, service)
+          service_hash = Homebrew::Service.from_hash(service)
+
+          hash["service_run_args"], hash["service_run_kwargs"] = case (run = service_hash[:run])
+          when Hash
+            [[], run]
+          when Array, String
+            [[run], {}]
+          else
+            [[], {}]
+          end
+
+          hash["service_name_args"] = service_hash[:name]
+
+          hash["service_args"] = service_hash.except(:name, :run).map { |key, arg| [key.to_sym, arg] }
+        end
+
+        sig { params(hash: T::Hash[String, Object]).void }
+        def self.process_urls(hash)
+          urls = hash["urls"]
+          urls = {} unless urls.is_a?(Hash)
+          head = urls["head"] || {}
+          # Fall back to "" to satisfy the type checker. If the head URL is missing, head_present will be false.
+          hash["head_url_args"] = [head["url"] || "", {
+            branch: head["branch"],
+            using:  head["using"]&.to_sym,
+          }.compact_blank]
+
+          stable = urls["stable"] || {}
+          hash["stable_checksum"] = stable["checksum"]
+          hash["stable_url_args"] = [stable["url"], {
+            tag:      stable["tag"],
+            revision: stable["revision"],
+            using:    stable["using"]&.to_sym,
+          }.compact_blank]
+        end
+
+        sig { params(hash: T::Hash[String, Object]).void }
+        def self.process_predicates(hash)
+          urls = hash["urls"]
+          service = hash["service"]
+          FormulaStruct::PREDICATES.each do |name|
+            value = case name
+            when :deprecate, :disable then hash["#{name}_args"]
+            when :head, :stable then urls[name.to_s] if urls.is_a?(Hash)
+            when :keg_only then hash["keg_only_reason"]
+            when :no_autobump then hash["no_autobump_message"]
+            when :pour_bottle then hash["pour_bottle_only_if"]
+            when :service_run then service["run"] if service.is_a?(Hash)
+            when :service_name then service["name"] if service.is_a?(Hash)
+            else hash[name.to_s]
+            end
+            hash["#{name}_present"] = value.present?
+          end
+        end
+
+        # The API data has strings where the symbolised hash has symbols.
         DependencyHash = T.type_alias do
           T::Hash[
             # Keys are strings of the dependency type (e.g. "dependencies", "build_dependencies")
@@ -171,7 +169,7 @@ module Homebrew
                 # Hash like { "foo" => :build } or { "foo" => [:build, :test] }
                 T::Hash[
                   String,
-                  T.any(Symbol, T::Array[Symbol]),
+                  T.any(String, Symbol, T::Array[String], T::Array[Symbol]),
                 ],
                 # Hash like { since: :big_sur } for uses_from_macos_bounds
                 T::Hash[Symbol, Symbol],
@@ -184,7 +182,7 @@ module Homebrew
           params(deps_hash: T.nilable(DependencyHash), requirements_array: T.nilable(RequirementsArray), spec: Symbol)
             .returns([T::Array[FormulaStruct::DependsOnArgs], T::Array[FormulaStruct::UsesFromMacOSArgs]])
         }
-        def process_dependencies_and_requirements(deps_hash, requirements_array, spec)
+        def self.process_dependencies_and_requirements(deps_hash, requirements_array, spec)
           deps, uses_from_macos = if deps_hash.present?
             deps_hash = symbolize_dependency_hash(deps_hash)
             [process_dependencies(deps_hash), process_uses_from_macos(deps_hash)]
@@ -204,12 +202,12 @@ module Homebrew
         # Convert from { "dependencies" => ["foo", { "bar" => "build" }, { "baz" => ["build", "test"] }] }
         #           to { "dependencies" => ["foo", { "bar" => :build }, { "baz" => [:build, :test] }] }
         sig { params(hash: DependencyHash).returns(DependencyHash) }
-        def symbolize_dependency_hash(hash)
+        def self.symbolize_dependency_hash(hash)
           hash = hash.dup
 
           if (uses_from_macos_bounds = hash["uses_from_macos_bounds"])
             uses_from_macos_bounds =
-              T.cast(uses_from_macos_bounds, T::Array[T::Hash[T.any(String, Symbol), T.any(String, Symbol)]])
+              T.cast(uses_from_macos_bounds, T::Array[T::Hash[String, String]])
             hash["uses_from_macos_bounds"] = uses_from_macos_bounds.map do |bound|
               bound.to_h { |key, value| [key.to_sym, value.to_sym] }
             end
@@ -232,7 +230,7 @@ module Homebrew
         end
 
         sig { params(deps_hash: DependencyHash).returns(T::Array[FormulaStruct::DependsOnArgs]) }
-        def process_dependencies(deps_hash)
+        def self.process_dependencies(deps_hash)
           no_linkage_names = deps_hash.fetch("no_linkage_dependencies", [])
           dependencies = deps_hash.fetch("dependencies", []).uniq.map do |dep|
             next dep unless no_linkage_names.include?(dep)
@@ -249,7 +247,7 @@ module Homebrew
         end
 
         sig { params(deps_hash: DependencyHash).returns(T::Array[FormulaStruct::UsesFromMacOSArgs]) }
-        def process_uses_from_macos(deps_hash)
+        def self.process_uses_from_macos(deps_hash)
           uses_from_macos = deps_hash.fetch("uses_from_macos", [])
 
           uses_from_macos_bounds = deps_hash.fetch("uses_from_macos_bounds", [])
@@ -280,7 +278,7 @@ module Homebrew
         end
 
         sig { params(requirements_array: RequirementsArray, spec: Symbol).returns(T::Array[FormulaStruct::DependsOnArgs]) }
-        def process_requirements(requirements_array, spec)
+        def self.process_requirements(requirements_array, spec)
           requirements_array.filter_map do |req|
             # API generators pass `Formula#to_hash` directly, without converting symbols and versions to strings.
             next unless req["specs"].map(&:to_sym).include?(spec)

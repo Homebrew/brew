@@ -14,6 +14,9 @@ class BottleSpecification
   # Does not need to relocate binaries but still relocates text files.
   ANY_SKIP_RELOCATION_CELLAR = :any_skip_relocation
 
+  # Verified at shorter prefixes. Raw binary paths still need in-place patching.
+  ANY_SHORTER_CELLAR = :any_shorter
+
   RELOCATABLE_CELLARS = T.let([ANY_CELLAR, ANY_SKIP_RELOCATION_CELLAR].freeze, T::Array[Symbol])
 
   SHA256_REGEX = /\A[a-f0-9]{64}\z/i
@@ -91,12 +94,10 @@ class BottleSpecification
 
   sig { params(tag: Utils::Bottles::Tag).returns(T.any(Symbol, String)) }
   def tag_to_cellar(tag = Utils::Bottles.tag)
-    spec = collector.specification_for(tag)
-    if spec.present?
-      spec.cellar
-    else
-      tag.default_cellar
-    end
+    cellar = collector.specification_for(tag)&.cellar
+    return tag.default_cellar if cellar.nil? || cellar == ANY_SHORTER_CELLAR
+
+    cellar
   end
 
   # Whether bottles built in the default prefix can be installed here.
@@ -152,7 +153,12 @@ class BottleSpecification
   # end
   # The JSON API also passes `manifest_sha256:`, the SHA-256 of that bottle's
   # own GitHub Packages manifest, which is then fetched in place of the index.
-  sig { params(hash: T::Hash[T.any(Symbol, String), T.any(String, Symbol)]).void }
+  sig {
+    params(
+      # String keys are the removed `"69489ae397e4645..." => :big_sur` syntax, which raises `LegacyDSLError`.
+      hash: T::Hash[T.any(Symbol, String), T.any(String, Symbol)], # rubocop:disable Homebrew/NoUnionHashKeys
+    ).void
+  }
   def sha256(hash)
     manifest_sha256 = hash[:manifest_sha256]
 
@@ -168,6 +174,7 @@ class BottleSpecification
     end
 
     odie "Invalid sha256 hash: #{digest}" if !tag || !digest
+    odie "`:any_shorter` requires a platform tag." if tag == :all && hash[:cellar] == ANY_SHORTER_CELLAR
 
     tag = Utils::Bottles::Tag.from_symbol(T.cast(tag, Symbol))
 

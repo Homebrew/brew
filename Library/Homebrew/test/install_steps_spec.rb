@@ -17,7 +17,9 @@ class InstallStepsTestRunner < Homebrew::InstallSteps::Runner
 end
 
 RSpec.describe Homebrew::InstallSteps do
+  sig { returns(Pathname) }
   def root = Pathname(TEST_TMPDIR)/"install-steps"
+  sig { returns(Object) }
   let(:context) do
     root_path = root
     Class.new do
@@ -2224,6 +2226,335 @@ RSpec.describe Homebrew::InstallSteps do
 
     specify "does not expose the surrounding formula or cask DSL" do
       expect { steps }.to raise_error(NameError)
+    end
+  end
+
+  context "with steps that move, copy and link" do
+    let(:steps) do
+      Homebrew::InstallSteps::DSL.build(default_source_base: :prefix, default_target_base: :var) do
+        move_contents "moved", "moved"
+        copy "copied/file", "copied/file"
+        symlink "linked/file", "links/file", remove_on_uninstall: true
+        symlink_tree "share/tree", "tree", target_base: :var
+      end
+    end
+
+    specify "allows sandbox writes to the directories they change" do
+      expect(Homebrew::InstallSteps::Runner.new(context:).sandbox_write_paths(steps)).to contain_exactly(
+        root/"prefix/moved", root/"var/moved", root/"var/copied", root/"var/links", root/"var/tree"
+      )
+    end
+
+    specify "allows sandbox writes only beside the symlinks removed on uninstall" do
+      expect(Homebrew::InstallSteps::Runner.new(context:).sandbox_write_paths(steps, phase: :uninstall))
+        .to eq([root/"var/links"])
+    end
+  end
+
+  context "with a temporary directory for cask backups" do
+    let(:backup_markers) { root/"temp/.homebrew-backups" }
+    let(:steps) do
+      Homebrew::InstallSteps::DSL.build(default_source_base: :temp, default_target_base: :temp) do
+        move "Example.app", "Backup.app"
+      end
+    end
+
+    before do
+      temp = root/"temp"
+      context.define_singleton_method(:temp) { temp }
+    end
+
+    specify "records a moved backup" do
+      write_test_file(root/"temp/Example.app", "app")
+      Homebrew::InstallSteps::Runner.new(context:).run(steps)
+
+      expect(backup_markers/Digest::SHA256.hexdigest((root/"temp/Backup.app").to_s)).to exist
+    end
+
+    specify "refuses to move a backup that went missing" do
+      source = root/"temp/Example.app"
+      write_test_file(backup_markers/Digest::SHA256.hexdigest(source.to_s), "")
+
+      expect { Homebrew::InstallSteps::Runner.new(context:).run(steps) }
+        .to raise_error(RuntimeError, "Expected cask backup is missing:\n#{source}")
+    end
+  end
+
+  specify "hands steps that need `sudo` to the privileged step handler", :aggregate_failures do
+    steps = Homebrew::InstallSteps::DSL.build(default_base: :prefix) do
+      remove "protected", sudo: true
+      touch "marker"
+    end
+    handled = []
+    Homebrew::InstallSteps::Runner.new(context:).run(steps, privileged_step_handler: ->(index) { handled << index })
+
+    expect(handled).to eq([0])
+    expect(root/"prefix/marker").to exist
+  end
+
+  specify "builds version placeholders" do
+    steps = Homebrew::InstallSteps::DSL.build(default_base: :var) do
+      write_file "version", "#{version} #{version.major_minor}"
+    end
+
+    expect(steps.fetch(0).fetch("content")).to eq("{{version}} {{version.major_minor}}")
+  end
+
+  specify "expands Homebrew and user tokens" do
+    ENV["USER"] = "brewtester"
+    steps = Homebrew::InstallSteps::DSL.build(default_base: :var) do
+      write_file "tokens", "{{HOMEBREW_BREW_FILE}} {{HOMEBREW_CELLAR}} {{user}}"
+    end
+    Homebrew::InstallSteps::Runner.new(context:).run(steps)
+
+    expect((root/"var/tokens").read).to eq("#{HOMEBREW_BREW_FILE} #{HOMEBREW_CELLAR} brewtester")
+  end
+
+  specify "skips steps guarded by conditions it does not know" do
+    guards = [{ "condition" => "on", "value" => "plan9" }, { "condition" => "when_the_moon_is_full" }]
+    steps = guards.each_with_index.map do |guard, index|
+      { "type" => "touch", "path" => { "base" => "prefix", "path" => "marker-#{index}" }, "guards" => [guard] }
+    end
+    (root/"prefix").mkpath
+    Homebrew::InstallSteps::Runner.new(context:).run(steps)
+
+    expect((root/"prefix").children).to be_empty
+  end
+
+  specify "rejects a step of an unknown type" do
+    expect { Homebrew::InstallSteps::Runner.new(context:).run([{ "type" => "defragment" }]) }
+      .to raise_error(ArgumentError, "unknown install step: defragment")
+  end
+
+  specify "resolves a base that only the cask configuration provides" do
+    config = Struct.new(:appdir).new(root/"Applications")
+    context.define_singleton_method(:config) { config }
+    steps = Homebrew::InstallSteps::DSL.build(default_base: :appdir) { touch "marker" }
+    Homebrew::InstallSteps::Runner.new(context:).run(steps)
+
+    expect(root/"Applications/marker").to exist
+  end
+
+  specify "links to a path in the `opt` prefix of another formula" do
+    steps = Homebrew::InstallSteps::DSL.build(default_target_base: :prefix) do
+      symlink "bin/tool", "tool", source_base: :formula_opt_prefix, source_formula: "foo"
+    end
+    Homebrew::InstallSteps::Runner.new(context:).run(steps)
+
+    expect((root/"prefix/tool").readlink).to eq(HOMEBREW_PREFIX/"opt/foo/bin/tool")
+  end
+
+  context "with a tree to link" do
+    before do
+      write_test_file(root/"prefix/share/tree/nested/file", "content")
+      write_test_file(root/"prefix/lib/libexample.1.dylib", "library")
+    end
+
+    specify "creates the directories of the tree and links its files", :aggregate_failures do
+      steps = Homebrew::InstallSteps::DSL.build(default_source_base: :prefix) do
+        symlink_tree "share/tree", "tree", target_base: :var
+      end
+      Homebrew::InstallSteps::Runner.new(context:).run(steps)
+
+      expect(root/"var/tree/nested").to be_a_directory
+      expect(root/"var/tree/nested").not_to be_a_symlink
+      expect((root/"var/tree/nested/file").realpath).to eq((root/"prefix/share/tree/nested/file").realpath)
+    end
+
+    specify "links the only match of a source glob to the target" do
+      steps = Homebrew::InstallSteps::DSL.build(default_source_base: :prefix, default_target_base: :var) do
+        symlink "lib/libexample.*.dylib", "libexample.dylib", source_glob: true
+      end
+      Homebrew::InstallSteps::Runner.new(context:).run(steps)
+
+      expect((root/"var/libexample.dylib").readlink).to eq(root/"prefix/lib/libexample.1.dylib")
+    end
+
+    specify "copies a directory recursively" do
+      steps = Homebrew::InstallSteps::DSL.build(default_source_base: :prefix, default_target_base: :var) do
+        copy "share/tree", "copied", recursive: true
+      end
+      Homebrew::InstallSteps::Runner.new(context:).run(steps)
+
+      expect((root/"var/copied/nested/file").read).to eq("content")
+    end
+  end
+
+  context "when configuring the GCC runtime against the glibc formula" do
+    subject(:configure_gcc_runtime) do
+      Homebrew::InstallSteps::Runner.new(context:, command:)
+                                    .run(Homebrew::InstallSteps::DSL.build { configure_gcc_runtime })
+    end
+
+    let(:libgcc) { root/"gcc/lib/gcc/15" }
+    let(:command) { class_double(SystemCommand) }
+
+    before do
+      context.define_singleton_method(:version) { "15.1.0" }
+      libgcc.mkpath
+      write_test_file(root/"glibc/lib/crti.o", "crt")
+      allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_linux?).and_return(true)
+      allow(Utils::Path).to receive_messages(formula_any_version_installed?: true, formula_opt_lib: root/"glibc/lib",
+                                             formula_opt_include: root/"glibc/include")
+      { "-print-libgcc-file-name" => "#{libgcc}/libgcc_s.so\n",
+        "-dumpspecs"              => "*link:\n+ %o \n" }.each do |flag, stdout|
+        allow(command).to receive(:run!).with(root/"prefix/bin/gcc-15", args: [flag], sudo: false, print_stderr: true)
+                                        .and_return(instance_double(SystemCommand::Result, stdout:))
+      end
+    end
+
+    it "links the startup objects of glibc" do
+      configure_gcc_runtime
+
+      expect((libgcc/"crti.o").readlink).to eq(root/"glibc/lib/crti.o")
+    end
+
+    it "searches glibc for libraries and headers" do
+      configure_gcc_runtime
+
+      expect((libgcc/"specs").read)
+        .to include("-nostdlib -L#{libgcc} -L#{root}/glibc/lib", "-idirafter #{root}/glibc/include")
+    end
+  end
+
+  context "when bootstrapping a framework build of CPython" do
+    subject(:bootstrap_cpython) do
+      Homebrew::InstallSteps::Runner.new(context:, command:)
+                                    .run(Homebrew::InstallSteps::DSL.build { bootstrap_cpython })
+    end
+
+    let(:lib_cellar) { root/"prefix/Frameworks/Python.framework/Versions/3.13/lib/python3.13" }
+    let(:command) { class_double(SystemCommand, run!: nil) }
+
+    before do
+      frameworks = root/"prefix/Frameworks"
+      context.define_singleton_method(:frameworks) { frameworks }
+      context.define_singleton_method(:version) { "3.13.1" }
+      stub_const("HOMEBREW_PREFIX", root/"homebrew")
+      allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_macos?).and_return(true)
+      bundled = lib_cellar/"ensurepip/_bundled"
+      [bundled/"setuptools", bundled/"pip", root/"prefix/libexec/wheel"].each do |wheel|
+        write_test_file(Pathname("#{wheel}-1.0-py3-none-any.whl"), "wheel")
+      end
+      %w[pip3.13 wheel].each do |script|
+        write_test_file(root/"homebrew/lib/python3.13/site-packages/bin/#{script}", script)
+      end
+      (root/"prefix/bin").mkpath
+    end
+
+    it "links site-packages into the framework" do
+      bootstrap_cpython
+
+      expect((lib_cellar/"site-packages").realpath).to eq((root/"homebrew/lib/python3.13/site-packages").realpath)
+    end
+
+    it "runs `pip` from the wheel bundled in the framework" do
+      pip = lib_cellar/"ensurepip/_bundled/pip-1.0-py3-none-any.whl/pip"
+      expect(command).to receive(:run!)
+        .with(root/"prefix/bin/python3.13", hash_including(args: array_including(pip)))
+
+      bootstrap_cpython
+    end
+  end
+
+  context "when bootstrapping PyPy 3.9 as `pypy3`" do
+    subject(:bootstrap_pypy) do
+      command = class_double(SystemCommand, run: nil)
+      allow(command).to receive(:run!) { installed_packages << (Pathname.pwd/"setup.py").read }
+      Homebrew::InstallSteps::Runner.new(context:, command:)
+                                    .run(Homebrew::InstallSteps::DSL.build { bootstrap_pypy abi_version: "3.9" })
+    end
+
+    let(:scripts_folder) { root/"homebrew/share/pypy3.9" }
+    let(:installed_packages) { [] }
+
+    before do
+      require "rubygems/package"
+      require "zlib"
+
+      pkgshare = root/"prefix/share/pypy3"
+      context.define_singleton_method(:name) { "pypy3" }
+      context.define_singleton_method(:pkgshare) { pkgshare }
+      stub_const("HOMEBREW_PREFIX", root/"homebrew")
+      %w[setuptools pip].each do |package|
+        archive = root/"prefix/libexec/post-install-resources/#{package}.tar.gz"
+        archive.dirname.mkpath
+        Zlib::GzipWriter.open(archive.to_s) do |gzip|
+          Gem::Package::TarWriter.new(gzip) do |tar|
+            tar.add_file_simple("setup.py", 0644, package.bytesize) { |file| file.write package }
+            tar.add_file_simple("README", 0644, 0)
+          end
+        end
+      end
+      write_test_file(pkgshare/"pip3.9", "pip")
+      scripts_folder.dirname.mkpath
+      scripts_folder.make_symlink(root/"stale-scripts")
+      (root/"prefix/libexec/lib/pypy3.9/distutils").mkpath
+    end
+
+    it "replaces a scripts symlink with links to the bundled scripts", :aggregate_failures do
+      bootstrap_pypy
+
+      expect(scripts_folder).not_to be_a_symlink
+      expect((scripts_folder/"pip3.9").realpath).to eq((root/"prefix/share/pypy3/pip3.9").realpath)
+    end
+
+    it "links the scripts into libexec" do
+      bootstrap_pypy
+
+      expect((root/"prefix/libexec/bin").realpath).to eq(scripts_folder.realpath)
+    end
+
+    it "installs archives without a top-level directory from where they were unpacked" do
+      bootstrap_pypy
+
+      expect(installed_packages).to contain_exactly("setuptools", "pip")
+    end
+
+    it "also links `pip` as `pip_pypy3`" do
+      bootstrap_pypy
+
+      expect([root/"prefix/bin/pip_pypy3", root/"homebrew/bin/pip_pypy3"].map(&:realpath))
+        .to all(eq((root/"prefix/share/pypy3/pip3.9").realpath))
+    end
+  end
+
+  context "with deprecated install steps syntax" do
+    before { Homebrew.raise_deprecation_exceptions = false }
+
+    specify "still builds the `name` placeholder", :aggregate_failures do
+      expect do
+        steps = Homebrew::InstallSteps::DSL.build(default_base: :var) { write_file "identity", name }
+        expect(steps.fetch(0).fetch("content")).to eq("{{name}}")
+      end.to output(/Calling `name` in an install steps block is deprecated. Use `formula_name` instead\./).to_stderr
+    end
+
+    specify "still builds a symlink step for `ln_s`", :aggregate_failures do
+      symlink_steps = Homebrew::InstallSteps::DSL.build { symlink "source", "target", remove_on_uninstall: true }
+
+      expect do
+        steps = Homebrew::InstallSteps::DSL.build { ln_s "source", "target", uninstall: true }
+        expect(steps).to eq(symlink_steps)
+      end.to output(/Calling `ln_s` in an install steps block is deprecated. Use `symlink` instead\./).to_stderr
+    end
+
+    specify "still removes a symlink declared with `uninstall:` on uninstall", :aggregate_failures do
+      expect do
+        steps = Homebrew::InstallSteps::DSL.build { symlink "source", "target", uninstall: true }
+        expect(steps.fetch(0)).to include("uninstall" => true)
+      end.to output(/Calling `uninstall:` in `symlink` is deprecated. Use `remove_on_uninstall:`/).to_stderr
+    end
+
+    specify "still searches `PATH` for `base: :path`", :aggregate_failures do
+      ENV["PATH"] = (root/"search").to_s
+      write_test_file(root/"search/tool", "")
+      steps = Homebrew::InstallSteps::DSL.build(default_base: :var) do
+        if_path_exists("tool", base: :path) { touch "found" }
+      end
+
+      expect { Homebrew::InstallSteps::Runner.new(context:).run(steps) }
+        .to output(/Calling `base: :path` in an install steps block is deprecated/).to_stderr
+      expect(root/"var/found").to exist
     end
   end
 end

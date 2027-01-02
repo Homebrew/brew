@@ -74,6 +74,29 @@ RSpec.describe RuboCop::Cop::FormulaAudit do
       RUBY
     end
 
+    it "reports an offense when writing to a shell completions file using a flag for the shell parameter" do
+      expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
+        class Foo < Formula
+          name "foo"
+
+          def install
+            (bash_completion/"foo").write Utils.safe_popen_read(bin/"foo", "completions", "--bash")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `generate_completions_from_executable(bin/"foo", "completions", shells: [:bash], shell_parameter_format: :flag)` instead of `(bash_completion/"foo").write Utils.safe_popen_read(bin/"foo", "completions", "--bash")`.
+          end
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        class Foo < Formula
+          name "foo"
+
+          def install
+            generate_completions_from_executable(bin/"foo", "completions", shells: [:bash], shell_parameter_format: :flag)
+          end
+        end
+      RUBY
+    end
+
     it "reports an offense when writing to a shell completions file using a custom flag for the shell parameter" do
       expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
         class Foo < Formula
@@ -135,6 +158,31 @@ RSpec.describe RuboCop::Cop::FormulaAudit do
 
           def install
             generate_completions_from_executable(bin/"foo", "completions")
+          end
+        end
+      RUBY
+    end
+
+    it "lists the combined shells when they are not all of the default shells" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          name "foo"
+
+          def install
+            generate_completions_from_executable(bin/"foo", "completions", shells: [:bash])
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use a single `generate_completions_from_executable` call combining all specified shells.
+            generate_completions_from_executable(bin/"foo", "completions", shells: [:zsh])
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Combine the specified shells in this call.
+          end
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        class Foo < Formula
+          name "foo"
+
+          def install
+            generate_completions_from_executable(bin/"foo", "completions", shells: [:bash, :zsh])
           end
         end
       RUBY

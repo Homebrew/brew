@@ -52,7 +52,7 @@ class Keg
 
       LinkageCacheStore.new(path.to_s,
                             T.cast(db,
-                                   CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]])).delete!
+                                   CacheStoreDatabase[String, T::Hash[String, T.anything]])).delete!
     end
 
     # Capture these before we delete the Tab.

@@ -78,15 +78,20 @@ module Homebrew
             EOS
           end
 
-          puts(args.overwrite? ? "Would remove:" : "Would link:") if args.dry_run?
-          artifacts.each do |artifact|
-            artifact.install_phase(force: args.force?, overwrite: args.overwrite?, dry_run: args.dry_run?,
-                                   verbose: args.verbose?)
-          end
+          link_cask_artifacts(artifacts)
         end
       end
 
       private
+
+      sig { params(artifacts: T::Array[Cask::Artifact::Symlinked]).void }
+      def link_cask_artifacts(artifacts)
+        puts(args.overwrite? ? "Would remove:" : "Would link:") if args.dry_run?
+        artifacts.each do |artifact|
+          artifact.install_phase(force: args.force?, overwrite: args.overwrite?, dry_run: args.dry_run?,
+                                 verbose: args.verbose?)
+        end
+      end
 
       sig { params(keg: Keg).void }
       def link_keg(keg)
@@ -97,13 +102,13 @@ module Homebrew
           # Not all kegs may belong to current formulae
           nil
         end
-        versioned_keg_only_formula = formula.present? && formula.keg_only_reason&.versioned_formula?
+        requires_force = keg_only && !formula&.keg_only_reason&.versioned_formula?
 
         if keg.linked?
           opoo "Already linked: #{keg}"
           name_and_flag = +""
           name_and_flag << "--HEAD " if args.HEAD?
-          name_and_flag << "--force " if keg_only && !versioned_keg_only_formula
+          name_and_flag << "--force " if requires_force
           name_and_flag << keg.name
           puts <<~EOS
             To relink, run:
@@ -115,29 +120,19 @@ module Homebrew
         if args.dry_run?
           puts(args.overwrite? ? "Would remove:" : "Would link:")
           keg.link(overwrite: args.overwrite?, dry_run: args.dry_run?, verbose: args.verbose?)
-          puts_keg_only_path_message(keg) if keg_only && !versioned_keg_only_formula
+          puts_keg_only_path_message(keg) if requires_force
           return
         end
 
-        if keg_only
-          if HOMEBREW_PREFIX.to_s == HOMEBREW_DEFAULT_PREFIX && formula.present? &&
-             formula.keg_only_reason&.by_macos?
-            hints = Caveats.new(formula).keg_only_text(skip_reason: true)&.strip
-            message = "Did not link #{keg.name} because it would override software provided by macOS."
-            message += "\n#{hints}" if hints.present?
-            opoo message
-            return
-          end
-
-          if !args.force? && !versioned_keg_only_formula
-            opoo "#{keg.name} is keg-only and must be linked with `--force`."
-            puts_keg_only_path_message(keg)
-            return
-          end
-        end
+        return if keg_only && refuse_keg_only_link?(keg, formula, requires_force:)
 
         Unlink.unlink_link_overwrite_formulae(formula, verbose: args.verbose?) if formula
 
+        create_links(keg, requires_force:)
+      end
+
+      sig { params(keg: Keg, requires_force: T::Boolean).void }
+      def create_links(keg, requires_force:)
         keg.lock do
           print "Linking #{keg}... "
           puts if args.verbose?
@@ -151,10 +146,30 @@ module Homebrew
             puts "#{n} symlinks created."
           end
 
-          if keg_only && !versioned_keg_only_formula && !Homebrew::EnvConfig.developer?
+          if requires_force && !Homebrew::EnvConfig.developer?
             puts_keg_only_path_message(keg)
           end
         end
+      end
+
+      sig { params(keg: Keg, formula: T.nilable(Formula), requires_force: T::Boolean).returns(T::Boolean) }
+      def refuse_keg_only_link?(keg, formula, requires_force:)
+        if HOMEBREW_PREFIX.to_s == HOMEBREW_DEFAULT_PREFIX && formula.present? &&
+           formula.keg_only_reason&.by_macos?
+          hints = Caveats.new(formula).keg_only_text(skip_reason: true)&.strip
+          message = "Did not link #{keg.name} because it would override software provided by macOS."
+          message += "\n#{hints}" if hints.present?
+          opoo message
+          return true
+        end
+
+        if requires_force && !args.force?
+          opoo "#{keg.name} is keg-only and must be linked with `--force`."
+          puts_keg_only_path_message(keg)
+          return true
+        end
+
+        false
       end
 
       sig { params(keg: Keg).void }

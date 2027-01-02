@@ -27,59 +27,6 @@ module Utils
         end
       end
 
-      sig {
-        params(repo: String, repository: Repository, archived: T::Hash[String, T.anything],
-               disclosures: T::Array[T::Hash[String, String]], today: Date)
-          .returns(T::Array[T::Hash[String, T.nilable(T.any(String, Integer))]])
-      }
-      def repository_rows(repo, repository, archived, disclosures, today)
-        puts "Generating repository analytics for #{repo}"
-        historical_rows = case saved_repositories = archived["repositories"]
-        when Hash
-          Array(saved_repositories.dig(repo, "rows")).select { |row| historical_row?(row, archived) }
-        else []
-        end
-        legacy = repo == "Homebrew/legacy-homebrew" && historical_rows.any?
-        advisories = legacy ? [] : repository_advisories(repo)
-        rows = repository.rows.map do |row|
-          period = row.fetch("period").to_s
-          next row if period == "current"
-          if (saved = historical_rows.find { |entry| entry.fetch("period") == period })
-            next saved
-          end
-
-          from = "#{period}-01-01"
-          to = if period == today.year.to_s
-            today.iso8601
-          else
-            "#{period.to_i.succ}-01-01"
-          end
-          activity = if legacy
-            { "pull_requests_opened" => 0, "issues_opened" => 0 }
-          else
-            github_activity(repo, from:, to:).except("pull_requests_merged")
-          end
-          activity.merge(
-            row, "security_advisories" => advisories.count { |date| date >= from && date < to },
-            "security_disclosures" => disclosures.count do |post|
-              repo == "Homebrew/brew" && post.fetch("date") >= from && post.fetch("date") < to
-            end,
-            "start_date" => from, "end_date" => to
-          )
-        end
-        if (current = rows.find { |row| row["period"] == "current" })
-          cumulative_metrics = %w[pull_requests_opened pull_requests_merged issues_opened security_advisories
-                                  security_disclosures]
-          cumulative_metrics.each do |metric|
-            current[metric] = rows.reject { |row| row["period"] == "current" }.sum { |row| row.fetch(metric, 0) }
-          end
-          current["start_date"] = "2009-01-01"
-          current["end_date"] = today.iso8601
-        end
-        rows
-      end
-      private :repository_rows
-
       sig { params(repositories: T::Hash[String, Pathname]).void }
       def generate_repositories(repositories: {
         "Homebrew/brew"          => HOMEBREW_REPOSITORY,
@@ -106,16 +53,7 @@ module Utils
         data[:security_disclosures] = disclosures
         data[:maintainer_history] = archived["maintainer_history"] if archived["maintainer_history"]
         combined = git_repositories.slice("Homebrew/brew", "Homebrew/homebrew-core", "Homebrew/homebrew-cask")
-        first_years = combined.values
-                              .flat_map { |repository| repository.author_identities.keys }
-                              .uniq
-                              .sort
-                              .each_with_object({}) do |period, first|
-          combined.each_value do |repository|
-            repository.author_identities.fetch(period, []).each { |identity| first[identity] ||= period }
-          end
-        end.values
-           .tally
+        first_years = first_year_counts(combined)
         data[:combined_contributors] = {
           repositories: combined.keys,
           rows:         ["current", *(2009..today.year).to_a.reverse.map(&:to_s)].map do |period|
@@ -135,15 +73,92 @@ module Utils
               new_contributors: new_contributors }
           end,
         }
+        preserve_archived_contributors(archived, data[:combined_contributors][:rows])
+        Utils::Analytics.write_api("github", "history", data)
+      end
+
+      private
+
+      sig { params(archived: T::Hash[String, T.anything], rows: T::Array[T::Hash[Symbol, T.any(String, Integer)]]).void }
+      def preserve_archived_contributors(archived, rows)
         case saved = archived["combined_contributors"]
         when Hash
-          data[:combined_contributors][:rows].map! do |row|
-            next row if row[:period] == "current" || row[:period].to_i > archived.fetch("through_year", 0)
+          rows.map! do |row|
+            next row unless historical_row?({ "period" => row[:period] }, archived)
 
             saved.fetch("rows").find { |entry| entry.fetch("period") == row[:period] } || row
           end
         end
-        Utils::Analytics.write_api("github", "history", data)
+      end
+
+      sig { params(combined: T::Hash[String, Utils::Analytics::Repository]).returns(T::Hash[String, Integer]) }
+      def first_year_counts(combined)
+        combined.values
+                .flat_map { |repository| repository.author_identities.keys }
+                .uniq
+                .sort
+                .each_with_object({}) do |period, first|
+          combined.each_value do |repository|
+            repository.author_identities.fetch(period, []).each { |identity| first[identity] ||= period }
+          end
+        end.values
+           .tally
+      end
+
+      sig {
+        params(repo: String, repository: Repository, archived: T::Hash[String, T.anything],
+               disclosures: T::Array[T::Hash[String, String]], today: Date)
+          .returns(T::Array[T::Hash[String, T.nilable(T.any(String, Integer))]])
+      }
+      def repository_rows(repo, repository, archived, disclosures, today)
+        puts "Generating repository analytics for #{repo}"
+        historical_rows = case saved_repositories = archived["repositories"]
+        when Hash
+          Array(saved_repositories.dig(repo, "rows")).select { |row| historical_row?(row, archived) }
+        else []
+        end
+        legacy = repo == "Homebrew/legacy-homebrew" && historical_rows.any?
+        advisories = legacy ? [] : repository_advisories(repo)
+        rows = repository.rows.map do |row|
+          period = row.fetch("period").to_s
+          next row if period == "current"
+          if (saved = historical_rows.find { |entry| entry.fetch("period") == period })
+            next saved
+          end
+
+          from = "#{period}-01-01"
+          to = "#{period.to_i.succ}-01-01"
+          to = today.iso8601 if period == today.year.to_s
+          activity = if legacy
+            { "pull_requests_opened" => 0, "issues_opened" => 0 }
+          else
+            github_activity(repo, from:, to:).except("pull_requests_merged")
+          end
+          period_dates = from...to
+          activity.merge(
+            row, "security_advisories" => advisories.count { |date| period_dates.cover?(date) },
+            "security_disclosures" => disclosures.count do |post|
+              repo == "Homebrew/brew" && period_dates.cover?(post.fetch("date"))
+            end,
+            "start_date" => from, "end_date" => to
+          )
+        end
+        update_current_period(today, rows)
+        rows
+      end
+
+      sig { params(today: Date, rows: T::Array[T::Hash[String, T.nilable(T.any(String, Integer))]]).void }
+      def update_current_period(today, rows)
+        current_rows, yearly_rows = rows.partition { |row| row["period"] == "current" }
+        if (current = current_rows.first)
+          cumulative_metrics = %w[pull_requests_opened pull_requests_merged issues_opened security_advisories
+                                  security_disclosures]
+          cumulative_metrics.each do |metric|
+            current[metric] = yearly_rows.sum { |row| row.fetch(metric, 0).to_i }
+          end
+          current["start_date"] = "2009-01-01"
+          current["end_date"] = today.iso8601
+        end
       end
     end
   end

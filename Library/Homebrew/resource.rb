@@ -176,11 +176,7 @@ class Resource
     source_modified_time_path = (staging_path/".source_modified_time" if staging_path)
     stage_resource(download_name, debug_symbols:, staging_path:) do |staging|
       stage_unpacked = proc do
-        source_modified_time = if staged && source_modified_time_path&.exist?
-          Time.at(source_modified_time_path.read.to_i)
-        else
-          downloader.source_modified_time
-        end
+        source_modified_time = source_modified_time_for_unpack(source_modified_time_path, staged:)
         if source_modified_time_path && !staged
           source_modified_time_path.write(source_modified_time.to_i.to_s)
           # Don't dirty the git tree for git clones, which some builds embed in their version.
@@ -338,55 +334,6 @@ class Resource
   }
   def stage_resource(prefix, debug_symbols: false, staging_path: nil, &block)
     Mktemp.new(prefix, retain_in_cache: debug_symbols, path: staging_path).run(&block)
-  end
-
-  private
-
-  sig { override.returns(String) }
-  def download_name
-    resource_name = @name
-    return name if resource_name.nil?
-
-    # Removes /s from resource names; this allows Go package names
-    # to be used as resource names without confusing software that
-    # interacts with {download_name}, e.g. `github.com/foo/bar`.
-    escaped_name = resource_name.tr("/", "-")
-    owner_name = owner&.name
-    owner_name ? "#{owner_name}--#{escaped_name}" : escaped_name
-  end
-
-  sig { override.returns(T::Array[String]) }
-  def determine_url_mirrors
-    url = self.url
-    return super if url.nil?
-
-    extra_urls = []
-
-    # glibc-bootstrap
-    if url.start_with?("https://github.com/Homebrew/glibc-bootstrap/releases/download")
-      if (artifact_domain = Homebrew::EnvConfig.artifact_domain.presence)
-        artifact_url = url.sub("https://github.com", artifact_domain)
-        return [artifact_url] if Homebrew::EnvConfig.artifact_domain_no_fallback?
-
-        extra_urls << artifact_url
-      end
-
-      if Homebrew::EnvConfig.bottle_domain_custom?
-        tag, filename = url.split("/").last(2)
-        extra_urls << "#{Homebrew::EnvConfig.bottle_domain}/glibc-bootstrap/#{tag}/#{filename}"
-      end
-    end
-
-    # PyPI packages: PEP 503 – Simple Repository API <https://peps.python.org/pep-0503>
-    if Homebrew::EnvConfig.non_default_variable?(:HOMEBREW_PIP_INDEX_URL) &&
-       (pip_index_url = Homebrew::EnvConfig.pip_index_url.presence)
-      pip_index_base_url = pip_index_url.chomp("/").chomp("/simple")
-      %w[https://files.pythonhosted.org https://pypi.org].each do |base_url|
-        extra_urls << url.sub(base_url, pip_index_base_url) if url.start_with?("#{base_url}/packages")
-      end
-    end
-
-    [*extra_urls, *super].uniq
   end
 
   # A local resource that doesn't need to be downloaded.
@@ -648,6 +595,64 @@ class Resource
 
       super
     end
+  end
+
+  private
+
+  sig { params(source_modified_time_path: T.nilable(Pathname), staged: T::Boolean).returns(Time) }
+  def source_modified_time_for_unpack(source_modified_time_path, staged:)
+    if staged && source_modified_time_path&.exist?
+      Time.at(source_modified_time_path.read.to_i)
+    else
+      downloader.source_modified_time
+    end
+  end
+
+  sig { override.returns(String) }
+  def download_name
+    resource_name = @name
+    return name if resource_name.nil?
+
+    # Removes /s from resource names; this allows Go package names
+    # to be used as resource names without confusing software that
+    # interacts with {download_name}, e.g. `github.com/foo/bar`.
+    escaped_name = resource_name.tr("/", "-")
+    owner_name = owner&.name
+    owner_name ? "#{owner_name}--#{escaped_name}" : escaped_name
+  end
+
+  sig { override.returns(T::Array[String]) }
+  def determine_url_mirrors
+    url = self.url
+    return super if url.nil?
+
+    extra_urls = []
+
+    # glibc-bootstrap
+    if url.start_with?("https://github.com/Homebrew/glibc-bootstrap/releases/download")
+      if (artifact_domain = Homebrew::EnvConfig.artifact_domain.presence)
+        artifact_url = url.sub("https://github.com", artifact_domain)
+        return [artifact_url] if Homebrew::EnvConfig.artifact_domain_no_fallback?
+
+        extra_urls << artifact_url
+      end
+
+      if Homebrew::EnvConfig.bottle_domain_custom?
+        tag, filename = url.split("/").last(2)
+        extra_urls << "#{Homebrew::EnvConfig.bottle_domain}/glibc-bootstrap/#{tag}/#{filename}"
+      end
+    end
+
+    # PyPI packages: PEP 503 – Simple Repository API <https://peps.python.org/pep-0503>
+    if Homebrew::EnvConfig.non_default_variable?(:HOMEBREW_PIP_INDEX_URL) &&
+       (pip_index_url = Homebrew::EnvConfig.pip_index_url.presence)
+      pip_index_base_url = pip_index_url.chomp("/").chomp("/simple")
+      %w[https://files.pythonhosted.org https://pypi.org].each do |base_url|
+        extra_urls << url.sub(base_url, pip_index_base_url) if url.start_with?("#{base_url}/packages")
+      end
+    end
+
+    [*extra_urls, *super].uniq
   end
 end
 require "resource/resource_stage_context"

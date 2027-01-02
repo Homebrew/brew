@@ -62,14 +62,7 @@ module Cask
         new_cask_installer.fetch
 
         # This snapshot reads quarantine metadata, so it needs the same guard as the code below that uses it.
-        if Quarantine.available?
-          old_cask.artifacts.grep(Artifact::App).each do |artifact|
-            target = artifact.target
-            old_user_approved[target.to_s] = target.exist? && Quarantine.user_approved?(target)
-            old_unquarantined[target.to_s] = target.exist? && Quarantine.detect(target).blank?
-            old_signing_identities[target.to_s] = Quarantine.signing_identity(target)
-          end
-        end
+        record_signing_identities(old_cask, old_signing_identities, old_user_approved, old_unquarantined)
 
         # Move the old cask's artifacts back to staging
         old_cask_installer.start_upgrade(successor: new_cask, quit:)
@@ -84,32 +77,9 @@ module Cask
         new_artifacts_installed = true
 
         if Quarantine.available?
-          case quarantine_release_decision(old_cask, new_cask, old_signing_identities, old_user_approved,
-                                           old_unquarantined)
-          when :release
-            if old_unquarantined.value?(true)
-              odebug "#{new_cask.token} wasn't quarantined so approving the new version to match."
-            end
-            new_cask.artifacts.grep(Artifact::App).each do |artifact|
-              Quarantine.inherit_user_approval!(download_path: artifact.target)
-            rescue CaskQuarantineReleaseError => e
-              odebug e
-              opoo "Homebrew couldn't inherit #{new_cask.token}'s quarantine approval so macOS may prompt at " \
-                   "next launch."
-            end
-          when :signer_changed
-            opoo "#{new_cask.token}'s signer changed so macOS may prompt at next launch."
-          when :signer_unverified
-            opoo "Homebrew couldn't verify #{new_cask.token}'s signer so macOS may prompt at next launch."
-          when :unapproved
-            message = "#{new_cask.token} wasn't quarantine approved so not approving now. " \
-                      "macOS may prompt at next launch."
-            if verbose
-              ohai message
-            else
-              odebug message
-            end
-          end
+          decision = quarantine_release_decision(old_cask, new_cask, old_signing_identities, old_user_approved,
+                                                 old_unquarantined)
+          apply_quarantine_decision(new_cask, decision, old_unquarantined, verbose:)
         end
 
         # If successful, wipe the old cask from staging.
@@ -137,9 +107,7 @@ module Cask
 
       # Wait until rollback is no longer possible so failures keep the old
       # receipt, while successful upgrades can load artifacts next time.
-      tab = Tab.create(new_cask)
-      tab.installed_on_request = old_tab.tabfile.nil? || old_tab.installed_on_request
-      tab.write
+      new_cask_installer.write_tab(installed_on_request: old_tab.tabfile.nil? || old_tab.installed_on_request)
 
       Homebrew.messages.package_installed(new_cask.token, Time.now - start_time)
       completed = true
@@ -147,5 +115,60 @@ module Cask
       new_cask.cleanup_temp(retain: !completed)
       old_cask.temp = nil
     end
+
+    sig {
+      params(old_cask: Cask, old_signing_identities: T::Hash[String, T.nilable(Quarantine::SigningIdentity)],
+             old_user_approved: T::Hash[String, T::Boolean], old_unquarantined: T::Hash[String, T::Boolean])
+        .void
+    }
+    private_class_method def self.record_signing_identities(old_cask, old_signing_identities, old_user_approved,
+                                                            old_unquarantined)
+      return unless Quarantine.available?
+
+      old_cask.artifacts.grep(Artifact::App).each do |artifact|
+        target = artifact.target
+        old_user_approved[target.to_s] = target.exist? && Quarantine.user_approved?(target)
+        old_unquarantined[target.to_s] = target.exist? && Quarantine.detect(target).blank?
+        old_signing_identities[target.to_s] = Quarantine.signing_identity(target)
+      end
+    end
+
+    sig {
+      params(new_cask: Cask, decision: Symbol, old_unquarantined: T::Hash[String, T::Boolean],
+             verbose: T.nilable(T::Boolean)).void
+    }
+    def self.apply_quarantine_decision(new_cask, decision, old_unquarantined, verbose:)
+      case decision
+      when :release
+        if old_unquarantined.value?(true)
+          odebug "#{new_cask.token} wasn't quarantined so approving the new version to match."
+        end
+        new_cask.artifacts.grep(Artifact::App).each do |artifact|
+          Quarantine.inherit_user_approval!(download_path: artifact.target)
+        rescue CaskQuarantineReleaseError => e
+          odebug e
+          opoo <<~EOS.chomp
+            Could not inherit #{new_cask.token}'s quarantine approval.
+            macOS may prompt at next launch.
+          EOS
+        end
+      when :signer_changed
+        opoo "#{new_cask.token}'s signer changed so macOS may prompt at next launch."
+      when :signer_unverified
+        opoo <<~EOS.chomp
+          Could not verify #{new_cask.token}'s signer.
+          macOS may prompt at next launch.
+        EOS
+      when :unapproved
+        message = "#{new_cask.token} wasn't quarantine approved so not approving now. " \
+                  "macOS may prompt at next launch."
+        if verbose
+          ohai message
+        else
+          odebug message
+        end
+      end
+    end
+    private_class_method :apply_quarantine_decision
   end
 end

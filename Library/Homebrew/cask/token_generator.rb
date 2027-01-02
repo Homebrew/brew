@@ -142,10 +142,14 @@ module Cask
       strings_file = app_path/"Contents/Resources/English.lproj/InfoPlist.strings" unless strings_file.exist?
       return unless strings_file.exist?
 
+      byte_order_mark = "\uFEFF"
       name_line = File.open(strings_file, "r:UTF-16LE:UTF-8") do |fh|
-        fh.each_line.grep(/^CFBundle(?:Display)?Name\s*=\s*/).first
+        fh.read.delete_prefix(byte_order_mark).each_line.grep(/^CFBundle(?:Display)?Name\s*=\s*/).first
       end
       name_line&.[](/\ACFBundle(?:Display)?Name\s*=\s*"(.*)";\Z/, 1)
+    rescue Encoding::InvalidByteSequenceError
+      # Not UTF-16 text, e.g. a binary property list.
+      nil
     end
     private_class_method :localized_app_name
 

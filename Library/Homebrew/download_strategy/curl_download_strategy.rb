@@ -14,6 +14,9 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
   # url, basename, time, file_size, content_type, is_redirection
   URLMetadata = T.type_alias { [String, String, T.nilable(Time), T.nilable(Integer), T.nilable(String), T::Boolean] }
 
+  # Formulae and casks can use either key type, as cookie names are only interpolated.
+  Cookies = T.type_alias { T::Hash[T.any(String, Symbol), String] } # rubocop:disable Homebrew/NoUnionHashKeys
+
   sig { returns(T::Array[String]) }
   attr_reader :mirrors
 
@@ -24,7 +27,7 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
       name:       String,
       version:    T.nilable(T.any(String, Version)),
       mirrors:    T::Array[String],
-      cookies:    T.nilable(T::Hash[T.any(String, Symbol), String]),
+      cookies:    T.nilable(Cookies),
       referer:    T.nilable(T.any(String, URI::Generic)),
       user:       T.nilable(String),
       user_agent: T.nilable(T.any(String, Symbol)),

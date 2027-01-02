@@ -7,6 +7,7 @@ require "utils/ast"
 require "utils/pypi"
 
 RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
+  sig { returns(Homebrew::DevCmd::BumpFormulaPr) }
   subject(:bump_formula_pr) { described_class.new(["test"]) }
 
   let(:f) do
@@ -596,6 +597,32 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
         expect { command.run }.to raise_error(FormulaValidationError)
       end
     end
+
+    context "with a version containing backslash sequences" do
+      let!(:formula_path) do
+        write_test_file(CoreTap.instance.new_formula_path("versionball"), <<~RUBY)
+          class Versionball < Formula
+            url "https://brew.sh/v1/versionball_1_0/versionball-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+          end
+        RUBY
+      end
+
+      before do
+        command = described_class.new(["--write-only", "--no-audit", "--version=2\\0.0", "versionball"])
+        clear_formula_caches
+        formula = Formulary.from_contents("versionball", formula_path, formula_path.read)
+        resource_path = write_test_file(mktmpdir/"versionball.tar.gz", "versionball")
+        stub_resource_bump(command, formula, resource_path, forced: true)
+
+        command.run
+      end
+
+      it "substitutes the version into the URL literally" do
+        expect(formula_path.read)
+          .to include("https://brew.sh/v2\\0/versionball_2\\0_0/versionball-2\\0.0.tar.gz".inspect)
+      end
+    end
   end
 
   shared_context "with a patch in the formula being bumped" do
@@ -703,8 +730,8 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(["stable do", "head do", 'resource "foo" do', "if OS.linux?"].map do |opening|
         source = "class Foo < Formula\n#{opening}\n#{patch}\nend\nend\n"
         ast = Utils::AST::FormulaAST.new(source)
-        node = ast.children.fetch(0).each_node(:block).find { |block| block.method_name == :patch }
-        ast.patches_for_removal(node) { true }
+        blocks = ast.children.fetch(0).each_node(:block).grep(Utils::AST::BlockNode)
+        ast.patches_for_removal(blocks.select { |block| block.method_name == :patch }.fetch(0)) { true }
       end).to all(be_empty)
     end
   end
@@ -1011,6 +1038,49 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       end
     end
 
+    context "with an explicit resource version that the new URL also contains" do
+      let(:resource_path) { mktmpdir/"foo.tar.gz" }
+
+      before do
+        resource_path.write("foo")
+        allow_any_instance_of(Resource).to receive(:fetch).and_return(resource_path)
+        allow(Utils::Tar).to receive(:validate_file).with(resource_path)
+      end
+
+      def updated_formula(resource_stanzas)
+        formula_path = write_test_file(CoreTap.instance.new_formula_path("versionedresourceball"), <<~RUBY)
+          class Versionedresourceball < Formula
+            url "https://brew.sh/versionedresourceball-1.0.tar.gz"
+
+            resource "foo" do
+              #{resource_stanzas}
+            end
+          end
+        RUBY
+        clear_formula_caches
+        formula = Formulary.from_contents("versionedresourceball", formula_path, formula_path.read)
+        resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "1.3.0" } }
+        bump_formula_pr.update_resources!(formula, resource_versions:)
+        formula_path.read
+      end
+
+      it "updates the version of an archive resource" do
+        archive = %Q(url "https://brew.sh/foo-1.2.3.tar.gz"\nversion "1.2.3"\nsha256 "#{"b" * 64}")
+
+        expect(updated_formula(archive)).to include('version "1.3.0"')
+      end
+
+      it "updates the version of a Git resource" do
+        allow(Utils).to receive(:popen_read).and_call_original
+        allow(Utils).to receive(:popen_read)
+          .with("git", "-C", resource_path.to_s, "rev-parse", "-q", "--verify", "HEAD")
+          .and_return("#{"b" * 40}\n")
+        git = %Q(url "https://brew.sh/foo.git", tag: "v1.2.3", revision: "#{"a" * 40}"\nversion "1.2.3")
+
+        expect(updated_formula(git)).to include('version "1.3.0"')
+      end
+    end
+
     context "for a git resource" do
       let!(:formula_path) do
         write_test_file(CoreTap.instance.new_formula_path("gitresourceball"), <<~RUBY)
@@ -1194,5 +1264,373 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
   it "leaves a source with no patches without removal notes" do
     ast = Utils::AST::FormulaAST.new("class Test < Formula\n  url \"old\"\nend\n")
     expect(bump_formula_pr.remove_included_patches(ast, GitHub::PatchInclusion.new, url: "new")).to be_empty
+  end
+
+  it "rejects a source change which would keep the formula version" do
+    expect { bump_formula_pr.check_version_increase(Version.new("1.0"), Version.new("1.0")) }
+      .to raise_error(SystemExit)
+      .and output(/the new version\nand old version are both 1\.0\./).to_stderr
+  end
+
+  it "omits the release notes of a GitHub release that does not exist" do
+    allow(GitHub::API).to receive(:open_rest).and_raise(GitHub::API::HTTPNotFoundError.new("Not Found"))
+
+    expect(bump_formula_pr.github_release_notes("https://github.com/example/project/archive/refs/tags/v1.2.4.tar.gz",
+                                                Set.new)).to eq("")
+  end
+
+  describe "#update_source_stanzas" do
+    def updated_source(stanzas, **options)
+      ast = Utils::AST::FormulaAST.new("class Test < Formula\n#{stanzas}end\n")
+      bump_formula_pr.update_source_stanzas(ast, f, **options)
+      ast.process
+    end
+
+    it "replaces the tag and revision of a Git source" do
+      source = updated_source(%Q(  url "https://brew.sh/test.git", tag: "v1.2.3", revision: "aaa"\n),
+                              url: nil, tag: "v1.2.4", revision: "bbb")
+
+      expect(source).to include('url "https://brew.sh/test.git", tag: "v1.2.4", revision: "bbb"')
+    end
+
+    it "replaces the URL and revision of an untagged Git source" do
+      source = updated_source(%Q(  url "https://brew.sh/test.git", revision: "aaa"\n),
+                              url: "https://brew.sh/moved.git", revision: "bbb")
+
+      expect(source).to include('url "https://brew.sh/moved.git", revision: "bbb"')
+    end
+
+    it "requires a revision for a source without a checksum" do
+      expect { updated_source(%Q(  url "https://brew.sh/test.git", revision: "aaa"\n), url: nil) }
+        .to raise_error(SystemExit)
+        .and output("Error: test: no new revision found!\n").to_stderr
+    end
+
+    it "replaces an existing `version`" do
+      source = updated_source(%Q(  url "old"\n  version "1.2.3"\n  sha256 "abc"\n),
+                              url: "new", sha256: "def", version: "1.2.4")
+
+      expect(source).to include('version "1.2.4"')
+    end
+
+    it "removes an existing `version` for a zero version" do
+      source = updated_source(%Q(  url "old"\n  version "1.2.3"\n  sha256 "abc"\n),
+                              url: "new", sha256: "def", version: "0")
+
+      expect(source).not_to include("version")
+    end
+  end
+
+  describe "updating the resources of a formula" do
+    def formula_path = CoreTap.instance.new_formula_path("resourceball")
+
+    let(:resource_path) { write_test_file(mktmpdir/"foo.tar.gz", "foo") }
+    let(:fetched_resources) { [] }
+    let(:resource_stanzas) do
+      <<~RUBY
+        url "https://brew.sh/foo-1.2.3.tar.gz"
+        mirror "https://mirror.brew.sh/foo-1.2.3.tar.gz"
+        sha256 "#{"b" * 64}"
+      RUBY
+    end
+    let(:resourceball) do
+      write_test_file(formula_path, <<~RUBY)
+        class Resourceball < Formula
+          url "https://brew.sh/resourceball-1.0.tar.gz"
+
+          resource "foo" do
+            #{resource_stanzas}
+          end
+        end
+      RUBY
+      clear_formula_caches
+      Formulary.from_contents("resourceball", formula_path, formula_path.read)
+    end
+
+    before do
+      allow(PyPI).to receive(:update_python_resources!)
+      allow(Utils::Tar).to receive(:validate_file).with(resource_path)
+      allow_any_instance_of(Resource).to receive(:fetch) do |resource|
+        fetched_resources << resource
+        resource_path
+      end
+    end
+
+    def update_foo(latest_version)
+      resource_versions = { "foo" => { current_version: "1.2.3", latest_version: } }
+      bump_formula_pr.update_resources!(resourceball, resource_versions:)
+    end
+
+    def resource_checkboxes(resource_versions)
+      described_class.new(["--resource-versions=#{resource_versions}", "resourceball"])
+                     .resource_checkboxes(resourceball, formula_path.read, Version.new("1.1"))
+    end
+
+    it "asks for resources that were not updated automatically to be checked" do
+      expect(described_class.new(["resourceball"])
+                            .resource_checkboxes(resourceball, formula_path.read, Version.new("1.1")))
+        .to eq(["- [ ] `resource` blocks have been checked for updates."])
+    end
+
+    it "lists the resources whose versions are unknown" do
+      expect(resource_checkboxes([{ name: "foo", current_version: "1.2.3" }].to_json))
+        .to include("  - Resource `foo` failed to auto-update (version_unknown).\n")
+    end
+
+    it "warns about resources downgraded to the latest upstream version" do
+      expect(resource_checkboxes([{ name: "foo", current_version: "1.2.3", latest_version: "1.2.2" }].to_json))
+        .to eq(["**Warning:** `foo` was downgraded to match the latest upstream version."])
+    end
+
+    it "ignores resource versions that are not valid JSON" do
+      expect { resource_checkboxes("{") }.to output(/^Warning: Failed to parse --resource-versions JSON: /).to_stderr
+    end
+
+    it "updates the URL, mirror and checksum of an outdated resource" do
+      update_foo("1.3.0")
+
+      expect(formula_path.read).to include('url "https://brew.sh/foo-1.3.0.tar.gz"',
+                                           'mirror "https://mirror.brew.sh/foo-1.3.0.tar.gz"',
+                                           %Q(sha256 "#{resource_path.sha256}"))
+    end
+
+    it "leaves a resource that is already at the latest version" do
+      expect(update_foo("1.2.3")).to eq({ "foo" => :up_to_date })
+    end
+
+    it "reports a resource that cannot be fetched" do
+      allow_any_instance_of(Resource).to receive(:fetch).and_raise("download failed")
+
+      expect(update_foo("1.3.0")).to eq({ "foo" => :fetch_failed })
+    end
+
+    context "when the resource URL does not contain the version" do
+      let(:resource_stanzas) { %Q(url "https://brew.sh/foo.tar.gz"\nversion "1.2.3"\nsha256 "#{"b" * 64}") }
+
+      it "reports that the URL is unchanged" do
+        expect(update_foo("1.3.0")).to eq({ "foo" => :url_unchanged })
+      end
+    end
+
+    context "when the version cannot be detected from the new resource URL" do
+      let(:resource_stanzas) { %Q(url "https://brew.sh/foo-1.2.3.tar.gz"\nversion "1.2.3"\nsha256 "#{"b" * 64}") }
+
+      it "replaces the `version` of the resource" do
+        update_foo("1.3.0+1")
+
+        expect(formula_path.read).to include('version "1.3.0+1"')
+      end
+    end
+
+    context "with a Git resource that has an explicit download strategy" do
+      let(:resource_stanzas) { %Q(url "https://brew.sh/foo", using: :git, tag: "v1.2.3", revision: "#{"a" * 40}") }
+
+      def stub_revision(revision)
+        allow(Utils).to receive(:popen_read).and_call_original
+        allow(Utils).to receive(:popen_read)
+          .with("git", "-C", resource_path.to_s, "rev-parse", "-q", "--verify", "HEAD")
+          .and_return(revision)
+      end
+
+      it "fetches the new tag with that download strategy" do
+        stub_revision("#{"b" * 40}\n")
+        update_foo("1.3.0")
+
+        expect(fetched_resources.map { |resource| [resource.using, resource.specs[:tag]] }).to eq([[:git, "v1.3.0"]])
+      end
+
+      it "reports a new tag that cannot be resolved to a revision" do
+        stub_revision("")
+
+        expect(update_foo("1.3.0")).to eq({ "foo" => :revision_unresolved })
+      end
+
+      it "adds a `version` that cannot be detected from the new tag" do
+        stub_revision("#{"b" * 40}\n")
+        update_foo("1.3.0+1")
+
+        expect(formula_path.read).to include('version "1.3.0+1"')
+      end
+    end
+  end
+
+  describe "#prepare_formula_bump" do
+    def formula_path = CoreTap.instance.new_formula_path("sourceball")
+    def archive = %Q(  url "https://brew.sh/sourceball-1.2.3.tar.gz"\n  sha256 "#{"a" * 64}"\n)
+    def tagged = %Q(  url "https://brew.sh/sourceball.git", tag: "v1.2.3", revision: "#{"a" * 40}"\n)
+    def untagged = %Q(  url "https://brew.sh/sourceball.git", revision: "#{"a" * 40}"\n  version "1.2.3"\n)
+    def new_archive = ["--url=https://brew.sh/sourceball-1.2.4.tar.gz", "--sha256=#{"b" * 64}"]
+
+    before do
+      allow(GitHub).to receive(:check_for_duplicate_pull_requests)
+      allow(PyPI).to receive(:update_python_resources!)
+    end
+
+    def prepare_bump(stanzas, *flags)
+      write_test_file(formula_path, "class Sourceball < Formula\n#{stanzas}end\n")
+      clear_formula_caches
+      described_class.new([*flags, "sourceball"]).prepare_formula_bump(
+        "sourceball", Formula["sourceball"], CoreTap.instance, "Homebrew/homebrew-core",
+        added_release_info: Set.new, patch_inclusion: GitHub::PatchInclusion.new
+      )
+    end
+
+    it "warns about resources that may need to be updated" do
+      resource = %Q(  resource "foo" do\n    url "https://brew.sh/foo-1.0.tar.gz"\n    sha256 "#{"c" * 64}"\n  end\n)
+
+      expect { prepare_bump(archive + resource, "--write-only", *new_archive) }
+        .to output(/^Warning: This formula has resources that may need to be updated\.$/).to_stderr
+    end
+
+    it "bumps a Git formula to the given tag and revision" do
+      prepare_bump(tagged, "--tag=v1.2.4", "--revision=#{"b" * 40}")
+
+      expect(formula_path.read).to include(%Q(tag: "v1.2.4", revision: "#{"b" * 40}"))
+    end
+
+    it "checks for duplicate pull requests for the version of the given tag" do
+      expect(GitHub).to receive(:check_for_duplicate_pull_requests).with(
+        "sourceball", "Homebrew/homebrew-core",
+        version: "1.2.4", state: nil, file: formula_path.relative_path_from(CoreTap.instance.path).to_s,
+        quiet: false, official_tap: true
+      )
+
+      prepare_bump(tagged, "--tag=v1.2.4", "--revision=#{"b" * 40}")
+    end
+
+    it "requires a tag, version or revision for a Git formula" do
+      expect { prepare_bump(tagged) }
+        .to raise_error(UsageError, /sourceball: no `--tag` or `--version` argument specified!/)
+    end
+
+    it "refuses a version whose tag is the current tag" do
+      expect { prepare_bump(tagged, "--version=1.2.3") }
+        .to raise_error(SystemExit)
+        .and output(/the new tag\nand old tag are both v1\.2\.3\.$/).to_stderr
+    end
+
+    it "resolves the revision of the tag for the given version" do
+      checkout = mktmpdir
+      allow_any_instance_of(Resource).to receive(:fetch).and_return(checkout)
+      allow(Utils).to receive(:popen_read).and_call_original
+      allow(Utils).to receive(:popen_read)
+        .with("git", "-C", checkout.to_s, "rev-parse", "-q", "--verify", "HEAD")
+        .and_return("#{"c" * 40}\n")
+
+      prepare_bump(tagged, "--version=1.2.4")
+
+      expect(formula_path.read).to include(%Q(tag: "v1.2.4", revision: "#{"c" * 40}"))
+    end
+
+    it "bumps an untagged Git formula to the given version and revision" do
+      prepare_bump(untagged, "--version=1.2.4", "--revision=#{"b" * 40}")
+
+      expect(formula_path.read).to include(%Q(revision: "#{"b" * 40}"), 'version "1.2.4"')
+    end
+
+    it "requires a revision for an untagged Git formula" do
+      expect { prepare_bump(untagged, "--version=1.2.4") }
+        .to raise_error(SystemExit)
+        .and output("Error: sourceball: the current URL requires specifying a `--revision=` argument.\n").to_stderr
+    end
+
+    it "requires a URL or version for an archive formula" do
+      expect { prepare_bump(archive, "--write-only") }
+        .to raise_error(UsageError, /sourceball: no `--url` or `--version` argument specified!/)
+    end
+
+    it "refuses a version that does not change the URL" do
+      expect { prepare_bump(archive, "--version=1.2.3") }
+        .to raise_error(SystemExit)
+        .and output(%r{the new URL\nand old URL are both:\n  https://brew\.sh/sourceball-1\.2\.3\.tar\.gz$}).to_stderr
+    end
+
+    context "with a formula that has a mirror" do
+      let(:mirrored) do
+        <<~RUBY.gsub(/^/, "  ")
+          url "https://ftp.gnu.org/gnu/sourceball/sourceball-1.2.3.tar.gz"
+          mirror "https://ftpmirror.gnu.org/sourceball/sourceball-1.2.3.tar.gz"
+          sha256 "#{"a" * 64}"
+        RUBY
+      end
+      let(:new_url) { ["--url=https://ftp.gnu.org/gnu/sourceball/sourceball-1.2.4.tar.gz", "--sha256=#{"b" * 64}"] }
+
+      it "adds the automatic mirror of the new URL" do
+        prepare_bump(mirrored, "--write-only", *new_url)
+
+        expect(formula_path.read).to include('mirror "https://ftpmirror.gnu.org/sourceball/sourceball-1.2.4.tar.gz"')
+      end
+
+      it "refuses to remove the mirror for an empty `--mirror=`" do
+        expect { prepare_bump(mirrored, "--write-only", "--mirror=", *new_url) }
+          .to raise_error(SystemExit)
+          .and output(/a `--mirror=` argument for updating the mirror URL\(s\) was not specified\.$/).to_stderr
+      end
+
+      it "removes the mirror for an empty `--mirror=` with `--force`" do
+        expect { prepare_bump(mirrored, "--write-only", "--force", "--mirror=", *new_url) }
+          .to output(/^Warning: sourceball: Removing all mirrors because a `--mirror=` argument was not specified\.$/)
+          .to_stderr
+      end
+    end
+  end
+
+  describe "#run with a formula in the core tap" do
+    let(:formula_path) { CoreTap.instance.new_formula_path("sourceball") }
+    let(:pull_request_url) { "https://github.com/Homebrew/homebrew-core/pull/1" }
+
+    before do
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(CoreTap.instance).to receive_messages(allow_bump?: true, git?: true,
+                                                  remote_repository: "Homebrew/homebrew-core")
+      allow(GitHub).to receive_messages(too_many_open_prs?: false, check_for_duplicate_pull_requests: nil)
+      allow(PyPI).to receive(:update_python_resources!)
+      allow(Homebrew::Bump).to receive(:create_pr).and_return(pull_request_url)
+    end
+
+    def bump_sourceball(*flags, stanzas: "")
+      write_test_file(formula_path, <<~RUBY)
+        class Sourceball < Formula
+          url "https://brew.sh/sourceball-1.2.3.tar.gz"
+          sha256 "#{"a" * 64}"
+          #{stanzas}
+        end
+      RUBY
+      clear_formula_caches
+      described_class.new([*flags, "--no-audit", "--url=https://brew.sh/sourceball-1.2.4.tar.gz",
+                           "--sha256=#{"b" * 64}", "sourceball"]).run
+    end
+
+    it "requires `--tag` or `--version` with `--revision`" do
+      expect { described_class.new(["--revision=#{"a" * 40}", "sourceball"]).run }
+        .to raise_error(UsageError, /`--revision` must be passed with either `--tag` or `--version`!/)
+    end
+
+    it "reinstalls the core tap once before refusing a deprecated formula that does not build",
+       :aggregate_failures do
+      expect(CoreTap.instance).to receive(:install).with(force: true).once
+
+      expect { bump_sourceball(stanzas: 'deprecate! date: "2020-01-01", because: :does_not_build') }
+        .to raise_error(SystemExit)
+        .and output(/^Error: This formula is deprecated and does not build!$/).to_stderr
+    end
+
+    it "refuses to open a pull request when too many are open" do
+      allow(GitHub).to receive(:too_many_open_prs?).and_return(true)
+
+      expect { bump_sourceball }
+        .to raise_error(SystemExit)
+        .and output("Error: You have too many PRs open: close or merge some first!\n").to_stderr
+    end
+
+    it "prints the URL of the pull request with `--no-browse`" do
+      expect { bump_sourceball("--no-browse") }.to output(/^#{Regexp.escape(pull_request_url)}$/).to_stdout
+    end
+
+    it "opens the pull request in the browser" do
+      expect(Utils::Browser).to receive(:open).with(pull_request_url)
+
+      bump_sourceball
+    end
   end
 end

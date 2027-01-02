@@ -95,4 +95,11 @@ RSpec.describe Locale do
       expect(described_class.new("zh", "Hans", "CN").detect(locale_groups)).to eql(["zh"])
     end
   end
+
+  describe "#to_s" do
+    it "joins the parts that are present with hyphens", :aggregate_failures do
+      expect(described_class.new("zh", "Hans", "CN").to_s).to eq("zh-Hans-CN")
+      expect(described_class.new("zh", nil, "CN").to_s).to eq("zh-CN")
+    end
+  end
 end

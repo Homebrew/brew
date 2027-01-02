@@ -47,6 +47,73 @@ RSpec.describe Utils::Analytics::Influx do
                "Ubuntu 24.04.3 LTS#{Utils::Analytics::WSL_SUFFIX}",
              )).to eq("Ubuntu 24.04 LTS#{Utils::Analytics::WSL_SUFFIX}")
     end
+
+    test_each_hash({
+      "Ubuntu 23.10.1"                              => "Ubuntu 23.10",
+      "CentOS Stream 9"                             => "CentOS Stream 9",
+      "Fedora Linux 42.20250601.0 (Silverblue)"     => "Fedora Linux 42",
+      "KDE neon User Edition 6.3"                   => "KDE neon 6.3",
+      "Amazon Linux 2023.7.20250512"                => "Amazon Linux 2023",
+      "Armbian 25.02.1 Bookworm"                    => "Armbian 25.2 bookworm",
+      "Fedora Linux Rawhide.20250601.n.0"           => "Fedora Linux Rawhide",
+      "Red Hat Enterprise Linux CoreOS 418.94.2025" => "Red Hat Enterprise Linux CoreOS 418.94",
+      "Bluefin 42.20250601.0"                       => "Bluefin 42",
+    }) do |dimension, formatted|
+      it "formats #{dimension} as #{formatted}" do
+        expect(described_class.new.format_os_version_dimension(dimension)).to eq(formatted)
+      end
+    end
+  end
+
+  context "with a pinned Python version and uv installed" do
+    sig { returns(Utils::Analytics::Influx) }
+    subject(:influx) { described_class.new }
+
+    sig { returns(Pathname) }
+    let(:uv) { mktmpdir/"uv" }
+
+    before do
+      ENV["HOME"] = mktmpdir.to_s
+      analytics_root = mktmpdir
+      (analytics_root/".python-version").write("3.14\n")
+      allow(influx).to receive(:formula_analytics_root).and_return(analytics_root)
+      uv.write <<~SH
+        #!/bin/sh
+        echo "$UV_PROJECT_ENVIRONMENT: $*" >"$0.log"
+      SH
+      uv.chmod 0755
+      stub_const("ORIGINAL_PATHS", [uv.dirname])
+    end
+
+    describe "#venv_python" do
+      it "is inside the environment for that version" do
+        expect(influx.venv_python.to_s).to eq("#{Dir.home}/.brew-formula-analytics/vendor/python/3.14/bin/python")
+      end
+    end
+
+    describe "#setup_python" do
+      it "syncs the locked project into the environment for that version" do
+        influx.setup_python
+
+        expect(Pathname("#{uv}.log").read).to eq(
+          "#{Dir.home}/.brew-formula-analytics/vendor/python/3.14: " \
+          "sync --frozen --project #{influx.formula_analytics_root}\n",
+        )
+      end
+
+      it "removes the environments of other Python versions" do
+        stale_environment = influx.venv_root.dirname/"3.13"
+        (stale_environment/"bin").mkpath
+
+        expect { influx.setup_python }.to change(stale_environment, :exist?).from(true).to(false)
+      end
+
+      it "exits with installation instructions when uv is not in the original PATH" do
+        stub_const("ORIGINAL_PATHS", [])
+
+        expect { influx.setup_python }.to raise_error(SystemExit).and output(/`uv` is required/).to_stderr
+      end
+    end
   end
 
   describe "#package_renames" do
@@ -90,9 +157,81 @@ RSpec.describe Utils::Analytics::Influx do
                record, :formula_install, Utils::Analytics::Influx::DEFAULT_CATEGORY_DIMENSIONS, package_renames:
              )).to eq("a")
     end
+
+    sig {
+      params(category: Symbol, record: T::Hash[String, T.nilable(T.any(Integer, String))]).returns(T.nilable(String))
+    }
+    def dimension_for(category, record)
+      dimensions = Utils::Analytics::Influx::CATEGORY_DIMENSIONS.fetch(category)
+      described_class.new.record_dimension(record, category, dimensions, package_renames: {})
+    end
+
+    it "labels developer usage with both developer settings" do
+      expect(dimension_for(:homebrew_devcmdrun_developer, { "devcmdrun" => "true", "developer" => "false" }))
+        .to eq("devcmdrun=true HOMEBREW_DEVELOPER=false")
+    end
+
+    it "names the macOS release for OS versions" do
+      expect(dimension_for(:os_versions, { "os_name_and_version" => "macOS 15.5" })).to eq("macOS Sequoia (15)")
+    end
+
+    it "sorts the options of a command run" do
+      expect(dimension_for(:command_run_options, { "command" => "install", "options" => "--verbose --debug" }))
+        .to eq("install --debug --verbose")
+    end
+
+    it "describes a test-bot step with its platform and result" do
+      record = { "command" => "test foo", "os" => "macOS", "arch" => "arm64", "passed" => "true" }
+
+      expect(dimension_for(:test_bot_test, record)).to eq("test foo (macOS arm64) (PASSED)")
+    end
   end
 
   describe "#query" do
+    context "with a period longer than the available analytics" do
+      sig { returns(Utils::Analytics::Influx) }
+      subject(:command) { described_class.new }
+
+      before do
+        ENV.delete("HOMEBREW_NO_ANALYTICS")
+        ENV["HOMEBREW_INFLUXDB_TOKEN"] = "token"
+        allow(command).to receive(:each_influx_record) do |query, &block|
+          queries << query
+          block.call({ "command" => "install", "count" => 1 })
+        end
+      end
+
+      sig { returns(T::Array[String]) }
+      let(:queries) { [] }
+
+      it "limits the query to the days since analytics started", :aggregate_failures do
+        allow(Date).to receive(:today).and_return(Date.new(2023, 4, 26))
+
+        expect { command.query(categories: [:command_run], days_ago: 90) }
+          .to output(/Analytics started 2023-03-27/).to_stderr
+        expect(queries).to contain_exactly(a_string_including("INTERVAL '30 day'"))
+      end
+
+      it "limits the query to the year that analytics are retained for", :aggregate_failures do
+        expect { command.query(categories: [:command_run], days_ago: 400) }
+          .to output(/Analytics are only retained for 1 year/).to_stderr
+        expect(queries).to contain_exactly(a_string_including("INTERVAL '365 day'"))
+      end
+
+      it "counts each sampled command as many times as its sample rate" do
+        command.query(categories: [:command_run])
+
+        count = %q(SUM(CASE WHEN "sample_rate" = '10' THEN 10 ELSE 1 END) AS "count")
+        expect(queries).to contain_exactly(a_string_including("#{count} FROM \"command_run\""))
+      end
+
+      it "counts other events once" do
+        command.query(categories: [:test_bot_test])
+
+        expect(queries).to contain_exactly(a_string_including('COUNT(*) AS "count" FROM "test_bot_test"'))
+      end
+    end
+
     context "without preloaded tap classes" do
       before do
         ENV.delete("HOMEBREW_NO_ANALYTICS")
@@ -443,7 +582,6 @@ passed: true))
 
       expect(records).to eq [{
         "host"     => "analytics.brew.sh",
-        "org"      => Utils::Analytics::INFLUX_ORG,
         "database" => Utils::Analytics::INFLUX_BUCKET,
         "query"    => "SELECT 1",
       }]

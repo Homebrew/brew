@@ -18,7 +18,7 @@ RSpec.describe Utils::Git do
   end
 
   before do
-    git = HOMEBREW_SHIMS_PATH/"shared/git"
+    git = "#{HOMEBREW_SHIMS_PATH}/shared/git"
 
     HOMEBREW_CACHE.cd do
       system git, "init"
@@ -94,7 +94,7 @@ RSpec.describe Utils::Git do
 
   describe "::changed_files" do
     it "diffs against the `origin/HEAD` merge-base, ignoring a stale local default branch" do
-      git = HOMEBREW_SHIMS_PATH/"shared/git"
+      git = "#{HOMEBREW_SHIMS_PATH}/shared/git"
       HOMEBREW_CACHE.cd do
         system git, "checkout", "--quiet", "-b", "feature"
         system git, "update-ref", "refs/remotes/origin/HEAD", "HEAD" # up-to-date upstream
@@ -115,7 +115,7 @@ RSpec.describe Utils::Git do
     test_each(%w[test.tar test.tar.gz]) do |filename|
       it "reads the commit from a git archive named #{filename}" do
         archive = mktmpdir/filename
-        system HOMEBREW_SHIMS_PATH/"shared/git", "-C", HOMEBREW_CACHE.to_s, "archive", "-o", archive.to_s, commit
+        system "#{HOMEBREW_SHIMS_PATH}/shared/git", "-C", HOMEBREW_CACHE.to_s, "archive", "-o", archive.to_s, commit
 
         expect(described_class.get_tar_commit_id(archive)).to eq(commit)
       end
@@ -272,6 +272,43 @@ RSpec.describe Utils::Git do
     end
   end
 
+  describe "::set_name_email!" do
+    def git_identity
+      %w[GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL].map { |name| ENV.fetch(name) }
+    end
+
+    before do
+      ENV["HOMEBREW_GIT_NAME"] = "Brew"
+      ENV["HOMEBREW_GIT_EMAIL"] = "brew@example.com"
+    end
+
+    it "sets the author and committer to Homebrew's Git identity" do
+      described_class.set_name_email!
+
+      expect(git_identity).to eq(["Brew", "brew@example.com", "Brew", "brew@example.com"])
+    end
+
+    it "prefers Homebrew's Git committer identity for the committer" do
+      ENV["HOMEBREW_GIT_COMMITTER_NAME"] = "Committer"
+      ENV["HOMEBREW_GIT_COMMITTER_EMAIL"] = "committer@example.com"
+
+      described_class.set_name_email!
+
+      expect(git_identity).to eq(["Brew", "brew@example.com", "Committer", "committer@example.com"])
+    end
+  end
+
+  describe "::setup_gpg!" do
+    it "prepends Homebrew's GnuPG to the PATH when it is installed" do
+      gnupg_bin = HOMEBREW_PREFIX/"opt/gnupg/bin"
+      gnupg_bin.mkpath
+
+      described_class.setup_gpg!
+
+      expect(ENV.fetch("PATH")).to start_with("#{gnupg_bin}:")
+    end
+  end
+
   describe "::remote_exists?" do
     it "returns true when git is not available" do
       stub_const("HOMEBREW_SHIMS_PATH", HOMEBREW_PREFIX/"bin/shim")
@@ -288,7 +325,7 @@ RSpec.describe Utils::Git do
       end
 
       it "returns true when git remote exists", :needs_network do
-        git = HOMEBREW_SHIMS_PATH/"shared/git"
+        git = "#{HOMEBREW_SHIMS_PATH}/shared/git"
         url = "https://github.com/Homebrew/homebrew.github.io"
         repo = HOMEBREW_CACHE/"hey"
         repo.mkpath

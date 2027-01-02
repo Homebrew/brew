@@ -9,14 +9,6 @@ module OS
       requires_ancestor { SharedEnvExtension }
       requires_ancestor { ::Stdenv }
 
-      sig { returns(T::Array[::Pathname]) }
-      def homebrew_extra_pkg_config_paths
-        %W[
-          #{HOMEBREW_LIBRARY}/Homebrew/os/mac/pkgconfig/#{MacOS.version}
-        ].map { |p| ::Pathname.new(p) }
-      end
-      private :homebrew_extra_pkg_config_paths
-
       sig {
         params(
           formula:         T.nilable(Formula),
@@ -50,7 +42,7 @@ module OS
       def remove_macosxsdk(version = nil)
         # Clear all `lib` and `include` dirs from `CFLAGS`, `CPPFLAGS`, `LDFLAGS` that were
         # previously added by `macosxsdk`.
-        remove_from_cflags(/ ?-mmacosx-version-min=\d+\.\d+/)
+        remove_from_cflags(/ ?-mmacosx-version-min=[\d.]+/)
         delete("CPATH")
         remove "LDFLAGS", "-L#{HOMEBREW_PREFIX}/lib"
 
@@ -124,6 +116,15 @@ module OS
       def no_fixup_chains
         odisabled "ENV.no_fixup_chains", "the default linker behaviour"
         append "LDFLAGS", "-Wl,-no_fixup_chains" if no_fixup_chains_support?
+      end
+
+      private
+
+      sig { returns(T::Array[::Pathname]) }
+      def homebrew_extra_pkg_config_paths
+        %W[
+          #{HOMEBREW_LIBRARY}/Homebrew/os/mac/pkgconfig/#{MacOS.version}
+        ].map { |p| ::Pathname.new(p) }
       end
     end
   end

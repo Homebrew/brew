@@ -38,6 +38,20 @@ RSpec.describe Homebrew::Cmd::Untap do
       .and raise_error(SystemExit)
   end
 
+  it "refuses to untap homebrew/core when not installing from the API", :aggregate_failures, :no_api do
+    expect(CoreTap.instance).not_to receive(:uninstall)
+
+    expect { described_class.new(["homebrew/core"]).untap(CoreTap.instance) }
+      .to output("Error: Cannot untap homebrew/core while `HOMEBREW_NO_INSTALL_FROM_API` is set.\n").to_stderr
+  end
+
+  it "untaps homebrew/cask and keeps its installed casks when installing from the API", :cask do
+    InstallHelper.stub_cask_installation(Cask::CaskLoader.load("local-caffeine"))
+    expect(CoreCaskTap.instance).to receive(:uninstall).with(manual: true)
+
+    described_class.new(["homebrew/cask"]).untap(CoreCaskTap.instance)
+  end
+
   shared_context "with a third-party tap" do
     let(:tap) { Tap.fetch("thirdparty", "foo") }
     let(:keg_path) { HOMEBREW_CELLAR/"testball/1.0" }
@@ -328,6 +342,18 @@ RSpec.describe Homebrew::Cmd::Untap do
           homebrew/foo/testcask
         EOS
       end
+
+      it "only warns developers about them before untapping", :aggregate_failures do
+        ENV["HOMEBREW_DEVELOPER"] = "1"
+        expect(Homebrew::Uninstall).not_to receive(:uninstall_kegs)
+        expect(tap).to receive(:uninstall).with(manual: true)
+
+        expect { command.run }.to output(<<~EOS).to_stderr
+          Warning: Untapping homebrew/foo even though it contains the following installed formulae and casks:
+          homebrew/foo/testball
+          homebrew/foo/testcask
+        EOS
+      end
     end
 
     context "with --force" do
@@ -355,6 +381,15 @@ RSpec.describe Homebrew::Cmd::Untap do
         expect(Homebrew::Ask).not_to receive(:confirm?)
         expect(tap).to receive(:uninstall).with(manual: true)
         expect { cmd.run }.not_to output.to_stdout
+      end
+
+      it "does not untap when a cask cannot be uninstalled", :aggregate_failures do
+        allow(Cask::Uninstall).to receive(:check_dependent_casks)
+        allow(Homebrew::Uninstall).to receive(:uninstall_kegs)
+        allow(Cask::Uninstall).to receive(:uninstall_casks).and_raise("uninstall failed")
+        expect(tap).not_to receive(:uninstall)
+
+        expect { cmd.run }.to output("Error: uninstall failed\n").to_stderr
       end
     end
   end
@@ -535,6 +570,16 @@ RSpec.describe Homebrew::Cmd::Untap do
                   tap: subject.core_cask_tap? ? Tap.fetch("homebrew", "bar") : CoreCaskTap.instance)
 
         expect(described_class.new(%w[arg1]).installed_casks_for(tap: subject)).to eq([currently_installed_cask])
+      end
+
+      it "excludes installed casks whose current definition uses a deprecated method" do
+        (subject.cask_dir/"current_install.rb").write <<~RUBY
+          cask "current_install" do
+            raise MethodDeprecatedError
+          end
+        RUBY
+
+        expect(described_class.new(%w[arg1]).installed_casks_for(tap: subject)).to be_empty
       end
 
       it "excludes installed casks without a receipt" do

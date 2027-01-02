@@ -22,28 +22,14 @@ module Homebrew
       def self.stop_service(service, no_wait: false, max_wait: 0, keep: false)
         loaded = service.loaded?
         if !loaded && !service.pid?
-          remove_service_files(service) unless keep
-          if service.service_file_present?
-            sudo = System.root? ? "" : "sudo "
-            odie <<~EOS
-              Service `#{service.name}` is started as `#{service.owner}`. Try:
-                #{sudo}#{bin} stop #{service.name}
-            EOS
-          elsif System.launchctl? && (stopped_name = service.service_names.find do |name|
-            SystemCommand.quiet_system(System.launchctl, "bootout", "#{System.domain_target}/#{name}")
-          end)
-            ohai "Successfully stopped `#{service.name}` (label: #{stopped_name})"
-          else
-            opoo "Service `#{service.name}` is not started."
-          end
+          stop_unloaded_service(service, keep:)
           return
         end
 
         systemctl_args = no_wait ? ["--no-block"] : []
         stopped = T.let(false, T::Boolean)
         disabled_units = T.let([], T::Array[String])
-        loaded_service_names = service.loaded_service_names
-        loaded_service_names = [service.active_service_name] if loaded_service_names.empty? && !loaded
+        loaded_service_names = service_names_to_stop(service, loaded:)
         message = "Stopping `#{service.name}`..."
         puts no_wait ? message : "#{message} (might take a while)"
 
@@ -55,11 +41,7 @@ module Homebrew
 
         service.reset_cache!
 
-        service_still_loaded = if System.systemctl?
-          !(no_wait && stopped) && (service.loaded? || service.pid?)
-        else # System.launchctl?
-          loaded_service_names.any? { |service_name| System.launchctl_service_running?(service_name) }
-        end
+        service_still_loaded = service_still_loaded?(service, loaded_service_names, no_wait:, stopped:)
 
         if !keep && !service_still_loaded
           remove_service_files(service, disabled_units:)
@@ -67,13 +49,56 @@ module Homebrew
           System::Systemctl.run(*systemctl_args, "daemon-reload") if System.systemctl?
         end
 
-        labels = loaded_service_names.presence || service.service_names
+        labels = (loaded_service_names.presence || service.service_names).join(", ")
         if service_still_loaded
-          opoo "Unable to stop `#{service.name}` (label: #{labels.join(", ")})"
-        else
-          ohai "Successfully stopped `#{service.name}` (label: #{labels.join(", ")})"
+          opoo "Unable to stop `#{service.name}` (label: #{labels})"
+          return
+        end
+
+        ohai "Successfully stopped `#{service.name}` (label: #{labels})"
+      end
+
+      sig { params(service: Services::FormulaWrapper, loaded: T::Boolean).returns(T::Array[String]) }
+      private_class_method def self.service_names_to_stop(service, loaded:)
+        loaded_service_names = service.loaded_service_names
+        loaded_service_names = [service.active_service_name] if loaded_service_names.empty? && !loaded
+        loaded_service_names
+      end
+
+      sig {
+        params(
+          service:              Services::FormulaWrapper,
+          loaded_service_names: T::Array[String],
+          no_wait:              T::Boolean,
+          stopped:              T::Boolean,
+        ).returns(T::Boolean)
+      }
+      private_class_method def self.service_still_loaded?(service, loaded_service_names, no_wait:, stopped:)
+        if System.systemctl?
+          !(no_wait && stopped) && (service.loaded? || service.pid?)
+        else # System.launchctl?
+          loaded_service_names.any? { |service_name| System.launchctl_service_running?(service_name) }
         end
       end
+
+      sig { params(service: Services::FormulaWrapper, keep: T::Boolean).void }
+      def self.stop_unloaded_service(service, keep:)
+        remove_service_files(service) unless keep
+        if service.service_file_present?
+          sudo = System.root? ? "" : "sudo "
+          odie <<~EOS
+            Service `#{service.name}` is started as `#{service.owner}`. Try:
+              #{sudo}#{bin} stop #{service.name}
+          EOS
+        elsif System.launchctl? && (stopped_name = service.service_names.find do |name|
+          SystemCommand.quiet_system(System.launchctl, "bootout", "#{System.domain_target}/#{name}")
+        end)
+          ohai "Successfully stopped `#{service.name}` (label: #{stopped_name})"
+        else
+          opoo "Service `#{service.name}` is not started."
+        end
+      end
+      private_class_method :stop_unloaded_service
 
       sig {
         params(service: Services::FormulaWrapper, names: T::Array[String], args: T::Array[String], keep: T::Boolean)

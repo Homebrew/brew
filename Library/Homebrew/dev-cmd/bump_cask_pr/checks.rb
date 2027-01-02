@@ -12,9 +12,7 @@ module Homebrew
         throttle_days = cask.livecheck.throttle_days
         return if throttle_rate.nil? && throttle_days.nil?
 
-        version = new_version.arm || new_version.intel ||
-                  new_version.linux_arm || new_version.linux_intel ||
-                  new_version.general
+        version = new_version.primary_version
         return unless version.is_a?(Cask::DSL::Version)
 
         return if Livecheck.throttle_allows_bump?(cask, version.to_s, throttle_rate:, throttle_days:)

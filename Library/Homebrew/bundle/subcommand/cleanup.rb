@@ -125,104 +125,44 @@ module Homebrew
         def self.cleanup(global: false, file: nil, force: false, zap: false, dsl: nil,
                          formulae: true, casks: true, taps: true, ask: false, extension_types: {})
           read_dsl_from_brewfile!(global:, file:, dsl:)
+          # Every installed cask stays when casks are not cleaned up, as do the formulae and taps they need.
+          require "bundle/cask"
+          @kept_casks = kept_casks(global:, file:) | Homebrew::Bundle::Cask.cask_names unless casks
 
           cleanup_formulae = formulae
           cleanup_casks = casks
           cleanup_taps = taps
-          extension_types = Homebrew::Bundle.extensions.select(&:cleanup_supported?).to_h do |extension|
-            [extension.type, true]
-          end.merge(extension_types)
           casks = casks ? casks_to_uninstall(global:, file:) : []
           formulae = formulae ? formulae_to_uninstall(global:, file:) : []
           taps = taps ? taps_to_untap(global:, file:) : []
           dsl = @dsl
           raise ArgumentError, "dsl is unset!" unless dsl
 
-          cleanup_extensions = Homebrew::Bundle.extensions.select(&:cleanup_supported?).filter_map do |extension|
-            next unless extension_types.fetch(extension.type, false)
-
-            [extension, extension.cleanup_items(dsl.entries)]
-          end
+          cleanup_extensions = extension_cleanup_items(dsl, extension_types)
           if force
             Homebrew::Trust.replace!(Homebrew::Bundle::Trust.entries(dsl.entries))
 
             # Protect Brewfile formulae from autoremove during uninstall and cleanup.
             Homebrew::Bundle.mark_as_installed_on_request!(dsl.entries)
 
-            if casks.any?
-              args = if zap
-                ["--zap"]
-              else
-                []
-              end
-              if Kernel.system HOMEBREW_BREW_FILE, "uninstall", "--cask", *args, "--force", *casks
-                cask_count = Utils.pluralize("cask", casks.size, include_count: true)
-                puts "Uninstalled #{cask_count}"
-              else
-                ofail "Failed to uninstall casks. Some may have been removed."
-              end
-            end
+            uninstall("cask", casks, zap:)
+            uninstall("formula", formulae)
 
-            if formulae.any?
-              if Kernel.system HOMEBREW_BREW_FILE, "uninstall", "--formula", "--force", *formulae
-                formula_count = Utils.pluralize("formula", formulae.size, include_count: true)
-                puts "Uninstalled #{formula_count}"
-              else
-                ofail "Failed to uninstall formulae. Some may have been removed."
-              end
-            end
-
-            if taps.any? && !Kernel.system(HOMEBREW_BREW_FILE, "untap", *taps)
-              ofail "Failed to untap. Some taps may have been removed."
-            end
+            untap(taps)
 
             cleanup_extensions.each do |extension, items|
-              next if items.empty?
-
               extension.cleanup!(items)
             end
 
             cleanup = system_output_no_stderr(HOMEBREW_BREW_FILE, "cleanup")
             puts cleanup unless cleanup.empty?
           else
-            would_uninstall = false
-
-            if casks.any?
-              puts "Would uninstall casks:"
-              puts Formatter.columns casks
-              would_uninstall = true
-            end
-
-            if formulae.any?
-              puts "Would uninstall formulae:"
-              puts Formatter.columns formulae
-              would_uninstall = true
-            end
-
-            if taps.any?
-              puts "Would untap:"
-              puts Formatter.columns taps
-              would_uninstall = true
-            end
-
-            cleanup_extensions.each do |extension, items|
-              next if items.empty?
-
-              puts "Would uninstall #{extension.cleanup_heading}:"
-              puts Formatter.columns items.map { |item| extension.cleanup_item_name(item) }
-              would_uninstall = true
-            end
+            would_uninstall = preview_uninstall(formulae, casks, taps, cleanup_extensions)
 
             would_cleanup = Cleanup.printed_dry_run_output?(Cleanup.dry_run_output(quiet: true))
             return if !would_uninstall && !would_cleanup
 
-            untrusted, trusted = Homebrew::Trust.replacement_changes(Homebrew::Bundle::Trust.entries(dsl.entries))
-            { "untrust" => untrusted, "trust" => trusted }.each do |action, entries|
-              entries.group_by(&:first).each do |type, typed_entries|
-                puts "Would #{action} #{Utils.pluralize(type.to_s, 2)}:"
-                puts Formatter.columns typed_entries.map(&:last)
-              end
-            end
+            preview_trust_changes(dsl)
 
             # `Ask.confirm?` only prints a prompt on a TTY; when it does, don't
             # also tell the user to rerun with `--force`.
@@ -237,6 +177,74 @@ module Homebrew
           end
         end
 
+        sig {
+          params(formulae: T::Array[String], casks: T::Array[String], taps: T::Array[String],
+                 cleanup_extensions: T::Array[[T.class_of(Homebrew::Bundle::Extension), T::Array[String]]])
+            .returns(T::Boolean)
+        }
+        private_class_method def self.preview_uninstall(formulae, casks, taps, cleanup_extensions)
+          would_uninstall = T.let(false, T::Boolean)
+          { "uninstall casks" => casks, "uninstall formulae" => formulae, "untap" => taps }.each do |action, items|
+            next if items.empty?
+
+            puts "Would #{action}:"
+            puts Formatter.columns items
+            would_uninstall = true
+          end
+
+          cleanup_extensions.each do |extension, items|
+            puts "Would uninstall #{extension.cleanup_heading}:"
+            puts Formatter.columns items.map { |item| extension.cleanup_item_name(item) }
+            would_uninstall = true
+          end
+
+          would_uninstall
+        end
+
+        sig {
+          params(dsl: Homebrew::Bundle::Dsl, extension_types: Homebrew::Bundle::ExtensionTypes)
+            .returns(T::Array[[T.class_of(Homebrew::Bundle::Extension), T::Array[String]]])
+        }
+        private_class_method def self.extension_cleanup_items(dsl, extension_types)
+          Homebrew::Bundle.extensions.select(&:cleanup_supported?).filter_map do |extension|
+            next unless extension_types.fetch(extension.type, true)
+
+            items = extension.cleanup_items(dsl.entries)
+            [extension, items] if items.present?
+          end
+        end
+
+        sig { params(dsl: Homebrew::Bundle::Dsl).void }
+        def self.preview_trust_changes(dsl)
+          untrusted, trusted = Homebrew::Trust.replacement_changes(Homebrew::Bundle::Trust.entries(dsl.entries))
+          { "untrust" => untrusted, "trust" => trusted }.each do |action, entries|
+            entries.group_by(&:first).each do |type, typed_entries|
+              puts "Would #{action} #{Utils.pluralize(type.to_s, 2)}:"
+              puts Formatter.columns typed_entries.map(&:last)
+            end
+          end
+        end
+        private_class_method :preview_trust_changes
+
+        sig { params(type: String, names: T::Array[String], zap: T::Boolean).void }
+        private_class_method def self.uninstall(type, names, zap: false)
+          return if names.empty?
+
+          args = zap ? ["--zap"] : []
+          if Kernel.system HOMEBREW_BREW_FILE, "uninstall", "--#{type}", *args, "--force", *names
+            count = Utils.pluralize(type, names.size, include_count: true)
+            puts "Uninstalled #{count}"
+          else
+            ofail "Failed to uninstall #{Utils.pluralize(type, 2)}. Some may have been removed."
+          end
+        end
+
+        sig { params(taps: T::Array[String]).void }
+        private_class_method def self.untap(taps)
+          return if taps.none? || Kernel.system(HOMEBREW_BREW_FILE, "untap", *taps)
+
+          ofail "Failed to untap. Some taps may have been removed."
+        end
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.casks_to_uninstall(global: false, file: nil)
           raise ArgumentError, "@dsl is unset!" unless @dsl
@@ -275,14 +283,7 @@ module Homebrew
                 Homebrew::Bundle::Brew.formula_oldnames.fetch(f, f),
               )
             end
-            # Keep the installed package managers of Brewfile extension entries, as these entries need them.
-            entry_types = @dsl.entries.map(&:type)
-            package_managers = Homebrew::Bundle.extensions.filter_map do |extension|
-              extension.package_manager_name if entry_types.include?(extension.type)
-            end
-            kept_formulae += Homebrew::Bundle::Brew.formulae.filter_map do |f|
-              f[:full_name] if package_managers.include?(f[:name])
-            end
+            kept_formulae += extension_package_managers(@dsl.entries)
 
             # Keep formulae with keepme references and what `brew autoremove` keeps
             # for them and the Brewfile, as `brew uninstall` refuses to remove it.
@@ -298,6 +299,18 @@ module Homebrew
             end
             kept_formulae +
               (installed - InstalledDependents.formulae_safe_to_remove(removable, installed)).map(&:full_name)
+          end
+        end
+
+        sig { params(entries: T::Array[Homebrew::Bundle::Dsl::Entry]).returns(T::Array[String]) }
+        private_class_method def self.extension_package_managers(entries)
+          # Keep the installed package managers of Brewfile extension entries, as these entries need them.
+          entry_types = entries.map(&:type)
+          package_managers = Homebrew::Bundle.extensions.filter_map do |extension|
+            extension.package_manager_name if entry_types.include?(extension.type)
+          end
+          Homebrew::Bundle::Brew.formulae.filter_map do |f|
+            f[:full_name] if package_managers.include?(f[:name])
           end
         end
 

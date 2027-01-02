@@ -58,6 +58,31 @@ RSpec.describe Cask::Uninstall, :cask do
         .not_to change(caffeine, :pinned?).from(true)
     end
 
+    it "unpins a pinned Cask when forced", :aggregate_failures do
+      caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
+      InstallHelper.stub_cask_installation(caffeine)
+      caffeine.pin
+
+      expect(described_class.unpin_for_removal?(caffeine, force: true)).to be true
+      expect(caffeine).not_to be_pinned
+    end
+
+    context "when uninstalling fails during a dry run" do
+      after { Homebrew.failed = false }
+
+      it "reports the error and carries on", :aggregate_failures do
+        caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
+        InstallHelper.stub_cask_installation(caffeine)
+        installer = instance_double(Cask::Installer)
+        allow(installer).to receive(:uninstall).with(dry_run: true).and_raise(Cask::CaskError, "uninstall failed")
+        allow(Cask::Installer).to receive(:new).and_return(installer)
+
+        expect { expect(described_class.uninstall_casks(caffeine, dry_run: true)).to be_empty }
+          .to output("Error: uninstall failed\n").to_stderr
+        expect(Homebrew).to be_failed
+      end
+    end
+
     shared_context "with multiple installed Casks" do
       let(:caffeine) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
 

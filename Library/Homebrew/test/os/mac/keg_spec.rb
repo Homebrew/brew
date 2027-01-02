@@ -5,6 +5,7 @@ require "keg"
 require "macho"
 
 RSpec.describe Keg do
+  sig { returns(Keg) }
   subject(:keg) { described_class.new(keg_path) }
 
   let(:keg_path) { HOMEBREW_CELLAR/"a/1.0" }
@@ -34,6 +35,18 @@ RSpec.describe Keg do
     end
   end
 
+  describe "#delete_rpath" do
+    it "reports the rpath that could not be deleted" do
+      keg_path.mkpath
+      file = MachOPathname.wrap(keg_path/"lib/a.dylib")
+      allow(file).to receive(:delete_rpath).and_raise(MachO::MachOError)
+
+      expect { keg.delete_rpath("/opt/rpath", file) }
+        .to raise_error(MachO::MachOError)
+        .and output("Error: Failed deleting rpath /opt/rpath in #{file}\n").to_stderr
+    end
+  end
+
   describe "::file_linked_libraries" do
     let(:file) { MachOPathname.wrap(keg_path/"lib/a.dylib") }
 
@@ -51,6 +64,12 @@ RSpec.describe Keg do
 
       expect(described_class.file_linked_libraries(file, HOMEBREW_PREFIX.to_s))
         .to eq(["#{HOMEBREW_PREFIX}/lib/libb.dylib"])
+    end
+
+    it "finds none in a Mach-O file that is not linked, such as an object file" do
+      allow(file).to receive(:dylib?).and_return(false)
+
+      expect(described_class.file_linked_libraries(file, HOMEBREW_PREFIX.to_s)).to be_empty
     end
   end
 
@@ -70,6 +89,41 @@ RSpec.describe Keg do
       expect(MachO).to receive(:codesign!).with(file)
 
       keg.codesign_patched_binary(file)
+    end
+
+    it "reports that ruby-macho failed to sign a binary" do
+      allow(Hardware::CPU).to receive(:arm?).and_return(true)
+      allow(MachO).to receive(:codesign!).and_raise(MachO::CodeSigningError, "signing failed")
+
+      expect { keg.codesign_patched_binary(file) }
+        .to output(/Failed applying an ad-hoc signature to #{Regexp.escape(file)}:\nsigning failed/).to_stderr
+    end
+
+    context "when codesign cannot seal a framework" do
+      let(:version) { keg_path/"lib/Foo.framework/Versions/A" }
+      let(:file) { (version/"Foo").to_s }
+
+      before do
+        (version/"_CodeSignature").mkpath
+        touch version/"_CodeSignature/CodeResources"
+        allow(keg).to receive(:system_command)
+          .with("codesign", args: array_including("--sign", file), print_stderr: false)
+          .and_return(instance_double(SystemCommand::Result, success?: false, stderr: "cannot seal resources"))
+      end
+
+      it "reports the error and falls back to ruby-macho on Apple Silicon", :aggregate_failures do
+        allow(Hardware::CPU).to receive(:arm?).and_return(true)
+        expect(MachO).to receive(:codesign!).with(file)
+
+        expect { keg.codesign_patched_binary(file) }.to output(/cannot seal resources/).to_stderr
+      end
+
+      it "reports the error without signing a detached copy on Intel", :aggregate_failures do
+        allow(Hardware::CPU).to receive(:arm?).and_return(false)
+        expect(MachO).not_to receive(:codesign!)
+
+        expect { keg.codesign_patched_binary(file) }.to output(/cannot seal resources/).to_stderr
+      end
     end
 
     context "with a broken signature on Intel" do
@@ -138,6 +192,27 @@ RSpec.describe Keg do
       end
     end
 
+    context "when signing a temporary copy also fails on Intel" do
+      before do
+        write_test_file(Pathname(file), "unsigned")
+        allow(Hardware::CPU).to receive(:arm?).and_return(false)
+        allow(SystemCommand).to receive(:quiet_system).and_return(false)
+        allow(SystemCommand).to receive(:run).with("codesign", hash_including(args: ["--verify", file]))
+                                             .and_return(instance_double(SystemCommand::Result,
+                                                                         stderr: "#{file}: invalid signature"))
+        allow(SystemCommand).to receive(:run).with("codesign", hash_including(args: array_including("--sign")))
+                                             .and_return(instance_double(SystemCommand::Result,
+                                                                         success?: false,
+                                                                         stderr:   "detritus not allowed"))
+      end
+
+      it "reports the failure and keeps the original binary", :aggregate_failures do
+        expect { keg.codesign_patched_binary(file) }
+          .to output(/Failed applying an ad-hoc signature to #{Regexp.escape(file)}:\ndetritus not allowed/).to_stderr
+        expect(File.read(file)).to eq("unsigned")
+      end
+    end
+
     context "when binary replacement fails after a successful signing retry on Intel" do
       before do
         Pathname(file).dirname.mkpath
@@ -154,6 +229,31 @@ RSpec.describe Keg do
       it "raises an error" do
         expect { keg.codesign_patched_binary(file) }.to raise_error(Errno::EACCES)
       end
+    end
+  end
+
+  describe "#prepare_debug_symbols" do
+    let(:dylib) { keg_path/"lib/libfoo.dylib" }
+
+    before do
+      dylib.dirname.mkpath
+      cp dylib_path("x86_64"), dylib
+    end
+
+    it "extracts debug symbols from each Mach-O file" do
+      expect(SystemCommand).to receive(:run).with("dsymutil", hash_including(args: [dylib.to_s]))
+                                            .and_return(instance_double(SystemCommand::Result, success?: true))
+
+      keg.prepare_debug_symbols
+    end
+
+    it "fails when debug symbols cannot be extracted", :aggregate_failures do
+      allow(SystemCommand).to receive(:run)
+        .and_return(instance_double(SystemCommand::Result, success?: false, stderr: "no debug symbols"))
+
+      expect { keg.prepare_debug_symbols }
+        .to output(/Failed to extract symbols from #{Regexp.escape(dylib.to_s)}:\nno debug symbols/).to_stderr
+      expect(Homebrew).to be_failed
     end
   end
 
@@ -272,6 +372,7 @@ RSpec.describe Keg do
   describe "#codesign_patched_binaries" do
     let(:keg_path) { HOMEBREW_CELLAR/"a/1.0" }
     let(:files) { [keg_path/"bin/a", keg_path/"bin/b"] }
+    let(:framework) { keg_path/"lib/Foo.framework" }
 
     before do
       (keg_path/"bin").mkpath
@@ -279,6 +380,42 @@ RSpec.describe Keg do
     end
 
     after { keg.unlink }
+
+    it "preserves a framework's read-only resource seal when signing a library inside it",
+       :aggregate_failures, :needs_mac_tools do
+      allow(Hardware::CPU).to receive_messages(arm?: true, cores: 1)
+      write_test_file(framework/"Info.plist", <<~PLIST)
+        <plist version="1.0"><dict>
+          <key>CFBundleIdentifier</key><string>test.Foo</string>
+          <key>CFBundleExecutable</key><string>Foo</string>
+          <key>CFBundlePackageType</key><string>FMWK</string>
+        </dict></plist>
+      PLIST
+      cp dylib_path("x86_64"), framework/"Foo"
+      cp dylib_path("x86_64"), framework/"helper.dylib"
+      SystemCommand.safe_system "codesign", "--sign", "-", framework
+      resources = framework/"_CodeSignature/CodeResources"
+      resources.chmod 0444
+
+      keg.codesign_patched_binaries([framework/"Foo", framework/"helper.dylib"])
+
+      expect(SystemCommand.quiet_system("codesign", "--verify", framework)).to be true
+      expect(resources.stat.mode & 0777).to eq(0444)
+    end
+
+    it "seals nested frameworks before their parents", :aggregate_failures do
+      outer = framework/"Versions/A/Foo"
+      inner = outer.dirname/"Frameworks/Bar.framework/Bar"
+      [outer, inner].each do |binary|
+        (binary.dirname/"_CodeSignature").mkpath
+        touch binary.dirname/"_CodeSignature/CodeResources"
+        touch binary
+      end
+      expect(keg).to receive(:codesign_patched_binary).with(inner.to_s).ordered
+      expect(keg).to receive(:codesign_patched_binary).with(outer.to_s).ordered
+
+      keg.codesign_patched_binaries([outer, inner])
+    end
 
     it "codesigns every file" do
       files.each { |file| expect(keg).to receive(:codesign_patched_binary).with(file.to_s) }

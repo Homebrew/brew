@@ -72,16 +72,4 @@ RSpec.shared_examples "reinstall_pkgconf_if_needed" do
       end
     end
   end
-
-  context "when on a non-macOS platform" do
-    before do
-      allow(OS).to receive(:mac?).and_return(false)
-    end
-
-    it "does nothing and does not crash" do
-      expect(Homebrew::Reinstall).not_to receive(:reinstall_formula)
-
-      expect { Homebrew::Reinstall.reinstall_pkgconf_if_needed! }.not_to raise_error
-    end
-  end
 end

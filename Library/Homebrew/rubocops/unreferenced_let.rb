@@ -92,36 +92,41 @@ module RuboCop
           return if called_from_included_group?(name, group)
 
           add_offense(node.loc.selector, message: format(MSG, name:)) do |corrector|
-            sig_block = block.left_sibling
-            first_node = if sig_block.is_a?(::RuboCop::AST::BlockNode) && sig_block.method?(:sig)
-              sig_block
-            else
-              block
-            end
-            start_line = first_node.first_line
-            while (comment = processed_source.comment_at_line(start_line - 1)) &&
-                  begins_its_line?(comment.source_range) && !DirectiveComment.new(comment).start_with_marker?
-              start_line -= 1
-            end
-
-            end_line = block.last_line
-            above = first_node.left_sibling
-            # Absorb the trailing blank unless it separates a now-final `let` or `subject` from what follows.
-            if processed_source[end_line]&.blank? &&
-               !((let?(above) || subject?(above)) && above.last_line == start_line - 1)
-              end_line += 1
-            end
-
-            buffer = processed_source.buffer
-            corrector.remove(range_by_whole_lines(
-                               buffer.line_range(start_line).join(buffer.line_range(end_line)),
-                               include_final_newline: true,
-                             ))
+            remove_let(corrector, block)
           end
         end
         # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
+
+        sig { params(corrector: RuboCop::Cop::Corrector, block: RuboCop::AST::BlockNode).void }
+        def remove_let(corrector, block)
+          sig_block = block.left_sibling
+          first_node = if sig_block.is_a?(::RuboCop::AST::BlockNode) && sig_block.method?(:sig)
+            sig_block
+          else
+            block
+          end
+          start_line = first_node.first_line
+          while (comment = processed_source.comment_at_line(start_line - 1)) &&
+                begins_its_line?(comment.source_range) && !DirectiveComment.new(comment).start_with_marker?
+            start_line -= 1
+          end
+
+          end_line = block.last_line
+          above = first_node.left_sibling
+          # Absorb the trailing blank unless it separates a now-final `let` or `subject` from what follows.
+          if processed_source[end_line]&.blank? &&
+             !((let?(above) || subject?(above)) && above.last_line == start_line - 1)
+            end_line += 1
+          end
+
+          buffer = processed_source.buffer
+          corrector.remove(range_by_whole_lines(
+                             buffer.line_range(start_line).join(buffer.line_range(end_line)),
+                             include_final_newline: true,
+                           ))
+        end
 
         # `nil` is file-wide: outside any group, or inside a shared group, which runs wherever included.
         sig { params(node: RuboCop::AST::Node).returns(T.nilable(RuboCop::AST::Node)) }
@@ -196,7 +201,7 @@ module RuboCop
           return @dynamic_dispatch unless @dynamic_dispatch.nil?
 
           ast = processed_source.ast
-          @dynamic_dispatch = !ast.nil? && ast.each_node(:call).any? do |send_node|
+          @dynamic_dispatch = !ast.nil? && ast.each_node(:call).grep(RuboCop::AST::SendNode).any? do |send_node|
             target = send_node.first_argument
             DYNAMIC_DISPATCH_METHODS.include?(send_node.method_name) && !target.nil? && !target.type?(:sym, :str)
           end
@@ -208,17 +213,19 @@ module RuboCop
 
           by_name = Hash.new { |hash, name| hash[name] = [] }
           processed_source.ast&.each_node(:sym, :str, :call) do |node|
-            if node.sym_type?
+            case node
+            when RuboCop::AST::SymbolNode
               by_name[node.value] << node unless lazy_definition_argument?(node)
-            elsif node.str_type?
+            when RuboCop::AST::StrNode
               # `scan` raises on invalid encoding, e.g. a deliberate bad-UTF-8 test fixture.
               if node.value.valid_encoding?
                 node.value.scan(IDENTIFIER_IN_STRING) do |token|
                   by_name[token.to_sym] << node
                 end
               end
-            elsif (!node.receiver || node.receiver.self_type?) && !node.arguments?
-              by_name[node.method_name] << node
+            when RuboCop::AST::SendNode
+              receiver = node.receiver
+              by_name[node.method_name] << node if (!receiver || receiver.self_type?) && !node.arguments?
             end
           end
           @references = T.let(by_name, T.nilable(T::Hash[Symbol, T::Array[RuboCop::AST::Node]]))

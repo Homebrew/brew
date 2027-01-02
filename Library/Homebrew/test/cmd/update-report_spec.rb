@@ -3,6 +3,7 @@
 
 require "cmd/update-report"
 require "formula_versions"
+require "utils/link"
 require "yaml"
 require "cmd/shared_examples/args_parse"
 require "cmd/shared_examples/reinstall_pkgconf_if_needed"
@@ -162,6 +163,48 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       expect { described_class.new(["--quiet"]).run }.to raise_error(SystemExit)
 
       expect([(test_tap.path/"before").read, (test_tap.path/"notes").read]).to eq(["local edit", "untracked"])
+    end
+  end
+
+  context "when rolling back a denied redirect with local changes that no longer apply" do
+    before do
+      tap, before_revision, = setup_redirected_tap("unrestorable")
+      (tap.path/"after").write("local edit")
+      report_redirects(tap)
+      ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = before_revision
+    end
+
+    after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed" }
+
+    it "names the stash that holds them" do
+      expect { described_class.new(["--quiet"]).run }.to raise_error(SystemExit).and output(
+        /Rollback stash \h{40} contains the interrupted working tree\. Inspect it before applying\.$/,
+      ).to_stderr_from_any_process
+    end
+  end
+
+  context "when rolling back a denied redirect with local changes that Git does not stash" do
+    let!(:redirected_tap) do
+      tap, before_revision, = setup_redirected_tap("unstashed")
+      (tap.path/"notes").write("untracked")
+      report_redirects(tap)
+      ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = before_revision
+      allow(SystemCommand).to receive(:safe_system).and_call_original
+      allow(SystemCommand).to receive(:safe_system).with(
+        "git", "-C", tap.path.to_s, "-c", "core.hooksPath=#{File::NULL}", "stash", "push", "--include-untracked", "-q"
+      )
+      tap
+    end
+
+    after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed" }
+
+    it "keeps the updated revision and reports the failed rollback", :aggregate_failures do
+      updated_revision = redirected_tap.git_head
+
+      expect { described_class.new(["--quiet"]).run }.to raise_error(SystemExit).and output(
+        %r{Could not roll back allowed/unstashed: Could not stash local changes in #{redirected_tap.path} before},
+      ).to_stderr_from_any_process
+      expect(Utils.popen_read("git", "-C", redirected_tap.path, "rev-parse", "HEAD").chomp).to eq(updated_revision)
     end
   end
 
@@ -340,6 +383,17 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
 
           The 1.0.1 changelog can be found at:
             https://github.com/Homebrew/brew/releases/tag/1.0.1
+        EOS
+      end
+
+      it "links to the release notes of a new major or minor release" do
+        allow(Utils).to receive(:popen_read).and_return("1.1.0\n")
+
+        expect { run_update_report }.to output(end_with(<<~EOS)).to_stderr_from_any_process
+          No changes to formulae or casks.
+
+          The 1.1.0 release notes are available on the Homebrew Blog:
+            https://brew.sh/blog/1.1.0
         EOS
       end
     end
@@ -583,6 +637,19 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     end
   end
 
+  context "with cask metadata whose migration fails" do
+    let(:caskroom) { mktmpdir/"Caskroom" }
+
+    it "warns that it was not migrated" do
+      caskfile = write_test_file(cask_metadata(caskroom, "unwritable", "json"), "{}")
+      allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
+      allow(Cask::Caskroom).to receive(:migrate_caskfile_to_json).with(caskfile).and_raise(Errno::EACCES)
+
+      expect { described_class.new([]).migrate_caskroom_caskfiles_to_json }
+        .to output("Warning: Failed to migrate #{caskfile} to JSON metadata: Permission denied\n").to_stderr
+    end
+  end
+
   context "with cask metadata from older versions" do
     let(:caskroom) { mktmpdir/"Caskroom" }
 
@@ -797,6 +864,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
   end
 
   describe Reporter do
+    sig { returns(Reporter) }
     subject(:reporter) { reporter_class.new(tap) }
 
     let(:tap) { CoreTap.instance }
@@ -955,6 +1023,13 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
           cask_tokens:    include("new-cask"),
         )
       end
+
+      it "reports the removed formula as migrated rather than deleted" do
+        allow(reporter).to receive(:diff).and_return("D\tFormula/old-formula.rb\nA\tFormula/new-formula.rb\n")
+
+        expect(reporter.report.slice(:A, :D, :T))
+          .to eq({ A: ["foo/bar/new-formula"], D: [], T: ["foo/bar/old-formula"] })
+      end
     end
 
     describe "#ensure_trusted_tap_installed!" do
@@ -1006,6 +1081,16 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       end
     end
 
+    def install_old_formula_from_tap
+      receipt = HOMEBREW_CELLAR/"old-formula/1.0/INSTALL_RECEIPT.json"
+      receipt.dirname.mkpath
+      tab = Tab.empty
+      tab.tabfile = receipt
+      tab.tap = tap
+      tab.write
+      receipt
+    end
+
     it "ignores removed packages without a migration entry" do
       allow(tap).to receive(:tap_migrations).and_return({})
       expect(reporter).not_to receive(:system)
@@ -1030,17 +1115,48 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         (tap.path/"tap_migrations.json").write '{ "old-formula": "homebrew/cask/new-cask" }'
         (CoreCaskTap.instance.path/"Casks").mkpath
         (HOMEBREW_PREFIX/"Caskroom").mkpath
-        (HOMEBREW_CELLAR/"old-formula/1.0").mkpath
-        tab = Tab.empty
-        tab.tabfile = HOMEBREW_CELLAR/"old-formula/1.0/INSTALL_RECEIPT.json"
-        tab.tap = tap
-        tab.write
+        install_old_formula_from_tap
       end
 
       it "installs the cask by its full name" do
         expect(reporter).to receive(:system)
           .with(HOMEBREW_BREW_FILE.to_s, "install", "--cask", "homebrew/cask/new-cask")
         reporter.migrate_tap_migration
+      end
+    end
+
+    describe "#migrate_tap_migration with a formula replaced by a cask in the same tap" do
+      include_context "with a migrating tap"
+
+      it "explains how to switch to the cask when there is no Caskroom" do
+        allow(reporter).to receive(:report).and_return({ D: [], DC: [], T: ["foo/bar/old-formula"] })
+        allow(Homebrew::Trust).to receive(:trusted?).with(:cask, "foo/bar/new-cask").and_return(true)
+        (tap.path/"tap_migrations.json").write '{ "old-formula": "new-cask" }'
+        write_test_file(tap.path/"Casks/new-cask.rb", "")
+        install_old_formula_from_tap
+
+        expect { reporter.migrate_tap_migration }.to output(<<~EOS).to_stdout
+          ==> foo/bar/old-formula has been migrated from a formula to a cask.
+          To uninstall the formula and install the cask, run:
+            brew uninstall --formula --force old-formula
+            brew tap foo/bar
+            brew install --cask foo/bar/new-cask
+        EOS
+      end
+    end
+
+    describe "#migrate_tap_migration with a formula moved to another tap" do
+      include_context "with a migrating tap"
+
+      it "records the new tap in the receipt of the installed formula" do
+        allow(reporter).to receive(:report).and_return({ D: [], DC: [], T: ["foo/bar/old-formula"] })
+        (tap.path/"tap_migrations.json").write '{ "old-formula": "foo/other" }'
+        Tap.fetch("foo", "other").path.mkpath
+        receipt = install_old_formula_from_tap
+
+        reporter.migrate_tap_migration
+
+        expect(JSON.parse(receipt.read).dig("source", "tap")).to eq("foo/other")
       end
     end
 
@@ -1059,6 +1175,13 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         expect(reporter).to receive(:system)
           .with(HOMEBREW_BREW_FILE.to_s, "install", "--overwrite", "homebrew/core/new-formula")
         reporter.migrate_tap_migration
+      end
+
+      it "tells developers why installing the formula failed" do
+        ENV["HOMEBREW_DEVELOPER"] = "1"
+        allow(reporter).to receive(:system).and_raise(RuntimeError, "install failed")
+
+        expect { reporter.migrate_tap_migration }.to output(/^Error: install failed$/).to_stderr
       end
     end
 
@@ -1318,6 +1441,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
   end
 
   describe ReporterHub do
+    sig { returns(ReporterHub) }
     let(:hub) { described_class.new }
     let(:disabled_formula) do
       f = formula("disabled") do
@@ -1404,6 +1528,46 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       expect { hub.dump }.to output("==> New Formulae\nfoo\n").to_stdout
     end
 
+    context "when not installing from the API", :cask, :no_api do
+      let(:described_formula) do
+        formula("described") do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/described-1.0"
+          desc "Described formula"
+        end
+      end
+
+      it "describes only the new core formulae that are not installed" do
+        allow(hub).to receive(:select_formula_or_cask)
+          .with(:A)
+          .and_return(%w[unavailable installed foo/bar/tapped described])
+        stub_formula_loader described_formula, call_original: true
+        (HOMEBREW_CELLAR/"installed").mkpath
+
+        expect { hub.dump }.to output(<<~EOS).to_stdout
+          ==> New Formulae
+          described: Described formula
+          foo/bar/tapped
+          unavailable
+        EOS
+      end
+
+      it "describes only the new core casks that are not installed" do
+        allow(hub).to receive(:select_formula_or_cask)
+          .with(:AC)
+          .and_return(%w[unavailable installed foo/bar/tapped local-transmission])
+        allow(Cask::Caskroom).to receive(:casks).and_return([])
+        (Cask::Caskroom.path/"installed").mkpath
+
+        expect { hub.dump }.to output(<<~EOS).to_stdout
+          ==> New Casks
+          tapped
+          local-transmission: BitTorrent client
+          unavailable
+        EOS
+      end
+    end
+
     it "dumps deleted installed formulae and casks report" do
       allow(hub).to receive(:select_formula_or_cask).with(:D).and_return(["baz", "foo", "bar"])
       allow(hub).to receive(:installed?).with("baz").and_return(true)
@@ -1450,6 +1614,22 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       EOS
     end
 
+    it "uses singular upgrade and list instructions for one outdated cask" do
+      allow(Formula).to receive(:installed).and_return([])
+      allow(Cask::Caskroom).to receive(:casks).and_return([
+        instance_double(Cask::Cask, token: "foo", outdated?: true),
+      ])
+
+      expect { hub.dump }.to output(<<~EOS).to_stdout
+        ==> Outdated Casks
+        foo
+
+        You have 1 outdated cask installed.
+        You can upgrade it with brew upgrade
+        or list it with brew outdated.
+      EOS
+    end
+
     test_each([false, true]) do |auto_update|
       it "prints nothing when only disabled packages are outdated with auto_update=#{auto_update}" do
         allow(Formula).to receive(:installed).and_return([disabled_formula])
@@ -1492,9 +1672,259 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     expect(described_class.new([]).updated_taps(ReporterHub.new)).to be_empty
   end
 
+  describe "#updated_taps" do
+    let(:hub) { ReporterHub.new }
+
+    context "with a Git tap", :no_api do
+      let(:tap) { Tap.fetch("foo", "bar") }
+
+      def set_update_revisions(before, after)
+        ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = before
+        ENV["HOMEBREW_UPDATE_AFTER#{tap.repository_var_suffix}"] = after
+      end
+
+      before do
+        git_repository = instance_double(GitRepository, origin_url: "https://github.com/foo/homebrew-bar")
+        allow(tap).to receive_messages(git?: true, git_repository:)
+        allow(Tap).to receive(:installed).and_return([tap])
+      end
+
+      it "reports the changes between the tap's update revisions", :aggregate_failures do
+        set_update_revisions("a" * 40, "b" * 40)
+        allow(Utils).to receive(:popen_read)
+          .with("git", "-C", tap.path, "diff-tree", "-r", "--name-status", "--diff-filter=AMDR", "-M85%",
+                "--end-of-options", "a" * 40, "b" * 40)
+          .and_return("A\tFormula/new-formula.rb\n")
+
+        expect(described_class.new([]).updated_taps(hub)).to eq(["foo/bar"])
+        expect(hub.select_formula_or_cask(:A)).to eq(["foo/bar/new-formula"])
+      end
+
+      it "ignores a tap whose revision has not changed" do
+        set_update_revisions("a" * 40, "a" * 40)
+
+        expect(described_class.new([]).updated_taps(hub)).to be_empty
+      end
+
+      it "tells developers about a tap without update revisions", :aggregate_failures do
+        ENV["HOMEBREW_DEVELOPER"] = "1"
+        updated_taps = T.let(["unset"], T::Array[String])
+
+        expect { updated_taps = described_class.new([]).updated_taps(hub) }
+          .to output(/^Error: HOMEBREW_UPDATE_BEFORE_FOO_HOMEBREW_BAR is unset!$/).to_stderr
+        expect(updated_taps).to be_empty
+      end
+    end
+
+    context "when installing from the API" do
+      let(:names_txt) { Homebrew::API::HOMEBREW_CACHE_API/"formula_names.txt" }
+      let(:names_before_txt) { Homebrew::API::HOMEBREW_CACHE_API/"formula_names.before.txt" }
+
+      before do
+        allow(Tap).to receive(:installed).and_return([])
+        # Specs start with a copy of the API cache, which a previous `brew update` may have used.
+        names_txt.dirname.glob("*_names{,.before}.txt").each(&:unlink)
+        names_txt.write("kept\nnew-formula\n")
+      end
+
+      it "keeps the package names to compare them after the next update", :aggregate_failures do
+        expect(described_class.new([]).updated_taps(hub)).to be_empty
+        expect(names_before_txt.read).to eq("kept\nnew-formula\n")
+      end
+
+      it "reports the package names added and removed since the last update", :aggregate_failures do
+        names_before_txt.write("kept\nold-formula\n")
+        allow(CoreTap.instance).to receive_messages(tap_migrations: {}, formula_renames: {})
+        allow(Utils).to receive(:popen_read)
+          .with("git", "diff", "--no-ext-diff", names_before_txt, names_txt)
+          .and_return("--- a/formula_names.before.txt\n+++ b/formula_names.txt\n kept\n-old-formula\n+new-formula\n")
+
+        expect(described_class.new([]).updated_taps(hub)).to eq(["homebrew/core"])
+        expect([hub.select_formula_or_cask(:A), hub.select_formula_or_cask(:D)])
+          .to eq([["new-formula"], ["old-formula"]])
+      end
+    end
+  end
+
+  context "when running the report after a tap was updated", :no_api do
+    let(:tap) { Tap.fetch("foo", "bar") }
+    let(:tap_changes) { "A\tFormula/new-formula.rb\n" }
+
+    before do
+      revision = "b" * 40
+      git_repository = instance_double(GitRepository, origin_url: "https://github.com/foo/homebrew-bar",
+                                                      head_ref:   revision)
+      allow(tap).to receive_messages(git?: true, git_repository:, link_completions_and_manpages: nil)
+      allow(Tap).to receive(:installed).and_return([tap])
+      allow(Utils).to receive(:popen_read).and_return(tap_changes)
+      allow(Homebrew::Reinstall).to receive(:reinstall_pkgconf_if_needed!)
+      allow(Homebrew::Settings).to receive(:read).and_return("true")
+      allow(Utils::Analytics).to receive(:messages_displayed?).and_return(true)
+      ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = "a" * 40
+      ENV["HOMEBREW_UPDATE_AFTER#{tap.repository_var_suffix}"] = revision
+      ENV["HOMEBREW_UPDATE_BEFORE"] = ENV["HOMEBREW_UPDATE_AFTER"] = "c" * 40
+      ENV["HOMEBREW_UPDATE_TEST"] = "1"
+    end
+
+    it "lists the tap and its new formulae" do
+      expect { described_class.new([]).run }.to output(<<~EOS).to_stderr_from_any_process
+        Updated 1 tap (foo/bar).
+        ==> New Formulae
+        foo/bar/new-formula
+      EOS
+    end
+
+    it "warns that HOMEBREW_UPDATE_REPORT_ONLY_INSTALLED is now the default behaviour" do
+      ENV["HOMEBREW_UPDATE_REPORT_ONLY_INSTALLED"] = "1"
+
+      expect { described_class.new(["--quiet"]).run }.to output(<<~EOS).to_stderr_from_any_process
+        Updated 1 tap (foo/bar).
+        Warning: HOMEBREW_UPDATE_REPORT_ONLY_INSTALLED is now the default behaviour, so you can unset it from your environment.
+      EOS
+    end
+
+    context "with an installed formula that was renamed" do
+      let(:renamed_formula) { formula("new-name", url: "https://brew.sh/new-name-1.0") }
+
+      before do
+        renamed_formula.oldnames = ["old-name"]
+        allow(Formula).to receive(:installed).and_return([renamed_formula])
+      end
+
+      it "migrates it along with installed casks", :aggregate_failures do
+        cask = instance_double(Cask::Cask)
+        (HOMEBREW_CELLAR/"old-name/1.0").mkpath
+        allow(Cask::Caskroom).to receive(:casks).and_return([cask])
+        expect(Cask::Migrator).to receive(:migrate_if_needed).with(cask)
+        expect(Migrator).to receive(:migrate_if_needed).with(renamed_formula, force: true)
+
+        expect { described_class.new(["--quiet", "--force"]).run }
+          .to output("Updated 1 tap (foo/bar).\n").to_stderr_from_any_process
+      end
+
+      it "removes its empty old rack instead of migrating it", :aggregate_failures do
+        (HOMEBREW_CELLAR/"old-name").mkpath
+        expect(Migrator).not_to receive(:migrate_if_needed)
+
+        expect { described_class.new(["--quiet"]).run }
+          .to output("Updated 1 tap (foo/bar).\n").to_stderr_from_any_process
+        expect(HOMEBREW_CELLAR/"old-name").not_to exist
+      end
+    end
+
+    context "with removed packages" do
+      let(:tap_changes) { "D\tFormula/old-formula.rb\nD\tCasks/old-cask.rb\n" }
+
+      def cached_descriptions(type) = CacheStoreDatabase.use(type) { |db| db.select { true } }
+
+      before do
+        CacheStoreDatabase.use(:descriptions) do |db|
+          db.set("foo/bar/old-formula", "Old formula")
+          db.set("kept-formula", "Kept formula")
+        end
+        CacheStoreDatabase.use(:cask_descriptions) do |db|
+          db.set("foo/bar/old-cask", ["Old cask", nil])
+          db.set("kept-cask", ["Kept cask", nil])
+        end
+      end
+
+      it "removes them from the description caches", :aggregate_failures do
+        expect { described_class.new(["--quiet"]).run }
+          .to output("Updated 1 tap (foo/bar).\n").to_stderr_from_any_process
+        expect([cached_descriptions(:descriptions), cached_descriptions(:cask_descriptions)])
+          .to eq([{ "kept-formula" => "Kept formula" }, { "kept-cask" => ["Kept cask", nil] }])
+      end
+    end
+  end
+
+  it "explains the move to InfluxDB to users who disabled analytics before it" do
+    allow(Utils::Analytics).to receive_messages(messages_displayed?: false, no_message_output?: false,
+                                                disabled?: true, influx_message_displayed?: false)
+    allow(Homebrew::Settings).to receive(:read).and_return("true")
+
+    expect { described_class.new([]).initial_messages }.to output(<<~EOS).to_stdout
+      ==> Analytics have moved to Homebrew's InfluxDB instance in the EU.
+      Homebrew collects less data than before and has deleted all Google Analytics data.
+        https://docs.brew.sh/Analytics
+      To help Homebrew's volunteer maintainers, consider re-enabling analytics:
+        brew analytics on
+    EOS
+  end
+
   it "warns about obsolete analytics settings even in quiet mode" do
     ENV["HOMEBREW_NO_GOOGLE_ANALYTICS"] = "1"
     expect { described_class.new(["--quiet"]).initial_messages }
       .to output(/HOMEBREW_NO_GOOGLE_ANALYTICS has no effect/).to_stderr
+  end
+
+  context "when checking whether the core taps are needed" do
+    let(:core_tap) { CoreTap.instance }
+    let(:cask_tap) { CoreCaskTap.instance }
+
+    def stub_installed_tap(tap, branch:, last_commit_date:)
+      git_repository = instance_double(GitRepository, last_commit_date: last_commit_date.to_s)
+      allow(tap).to receive_messages(installed?: true, git_branch: branch, git_repository:)
+    end
+
+    before do
+      # `brew tests` and CI set these, which all skip the check.
+      %w[
+        HOMEBREW_DEVELOPER HOMEBREW_DEV_CMD_RUN HOMEBREW_GITHUB_HOSTED_RUNNER GITHUB_ACTIONS_HOMEBREW_SELF_HOSTED
+      ].each { |variable| ENV.delete(variable) }
+      ENV["HOMEBREW_UPDATE_BEFORE"] = ENV["HOMEBREW_UPDATE_AFTER"] = "a" * 40
+      # Stops the report once the core taps have been checked.
+      ENV["HOMEBREW_DISABLE_LOAD_FORMULA"] = "1"
+      allow(Homebrew::API).to receive(:write_names_and_aliases)
+    end
+
+    it "untaps those whose default branch was last updated a month ago", :aggregate_failures do
+      stub_installed_tap(core_tap, branch: "main", last_commit_date: Date.today.prev_month)
+      allow(cask_tap).to receive(:installed?).and_return(false)
+      expect(core_tap).to receive(:uninstall)
+      expect(cask_tap).not_to receive(:uninstall)
+
+      expect { described_class.new(["--quiet"]).run }
+        .to output("==> homebrew/core is old and unneeded, untapping to save space...\n").to_stderr_from_any_process
+    end
+
+    it "suggests untapping those that may still be in use", :aggregate_failures do
+      stub_installed_tap(core_tap, branch: "my-work", last_commit_date: Date.today.prev_month)
+      stub_installed_tap(cask_tap, branch: "main", last_commit_date: Date.today)
+      expect(core_tap).not_to receive(:uninstall)
+      expect(cask_tap).not_to receive(:uninstall)
+
+      expect { described_class.new(["--quiet"]).run }.to output(<<~EOS).to_stderr_from_any_process
+        Installing from the API is now the default behaviour.
+        You can save space and time by running:
+          brew untap homebrew/core
+          brew untap homebrew/cask
+      EOS
+    end
+
+    it "taps homebrew/core as unchanged when not installing from the API", :aggregate_failures do
+      ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+      revision = "c" * 40
+      allow(core_tap).to receive_messages(installed?: false, git_head: revision)
+      expect(core_tap).to receive(:ensure_installed!)
+
+      described_class.new(["--quiet"]).run
+
+      expect([ENV.fetch("HOMEBREW_UPDATE_BEFORE_HOMEBREW_HOMEBREW_CORE", nil),
+              ENV.fetch("HOMEBREW_UPDATE_AFTER_HOMEBREW_HOMEBREW_CORE", nil)]).to eq([revision, revision])
+    end
+  end
+
+  it "fails when completions, manpages and docs cannot be linked", :aggregate_failures do
+    ENV["HOMEBREW_UPDATE_BEFORE"] = ENV["HOMEBREW_UPDATE_AFTER"] = "a" * 40
+    ENV["HOMEBREW_UPDATE_TEST"] = "1"
+    ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+    allow(Tap).to receive(:installed).and_return([])
+    allow(Homebrew::Reinstall).to receive(:reinstall_pkgconf_if_needed!)
+    allow(Utils::Link).to receive(:link_completions).and_raise("link failure")
+
+    expect { described_class.new(["--quiet"]).run }
+      .to output("Error: Failed to link all completions, docs and manpages:\n  link failure\n")
+      .to_stderr_from_any_process
+    expect(Homebrew).to have_failed
   end
 end

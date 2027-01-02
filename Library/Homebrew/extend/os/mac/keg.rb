@@ -128,9 +128,20 @@ module OS
         end
       end
 
+      CODESIGN_ARGS = ["--sign", "-", "--force", "--preserve-metadata=entitlements,requirements,flags,runtime"].freeze
+      private_constant :CODESIGN_ARGS
+
       sig { params(file: String).void }
       def codesign_patched_binary(file)
-        unless ::Hardware::CPU.arm?
+        if (resources = framework_code_resources(file))
+          # Only codesign can seal the framework's resources. Signing a
+          # temporary copy of the executable alone would lose that seal.
+          odebug "Codesigning #{file}"
+          result = T.let(nil, T.nilable(SystemCommand::Result))
+          Utils::Path.ensure_writable(resources) do
+            result = system_command("codesign", args: [*CODESIGN_ARGS, file], print_stderr: false)
+          end
+        elsif !::Hardware::CPU.arm?
           # Intel macOS rejects ruby-macho's ad-hoc signatures on larger
           # binaries and does not require unsigned binaries to be signed,
           # so use `codesign` to re-sign only the binaries whose existing
@@ -140,9 +151,7 @@ module OS
           return unless result.stderr.match?(/invalid signature/i)
 
           odebug "Codesigning #{file}"
-          return if SystemCommand.quiet_system("codesign", "--sign", "-", "--force",
-                                               "--preserve-metadata=entitlements,requirements,flags,runtime",
-                                               file)
+          return if SystemCommand.quiet_system("codesign", *CODESIGN_ARGS, file)
 
           # If codesigning fails, retry on a new inode at a different path.
           # Sign before moving it back, as macOS may restore com.apple.provenance
@@ -151,22 +160,22 @@ module OS
             FileUtils.cp file, tmppath
 
             odebug "Codesigning (2nd try) #{file}"
-            result = system_command("codesign", args: [
-              "--sign", "-", "--force",
-              "--preserve-metadata=entitlements,requirements,flags,runtime",
-              tmppath
-            ], print_stderr: false)
+            result = system_command("codesign", args: [*CODESIGN_ARGS, tmppath], print_stderr: false)
             FileUtils.mv tmppath, file if result.success?
           ensure
             FileUtils.rm_f tmppath
           end
+        end
+
+        if result
           return if result.success?
 
           onoe <<~EOS
             Failed applying an ad-hoc signature to #{file}:
             #{result.stderr}
           EOS
-          return
+          # Even without a resource seal, Apple Silicon needs a valid executable signature.
+          return unless ::Hardware::CPU.arm?
         end
 
         require "macho"
@@ -184,19 +193,37 @@ module OS
       def codesign_patched_binaries(files)
         return if files.empty?
 
+        frameworks, binaries = files.partition { |file| framework_code_resources(file.to_s) }
+        sign = lambda do |file|
+          # Signing rewrites the file, which may not be user-writable.
+          Utils::Path.ensure_writable(file) { codesign_patched_binary(file.to_s) }
+        end
+
         # Codesigning shells out on Intel and hashes every page of the file on
         # Apple Silicon, so parallelise it across files.
         queue = Queue.new
-        files.each { queue << it }
+        binaries.each { queue << it }
         queue.close
-        Array.new([files.length, ::Hardware::CPU.cores].min) do
+        Array.new([binaries.length, ::Hardware::CPU.cores].min) do
           Thread.new do
             while (file = queue.pop)
-              # Signing rewrites the file, which may not be user-writable.
-              Utils::Path.ensure_writable(file) { codesign_patched_binary(file.to_s) }
+              sign.call(file)
             end
           end
         end.each(&:join)
+
+        # Signing nested code changes the resources sealed by its enclosing framework.
+        frameworks.sort_by { |file| -file.to_s.count("/") }.each(&sign)
+      end
+
+      private
+
+      sig { params(file: String).returns(T.nilable(String)) }
+      def framework_code_resources(file)
+        return unless FRAMEWORK_RX.match?(file)
+
+        resources = "#{File.dirname(file)}/_CodeSignature/CodeResources"
+        resources if File.file?(resources)
       end
     end
   end

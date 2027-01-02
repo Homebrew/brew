@@ -112,7 +112,7 @@ module Utils
         source_url:          T.nilable(String),
         installed_versions:  T::Array[InstalledVersion],
         verbose:             T::Boolean,
-        license:             T.nilable(T.any(String, Symbol, T::Hash[T.nilable(T.any(Symbol, String)), T.untyped])),
+        license:             T.nilable(SPDX::LicenseExpression),
         shadowed_by:         T.nilable(String),
         aliases:             T::Array[String],
         old_names:           T::Array[String],
@@ -136,11 +136,7 @@ module Utils
     )
       deprecation = DeprecateDisable.message(formula_or_cask)
       deprecation = deprecation.chomp.sub(/\A./, &:upcase) if deprecation.present?
-      installed_title = if verbose && formula_or_cask.is_a?(Formula)
-        "Installed Kegs and Versions"
-      else
-        "Installed Versions"
-      end
+      installed_title = installed_versions_heading(formula_or_cask, verbose:)
       incompatible = formula_or_cask.incompatible?
       tap = formula_or_cask.tap
       package_type = formula_or_cask.is_a?(Formula) ? "Formula" : "Cask"
@@ -159,10 +155,7 @@ module Utils
         deprecation,
         ("Aliases: #{aliases.join(", ")}" if aliases.any?),
         ("Old Names: #{old_names.join(", ")}" if old_names.any?),
-        (if installed_conflicts.any?
-           "#{Formatter.warning("Conflicts with installed:")}\n  #{installed_conflicts.join("\n  ")}"
-        end),
-        ("Conflicts with:\n  #{conflicts.join("\n  ")}" if installed_conflicts.empty? && conflicts.any?),
+        conflicts_section(conflicts, installed_conflicts),
         *installation_status,
         ("Tap: #{tap.name}" if tap && !tap.official?),
         ("From: #{Formatter.url(source_url)}" if source_url),
@@ -170,6 +163,24 @@ module Utils
         *metadata_lines(formula_or_cask, installed: title.installed),
         installed_versions_section(installed_versions, title: installed_title, show_details: verbose),
       ].compact.join("\n")
+    end
+
+    sig { params(formula_or_cask: T.any(Formula, Cask::Cask), verbose: T::Boolean).returns(String) }
+    private_class_method def self.installed_versions_heading(formula_or_cask, verbose:)
+      if verbose && formula_or_cask.is_a?(Formula)
+        "Installed Kegs and Versions"
+      else
+        "Installed Versions"
+      end
+    end
+
+    sig { params(conflicts: T::Array[String], installed_conflicts: T::Array[String]).returns(T.nilable(String)) }
+    private_class_method def self.conflicts_section(conflicts, installed_conflicts)
+      if installed_conflicts.any?
+        "#{Formatter.warning("Conflicts with installed:")}\n  #{installed_conflicts.join("\n  ")}"
+      elsif conflicts.any?
+        "Conflicts with:\n  #{conflicts.join("\n  ")}"
+      end
     end
 
     sig {

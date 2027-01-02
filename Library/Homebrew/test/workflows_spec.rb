@@ -54,7 +54,7 @@ RSpec.describe "Workflows" do
               *) exit 1 ;;
             esac ;;
           show-ref) [[ -n "$PUSHED" ]] ;;
-          add) return 0 ;;
+          add) [[ " $* " == *" Library/Homebrew/sorbet "* ]] ;;
           *) exit 1 ;;
         esac
       }
@@ -94,13 +94,11 @@ RSpec.describe "Workflows" do
     end
   end
 
-  test_each([
-    ["schedule", "brew vendor-gems --non-bundler-gems --no-commit"],
-    ["workflow_dispatch", "brew vendor-gems --no-commit\nbrew typecheck --update"],
-  ]) do |event, expected|
-    it "runs the vendor-gems generators for #{event}" do
+  test_each(%w[schedule workflow_dispatch]) do |event|
+    it "runs the vendor-gems and RBI generators for #{event}" do
       ENV["GITHUB_EVENT_NAME"] = event
-      expect(run_step(workflow_script("vendor-gems", "vendor"), "Homebrew/brew", 0)).to eq([0, expected])
+      expect(run_step(workflow_script("vendor-gems", "vendor"), "Homebrew/brew", 0))
+        .to eq([0, "brew vendor-gems --no-commit\nbrew typecheck --update"])
     end
   end
 

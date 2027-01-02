@@ -16,7 +16,7 @@ module RuboCop
           full_source_content = source_buffer(node).source
 
           if (match = full_source_content.match(/^require ['"]formula['"]$/))
-            range = source_range(source_buffer(node), match.pre_match.count("\n") + 1, 0, match[0].length)
+            range = source_range(source_buffer(node), match.pre_match.count("\n") + 1, 0, match[0].to_s.length)
             add_offense(range, message: "`#{match}` is now unnecessary") do |corrector|
               corrector.remove(range_with_surrounding_space(range:))
             end
@@ -32,23 +32,7 @@ module RuboCop
             problem "Formulae should not depend on both OpenSSL and LibreSSL (even optionally)."
           end
 
-          if formula_tap == "homebrew-core"
-            if depends_on?("veclibfort") || depends_on?("lapack")
-              problem "Formulae in homebrew/core should use OpenBLAS as the default serial linear algebra library."
-            end
-
-            if find_node_method_by_name(body_node, :keg_only)&.source&.include?("HOMEBREW_PREFIX")
-              problem "`keg_only` reason should not include `$HOMEBREW_PREFIX` " \
-                      "as it creates confusing `brew info` output."
-            end
-
-            find_every_method_call_by_name(node, :env).each do |env|
-              next if (receiver = env.receiver) && !receiver.self_type?
-              next if env.each_ancestor(:class, :module).first != node
-
-              add_offense(env, message: "Do not use `env` in homebrew/core formulae.")
-            end
-          end
+          audit_core_stanzas(node, body_node) if formula_tap == "homebrew-core"
 
           find_method_with_args(body_node, :revision, 0) do
             problem "`revision 0` is unnecessary"
@@ -81,6 +65,32 @@ module RuboCop
             problem "Use separate `make` calls"
           end
 
+          audit_path_concatenation(body_node)
+        end
+
+        private
+
+        sig { params(node: RuboCop::AST::Node, body_node: RuboCop::AST::Node).void }
+        def audit_core_stanzas(node, body_node)
+          if depends_on?("veclibfort") || depends_on?("lapack")
+            problem "Formulae in homebrew/core should use OpenBLAS as the default serial linear algebra library."
+          end
+
+          if find_node_method_by_name(body_node, :keg_only)&.source.to_s.include?("HOMEBREW_PREFIX")
+            problem "`keg_only` reason should not include `$HOMEBREW_PREFIX` " \
+                    "as it creates confusing `brew info` output."
+          end
+
+          find_every_method_call_by_name(node, :env).each do |env|
+            next if (receiver = env.receiver) && !receiver.self_type?
+            next if env.each_ancestor(:class, :module).first != node
+
+            add_offense(env, message: "Do not use `env` in homebrew/core formulae.")
+          end
+        end
+
+        sig { params(body_node: RuboCop::AST::Node).void }
+        def audit_path_concatenation(body_node)
           find_every_method_call_by_name(body_node, :+).each do |plus_node|
             next unless (receiver = plus_node.receiver)&.send_type?
             next unless (path_arg = plus_node.first_argument&.str_content)
@@ -105,7 +115,7 @@ module RuboCop
 
           body_node.each_descendant(:dstr) do |dstr_node|
             dstr_node.each_descendant(:begin) do |interpolation_node|
-              next unless interpolation_node.source.match?(/#\{\w+\s*\+\s*['"][^}]+\}/)
+              next unless interpolation_node.source&.match?(/#\{\w+\s*\+\s*['"][^}]+\}/)
 
               offending_node(interpolation_node)
               problem "Do not concatenate paths in string interpolation"

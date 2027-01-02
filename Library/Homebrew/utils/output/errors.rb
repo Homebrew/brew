@@ -1,6 +1,9 @@
 # typed: strict
 # frozen_string_literal: true
 
+autoload :Formula, "formula"
+autoload :Tap, "tap"
+
 module Utils
   module Output
     module Mixin
@@ -68,10 +71,7 @@ module Utils
           EOS
         end
 
-        case destination
-        when :homebrew then "Before reporting this issue, read:\n  #{Formatter.url(issues_url)}" if issues_url
-        when String then "If reporting this issue, use:\n  #{Formatter.url(destination)}"
-        end
+        reporting_instructions(destination, issues_url)
       end
 
       # Print an error message and fail immediately.
@@ -82,6 +82,19 @@ module Utils
       def odie(error)
         onoe error
         exit 1
+      end
+
+      private
+
+      sig {
+        params(destination: T.nilable(T.any(String, Symbol, Tap)), issues_url: T.nilable(String))
+          .returns(T.nilable(String))
+      }
+      def reporting_instructions(destination, issues_url)
+        case destination
+        when :homebrew then "Before reporting this issue, read:\n  #{Formatter.url(issues_url)}" if issues_url
+        when String then "If reporting this issue, use:\n  #{Formatter.url(destination)}"
+        end
       end
     end
   end

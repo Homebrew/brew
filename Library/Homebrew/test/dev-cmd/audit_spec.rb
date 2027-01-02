@@ -8,11 +8,12 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::DevCmd::Audit do
   it_behaves_like "parseable arguments"
 
-  it "audits a Formula and Cask", :cask, :integration_test do
+  it "audits a Formula and Cask with Sorbet runtime checks", :cask, :integration_test do
     setup_test_formula "testball"
 
-    expect { brew "audit", "--skip-style", "--only=description", "testball", "basic-cask" }
-      .to be_a_success
+    expect do
+      brew "audit", "--skip-style", "--only=description", "testball", "basic-cask", "HOMEBREW_SORBET_RUNTIME" => "1"
+    end.to be_a_success
   end
 
   describe "#taps_to_audit" do
@@ -117,6 +118,18 @@ RSpec.describe Homebrew::DevCmd::Audit do
       allow(Tap).to receive(:fetch).and_call_original
       allow(Tap).to receive(:fetch).with("homebrew/test").and_return(tap)
       allow(Tap).to receive(:installed).and_return([])
+    end
+
+    it "reports a cask error without a message at its source location" do
+      ENV["GITHUB_ACTIONS"] = "true"
+      ENV["GITHUB_WORKSPACE"] = tap_path.to_s
+      allow(tap).to receive(:cask_files).and_return([linux_cask_file])
+      error = { message: nil, location: Homebrew::SourceLocation.new(3, 5), corrected: false }
+      allow(Cask::Auditor).to receive(:audit).and_return(Set[error])
+
+      expect { audit.run }.to output(
+        a_string_including("line 3, col 5: No audit message provided", "line=3,col=5::No audit message provided"),
+      ).to_stdout
     end
 
     it "audits a Linux-only cask on its supported platform" do
@@ -296,6 +309,45 @@ RSpec.describe Homebrew::DevCmd::Audit do
       expect(Cask::CaskLoader).to receive(:from_path).with(linux_cask_file).once.and_call_original
 
       described_class.new(["--tap=homebrew/test", "--os=all", "--arch=all"]).run
+    end
+
+    context "with cask problems" do
+      before { allow(tap).to receive(:cask_files).and_return([linux_cask_file]) }
+
+      it "warns instead of failing when every problem was corrected" do
+        allow(Cask::Auditor).to receive(:audit)
+          .and_return([{ message: "fixed stanza", location: nil, corrected: true }])
+
+        expect { audit.run }
+          .to output("homebrew/test-audit/linux-example\n  * fixed stanza [corrected]\n").to_stdout
+          .and output("Warning: 1 problem in 1 cask detected, 1 problem corrected.\n").to_stderr
+      end
+
+      it "annotates uncorrected problems with their location on GitHub Actions" do
+        ENV["GITHUB_ACTIONS"] = "true"
+        ENV["GITHUB_WORKSPACE"] = tap_path.to_s
+        allow(Cask::Auditor).to receive(:audit).and_return([
+          { message: "bad stanza", location: Homebrew::SourceLocation.new(3, 5), corrected: false },
+          { message: "fixed stanza", location: nil, corrected: true },
+        ])
+
+        expect { audit.run }
+          .to output(<<~EOS).to_stdout.and output(/2 problems in 1 cask detected, 1 problem corrected/).to_stderr
+            homebrew/test-audit/linux-example
+              * line 3, col 5: bad stanza
+              * fixed stanza [corrected]
+            ::error file=Casks/linux-example.rb,line=3,col=5::bad stanza
+          EOS
+      end
+
+      it "prefixes each problem with the cask's path when displaying filenames" do
+        allow(Cask::Auditor).to receive(:audit)
+          .and_return([{ message: "bad stanza", location: nil, corrected: false }])
+
+        expect { described_class.new(["--tap=homebrew/test", "--display-filename"]).run }
+          .to output("#{linux_cask_file}: * bad stanza\n").to_stdout
+          .and output(/1 problem in 1 cask detected/).to_stderr
+      end
     end
 
     context "for each platform without exposing sensitive environment variables" do
@@ -489,6 +541,55 @@ RSpec.describe Homebrew::DevCmd::Audit do
       expect(Homebrew::Style).to receive(:check_style_json).exactly(style_runs).times
 
       command.run
+    end
+  end
+
+  describe "#audit_targets" do
+    it "collects every formula and cask when nothing is named" do
+      testball = formula("testball", url: "https://brew.sh/test-1.0.tar.gz")
+      cask = Cask::Cask.new("local-caffeine")
+      allow(Formula).to receive(:all).and_return([testball])
+      allow(Cask::Cask).to receive(:all).and_return([cask])
+
+      expect(described_class.new([]).audit_targets).to eq([[testball], [cask]])
+    end
+
+    it "rejects formula paths as named arguments" do
+      expect { described_class.new(["testball.rb"]).audit_targets }
+        .to raise_error(MethodDeprecatedError, /brew audit \[path \.\.\.\]/)
+    end
+
+    context "with --changed" do
+      let(:tap) { Tap.fetch("homebrew/foo") }
+
+      it "collects the changed formulae and casks that still exist in the current tap" do
+        write_test_file(tap.path/"Formula/changed.rb", <<~RUBY)
+          class Changed < Formula
+            url "https://brew.sh/changed-1.0.tar.gz"
+          end
+        RUBY
+        write_test_file(tap.path/"Casks/changed-cask.rb", <<~RUBY)
+          cask "changed-cask" do
+            version "1.0"
+            sha256 :no_check
+            url "https://brew.sh/changed-cask-1.0.zip"
+          end
+        RUBY
+        write_test_file(tap.path/"cmd/changed.rb", "")
+        allow(Utils::Git).to receive(:changed_files).with(tap.path).and_return(
+          %w[Formula/changed.rb Casks/changed-cask.rb Formula/deleted.rb cmd/changed.rb README.md],
+        )
+
+        formulae, casks = tap.path.cd { described_class.new(["--changed", "--os=macos"]).audit_targets }
+
+        expect([formulae.map(&:full_name), casks.map(&:full_name)])
+          .to eq([["homebrew/foo/changed"], ["homebrew/foo/changed-cask"]])
+      end
+
+      it "fails outside a tap" do
+        expect { mktmpdir.cd { described_class.new(["--changed"]).audit_targets } }
+          .to raise_error(SystemExit).and output(/`brew audit --changed` must be run inside a tap!/).to_stderr
+      end
     end
   end
 

@@ -297,6 +297,30 @@ RSpec.describe Homebrew::API::Internal do
         expect(described_class.formula_struct("foo")).to eq formula_structs.fetch("foo")
       end
 
+      def corrupt_index_entry(section, name)
+        index_path = Homebrew::API::PackagesIndex.path_for(described_class.cached_packages_json_file_path)
+        index = JSON.parse(index_path.read)
+        index.fetch(section).fetch(name)[0] += 1
+        index_path.write(JSON.generate(index))
+      end
+
+      it "parses the full payload when a formula's index entry is invalid" do
+        corrupt_index_entry("formulae", "bar")
+
+        expect(described_class.formula_hash("bar")).to eq formula_hashes.fetch("bar")
+      end
+
+      it "parses the full payload when a cask's index entry is invalid" do
+        corrupt_index_entry("casks", "bar")
+
+        expect(described_class.cask_hash("bar")).to eq cask_hashes.fetch("bar")
+      end
+
+      it "names the formulae and casks whose data includes a text", :aggregate_failures do
+        expect(described_class.formula_names_including(["Apache-2.0"])).to eq(["bar"])
+        expect(described_class.cask_tokens_including(["Baz cask"])).to eq(["baz"])
+      end
+
       it "serves the tap revision and formula names", :aggregate_failures do
         described_class.formula_struct("foo")
         expect(described_class.formula_tap_git_head).to eq formula_tap_git_head
@@ -310,6 +334,51 @@ RSpec.describe Homebrew::API::Internal do
       described_class.clear_cache
 
       expect(described_class.formula_hashes).to eq formula_hashes
+    end
+
+    it "parses the full payload when a top-level index value does not match it" do
+      allow(Homebrew::API::PackagesIndex).to receive(:load) do |_target, payload:, source_stat:|
+        mismatched_top_level = { "formula_aliases" => [0, 1] }
+        Homebrew::API::PackagesIndex.new(payload:, source_stat:, top_level: mismatched_top_level, sections: {})
+      end
+
+      expect(described_class.formula_aliases).to eq formulae_aliases
+    end
+  end
+
+  describe "::fetch_packages_api!" do
+    def stub_download_error(http_status, only_for: "")
+      error = ErrorDuringExecution.new(["curl"], status: 22, output: [[:stderr, "HTTP status: #{http_status}"]])
+      allow(Utils::Curl).to receive(:curl_download) do |*_args, **kwargs|
+        raise error if kwargs[:to].basename.to_s.include?(only_for)
+
+        kwargs[:to].write packages_json
+      end
+    end
+
+    it "raises download errors other than a missing packages file" do
+      stub_download_error(500)
+
+      expect { described_class.fetch_packages_api! }.to raise_error(ErrorDuringExecution, /HTTP status: 500/)
+    end
+
+    it "raises a missing packages file error when no other packages are left to fall back to", :every_os do
+      stub_download_error(404)
+
+      expect { described_class.fetch_packages_api! }.to raise_error(ErrorDuringExecution, /HTTP status: 404/)
+    end
+
+    it "uses the newest supported macOS version's packages for a prerelease without any", :needs_macos do
+      allow_any_instance_of(MacOSVersion).to receive(:prerelease?).and_return(true)
+      stub_download_error(404, only_for: "sonoma")
+      newest_supported = MacOSVersion.new(HOMEBREW_MACOS_NEWEST_SUPPORTED).to_sym
+
+      Homebrew::SimulateSystem.with(os: :sonoma, arch: :arm) do
+        described_class.fetch_packages_api!
+
+        expect(described_class.cached_packages_json_file_path.basename.to_s)
+          .to match(/\Apackages\.(\w+_)?#{newest_supported}\.jws\.json\z/)
+      end
     end
   end
 

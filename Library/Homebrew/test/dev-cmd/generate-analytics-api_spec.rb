@@ -47,6 +47,36 @@ RSpec.describe Homebrew::DevCmd::GenerateAnalyticsApi do
     end
   end
 
+  describe "#run" do
+    sig { returns(RSpec::Mocks::InstanceVerifyingDouble) }
+    let(:generator) { instance_double(Utils::Analytics::API) }
+
+    before { allow(Utils::Analytics::API).to receive(:new).and_return(generator) }
+
+    test_each_hash({
+      "--repositories"    => :generate_repositories,
+      "--formula-history" => :generate_formula_history,
+      "--github-packages" => :generate_github_packages,
+    }) do |flag, report|
+      it "only runs `#{report}` for `#{flag}`" do
+        expect(generator).to receive(report)
+
+        described_class.new([flag]).run
+      end
+    end
+
+    it "generates every report by default and passes its options to the generator", :aggregate_failures do
+      expect(Utils::Analytics::API).to receive(:new).with(
+        history: "history.json", homebrew_site: "site", legacy_homebrew: "legacy", github_packages_limit: 5,
+      ).and_return(generator)
+      expect(generator).to receive(:generate)
+
+      described_class.new(
+        ["--history=history.json", "--homebrew-site=site", "--legacy-homebrew=legacy", "--github-packages-limit=5"],
+      ).run
+    end
+  end
+
   [0, -1, 1001].each do |limit|
     it "rejects a download limit of #{limit}" do
       T.bind(self, RSpec::Core::ExampleGroup)

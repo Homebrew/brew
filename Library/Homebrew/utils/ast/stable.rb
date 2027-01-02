@@ -4,34 +4,6 @@
 module Utils
   module AST
     class FormulaAST
-      sig { returns(T::Hash[Symbol, T.nilable(SendNode)]) }
-      def stable_declarations
-        nodes = children.dup
-        declarations = []
-        independent_scopes = [:resource, :head, :patch, :livecheck, :bottle, :service, :test, :fails_with]
-        while (node = nodes.pop)
-          next if node.class_type? || node.module_type? || node.def_type? || node.defs_type?
-          next if node.is_a?(BlockNode) && !node.send_node.receiver && independent_scopes.include?(node.method_name)
-
-          if node.is_a?(SendNode) && [:url, :version].include?(node.method_name) && node.arguments.present?
-            declarations << node
-          end
-          nodes.concat(node.child_nodes)
-        end
-
-        declarations.group_by(&:method_name).transform_values do |calls|
-          call = calls.fetch(0)
-          next if !calls.one? || call.receiver
-          next unless call.each_ancestor.all? do |scope|
-            scope.class_type? || scope.begin_type? ||
-            (scope.is_a?(BlockNode) && scope.method?(:stable) && scope.send_node.receiver.nil?)
-          end
-
-          call
-        end
-      end
-      private :stable_declarations
-
       # Read the stable version without evaluating the formula.
       sig { returns(T.nilable(String)) }
       def stable_version
@@ -108,6 +80,38 @@ module Utils
       end
 
       private
+
+      sig { returns(T::Hash[Symbol, T.nilable(SendNode)]) }
+      def stable_declarations
+        nodes = children.dup
+        declarations = []
+        independent_scopes = [:resource, :head, :patch, :livecheck, :bottle, :service, :test, :fails_with]
+        while (node = nodes.pop)
+          next if node.type?(:class, :module, :def, :defs)
+          next if node.is_a?(BlockNode) && !node.send_node.receiver && independent_scopes.include?(node.method_name)
+
+          if node.is_a?(SendNode) && [:url, :version].include?(node.method_name) && node.arguments.present?
+            declarations << node
+          end
+          nodes.concat(node.child_nodes)
+        end
+
+        single_stable_declarations(declarations)
+      end
+
+      sig { params(declarations: T::Array[SendNode]).returns(T::Hash[Symbol, T.nilable(SendNode)]) }
+      def single_stable_declarations(declarations)
+        declarations.group_by(&:method_name).transform_values do |calls|
+          call = calls.fetch(0)
+          next if !calls.one? || call.receiver
+          next unless call.each_ancestor.all? do |scope|
+            scope.class_type? || scope.begin_type? ||
+            (scope.is_a?(BlockNode) && scope.method?(:stable) && scope.send_node.receiver.nil?)
+          end
+
+          call
+        end
+      end
 
       sig { params(name: Symbol).returns(Node) }
       def stable_stanza(name)

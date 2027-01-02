@@ -25,9 +25,10 @@ module Language
 
     sig { params(ignore_scripts: T::Boolean).returns(T::Array[String]) }
     def self.npm_install_security_args(ignore_scripts: true)
-      args = %W[
-        --min-release-age=#{Homebrew::RELEASE_COOLDOWN_DAYS}
-        --#{npm_cache_config}
+      cutoff = Homebrew.release_cooldown_cutoff
+      args = [
+        cutoff ? "--before=#{cutoff}" : "--min-release-age=#{Homebrew::RELEASE_COOLDOWN_DAYS}",
+        "--#{npm_cache_config}",
       ]
 
       args << "--ignore-scripts" if ignore_scripts
@@ -120,8 +121,6 @@ module Language
 
       requires_ancestor { Formula }
 
-      module_function
-
       # A regex to match potential shebang permutations.
       NODE_SHEBANG_REGEX = %r{\A#! ?(?:/usr/bin/(?:env )?)?node( |$)}
 
@@ -130,7 +129,7 @@ module Language
 
       # @private
       sig { params(node_path: T.any(String, Pathname)).returns(Utils::Shebang::RewriteInfo) }
-      def node_shebang_rewrite_info(node_path)
+      module_function def node_shebang_rewrite_info(node_path)
         Utils::Shebang::RewriteInfo.new(
           NODE_SHEBANG_REGEX,
           NODE_SHEBANG_MAX_LENGTH,
@@ -139,7 +138,7 @@ module Language
       end
 
       sig { params(formula: Formula).returns(Utils::Shebang::RewriteInfo) }
-      def detected_node_shebang(formula = T.cast(self, Formula))
+      module_function def detected_node_shebang(formula = T.cast(self, Formula))
         node_deps = formula.deps.select(&:required?).map(&:name).grep(/^node(@.+)?$/)
         raise ShebangDetectionError.new("Node", "formula does not depend on Node") if node_deps.empty?
         raise ShebangDetectionError.new("Node", "formula has multiple Node dependencies") if node_deps.length > 1

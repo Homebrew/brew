@@ -602,12 +602,13 @@ module Homebrew
         Finding.new(
           <<~EOS,
             There are two Cellars.
-            Homebrew is using #{repository_cellar} and ignoring #{prefix_cellar}.
+            Using #{repository_cellar} and ignoring #{prefix_cellar}.
           EOS
           remediation: Finding::Remediation.new(
             text:     append_indented_list(commands, <<~EOS),
-              You should delete #{repository_cellar} so Homebrew uses #{prefix_cellar}.
-              This deletes the formulae Homebrew is using now, so list them first and reinstall any you still need afterwards:
+              Delete #{repository_cellar} to use #{prefix_cellar}.
+              This removes the formulae in the current Cellar. List them first and
+              reinstall any you still need afterwards:
             EOS
             commands:,
           ),
@@ -764,7 +765,7 @@ module Homebrew
           end
 
           Finding.new(<<~EOS)
-            Homebrew could not find a working #{tool} after refreshing its cached selection.
+            Could not find a working #{tool} after refreshing its cached selection.
             Minimum required version: #{minimum}
             Initial executable: #{ENV.fetch("HOMEBREW_#{tool.upcase}", tool)}
           EOS
@@ -1072,35 +1073,10 @@ module Homebrew
 
         untrusted_tap_names = untrusted_taps.map(&:name)
         untrusted_tap_name_set = untrusted_tap_names.to_set
-        installed_formulae_by_tap = {}
-        installed_casks_by_tap = {}
-        Formula.racks.each do |rack|
-          next unless (keg = Keg.from_rack(rack))
-          next unless (tap = keg.tab.tap)
-          next unless untrusted_tap_name_set.include?(tap.name)
-
-          installed_formulae = installed_formulae_by_tap[tap.name] ||= []
-          installed_formulae << "#{tap.name}/#{rack.basename}"
-        rescue
-          nil
-        end
-        installed_formula_message = installed_formulae_by_tap.sort_by(&:first).filter_map do |_tap_name, formulae|
-          next if formulae.empty?
-
-          "brew trust --formula #{formulae.sort.join(" ")}"
-        end
-        Cask::Caskroom.casks.each do |cask|
-          next unless (tap = cask.tab.tap)
-          next unless untrusted_tap_name_set.include?(tap.name)
-
-          installed_casks = installed_casks_by_tap[tap.name] ||= []
-          installed_casks << "#{tap.name}/#{cask.token}"
-        end
-        installed_cask_message = installed_casks_by_tap.sort_by(&:first).filter_map do |_tap_name, casks|
-          next if casks.empty?
-
-          "brew trust --cask #{casks.sort.join(" ")}"
-        end
+        installed_formulae_by_tap = installed_formulae_by_tap(untrusted_tap_name_set)
+        installed_casks_by_tap = installed_casks_by_tap(untrusted_tap_name_set)
+        installed_formula_message = trust_commands("formula", installed_formulae_by_tap)
+        installed_cask_message = trust_commands("cask", installed_casks_by_tap)
         installed_items_from_untrusted_taps = installed_formula_message.present? || installed_cask_message.present?
         untap_command = ["brew untap #{untrusted_tap_names.join(" ")}"]
         untap_message = append_indented_list(untap_command, <<~EOS)
@@ -1241,11 +1217,7 @@ module Homebrew
         return unless HOMEBREW_CELLAR.exist?
 
         installed_formulae = Formula.installed
-        deprecated_or_disabled = installed_formulae.select do |f|
-          (f.deprecated? || f.disabled?) &&
-            f.installed_kegs.none? { |keg| keg.name == f.name && keg.deleted_formula? }
-        end
-        deprecated_or_disabled.reject! { |f| removed_automatically?(f.possible_names) }
+        deprecated_or_disabled = installed_formulae.select { |f| needs_replacement?(f) }
         return if deprecated_or_disabled.empty?
 
         installed_dependency_names = installed_formula_dependency_names(installed_formulae)
@@ -1396,7 +1368,7 @@ module Homebrew
           append_indented_list(formula_unavailable_exceptions.map { |s| "#{s}\n" }, <<~EOS),
             Some installed formulae are not readable:
           EOS
-          affects: formula_unavailable_exceptions,
+          affects: formula_unavailable_exceptions.map(&:name),
         )
       end
 
@@ -1412,19 +1384,7 @@ module Homebrew
             formula = Formulary.from_rack(rack)
             next true if formula.keg_only?
 
-            conflict_names = formula.conflicts.filter_map do |conflict|
-              next if [formula.name, formula.full_name].include?(conflict.name)
-
-              # Check the conflicting formula exists without evaluating it:
-              # it may be untrusted or fail to load.
-              loader = Formulary.loader_for(conflict.name, warn: false)
-              next if !loader.is_a?(Formulary::FromAPILoader) && !loader.path.exist?
-
-              name = loader.name
-              name if (HOMEBREW_LINKED_KEGS/name).exist? && (HOMEBREW_PREFIX/"opt"/name).exist?
-            rescue TapFormulaAmbiguityError
-              nil
-            end
+            conflict_names = linked_conflict_names(formula)
             linked_conflicts[rack.basename] = conflict_names if conflict_names.any?
             false
           rescue Homebrew::UntrustedTapError
@@ -1531,42 +1491,25 @@ module Homebrew
 
       sig { returns(T.nilable(Finding)) }
       def check_deleted_formula
-        newest_kegs_first = Keg.all.select(&:deleted_formula?).sort_by(&:scheme_and_version).reverse
-        kegs_with_a_tap, kegs_without_a_tap = newest_kegs_first.partition { |keg| keg.tab.tap }
-        deleted_kegs = (kegs_with_a_tap + kegs_without_a_tap).uniq(&:name)
-        deleted_kegs.reject! { |keg| removed_automatically?([keg.name]) }
+        deleted_kegs = deleted_formula_kegs
 
         return if deleted_kegs.blank?
 
         kegs_by_tap = deleted_kegs.group_by { |keg| keg.tab.tap }
         official_taps, other_taps = kegs_by_tap.keys.sort_by(&:to_s).partition { |tap| tap&.official? }
-        potential_dependency_kegs = deleted_kegs.select { |keg| keg.tab.installed_as_dependency? }
-        installed_formulae = Formula.installed if potential_dependency_kegs.present?
-        installed_dependency_names = installed_formula_dependency_names(installed_formulae || [])
-        dependency_keg_names = potential_dependency_kegs.map(&:name) & installed_dependency_names.to_a
-        dependency_kegs, direct_kegs = deleted_kegs.partition { |keg| dependency_keg_names.include?(keg.name) }
+        dependency_kegs, direct_kegs, installed_formulae = partition_deleted_kegs(deleted_kegs)
         direct_groups_by_type = { deleted: [], untapped: [], no_tap: [] }
         dependency_groups_by_type = { deleted: [], untapped: [], no_tap: [] }
         (official_taps + other_taps).each do |tap|
-          type, header = if tap.nil?
-            [:no_tap, "No tap recorded (possibly installed manually):\n"]
-          elsif tap.core_tap? || tap.installed? ||
-                (tap.official? && DEPRECATED_OFFICIAL_TAPS.include?(tap.repository))
-            [:deleted, "Deleted from #{tap}:\n"]
-          else
-            [:untapped, "From untapped #{tap}:\n"]
-          end
+          type, header = deleted_formula_group(tap)
 
           direct, dependencies = kegs_by_tap.fetch(tap).partition do |keg|
             direct_kegs.include?(keg)
           end
-          if direct.present?
-            direct_groups_by_type.fetch(type) << append_indented_list(direct.map(&:name).sort,
-                                                                      header)
-          end
-          if dependencies.present?
-            dependency_groups_by_type.fetch(type) << append_indented_list(dependencies.map(&:name).sort,
-                                                                          header)
+          [[direct, direct_groups_by_type], [dependencies, dependency_groups_by_type]].each do |kegs, groups|
+            next if kegs.empty?
+
+            groups.fetch(type) << append_indented_list(kegs.map(&:name).sort, header)
           end
         end
 
@@ -1583,7 +1526,7 @@ module Homebrew
             dependency_groups_by_type.values.flatten.join("\n").strip,
             formula_dependency_upgrade_guidance(
               dependency_names,
-              installed_formulae: installed_formulae || [],
+              installed_formulae:,
             ),
           ].compact_blank.join("\n\n")
         end
@@ -1926,6 +1869,96 @@ module Homebrew
       end
 
       private
+
+      sig { params(untrusted_tap_name_set: T::Set[String]).returns(T::Hash[String, T::Array[String]]) }
+      def installed_casks_by_tap(untrusted_tap_name_set)
+        installed_casks_by_tap = {}
+        Cask::Caskroom.casks.each do |cask|
+          next unless (tap = cask.tab.tap)
+          next unless untrusted_tap_name_set.include?(tap.name)
+
+          installed_casks = installed_casks_by_tap[tap.name] ||= []
+          installed_casks << "#{tap.name}/#{cask.token}"
+        end
+        installed_casks_by_tap
+      end
+
+      sig { params(deleted_kegs: T::Array[Keg]).returns([T::Array[Keg], T::Array[Keg], T::Array[Formula]]) }
+      def partition_deleted_kegs(deleted_kegs)
+        potential_dependency_kegs = deleted_kegs.select { |keg| keg.tab.installed_as_dependency? }
+        installed_formulae = potential_dependency_kegs.empty? ? [] : Formula.installed
+        installed_dependency_names = installed_formula_dependency_names(installed_formulae)
+        dependency_keg_names = potential_dependency_kegs.map(&:name) & installed_dependency_names.to_a
+        [*deleted_kegs.partition { |keg| dependency_keg_names.include?(keg.name) }, installed_formulae]
+      end
+
+      sig { params(formula: Formula).returns(T::Boolean) }
+      def needs_replacement?(formula)
+        return false if !formula.deprecated? && !formula.disabled?
+        return false if formula.installed_kegs.any? { |keg| keg.name == formula.name && keg.deleted_formula? }
+
+        !removed_automatically?(formula.possible_names)
+      end
+
+      sig { params(formula: Formula).returns(T::Array[String]) }
+      def linked_conflict_names(formula)
+        formula.conflicts.filter_map do |conflict|
+          next if [formula.name, formula.full_name].include?(conflict.name)
+
+          # Check the conflicting formula exists without evaluating it:
+          # it may be untrusted or fail to load.
+          loader = Formulary.loader_for(conflict.name, warn: false)
+          next if !loader.is_a?(Formulary::FromAPILoader) && !loader.path.exist?
+
+          name = loader.name
+          name if (HOMEBREW_LINKED_KEGS/name).exist? && (HOMEBREW_PREFIX/"opt"/name).exist?
+        rescue TapFormulaAmbiguityError
+          nil
+        end
+      end
+
+      sig { params(untrusted_tap_name_set: T::Set[String]).returns(T::Hash[String, T::Array[String]]) }
+      def installed_formulae_by_tap(untrusted_tap_name_set)
+        installed_formulae_by_tap = {}
+        Formula.racks.each do |rack|
+          next unless (keg = Keg.from_rack(rack))
+          next unless (tap = keg.tab.tap)
+          next unless untrusted_tap_name_set.include?(tap.name)
+
+          installed_formulae = installed_formulae_by_tap[tap.name] ||= []
+          installed_formulae << "#{tap.name}/#{rack.basename}"
+        rescue
+          nil
+        end
+        installed_formulae_by_tap
+      end
+
+      sig { returns(T::Array[Keg]) }
+      def deleted_formula_kegs
+        newest_kegs_first = Keg.all.select(&:deleted_formula?).sort_by(&:scheme_and_version).reverse
+        kegs_with_a_tap, kegs_without_a_tap = newest_kegs_first.partition { |keg| keg.tab.tap }
+        deleted_kegs = (kegs_with_a_tap + kegs_without_a_tap).uniq(&:name)
+        deleted_kegs.reject { |keg| removed_automatically?([keg.name]) }
+      end
+
+      sig { params(type: String, items_by_tap: T::Hash[String, T::Array[String]]).returns(T::Array[String]) }
+      def trust_commands(type, items_by_tap)
+        items_by_tap.sort.map do |_, items|
+          "brew trust --#{type} #{items.sort.join(" ")}"
+        end
+      end
+
+      sig { params(tap: T.nilable(Tap)).returns([Symbol, String]) }
+      def deleted_formula_group(tap)
+        if tap.nil?
+          [:no_tap, "No tap recorded (possibly installed manually):\n"]
+        elsif tap.core_tap? || tap.installed? ||
+              (tap.official? && DEPRECATED_OFFICIAL_TAPS.include?(tap.repository))
+          [:deleted, "Deleted from #{tap}:\n"]
+        else
+          [:untapped, "From untapped #{tap}:\n"]
+        end
+      end
 
       sig { params(formulae: T::Array[Formula]).returns(T::Set[String]) }
       def installed_formula_dependency_names(formulae)

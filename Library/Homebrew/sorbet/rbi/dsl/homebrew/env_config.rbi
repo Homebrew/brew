@@ -421,6 +421,9 @@ module Homebrew::EnvConfig
     sig { returns(T::Boolean) }
     def pry?; end
 
+    sig { returns(T.nilable(::String)) }
+    def release_cooldown_now; end
+
     sig { returns(T::Boolean) }
     def require_tap_trust?; end
 

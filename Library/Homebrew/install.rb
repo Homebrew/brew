@@ -32,49 +32,19 @@ module Homebrew
     autoload :FetchResult, "install/fetch_result"
 
     DependencySummary = T.type_alias { T::Hash[Symbol, T::Array[VersionChange]] }
+    VersionChangeSection = T.type_alias { [String, T::Array[VersionChange]] }
 
     sig {
       params(formula_installers: T::Array[FormulaInstaller], verbose: T::Boolean, dry_run: T::Boolean,
-             dry_run_action: String, cleanup: T::Boolean).returns(T::Array[Formula])
+             dry_run_action: String, cleanup: T::Boolean,
+             planned_version_changes: T::Array[VersionChange]).returns(T::Array[Formula])
     }
     def self.install_formulae(formula_installers, verbose: false, dry_run: false, dry_run_action: "install",
-                              cleanup: true)
+                              cleanup: true, planned_version_changes: [])
       return [] if formula_installers.empty?
 
       if dry_run
-        groups = formula_installers.reject(&:only_deps?).group_by do |installer|
-          installed_version = Upgrade.installed_version(installer.formula) if dry_run_action == "install"
-          if installed_version && installed_version != installer.formula.pkg_version
-            "upgrade"
-          else
-            dry_run_action
-          end
-        end
-        groups.sort.each do |action, group|
-          formula_count = Utils.pluralize("formula", group.count, include_count: true)
-          ohai "Would #{action} #{formula_count}:"
-          puts Formatter.version_changes(group.map do |installer|
-            formula = installer.formula
-            size = bottle_download_size(formula, debug: installer.debug?) if installer.pour_bottle?
-            if action == "upgrade"
-              Upgrade.formula_version_change(formula, size:)
-            else
-              VersionChange.new(name: formula.full_specified_name, new_version: formula.pkg_version.to_s, size:)
-            end
-          end)
-        end
-
-        formula_installers.each do |installer|
-          next if installer.ignore_deps?
-
-          print_dry_run_dependencies(installer.formula, installer.compute_dependencies) do |dependency|
-            Upgrade.formula_version_change(dependency)
-          end
-        end
-        if (source_builds = source_build_formulae(formula_installers)).any?
-          ohai source_build_heading(source_builds.count)
-          puts source_builds
-        end
+        print_dry_run_formulae(formula_installers, dry_run_action:, planned_version_changes:)
         return []
       end
 
@@ -96,6 +66,58 @@ module Homebrew
         ofail "#{fi.formula.full_specified_name}: #{e}"
       end
       installed_formulae
+    end
+
+    sig {
+      params(formula_installers: T::Array[FormulaInstaller], dry_run_action: String,
+             planned_version_changes: T::Array[VersionChange]).void
+    }
+    private_class_method def self.print_dry_run_formulae(formula_installers, dry_run_action:,
+                                                         planned_version_changes:)
+      groups = group_by_install_action(formula_installers, dry_run_action)
+      sections = groups.sort.map do |action, group|
+        formula_count = Utils.pluralize("formula", group.count, include_count: true)
+        version_changes = group.map do |installer|
+          formula = installer.formula
+          size = bottle_download_size(formula, debug: installer.debug?) if installer.pour_bottle?
+          if action == "upgrade"
+            Upgrade.formula_version_change(formula, size:)
+          else
+            VersionChange.new(name: formula.full_specified_name, new_version: formula.pkg_version.to_s, size:)
+          end
+        end
+        ["Would #{action} #{formula_count}:", version_changes]
+      end
+
+      formula_installers.each do |installer|
+        next if installer.ignore_deps?
+
+        dependency_summary = { install: [], upgrade: [] }
+        print_dry_run_dependencies(installer.formula, installer.compute_dependencies,
+                                   dependency_summary:) do |dependency|
+          Upgrade.formula_version_change(dependency)
+        end
+        sections.concat(dry_run_dependency_sections(dependency_summary, formula: installer.formula))
+      end
+      source_builds = source_build_formulae(formula_installers)
+      sections = sections.map { |title, changes| [title, mark_source_builds(changes, source_builds)] }
+      planned_version_changes.concat(sections.flat_map(&:last))
+      print_version_change_sections(sections, aligned_with: planned_version_changes)
+    end
+
+    sig {
+      params(formula_installers: T::Array[FormulaInstaller], dry_run_action: String)
+        .returns(T::Hash[String, T::Array[FormulaInstaller]])
+    }
+    private_class_method def self.group_by_install_action(formula_installers, dry_run_action)
+      formula_installers.reject(&:only_deps?).group_by do |installer|
+        installed_version = Upgrade.installed_version(installer.formula) if dry_run_action == "install"
+        if installed_version && installed_version != installer.formula.pkg_version
+          "upgrade"
+        else
+          dry_run_action
+        end
+      end
     end
   end
 end

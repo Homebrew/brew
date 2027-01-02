@@ -57,6 +57,21 @@ module Utils
       HOMEBREW_BOTTLES_EXTNAME_REGEX.match(filename).to_a.map(&:to_s)
     end
 
+    # A platform tag identifies the build prefix for in-place patching.
+    sig { params(tags: T::Array[T::Hash[String, Object]]).returns(T::Boolean) }
+    def self.mergeable_as_all?(tags)
+      return false if tags.size < 2
+
+      tags.each do |tag|
+        return false if tag["cellar"] == BottleSpecification::ANY_SHORTER_CELLAR.to_s
+
+        tab = tag["tab"]
+        return false if tab.is_a?(Hash) && tab["padded_prefix"] == true
+      end
+
+      tags.uniq { |tag| [tag["cellar"], tag["sha256"]] }.one?
+    end
+
     sig { returns(String) }
     def self.missing_all_bottle_publish_note
       "publishing without one anyway"
@@ -338,27 +353,26 @@ module Utils
       parsed = Prism.parse(source)
       return source unless parsed.success?
 
-      nodes = T.let([], T::Array[Prism::Node])
-      parsed.value.statements.body.grep(Prism::ClassNode).each do |definition|
-        body = definition.body
-        nodes << body if body && definition.constant_path.slice == class_name
+      class_bodies = parsed.value.statements.body.grep(Prism::ClassNode).filter_map do |definition|
+        definition.body if definition.constant_path.slice == class_name
       end
-      return source if nodes.empty?
+      return source if class_bodies.empty?
 
+      nodes = T.let(class_bodies, T::Array[Prism::Node])
       edits = T.let({}, T::Hash[Prism::Location, T.nilable(String)])
+      collect_bottle_edits(nodes, edits)
+      Utils::Ruby.replace_statements(source, parsed.value, edits, remove_blank_line: true)
+    end
+
+    sig { params(nodes: T::Array[Prism::Node], edits: T::Hash[Prism::Location, T.nilable(String)]).void }
+    private_class_method def self.collect_bottle_edits(nodes, edits)
       while (node = nodes.pop)
         if bottle_declaration?(node)
           edits[node.location] = nil
           next
         end
 
-        operands = case node
-        when Prism::AndNode, Prism::OrNode then [node.right]
-        when Prism::RescueModifierNode then [node.expression, node.rescue_expression]
-        when Prism::IfNode
-          [node.statements, node.subsequent&.statements].compact.flat_map(&:body) if node.then_keyword == "?"
-        end
-        if operands
+        if (operands = bottle_expression_operands(node))
           operands.each do |operand|
             if bottle_declaration?(operand)
               edits[operand.location] = "nil"
@@ -391,8 +405,18 @@ module Utils
           end
         end
       end
-      Utils::Ruby.replace_statements(source, parsed.value, edits, remove_blank_line: true)
     end
+
+    sig { params(node: Prism::Node).returns(T.nilable(T::Array[Prism::Node])) }
+    def self.bottle_expression_operands(node)
+      case node
+      when Prism::AndNode, Prism::OrNode then [node.right]
+      when Prism::RescueModifierNode then [node.expression, node.rescue_expression]
+      when Prism::IfNode
+        [node.statements, node.subsequent&.statements].compact.flat_map(&:body) if node.then_keyword == "?"
+      end
+    end
+    private_class_method :bottle_expression_operands
 
     # Load only the installed tap formula named by bottle metadata.
     sig { params(name: String, path: String).returns(Formula) }
@@ -475,7 +499,12 @@ module Utils
       end
 
       _, tag, = extname_tag_rebuild(bottle_file.to_s)
-      [tap, entry.dig("bottle", "tags", tag, "tab")]
+      attributes = entry.dig("bottle", "tags", tag, "tab")
+      if attributes.is_a?(Hash)
+        cellar = entry.dig("bottle", "cellar")
+        attributes["bottle_relocatable"] = BottleSpecification::RELOCATABLE_CELLARS.any? { it.to_s == cellar }
+      end
+      [tap, attributes]
     end
     private_class_method :bottle_json_entry
 
@@ -486,9 +515,14 @@ module Utils
     end
 
     sig { params(bottle_file: Pathname, name: String).returns(String) }
+    def self.formula_path(bottle_file, name:)
+      base = "#{name}/#{resolve_version(bottle_file)}/.brew/#{name}"
+      %W[#{base}.json #{base}.jsonc].find { bottle_file_list(bottle_file).include?(it) } || "#{base}.rb"
+    end
+
+    sig { params(bottle_file: Pathname, name: String).returns(String) }
     def self.formula_contents(bottle_file, name: resolve_formula_names(bottle_file)[0])
-      bottle_version = resolve_version bottle_file
-      formula_path = "#{name}/#{bottle_version}/.brew/#{name}.rb"
+      formula_path = self.formula_path(bottle_file, name:)
       contents = file_from_bottle(bottle_file, formula_path)
       raise BottleFormulaUnavailableError.new(bottle_file, formula_path) unless $CHILD_STATUS.success?
 
@@ -531,7 +565,9 @@ module Utils
       end
 
       tab ||= keg.tab
-      tab.runtime_dependencies = Tab.runtime_deps_hash(formula, formula.runtime_dependencies(read_from_tab: false))
+      # Let FormulaInstaller scan for undeclared dependencies after relocation to avoid caching placeholder paths.
+      dependencies = formula.runtime_dependencies(read_from_tab: false, undeclared: false)
+      tab.runtime_dependencies = Tab.runtime_deps_hash(formula, dependencies)
       tab
     end
 

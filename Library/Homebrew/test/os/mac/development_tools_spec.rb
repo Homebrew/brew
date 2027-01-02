@@ -33,4 +33,14 @@ RSpec.describe DevelopmentTools, :needs_macos do
       expect(described_class.locate("xcode-tool")).to eq(Pathname("/Xcode/usr/bin/xcode-tool"))
     end
   end
+
+  describe ".ld64_version" do
+    it "is null when ld cannot report its version" do
+      development_tools = Class.new(described_class)
+      system "false"
+      allow(Utils).to receive(:popen_read).with("/usr/bin/ld", "-version_details").and_return("")
+
+      expect(development_tools.ld64_version).to be_null
+    end
+  end
 end

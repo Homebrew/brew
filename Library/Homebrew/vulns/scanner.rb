@@ -147,44 +147,7 @@ module Homebrew
         targets = queryable.filter_map { |f| target_for(f) }
         batch = OSV.query_batch(targets.map { |t| { ecosystem: "GIT", name: t.repo_url, version: t.tag } })
 
-        findings = queryable.each_with_index.filter_map do |formula, index|
-          target = targets.fetch(index)
-          ids = batch.fetch(index)
-          next if ids.empty?
-
-          vulns = fetch_vulnerabilities(ids)
-                  .select { |v| v.affects_version?(target.tag) }
-                  .select { |v| v.severity_level >= @min_severity_level }
-          case @fix_type
-          when :released
-            vulns = vulns.select { |v| v.released_fix_available?(target.tag, target.repo_url) }
-          when :patch
-            vulns = vulns.select { |v| v.patch_fix_available?(target.tag, target.repo_url) }
-          when :any
-            vulns = vulns.select { |v| v.fix_available?(target.tag, target.repo_url) }
-          when :none
-            vulns = vulns.reject { |v| v.fix_available?(target.tag, target.repo_url) }
-          when :unreleased
-            vulns = vulns.reject { |v| v.released_fix_available?(target.tag, target.repo_url) }
-          end
-          # The current recipe can pin a different commit even at the installed version.
-          if target.from_installed_sbom || formula.any_installed_prefix.nil?
-            vulns.reject! { |v| fixed_in_release?(v, target) }
-          end
-          next if vulns.empty?
-
-          open, patched = partition_patched(formula, target, vulns)
-          next if open.empty? && patched.empty?
-
-          Finding.new(
-            name:     formula.full_name,
-            version:  target.version,
-            tag:      target.tag,
-            repo_url: target.repo_url,
-            open:,
-            patched:,
-          )
-        end
+        findings = scan_results(queryable, targets, batch)
 
         Results.new(findings:, checked: queryable.size, skipped_formulae:, outdated_without_sbom:)
       end
@@ -224,13 +187,7 @@ module Homebrew
         end
 
         repo_url = self.class.target_repo_url(stable_url, head_url, homepage)
-        source_tag = Identify.tag(stable_url) || stable&.specs&.[](:tag)
-        tag = source_tag || stable&.version&.to_s
-        return if repo_url.nil? || tag.nil?
-
-        Target.new(repo_url:, tag:, version:, source_tag:, from_installed_sbom: false, current_recipe_applies:,
-                   revision:          stable&.specs&.[](:revision),
-                   versioned_archive: Identify.versioned_archive?(stable_url, tag))
+        recipe_target(stable, stable_url, version, repo_url, current_recipe_applies:)
       end
 
       sig { params(formula: Formula).returns(T::Boolean) }
@@ -294,6 +251,67 @@ module Homebrew
           v.identifiers.any? { |id| resolved.include?(id.to_s.upcase) }
         end
         [open, patched]
+      end
+
+      private
+
+      sig {
+        params(queryable: T::Array[Formula], targets: T::Array[Target],
+               batch: T::Array[T::Array[T::Hash[String, T.untyped]]])
+          .returns(T::Array[Finding])
+      }
+      def scan_results(queryable, targets, batch)
+        queryable.each_with_index.filter_map do |formula, index|
+          target = targets.fetch(index)
+          ids = batch.fetch(index)
+          next if ids.empty?
+
+          vulns = fetch_vulnerabilities(ids)
+                  .select { |v| v.affects_version?(target.tag) }
+                  .select { |v| v.severity_level >= @min_severity_level }
+                  .select do |vuln|
+                    case @fix_type
+                    when :released then vuln.released_fix_available?(target.tag, target.repo_url)
+                    when :patch then vuln.patch_fix_available?(target.tag, target.repo_url)
+                    when :any then vuln.fix_available?(target.tag, target.repo_url)
+                    when :none then !vuln.fix_available?(target.tag, target.repo_url)
+                    when :unreleased then !vuln.released_fix_available?(target.tag, target.repo_url)
+                    else true
+                    end
+                  end
+          # The current recipe can pin a different commit even at the installed version.
+          if target.from_installed_sbom || formula.any_installed_prefix.nil?
+            vulns.reject! { |v| fixed_in_release?(v, target) }
+          end
+          next if vulns.empty?
+
+          open, patched = partition_patched(formula, target, vulns)
+          next if open.empty? && patched.empty?
+
+          Finding.new(
+            name:     formula.full_name,
+            version:  target.version,
+            tag:      target.tag,
+            repo_url: target.repo_url,
+            open:,
+            patched:,
+          )
+        end
+      end
+
+      sig {
+        params(stable: T.nilable(SoftwareSpec), stable_url: T.nilable(String), version: String,
+               repo_url: T.nilable(String), current_recipe_applies: T::Boolean)
+          .returns(T.nilable(Target))
+      }
+      def recipe_target(stable, stable_url, version, repo_url, current_recipe_applies:)
+        source_tag = Identify.tag(stable_url) || stable&.specs&.[](:tag)
+        tag = source_tag || stable&.version&.to_s
+        return if repo_url.nil? || tag.nil?
+
+        Target.new(repo_url:, tag:, version:, source_tag:, from_installed_sbom: false, current_recipe_applies:,
+                   revision:          stable&.specs&.[](:revision),
+                   versioned_archive: Identify.versioned_archive?(stable_url, tag))
       end
     end
   end

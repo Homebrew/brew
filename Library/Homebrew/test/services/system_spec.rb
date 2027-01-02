@@ -91,6 +91,10 @@ RSpec.describe Homebrew::Services::System do
       expect(described_class.user_exists?(ENV.fetch("USER"))).to be(true)
     end
 
+    it "returns true when another user exists" do
+      expect(described_class.user_exists?("root")).to be(true)
+    end
+
     it "returns false when a specified user does not exist" do
       expect(described_class.user_exists?("not_a_real_user_#{SecureRandom.hex(4)}")).to be(false)
     end
@@ -105,6 +109,39 @@ RSpec.describe Homebrew::Services::System do
     it "returns the root domain target" do
       allow(described_class).to receive(:root?).and_return(true)
       expect(described_class.domain_target).to match("system")
+    end
+
+    context "when a new process runs outside the GUI session", :integration_test do
+      let(:script) { TEST_FIXTURE_DIR/"scripts/services_domain_target.rb" }
+      let(:env) do
+        { "HOMEBREW_TEST_TMPDIR" => TEST_TMPDIR, "HOMEBREW_SERVICES_NO_DOMAIN_WARNING" => nil,
+          "HOMEBREW_NO_ENV_HINTS" => nil }
+      end
+
+      it "uses the user domain and warns once when running through sudo" do
+        stdout, stderr, status = ruby_script(
+          script, env: env.merge("HOMEBREW_SUDO_USER" => "test", "HOMEBREW_SSH_TTY" => nil)
+        )
+
+        expect([stdout, stderr, status.success?]).to eq(["user/#{Process.uid}\n" * 2, <<~EOS, true])
+          Warning: running through sudo, using user/* instead of gui/* domain.
+          Hide this warning by setting `HOMEBREW_SERVICES_NO_DOMAIN_WARNING=1`.
+          Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+        EOS
+      end
+
+      it "uses the user domain and warns once when running over SSH without owning the console" do
+        stdout, stderr, status = ruby_script(
+          script, "--other-console-owner",
+          env: env.merge("HOMEBREW_SSH_TTY" => "/dev/ttys000", "HOMEBREW_SUDO_USER" => nil)
+        )
+
+        expect([stdout, stderr, status.success?]).to eq(["user/#{Process.uid}\n" * 2, <<~EOS, true])
+          Warning: running over SSH without /dev/console ownership, using user/* instead of gui/* domain.
+          Hide this warning by setting `HOMEBREW_SERVICES_NO_DOMAIN_WARNING=1`.
+          Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+        EOS
+      end
     end
   end
 
@@ -169,6 +206,46 @@ RSpec.describe Homebrew::Services::System do
       allow(described_class).to receive(:launchctl).and_return(nil)
       _, success, type = described_class.launchctl_find_service(label)
       expect([success, type]).to match([be(false), :launchctl_list])
+    end
+
+    context "with launchctl available to a non-root user" do
+      let(:launchctl) { bindir/"launchctl" }
+
+      before do
+        ENV.delete("HOMEBREW_SSH_TTY")
+        ENV.delete("HOMEBREW_SUDO_USER")
+        allow(described_class).to receive_messages(launchctl:, root?: false)
+      end
+
+      it "returns the service printed by the first domain that knows it" do
+        launchctl.write <<~SH
+          #!/bin/sh
+          [ "$*" = "print user/#{Process.uid}/#{label}" ] && echo "state = running"
+        SH
+        launchctl.chmod 0755
+
+        expect(described_class.launchctl_find_service(label)).to eq(["state = running", true, :launchctl_print])
+      end
+
+      it "falls back to listing a service that no domain knows" do
+        launchctl.write <<~SH
+          #!/bin/sh
+          [ "$*" = "list #{label}" ] && echo '"PID" = 123;'
+        SH
+        launchctl.chmod 0755
+
+        expect(described_class.launchctl_find_service(label)).to eq(['"PID" = 123;', true, :launchctl_list])
+      end
+
+      it "probes with sudo as root when asked", :aggregate_failures do
+        expect(SystemCommand).to receive(:run)
+          .with(launchctl.to_s, args: ["print", "gui/#{Process.uid}/#{label}"], sudo: true, sudo_as_root: true,
+                                print_stderr: false)
+          .and_return(instance_double(SystemCommand::Result, stdout: "state = running\n", success?: true))
+
+        expect(described_class.launchctl_find_service(label, sudo: true))
+          .to eq(["state = running", true, :launchctl_print])
+      end
     end
   end
 

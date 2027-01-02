@@ -111,6 +111,13 @@ RSpec.describe Homebrew::Vulns::CPANSec do
         .to be false
     end
 
+    it "includes the bound of an inclusive upper constraint" do
+      advisory = adv(affected: ["<=1.0"], fixed: [])
+
+      expect(["1.0", "1.1"].map { |version| described_class.range_status(advisory, version).state })
+        .to eq [:affected, :not_applicable]
+    end
+
     it "treats multiple array entries as OR", :aggregate_failures do
       a = adv(affected: ["<1.0", ">=2.0,<2.5"], fixed: [">=1.0,<2.0", ">=2.5"])
       expect(described_class.range_status(a, "0.9").affected?).to be true

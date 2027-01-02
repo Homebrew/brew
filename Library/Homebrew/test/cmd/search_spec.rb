@@ -22,6 +22,56 @@ RSpec.describe Homebrew::Cmd::SearchCmd do
     described_class.new(["--desc", "testball"]).run
   end
 
+  test_each_hash({
+    "--alpine"    => "https://pkgs.alpinelinux.org/packages?name=test+ball",
+    "--repology"  => "https://repology.org/projects/?search=test+ball",
+    "--macports"  => "https://ports.macports.org/search/?q=test+ball",
+    "--fink"      => "https://pdb.finkproject.org/pdb/browse.php?summary=test+ball",
+    "--opensuse"  => "https://software.opensuse.org/search?q=test+ball",
+    "--fedora"    => "https://packages.fedoraproject.org/search?query=test+ball",
+    "--archlinux" => "https://archlinux.org/packages/?q=test+ball",
+    "--debian"    => "https://packages.debian.org/search?keywords=test+ball&searchon=names&suite=all&section=all",
+    "--ubuntu"    => "https://packages.ubuntu.com/search?keywords=test+ball&searchon=names&suite=all&section=all",
+  }) do |switch, url|
+    it "opens the #{switch} package search for the query in the browser" do
+      expect(Utils::Browser).to receive(:open).with(url)
+
+      described_class.new([switch, "test", "ball"]).run
+    end
+  end
+
+  test_each_hash({ "--open" => "open", "--closed" => "closed" }) do |switch, state|
+    it "searches only #{state} pull requests with --pull-request #{switch}" do
+      expect(GitHub).to receive(:print_pull_requests_matching).with("testball", state)
+
+      described_class.new(["--pull-request", switch, "testball"]).run
+    end
+  end
+
+  it "searches pull requests in any state with --pull-request" do
+    expect(GitHub).to receive(:print_pull_requests_matching).with("testball", nil)
+
+    described_class.new(["--pull-request", "testball"]).run
+  end
+
+  it "prints matching formulae then casks, separated by a blank line" do
+    allow(Homebrew::Search).to receive(:search_names).and_return([["testball"], ["testcask"]])
+
+    expect { described_class.new(["test"]).run }.to output("testball\n\ntestcask\n").to_stdout
+  end
+
+  it "suggests a regular expression search for a query containing metacharacters in a TTY" do
+    ENV["HOMEBREW_NO_COLOR"] = "1"
+    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+    allow(Homebrew::Search).to receive(:search_names).and_return([["testball"], []])
+    allow(Homebrew::MissingFormula).to receive(:reason).and_return(nil)
+
+    expect { described_class.new(["test+ball"]).run }.to output(<<~EOS).to_stderr.and output(/testball/).to_stdout
+      Warning: Did you mean to perform a regular expression search?
+      Surround your query with /slashes/ to search locally by regex.
+    EOS
+  end
+
   context "with a misspelt name that a core formula and packages in untrusted taps resemble" do
     before do
       ENV["HOMEBREW_NO_COLOR"] = "1"

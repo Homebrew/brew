@@ -78,6 +78,53 @@ RSpec.describe Homebrew::Cmd::GistLogs do
       expect(uploaded).to eq("build.log" => { content: "build" })
     end
 
+    context "with a build log" do
+      before { write_test_file(failed_formula.logs/"build.log", "build") }
+
+      it "skips a log that vanishes before it is read" do
+        write_test_file(failed_formula.logs/"vanished.log", "vanished")
+        allow(File).to receive(:open).and_call_original
+        allow(File).to receive(:open).with(failed_formula.logs/"vanished.log", any_args).and_raise(Errno::ENOENT)
+        command.run
+
+        expect(uploaded).to eq("build.log" => { content: "build" })
+      end
+
+      it "requires a GitHub API token" do
+        allow(GitHub::API).to receive(:credentials_type).and_return(:none)
+
+        expect { command.run }.to raise_error(SystemExit)
+          .and output(/`brew gist-logs` requires `\$HOMEBREW_GITHUB_API_TOKEN` to be set!/).to_stderr
+      end
+
+      it "suggests a token with the gist scope when GitHub does not find the gist endpoint" do
+        allow(GitHub).to receive(:create_gist).and_raise(GitHub::API::HTTPNotFoundError.new("Not Found"))
+
+        expect { command.run }.to raise_error(SystemExit)
+          .and output(/Your GitHub API token likely doesn't have the `gist` scope\./).to_stderr
+      end
+    end
+
+    context "when the formula is in a third-party tap" do
+      let(:failed_formula) { formula("testball", tap: Tap.fetch("user/repo"), url: "testball-1.0") }
+
+      it "names the tap in the gist" do
+        write_test_file(failed_formula.logs/"build.log", "build")
+        tap_details = <<~EOS
+          Formula: testball
+              Tap: user/repo
+             Path: #{failed_formula.path}
+        EOS
+        expect(GitHub).to receive(:create_gist).with(
+          hash_including("00.tap.out" => { content: tap_details }),
+          "testball (user/repo/testball) on #{OS_VERSION} - Homebrew build logs",
+          private: false,
+        )
+
+        command.run
+      end
+    end
+
     context "without real logs" do
       before do
         allow(GitHub).to receive(:create_gist).and_raise("Unexpected Gist upload")

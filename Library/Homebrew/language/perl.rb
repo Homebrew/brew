@@ -14,8 +14,6 @@ module Language
 
       requires_ancestor { Formula }
 
-      module_function
-
       # A regex to match potential shebang permutations.
       PERL_SHEBANG_REGEX = %r{\A#! ?(?:/usr/bin/(?:env )?)?perl( |$)}
 
@@ -24,7 +22,7 @@ module Language
 
       # @private
       sig { params(perl_path: T.any(String, Pathname)).returns(Utils::Shebang::RewriteInfo) }
-      def perl_shebang_rewrite_info(perl_path)
+      module_function def perl_shebang_rewrite_info(perl_path)
         Utils::Shebang::RewriteInfo.new(
           PERL_SHEBANG_REGEX,
           PERL_SHEBANG_MAX_LENGTH,
@@ -33,7 +31,7 @@ module Language
       end
 
       sig { params(formula: Formula).returns(Utils::Shebang::RewriteInfo) }
-      def detected_perl_shebang(formula = T.cast(self, Formula))
+      module_function def detected_perl_shebang(formula = T.cast(self, Formula))
         perl_deps = formula.declared_deps.select { |dep| dep.required? && dep.name == "perl" }
         raise ShebangDetectionError.new("Perl", "formula does not depend on Perl") if perl_deps.empty?
 

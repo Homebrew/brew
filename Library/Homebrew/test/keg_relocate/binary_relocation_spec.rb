@@ -4,9 +4,12 @@
 require "keg_relocate"
 
 RSpec.describe Keg do
-  subject(:keg) { described_class.new(HOMEBREW_CELLAR/"foo/1.0.0") }
+  sig { returns(Keg) }
+  subject(:keg) { described_class.new(dir) }
 
+  sig { returns(Pathname) }
   def dir = HOMEBREW_CELLAR/"foo/1.0.0"
+  sig { returns(Pathname) }
   def newdir = HOMEBREW_CELLAR/"foo"
   let(:padded_prefix) do
     padding = "/" * (dir.to_s.bytesize - newdir.to_s.bytesize)
@@ -54,6 +57,16 @@ RSpec.describe Keg do
       keg.relocate_build_prefix(keg, dir, newdir, files: [Pathname("file.bin")])
 
       expect(binary_file.binread).to eq "\x00#{padded_prefix}\x00\n"
+    end
+
+    specify "leaves a binary untouched when patching would change its size", :aggregate_failures do
+      setup_binary_file
+      original = binary_file.binread
+      allow(described_class).to receive(:replace_prefix_preserving_length).and_return(newdir.to_s)
+
+      expect { keg.relocate_build_prefix(keg, dir, newdir) }
+        .to raise_error(RuntimeError, /Patching failed!  Original and patched binary sizes do not match\./)
+      expect(binary_file.binread).to eq(original)
     end
 
     specify "replaces every occurrence in every string" do
@@ -135,12 +148,143 @@ RSpec.describe Keg do
       expect(binary_file.binread).to eq original
     end
 
-    specify "re-signs patched files" do
+    specify "only re-signs patched Mach-O files" do
       setup_binary_file
+      dylib = dir/"lib.dylib"
+      dylib.binwrite((TEST_FIXTURE_DIR/"mach/x86_64.dylib").binread + "\0#{dir}\0")
 
-      expect(keg).to receive(:codesign_patched_binaries).with([binary_file])
+      expect(keg).to receive(:codesign_patched_binaries).with([dylib])
 
       keg.relocate_build_prefix(keg, dir, newdir)
+    end
+
+    def member(name, data)
+      header = [name, data.bytesize.to_s].pack("A16x32A10")
+      padding = "\n" if data.bytesize.odd?
+      "#{header}`\n#{data}#{padding}".b
+    end
+
+    context "with a static library containing ELF objects" do
+      before { require "elftools" }
+
+      # The last byte of an instruction precedes the literal in glibc's tzfile.o.
+      sig { params(contents: String, flags: Integer, width: Integer).returns(String) }
+      def object(contents, flags: ELFTools::Constants::SHF::SHF_STRINGS, width: 1)
+        header_size = ELFTools::Structs::ELF_Ehdr.num_bytes(elf_class: 64, endian: :little)
+        section_size = ELFTools::Structs::ELF_Shdr.num_bytes(elf_class: 64, endian: :little)
+        header = [ELFTools::Constants::ET::ET_REL, ELFTools::Constants::EM::EM_AARCH64, 1, header_size,
+                  header_size, section_size, 2].pack("v2Vx16Q<x4vx4v2x2")
+        offset = header_size + (2 * section_size) + 1
+        section = [ELFTools::Constants::SHT::SHT_PROGBITS, flags, offset, contents.bytesize, width]
+                  .pack("x4VQ<x8Q<2x16Q<")
+        "\x7fELF\x02\x01\x01".b.ljust(16, "\0") + header + ("\0" * section_size) + section + "\x94".b + contents
+      end
+
+      it "patches the first string in a byte string section after instructions" do
+        tzfile = member("tzfile.o/", object("#{dir}/etc/localtime\0"))
+        archive = "!<arch>\n#{tzfile}"
+        binary_file.binwrite(archive)
+
+        keg.relocate_build_prefix(keg, dir, newdir, files: [Pathname("file.bin")])
+
+        expect(binary_file.binread).to eq archive.gsub(dir.to_s, padded_prefix)
+      end
+
+      it "ignores other sections, unterminated strings and malformed objects" do
+        data = member("data.o/", object("#{dir}/etc\0", flags: 0))
+        wide = member("wide.o/", object("#{dir}/etc\0", width: 4))
+        unterminated = member("bad.o/", object("#{dir}/etc"))
+        malformed = member("junk.o/", "\x7fELF\x02\x01\x94#{dir}/etc\0".b)
+        archive = "!<arch>\n#{data}#{wide}#{unterminated}#{malformed}"
+        binary_file.binwrite(archive)
+
+        keg.relocate_build_prefix(keg, dir, newdir)
+
+        expect(binary_file.binread).to eq archive
+      end
+    end
+
+    context "with a static library containing Mach-O objects" do
+      # A single section immediately after a non-UTF-8 instruction byte.
+      def object(contents, type: :S_CSTRING_LITERALS)
+        require "macho"
+
+        command = MachO::LoadCommands::LOAD_COMMAND_CONSTANTS.fetch(:LC_SEGMENT_64)
+        size = MachO::LoadCommands::SegmentCommand64.bytesize + MachO::Sections::Section64.bytesize
+        header = [MachO::Headers::MH_MAGIC_64, MachO::Headers::CPU_TYPE_ARM64, 0, MachO::Headers::MH_OBJECT,
+                  1, size, 0, 0].pack("V*")
+        offset = header.bytesize + size
+        segment = [command, size, offset, contents.bytesize + 1, 1].pack("V2x32Q<2x8Vx4")
+        section = ["__cstring", "__TEXT", contents.bytesize, offset + 1, MachO::Sections::SECTION_TYPES.fetch(type)]
+                  .pack("a16a16x8Q<Vx12Vx12")
+        header + segment + section + "\x94".b + contents
+      end
+
+      it "patches the first literal after instructions with short and extended member names" do
+        first = member("foo.o", object("#{dir}/etc\0"))
+        second = member("#1/8", ["second.o", object("#{dir}/lib\0")].join)
+        archive = "!<arch>\n#{member("/", "index")}#{first}#{second}"
+        binary_file.binwrite(archive)
+
+        keg.relocate_build_prefix(keg, dir, newdir)
+
+        expect(binary_file.binread).to eq archive.gsub(dir.to_s, padded_prefix)
+      end
+
+      it "ignores untyped data, unterminated literals, malformed objects and invalid members" do
+        data = member("data.o", object("#{dir}/lib\0", type: :S_REGULAR))
+        unterminated = member("bad.o", object("#{dir}/lib"))
+        malformed = member("junk.o", [MachO::Headers::MH_MAGIC_64].pack("V") + "\x94#{dir}/lib\0".b)
+        invalid = member("#1/9999", "\x94#{dir}/lib\0".b)
+        archive = "!<arch>\n#{data}#{unterminated}#{malformed}#{invalid}"
+        binary_file.binwrite(archive)
+
+        keg.relocate_build_prefix(keg, dir, newdir)
+
+        expect(binary_file.binread).to eq archive
+      end
+    end
+
+    context "with glibc's dynamic linker" do
+      def dir = HOMEBREW_CELLAR/"glibc/2.39_3"
+
+      let(:loader) { dir/"lib/ld-linux-x86-64.so.2" }
+      let(:old_prefix) { "/home/linuxbrew/.linuxbrew" }
+      let(:system_dir) { "#{old_prefix}/Cellar/glibc/2.39_3/lib/" }
+
+      sig { params(data: String).void }
+      def write_loader(data)
+        require "elftools"
+
+        loader.dirname.mkpath
+        binary = (TEST_FIXTURE_DIR/"elf/libhello.so.0").binread
+        elf = ELFTools::ELFFile.new(StringIO.new(binary + data))
+        elf.header.e_phnum = 0 # The loader has no interpreter of its own.
+        rodata = elf.section_by_name(".rodata").header
+        rodata.sh_offset = binary.bytesize
+        rodata.sh_size = data.bytesize
+        elf.save(loader.to_s)
+      end
+
+      it "relocates the diagnostic system directory immediately after the CPU table" do
+        write_loader("\x80\x01#{system_dir}\0".b)
+        original = loader.binread
+
+        keg.relocate_build_prefix(keg, old_prefix, "/home/linuxbrew",
+                                  files: [loader.relative_path_from(dir)])
+
+        expect(loader.binread).to eq original.sub(".linuxbrew", "/" * ".linuxbrew".length)
+      end
+
+      it "leaves other binary data and paths outside the read-only section alone" do
+        write_loader("\x80\x01#{system_dir}\0\x80\x01#{system_dir}other\0\x80\x01#{system_dir}".b)
+        loader.open("ab") { |f| f.write("\0\x80\x01#{system_dir}\0".b) }
+        original = loader.binread
+
+        keg.relocate_build_prefix(keg, old_prefix, "/home/linuxbrew/.relocated")
+
+        expect(loader.binread).to eq original.sub(".linuxbrew", ".relocated")
+      end
     end
 
     context "with an ELF executable" do
@@ -163,6 +307,17 @@ RSpec.describe Keg do
         end
         referenced = File.binread(elf, 8, value_offset).unpack1("Q<")
         File.binwrite(elf, [referenced + dir.to_s.length + 1].pack("Q<"), value_offset)
+      end
+
+      it "relocates an interpreter immediately after binary data without moving it" do
+        original = elf.binread
+        interpreter = ELFTools::ELFFile.new(StringIO.new(original)).segment_by_type(:interp)
+        original.setbyte(interpreter.header.p_offset.to_i - 1, 0xff)
+        elf.binwrite(original)
+
+        keg.relocate_build_prefix(keg, "/lib64", "/lib")
+
+        expect(elf.binread).to eq original.sub("/lib64/ld-linux", "/lib///ld-linux")
       end
 
       specify "keeps suffix-merged references into ELF string tables valid" do
@@ -245,6 +400,16 @@ RSpec.describe Keg do
 
       expect(binary_file.stat.ino).to eq inode
     end
+
+    specify "returns the files patched by an isolated operation" do
+      payload = JSON.generate(path: dir.to_s, keg: dir.to_s, old_prefix: dir.to_s, new_prefix: newdir.to_s,
+                              files: nil)
+      allow(Sandbox).to receive(:isolate_operation?).and_return(true)
+      allow(Sandbox).to receive(:operation).with("relocate_prefix", payload, write_paths: [dir, dir])
+                                           .and_return('["file.bin"]')
+
+      expect(keg.relocate_build_prefix(keg, dir, newdir)).to eq [Pathname("file.bin")]
+    end
   end
 
   describe "#relocate_build_prefix with an x86-64 prefix split across movabs instructions" do
@@ -277,6 +442,15 @@ RSpec.describe Keg do
         file.seek(text_offset)
         file.write(instructions)
       end
+    end
+
+    it "finds a split prefix when scanning a bottle" do
+      matches = []
+      keg.each_unique_file_matching(old_prefix, include_movabs: true) do |file|
+        described_class.each_candidate_string(file, old_prefix) { |candidate| matches << candidate }
+      end
+
+      expect(matches).to include([text_offset.to_s(16), "#{old_prefix}/"])
     end
 
     it "relocates instruction operands without changing other bytes" do
@@ -357,6 +531,13 @@ RSpec.describe Keg do
       keg.relocate_build_prefix(keg, old_prefix, new_prefix)
 
       expect(binary_file.binread).to eq original
+    end
+
+    it "leaves an ELF binary that cannot be parsed untouched" do
+      binary = "\x7fELF\x02\x01truncated".b
+
+      expect { described_class.replace_x86_64_prefix!(binary, old_prefix, new_prefix) }
+        .not_to(change { binary.dup })
     end
 
     context "with other ELF architectures" do

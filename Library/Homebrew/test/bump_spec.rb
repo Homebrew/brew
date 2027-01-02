@@ -28,6 +28,56 @@ RSpec.describe Homebrew::Bump do
     end
   end
 
+  describe "::pr_message" do
+    it "puts the user's message above the attribution" do
+      expect(described_class.pr_message("bump-formula-pr", user_message: "Fixes a bug."))
+        .to eq("Fixes a bug.\n\n---\n\nCreated with `brew bump-formula-pr`.")
+    end
+  end
+
+  describe "::commit_stanza_bump" do
+    it "commits the formula from its directory", :aggregate_failures do
+      f = formula("foo", path: mktmpdir/"foo.rb", url: "https://brew.sh/foo-1.0.tar.gz")
+      args = ["commit", "--no-edit", "--verbose", "--message=foo: bump", "--", f.path]
+      expect(SystemCommand).to receive(:safe_system).with("git", args:) do
+        expect(Pathname.pwd.realpath).to eq(f.path.parent.realpath)
+      end
+
+      described_class.commit_stanza_bump(f, "foo: bump", dry_run: false)
+    end
+  end
+
+  describe "::alias_update_pair" do
+    it "keeps the minor version of an alias versioned by major and minor" do
+      expect(described_class.alias_update_pair(["foo@1.2"], Version.new("1.3.0"))).to eq(["foo@1.2", "foo@1.3"])
+    end
+  end
+
+  context "with an official tap" do
+    sig { returns(Tap) }
+    subject(:tap) { Tap.fetch("homebrew", "foo") }
+
+    before do
+      (tap.path/".github").mkpath
+      (tap.path/".github/autobump.txt").write "foo\n"
+      event = mktmpdir/"event.json"
+      event.write "{}"
+      ENV["GITHUB_EVENT_PATH"] = event.to_s
+      ENV["GITHUB_SHA"] = "deadbeef"
+      allow(tap).to receive(:git_head).and_return("deadbeef")
+    end
+
+    it "accepts a prepared bump for an autobumped formula" do
+      bumps = mktmpdir/"bumps.json"
+      bumps.write JSON.generate(foo: { base: "deadbeef", version: "1.1", formulae: { foo: "" } })
+
+      expect(GitHub::API).to receive(:open_rest)
+        .with(having_attributes(query: "head=Homebrew%3Abump-foo-1.1&state=all"))
+        .and_return([{}])
+      described_class.commit_prepared_pr(bumps.to_s, "foo", tap)
+    end
+  end
+
   context "with a third-party tap" do
     sig { returns(Tap) }
     subject(:tap) { Tap.fetch("user", "repo") }
@@ -71,10 +121,25 @@ RSpec.describe Homebrew::Bump do
         allow(SystemCommand).to receive(:safe_system)
         allow(GitHub).to receive_messages(
           create_fork:         { "clone_url" => tap.default_remote.sub("/user/", "/fork/"),
+                                 "full_name" => "fork/homebrew-repo",
                                  "owner"     => { "login" => "fork" } },
           fork_exists?:        true,
           create_pull_request: {},
         )
+      end
+
+      sig { returns(Pathname) }
+      def formula_path = tap.path/"Formula/foo.rb"
+
+      sig { returns(T::Array[Pathname]) }
+      def changed_files = [formula_path, tap.path/"Aliases/foo@1.1"]
+
+      sig { returns(Homebrew::Bump::BumpInfo) }
+      def info_with_commit
+        commit = Homebrew::Bump::Commit.new(sourcefile_path: formula_path, old_contents: "old contents\n",
+                                            commit_message: "foo 1.1", additional_files: changed_files.drop(1))
+        Homebrew::Bump::BumpInfo.new(package_tap: tap, branch_name: "bump-foo", pr_title: "foo 1.1",
+                                     pr_message: "", commits: [commit])
       end
 
       sig { params(args: T::Array[String], url: String, action: String).returns(String) }
@@ -127,6 +192,75 @@ RSpec.describe Homebrew::Bump do
         end
         described_class.create_pr(info, no_fork: true)
       end
+
+      it "checks for an SSH remote without printing the Git configuration" do
+        SystemCommand.run!("git", args:  ["remote", "set-url", "origin", "git@github.com:user/homebrew-repo"],
+                                  chdir: tap.path)
+        allow(GitHub).to receive(:create_fork)
+          .and_return({ "ssh_url" => "git@github.com:fork/homebrew-repo", "full_name" => "fork/homebrew-repo",
+                        "owner" => { "login" => "fork" } })
+
+        expect { described_class.create_pr(info) }.not_to output(/remote\.origin\.url/).to_stdout_from_any_process
+      end
+
+      it "waits for a fork that has another name than the tap" do
+        allow(GitHub).to receive(:create_fork)
+          .and_return({ "clone_url" => "https://github.com/fork/renamed", "full_name" => "fork/renamed",
+                        "owner" => { "login" => "fork" } })
+
+        allow(GitHub).to receive(:fork_exists?).with("fork/renamed", org: nil).and_return(false, true)
+        expect(described_class).to receive(:sleep).with(1).once
+        described_class.create_pr(info)
+      end
+
+      it "pushes to the fork over SSH when the tap has an SSH remote" do
+        SystemCommand.run!("git", args:  ["remote", "set-url", "origin", "git@github.com:user/homebrew-repo"],
+                                  chdir: tap.path)
+        allow(GitHub).to receive(:create_fork)
+          .and_return({ "ssh_url" => "git@github.com:fork/homebrew-repo", "full_name" => "fork/homebrew-repo",
+                        "owner" => { "login" => "fork" } })
+
+        expect(push_args(no_fork: false).last(2)).to eq(["git@github.com:fork/homebrew-repo", "bump-foo:bump-foo"])
+      end
+
+      it "prints the commands for each commit in a dry run" do
+        # The real lookup memoises the test token, which later examples would then send to GitHub.
+        allow(GitHub::API).to receive(:credentials).and_return("test-bump-token")
+
+        expect { described_class.create_pr(info_with_commit, dry_run: true) }.to output(<<~EOS).to_stdout
+          ==> git checkout --no-track -b bump-foo origin/main
+          ==> git add #{changed_files.join(" ")}
+          ==> git commit --no-edit --verbose --message='foo 1.1' -- #{changed_files.join(" ")}
+          ==> git push --set-upstream https://github.com/fork/homebrew-repo bump-foo:bump-foo
+          ==> git checkout --quiet -
+          ==> create pull request with GitHub API (base branch: main)
+        EOS
+      end
+
+      it "commits the changed files and returns the pull request URL", :aggregate_failures do
+        pull_request_url = "https://github.com/user/homebrew-repo/pull/1"
+        allow(GitHub).to receive(:create_pull_request).and_return({ "html_url" => pull_request_url })
+
+        expect(SystemCommand).to receive(:safe_system)
+          .with("git", "commit", "--no-edit", "--verbose", "--message=foo 1.1", "--", args: changed_files)
+        expect(described_class.create_pr(info_with_commit)).to eq(pull_request_url)
+      end
+
+      it "restores the changed files when forking fails", :aggregate_failures do
+        allow(GitHub).to receive(:create_fork).and_raise(GitHub::API::Error, "no forks")
+
+        expect { described_class.create_pr(info_with_commit) }
+          .to raise_error(SystemExit).and output(/Unable to fork: no forks!/).to_stderr
+        expect(formula_path.read).to eq("old contents\n")
+      end
+
+      it "restores the changed files when the pull request cannot be opened", :aggregate_failures do
+        allow(GitHub).to receive(:create_pull_request).and_raise(GitHub::API::Error, "no pulls")
+
+        expect { described_class.create_pr(info_with_commit) }.to raise_error(SystemExit)
+          .and output(%r{Unable to open pull request for user/homebrew-repo: no pulls!}).to_stderr
+        expect(formula_path.read).to eq("old contents\n")
+      end
     end
 
     it "prepares bumps for every formula in the tap" do
@@ -159,6 +293,7 @@ RSpec.describe Homebrew::Bump do
 
       it "accepts a requested alias in the tap and renames it" do
         allow(SystemCommand).to receive(:safe_system)
+        allow(Utils).to receive(:safe_popen_read).and_return("")
         described_class.commit_prepared_pr(bumps.to_s, "foo", tap)
         expect(tap.alias_dir.children.map { it.basename.to_s }).to eq(["foo@2"])
       end
@@ -177,6 +312,12 @@ RSpec.describe Homebrew::Bump do
         expect(GitHub::API).to receive(:open_rest).and_return([{}])
         described_class.commit_prepared_pr(bumps.to_s, "bar", tap, casks: true)
       end
+    end
+
+    it "rejects a prepared bump made from another base commit" do
+      bumps.write JSON.generate(foo: { base: "badc0ffee", version: "1.1", formulae: { foo: "" } })
+      expect { described_class.commit_prepared_pr(bumps.to_s, "foo", tap) }.to raise_error(SystemExit)
+        .and output(/Unexpected formulae, version or base commit in the prepared bump/).to_stderr
     end
 
     it "rejects a prepared bump for a formula outside the tap" do

@@ -101,6 +101,13 @@ module Homebrew
           end
         end
 
+        sig { override.params(name: String, executable: Pathname).returns(T::Boolean) }
+        def uninstall_package!(name, executable: Pathname.new(""))
+          Bundle.system(executable.to_s, "uninstall", File.basename(name), verbose: false)
+        end
+
+        private
+
         sig { params(output: String).returns(T::Array[String]) }
         def parse_plugin_list(output)
           # Krew prints only plugin names when stdout is piped.
@@ -110,12 +117,6 @@ module Homebrew
           end
 
           names.uniq
-        end
-        private :parse_plugin_list
-
-        sig { override.params(name: String, executable: Pathname).returns(T::Boolean) }
-        def uninstall_package!(name, executable: Pathname.new(""))
-          Bundle.system(executable.to_s, "uninstall", File.basename(name), verbose: false)
         end
       end
     end

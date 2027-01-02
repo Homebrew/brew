@@ -7,6 +7,13 @@ require "dev-cmd/generate-bottle-ci-matrix"
 RSpec.describe Homebrew::DevCmd::GenerateBottleCiMatrix do
   it_behaves_like "parseable arguments"
 
+  it "requires `GITHUB_RUN_ID`" do
+    ENV.delete("GITHUB_RUN_ID")
+
+    expect { described_class.new(["--runners=15", "testball"]).run }
+      .to raise_error(UsageError, /The `\$GITHUB_RUN_ID` environment variable must be set\./)
+  end
+
   context "with named runners" do
     sig { returns(T::Array[[Utils::Bottles::Tag, T::Boolean]]) }
     subject(:tag_checks) do

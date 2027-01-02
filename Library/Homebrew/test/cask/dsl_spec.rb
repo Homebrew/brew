@@ -2,8 +2,20 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::DSL, :cask, :no_api do
+  sig { returns(Cask::Cask) }
   let(:cask) { Cask::CaskLoader.load(token) }
   let(:token) { "basic-cask" }
+
+  describe "livecheck stanza" do
+    it "may only appear once" do
+      expect do
+        Cask::Cask.new("test-cask") do
+          livecheck { url "https://brew.sh/" }
+          livecheck { url "https://brew.sh/" }
+        end
+      end.to raise_error(Cask::CaskInvalidError, /'livecheck' stanza may only appear once/)
+    end
+  end
 
   describe "#initialize" do
     it "defines every instance variable that stanzas set later" do
@@ -17,6 +29,12 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       dsl.disable! date: "2020-01-01", because: :discontinued
 
       expect(dsl.instance_variables).to eq(described_class.new(cask).instance_variables)
+    end
+  end
+
+  describe "#respond_to?" do
+    it "is false for stanzas that do not exist" do
+      expect(described_class.new(cask)).not_to respond_to(:no_such_stanza)
     end
   end
 
@@ -467,9 +485,37 @@ RSpec.describe Cask::DSL, :cask, :no_api do
         expect(test_cask.call.languages).to eq(["zh", "en-US"])
       end
     end
+
+    it "rejects a second default language" do
+      expect do
+        Cask::Cask.new("two-default-languages") do
+          language("zh", default: true) { "zh-CN" }
+          language("en", default: true) { "en-US" }
+        end
+      end.to raise_error(Cask::CaskInvalidError, /Only one default language may be defined/)
+    end
+
+    it "requires a block for each language" do
+      expect { Cask::Cask.new("language-without-block") { language "en" } }
+        .to raise_error(Cask::CaskInvalidError, /No block given to language stanza/)
+    end
+
+    it "requires a default language" do
+      expect do
+        Cask::Cask.new("no-default-language") do
+          language("zh") { "zh-CN" }
+          url "https://example.org/#{language}.zip"
+        end
+      end.to raise_error(Cask::CaskInvalidError, /No default language specified/)
+    end
   end
 
   describe "app stanza" do
+    it "names the stanza when its options are invalid" do
+      expect { Cask::Cask.new("invalid-app-option") { app "Foo.app", colour: "red" } }
+        .to raise_error(Cask::CaskInvalidError, /invalid 'app' stanza: Unknown key: :colour/)
+    end
+
     it "allows you to specify app stanzas" do
       cask = Cask::Cask.new("cask-with-apps") do
         app "Foo.app"
@@ -570,6 +616,31 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     it "prevents defining multiple versions" do
       expect { cask }.to raise_error(Cask::CaskInvalidError, /'version' stanza may only appear once/)
     end
+
+    it "prevents overriding the version twice in one OS block" do
+      expect do
+        Homebrew::SimulateSystem.with(os: :macos) do
+          Cask::Cask.new("version-overridden-twice") do
+            on_macos do
+              version "1.0"
+              version "2.0"
+            end
+          end
+        end
+      end.to raise_error(Cask::CaskInvalidError, /'version' stanza may only be overridden once/)
+    end
+
+    it "refuses a symbol other than :latest" do
+      expect { Cask::Cask.new("invalid-version-symbol") { version :newest } }
+        .to raise_error(Cask::CaskInvalidError, /invalid 'version' value: :newest/)
+    end
+  end
+
+  describe "container stanza" do
+    it "names the stanza when the container type is unknown" do
+      expect { Cask::Cask.new("invalid-container-type") { container type: :unknown } }
+        .to raise_error(Cask::CaskInvalidError, /'container' stanza failed with: invalid container type: :unknown/)
+    end
   end
 
   describe "arch stanza" do
@@ -601,6 +672,16 @@ RSpec.describe Cask::DSL, :cask, :no_api do
 
     it "refuses to load with an invalid depends_on key" do
       expect { cask }.to raise_error(Cask::CaskInvalidError)
+    end
+
+    it "refuses a requirement that is not an operating system" do
+      expect { Cask::Cask.new("invalid-depends-on-value") { depends_on :windows } }
+        .to raise_error(Cask::CaskInvalidError, /invalid 'depends_on' value: :windows/)
+    end
+
+    it "refuses bare :macos together with a macOS version" do
+      expect { Cask::Cask.new("conflicting-macos-forms") { depends_on :macos, maximum_macos: :tahoe } }
+        .to raise_error(Cask::CaskInvalidError, /`depends_on :macos` cannot be combined with another macOS/)
     end
   end
 
@@ -762,6 +843,22 @@ RSpec.describe Cask::DSL, :cask, :no_api do
         expect { cask }.to raise_error(Cask::CaskInvalidError)
       end
     end
+
+    context "when deprecated forms only warn" do
+      before { Homebrew.raise_deprecation_exceptions = false }
+
+      it "refuses an unknown macOS release" do
+        expect { Cask::Cask.new("unknown-maximum-macos") { depends_on maximum_macos: :no_such_release } }
+          .to raise_error(Cask::CaskInvalidError, /invalid 'depends_on maximum_macos' value: unknown or unsupported/)
+          .and output(/strict symbol format/).to_stderr
+      end
+
+      it "refuses a comparator other than `<=`" do
+        expect { Cask::Cask.new("minimum-as-maximum-macos") { depends_on maximum_macos: ">= :sonoma" } }
+          .to raise_error(Cask::CaskInvalidError, /must use the '<=' comparator/)
+          .and output(/string comparison format/).to_stderr
+      end
+    end
   end
 
   describe "depends_on arch" do
@@ -878,7 +975,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       let(:token) { "with-conflicts-with" }
 
       it "allows conflicts_with stanza to be specified" do
-        expect(cask.conflicts_with[:formula]).to be_empty
+        expect(cask.conflicts_with.to_h).to eq({ cask: ["local-caffeine"] })
       end
     end
 
@@ -888,8 +985,8 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       test_each([:macos, :linux]) do |os|
         it "merges and deduplicates all conflicts_with stanzas on #{os}" do
           Homebrew::SimulateSystem.with(os:) do
-            expect(cask.conflicts_with[:cask])
-              .to eq(Set.new(["local-caffeine", "with-caffeine", "#{os}-caffeine"]))
+            expect(cask.conflicts_with.to_h)
+              .to match({ cask: contain_exactly("local-caffeine", "with-caffeine", "#{os}-caffeine") })
           end
         end
       end
@@ -909,10 +1006,9 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       let(:token) { "with-installer-script" }
 
       it "allows installer script to be specified", :aggregate_failures do
-        expect(cask.artifacts.to_a.first.path).to eq(Pathname("/usr/bin/true"))
-        expect(cask.artifacts.to_a.first.args[:args]).to eq(["--flag"])
-        expect(cask.artifacts.to_a.second.path).to eq(Pathname("/usr/bin/false"))
-        expect(cask.artifacts.to_a.second.args[:args]).to eq(["--flag"])
+        installers = cask.artifacts.grep(Cask::Artifact::Installer)
+        expect(installers.map(&:path)).to eq([Pathname("/usr/bin/true"), Pathname("/usr/bin/false")])
+        expect(installers.map { |installer| installer.args[:args] }).to eq([["--flag"], ["--flag"]])
       end
     end
 
@@ -971,6 +1067,16 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       end
 
       expect(cask.artifacts.grep(Cask::Artifact::Relocated).first&.source).to eq(Pathname("/Applications/some/path"))
+    end
+  end
+
+  describe "#os_version" do
+    it "returns the full macOS version", :needs_macos do
+      expect(described_class.new(cask).os_version).to eq(MacOS.full_version)
+    end
+
+    it "is unknown on a generic OS", :needs_generic_os do
+      expect(described_class.new(cask).os_version).to be_nil
     end
   end
 

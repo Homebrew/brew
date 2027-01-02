@@ -75,10 +75,15 @@ module Homebrew
       executables_path.dirname.mkpath
       executables_path.write("#{executables_lines.sort.join("\n")}\n")
       true
+    rescue Errno::EACCES, Errno::EPERM
+      # Sandboxed workers load formulae but cannot write to the cache.
+      false
     end
 
     sig { params(target: Pathname).returns(T::Boolean) }
     def self.download_executables_file_from_github_packages!(target)
+      require "utils/curl"
+
       github_packages_url = "https://ghcr.io/v2/homebrew/core/command-not-found/executables"
       manifest_args = [
         "--fail", "--location",

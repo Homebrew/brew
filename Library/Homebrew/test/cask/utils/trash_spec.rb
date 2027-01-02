@@ -4,6 +4,12 @@
 require "cask/utils/trash"
 
 RSpec.describe Cask::Utils::Trash do
+  describe "::trash" do
+    it "trashes nothing when given no paths", :every_os do
+      expect(described_class.trash).to eq([[], []])
+    end
+  end
+
   describe "::trash", :needs_macos do
     let(:path) { Pathname("/tmp/example") }
     let(:trashed_path) { "/Users/example/.Trash/example" }
@@ -51,6 +57,33 @@ RSpec.describe Cask::Utils::Trash do
         Path=#{URI::DEFAULT_PARSER.escape(path.to_s)}
         DeletionDate=2026-04-25T13:14:15
       EOS
+    end
+
+    it "reports a missing file as untrashable without leaving a trashinfo file behind", :aggregate_failures do
+      expect(described_class.freedesktop_trash(path)).to eq([[], [path.to_s]])
+      expect(info_path.children).to be_empty
+    end
+
+    it "adds a numeric suffix when the trash already holds a file with the same name", :aggregate_failures do
+      other_path = mktmpdir/"example file.txt"
+      write_test_file(path, "first")
+      write_test_file(other_path, "second")
+
+      described_class.freedesktop_trash(path, other_path)
+
+      expect((files_path/"example file.txt.1").read).to eq("second")
+      expect((info_path/"example file.txt.1.trashinfo").read)
+        .to include("Path=#{URI::DEFAULT_PARSER.escape(other_path.to_s)}\n")
+    end
+
+    it "skips a name that only has a leftover trashinfo file", :aggregate_failures do
+      write_test_file(path, "example")
+      write_test_file(info_path/"example file.txt.trashinfo", "leftover")
+
+      described_class.freedesktop_trash(path)
+
+      expect((files_path/"example file.txt.1").read).to eq("example")
+      expect((info_path/"example file.txt.trashinfo").read).to eq("leftover")
     end
   end
 end

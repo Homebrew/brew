@@ -84,35 +84,54 @@ class Keg
       dst = HOMEBREW_PREFIX + relative_src
       dst.extend ObserverPathnameExtension
 
-      if src.symlink? || src.file?
+      if (file = src.symlink? || src.file?)
         Find.prune if skip_link?(src, dst, relative_src)
 
         action = yield relative_path_from(src, root)
-        Find.prune if action.nil? || action == :skip_file
+        Find.prune if [nil, :skip_file].include?(action)
         next if action == :info && File.basename(src) == "dir" # skip historical local 'dir' files
-      elsif src.directory?
-        # if the dst dir already exists, keep walking the rest of the tree
-        next if dst.directory? && !dst.symlink?
-
-        # no need to put .app bundles in the path, the user can just use
-        # spotlight, or the open command and actual mac apps use an equivalent
-        Find.prune if src.extname == ".app"
+      else
+        next unless link_or_prune_directory?(src, dst)
 
         action = yield relative_path_from(src, root)
-        Find.prune if action == :skip_dir
-        next if resolve_any_conflicts(dst, verbose:, dry_run:, overwrite:)
-
-        if action == :mkpath
-          dst.mkpath unless dry_run
-          next
-        end
-      else
-        next
+        next if skip_directory_link?(dst, action, verbose:, dry_run:, overwrite:)
       end
 
       make_relative_symlink(dst, src, verbose:, dry_run:, overwrite:)
-      Find.prune if src.directory? && !src.symlink?
-      Utils::Path.install_info(dst, verbose: ObserverPathnameExtension.verbose?) if action == :info && !dry_run
+      Find.prune unless file
+      install_info(dst, dry_run:) if action == :info
     end
+  end
+
+  private
+
+  sig {
+    params(dst: Pathname, action: T.nilable(Symbol), verbose: T::Boolean, dry_run: T::Boolean,
+           overwrite: T::Boolean)
+      .returns(T::Boolean)
+  }
+  def skip_directory_link?(dst, action, verbose:, dry_run:, overwrite:)
+    Find.prune if action == :skip_dir
+    return true if resolve_any_conflicts(dst, verbose:, dry_run:, overwrite:)
+    return false if action != :mkpath
+
+    dst.mkpath unless dry_run
+    true
+  end
+
+  sig { params(dst: Pathname, dry_run: T::Boolean).void }
+  def install_info(dst, dry_run:)
+    Utils::Path.install_info(dst, verbose: ObserverPathnameExtension.verbose?) unless dry_run
+  end
+
+  sig { params(src: Pathname, dst: Pathname).returns(T::Boolean) }
+  def link_or_prune_directory?(src, dst)
+    # Keep walking the tree if the destination is already a real directory.
+    return false if !src.directory? || (dst.directory? && !dst.symlink?)
+
+    # no need to put .app bundles in the path, the user can just use
+    # spotlight, or the open command and actual mac apps use an equivalent
+    Find.prune if src.extname == ".app"
+    true
   end
 end

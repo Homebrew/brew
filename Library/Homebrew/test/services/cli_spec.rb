@@ -1,6 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
+require "plist"
 require "services/cli"
 require "services/system"
 require "services/formula_wrapper"
@@ -9,6 +10,7 @@ require "test/support/helper/services"
 RSpec.describe Homebrew::Services::Cli do
   include Test::Helper::Services
 
+  sig { returns(T.class_of(Homebrew::Services::Cli)) }
   subject(:services_cli) { described_class }
 
   def service_string = "service"
@@ -16,6 +18,15 @@ RSpec.describe Homebrew::Services::Cli do
   def stoppable_service(**attributes)
     instance_double(Homebrew::Services::FormulaWrapper, name: "name", service_name: "sh.brew.name",
                     reset_cache!: nil, **attributes)
+  end
+
+  describe "#sudo_service_user=" do
+    it "sets the user that root services run as in a new process", :integration_test do
+      stdout, stderr, status = ruby_script(TEST_FIXTURE_DIR/"scripts/services_sudo_service_user.rb", "_serviced",
+                                           env: { "HOMEBREW_TEST_TMPDIR" => TEST_TMPDIR })
+
+      expect([stdout, stderr, status.success?]).to eq(["_serviced\n", "", true])
+    end
   end
 
   describe "#bin" do
@@ -251,6 +262,43 @@ RSpec.describe Homebrew::Services::Cli do
       expect { services_cli.run([service]) }.to output(/`brew services start example_service`/).to_stdout
     end
 
+    context "with a stopped launchd service for a non-root user" do
+      let(:source_service_file) { write_test_file(mktmpdir/"sh.brew.name.plist", "service") }
+
+      let(:service) do
+        instance_double(
+          Homebrew::Services::FormulaWrapper,
+          name:                    "name",
+          service_name:            "sh.brew.name",
+          loaded_service_names:    [],
+          pid?:                    false,
+          service_startup?:        false,
+          service_file_generated?: false,
+          source_service_file:,
+          path_dirs:               [],
+        )
+      end
+
+      before do
+        allow(Homebrew::Services::System).to receive_messages(
+          root?:         false,
+          launchctl?:    true,
+          systemctl?:    false,
+          launchctl:     Pathname("/bin/launchctl"),
+          domain_target: "gui/501",
+        )
+      end
+
+      it "bootstraps the source service file without enabling it", :aggregate_failures do
+        expect(SystemCommand).to receive(:safe_system)
+          .with(Pathname("/bin/launchctl"), "bootstrap", "gui/501", source_service_file)
+          .once
+
+        expect { services_cli.run([service]) }
+          .to output("==> Successfully ran `name` (label: sh.brew.name)\n").to_stdout
+      end
+    end
+
     context "when the target service is running" do
       let(:expected_output) do
         "Service `example_service` already running, " \
@@ -449,6 +497,23 @@ RSpec.describe Homebrew::Services::Cli do
       end
     end
 
+    it "installs a service file found in the keg when the formula's service file is missing" do
+      allow(Homebrew::Services::System).to receive_messages(root?: false, systemctl?: false)
+      allow(services_cli).to receive_messages(take_root_ownership?: false, service_load: nil)
+      service_formula = formula("name", url: "https://brew.sh/name-1.0.tar.gz")
+      keg_service_file = write_test_file(service_formula.prefix/"org.example.name.plist", "service")
+      service_formula.opt_prefix.dirname.mkpath
+      FileUtils.ln_s service_formula.prefix, service_formula.opt_prefix
+      allow(service).to receive_messages(
+        formula:             service_formula,
+        service_file:        Pathname("sh.brew.name.plist"),
+        source_service_file: instance_double(Pathname, exist?: false),
+      )
+
+      expect(services_cli).to receive(:install_service_file).with(service, keg_service_file)
+      services_cli.start([service])
+    end
+
     it "loads service for root" do
       allow(Homebrew::Services::System).to receive(:root?).and_return(true)
       allow(services_cli).to receive(:take_root_ownership?).and_return(true)
@@ -475,6 +540,84 @@ RSpec.describe Homebrew::Services::Cli do
       allow(services_cli).to receive_messages(sudo_service_user: "_serviced", take_root_ownership?: false)
       expect(services_cli).not_to receive(:service_load)
       services_cli.start([service])
+    end
+
+    context "with a target whose service file is only in its keg" do
+      let(:keg_path) { mktmpdir }
+      let(:keg_only_service) do
+        instance_double(
+          Homebrew::Services::FormulaWrapper,
+          name:                 "keg",
+          service_name:         "sh.brew.keg",
+          loaded_service_names: [],
+          pid?:                 false,
+          installed?:           true,
+          service_file:         Pathname("homebrew.mxcl.keg.plist"),
+          source_service_file:  instance_double(Pathname, exist?: false),
+          formula:              instance_double(Formula, opt_prefix: keg_path),
+        )
+      end
+
+      before do
+        FileUtils.touch keg_path/"homebrew.mxcl.keg.plist"
+        allow(Homebrew::Services::System).to receive_messages(root?: false, systemctl?: false)
+        allow(services_cli).to receive_messages(take_root_ownership?: false, service_load: "")
+        allow(Keg).to receive(:for).with(keg_path)
+                                   .and_return(instance_double(Keg, plist_installed?: true, to_s: keg_path.to_s))
+      end
+
+      it "does not install that file for the next target", :aggregate_failures do
+        expect(services_cli).to receive(:install_service_file)
+          .with(keg_only_service, keg_path/"homebrew.mxcl.keg.plist")
+        expect(services_cli).to receive(:install_service_file).with(service, nil)
+        services_cli.start([keg_only_service, service])
+      end
+    end
+  end
+
+  describe "#start with a generated launchd service for a non-root user" do
+    let(:dest_dir) { mktmpdir }
+
+    let(:service) do
+      instance_double(
+        Homebrew::Services::FormulaWrapper,
+        name:                 "name",
+        service_name:         "sh.brew.name",
+        loaded_service_names: [],
+        pid?:                 false,
+        installed?:           true,
+        source_service_file:  write_test_file(mktmpdir/"sh.brew.name.plist", "service"),
+        service_contents:     "line one\nline two\n",
+        dest:                 dest_dir/"sh.brew.name.plist",
+        destinations:         [dest_dir/"sh.brew.name.plist"],
+        dest_dir:,
+        formula:              instance_double(Formula, name: "name"),
+        service_startup?:     false,
+        path_dirs:            [],
+      )
+    end
+
+    before do
+      allow(Homebrew::Services::System).to receive_messages(
+        root?:         false,
+        launchctl?:    true,
+        systemctl?:    false,
+        launchctl:     Pathname("/bin/launchctl"),
+        domain_target: "gui/501",
+      )
+      allow(SystemCommand).to receive(:safe_system)
+    end
+
+    it "prints the generated service file when verbose" do
+      expect { services_cli.start([service], verbose: true) }.to output(
+        "==> Generated service file for name:\n   line one\n   line two\n   \n\n" \
+        "==> Successfully started `name` (label: sh.brew.name)\n",
+      ).to_stdout
+    end
+
+    it "does not print the generated service file by default" do
+      expect { services_cli.start([service]) }
+        .to output("==> Successfully started `name` (label: sh.brew.name)\n").to_stdout
     end
   end
 
@@ -718,6 +861,117 @@ RSpec.describe Homebrew::Services::Cli do
       end
     end
 
+    context "with a service that is neither loaded nor running" do
+      let(:destination) { write_test_file(mktmpdir/"sh.brew.name.plist", "service") }
+
+      let(:launchctl) { Pathname("/bin/launchctl") }
+
+      def unloaded_service(**attributes)
+        stoppable_service(
+          loaded?:       false,
+          pid?:          false,
+          destinations:  [destination],
+          service_names: ["sh.brew.name", "homebrew.mxcl.name"],
+          **attributes,
+        )
+      end
+
+      before do
+        allow(Homebrew::Services::System).to receive_messages(
+          root?:         false,
+          launchctl?:    true,
+          systemctl?:    false,
+          launchctl:,
+          domain_target: "gui/501",
+        )
+      end
+
+      it "removes its service file and suggests sudo when another user started it", :aggregate_failures do
+        service = unloaded_service(service_file_present?: true, owner: "root")
+
+        expect { services_cli.stop([service]) }
+          .to output("Error: Service `name` is started as `root`. Try:\n  sudo brew services stop name\n").to_stderr
+          .and raise_error(SystemExit)
+        expect(destination).not_to exist
+      end
+
+      it "reports the label that launchctl booted out", :aggregate_failures do
+        expect(SystemCommand).to receive(:quiet_system).with(launchctl, "bootout", "gui/501/sh.brew.name")
+                                                       .and_return(false)
+        expect(SystemCommand).to receive(:quiet_system).with(launchctl, "bootout", "gui/501/homebrew.mxcl.name")
+                                                       .and_return(true)
+
+        expect { services_cli.stop([unloaded_service(service_file_present?: false)]) }
+          .to output("==> Successfully stopped `name` (label: homebrew.mxcl.name)\n").to_stdout
+      end
+
+      it "warns that the service is not started and keeps its service file when asked", :aggregate_failures do
+        allow(SystemCommand).to receive(:quiet_system).and_return(false)
+
+        expect { services_cli.stop([unloaded_service(service_file_present?: false)], keep: true) }
+          .to output("Warning: Service `name` is not started.\n").to_stderr
+        expect(destination).to exist
+      end
+    end
+
+    context "when waiting for a launchd service to stop" do
+      let(:launchctl) { Pathname("/bin/launchctl") }
+
+      let(:service) do
+        stoppable_service(
+          service_names:        ["sh.brew.name"],
+          loaded_service_names: ["sh.brew.name"],
+          destinations:         [],
+          loaded?:              true,
+          pid?:                 false,
+        )
+      end
+
+      def expect_bootout(exit_status)
+        expect(SystemCommand).to receive(:run)
+          .with(launchctl, args: ["bootout", "gui/501/sh.brew.name"], print_stderr: false, debug: false,
+                           verbose: false)
+          .and_return(instance_double(SystemCommand::Result, exit_status:))
+      end
+
+      before do
+        allow(Homebrew::Services::System).to receive_messages(
+          launchctl?:               true,
+          systemctl?:               false,
+          launchctl:,
+          candidate_domain_targets: ["gui/501"],
+        )
+      end
+
+      it "stops waiting when launchd no longer knows the service", :aggregate_failures do
+        allow(Homebrew::Services::System).to receive(:launchctl_service_running?).and_return(true, false)
+        expect_bootout(Errno::ESRCH::Errno).once
+        expect(services_cli).not_to receive(:sleep)
+
+        expect { services_cli.stop([service]) }
+          .to output(/Successfully stopped `name` \(label: sh\.brew\.name\)/).to_stdout
+      end
+
+      it "stops waiting once the service is no longer running", :aggregate_failures do
+        allow(Homebrew::Services::System).to receive(:launchctl_service_running?).and_return(true, false)
+        expect_bootout(0).once
+        expect(services_cli).not_to receive(:sleep)
+
+        expect { services_cli.stop([service]) }
+          .to output(/Successfully stopped `name` \(label: sh\.brew\.name\)/).to_stdout
+      end
+
+      it "gives up after the maximum wait and asks launchctl to stop the service", :aggregate_failures do
+        allow(Homebrew::Services::System).to receive(:launchctl_service_running?).and_return(true)
+        expect_bootout(Errno::EINPROGRESS::Errno).twice
+        expect(services_cli).to receive(:sleep).with(1).once
+        expect(SystemCommand).to receive(:quiet_system).with(launchctl, "stop", "sh.brew.name")
+
+        expect { services_cli.stop([service], max_wait: 1) }
+          .to output(/Unable to stop `name` \(label: sh\.brew\.name\)/).to_stderr
+      end
+    end
+
     context "when its label remains loaded" do
       let(:destination) { mktmpdir/"sh.brew.name.plist" }
 
@@ -891,6 +1145,61 @@ RSpec.describe Homebrew::Services::Cli do
         services_cli.take_root_ownership?(service)
       end.to output(/services if you trust all users who can write to your Homebrew installation\./).to_stderr
     end
+
+    context "when run as root with launchctl" do
+      let(:dest) { mktmpdir/"sh.brew.testball.plist" }
+
+      let(:service) do
+        instance_double(
+          Homebrew::Services::FormulaWrapper,
+          name:    "testball",
+          dest:,
+          formula: formula("testball", url: "https://brew.sh/testball-1.0.tar.gz"),
+        )
+      end
+
+      before do
+        require "plist"
+        allow(Homebrew::Services::System).to receive_messages(root?: true, systemctl?: false, launchctl?: true)
+        allow(services_cli).to receive_messages(chown: nil, chmod: nil)
+      end
+
+      it "takes ownership of the service file, its program and the program's directory", :aggregate_failures do
+        program = write_test_file(mktmpdir/"bin/testball", "").realpath
+        dest.write({ "ProgramArguments" => [program.to_s, "--daemon"] }.to_plist)
+        root_paths = [program.parent, program]
+
+        expect(services_cli).to receive(:chown).with("root", "admin", dest)
+        expect(services_cli).to receive(:chown).with("root", "admin", root_paths)
+        expect(services_cli).to receive(:chmod).with("+t", root_paths)
+        expect { expect(services_cli.take_root_ownership?(service)).to be(true) }
+          .to output(/Taking root:admin ownership of some testball paths:\n  #{program.parent}\n  #{program}\n/)
+          .to_stderr
+      end
+
+      it "falls back to the plist's Program and warns when it does not exist", :aggregate_failures do
+        dest.write({ "Program" => "/nonexistent/testball" }.to_plist)
+
+        expect(services_cli).to receive(:chown).with("root", "admin", [])
+        expect { expect(services_cli.take_root_ownership?(service)).to be(true) }
+          .to output(%r{testball: the Program does not exist:\n  /nonexistent/testball\n}).to_stderr
+      end
+
+      it "warns when the first ProgramArguments value does not exist" do
+        dest.write({ "ProgramArguments" => ["/nonexistent/testball"] }.to_plist)
+
+        expect { services_cli.take_root_ownership?(service) }
+          .to output(/testball: the first ProgramArguments value does not exist:/).to_stderr
+      end
+
+      it "only takes ownership of the service file when its plist cannot be parsed", :aggregate_failures do
+        dest.write("<plist><date>not a date</date></plist>")
+
+        expect(services_cli).to receive(:chown).with("root", "admin", dest).once
+        expect(services_cli).not_to receive(:chmod)
+        expect(services_cli.take_root_ownership?(service)).to be(false)
+      end
+    end
   end
 
   describe "#install_service_file" do
@@ -912,12 +1221,66 @@ RSpec.describe Homebrew::Services::Cli do
         )
       end
 
+      let(:dest) { mktmpdir/"sh.brew.name.plist" }
+      let(:file) { mktmpdir/"org.example.name.plist" }
+
+      before do
+        allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
+        allow(service).to receive_messages(service_name: "sh.brew.name", dest:, destinations: [dest],
+                                           dest_dir: dest.dirname)
+      end
+
       it "checks that the service file exists" do
         expect { services_cli.install_service_file(service, nil) }.to raise_error(
           UsageError,
           "Invalid usage: Formula `name` has not implemented #plist, #service or provided a locatable service file.",
         )
       end
+
+      it "installs a given service file when the formula provides none" do
+        file.write("keg service")
+
+        services_cli.install_service_file(service, file)
+
+        expect(dest.read).to eq("keg service")
+      end
+
+      it "sets the service user in a given service file", :aggregate_failures do
+        allow(services_cli).to receive(:sudo_service_user).and_return("_serviced")
+        file.write({ "Label" => "org.example.name" }.to_plist)
+
+        expect { services_cli.install_service_file(service, file) }
+          .to output(/Setting username in sh\.brew\.name to: _serviced/).to_stdout
+        expect(Plist.parse_xml(dest.read, marshal: false))
+          .to eq({ "Label" => "org.example.name", "UserName" => "_serviced" })
+      end
+
+      it "rejects a given service file that the service user cannot be set in" do
+        allow(services_cli).to receive(:sudo_service_user).and_return("_serviced")
+        file.write("keg service")
+
+        expect { services_cli.install_service_file(service, file) }
+          .to raise_error(UsageError, /`--sudo-service-user` needs `--file` to be an XML property list\./)
+      end
+    end
+
+    it "installs the given service file instead of the formula's service" do
+      allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
+      dest_dir = mktmpdir/"LaunchAgents"
+      service = instance_double(
+        Homebrew::Services::FormulaWrapper,
+        name:                "name",
+        service_name:        "sh.brew.name",
+        installed?:          true,
+        source_service_file: write_test_file(mktmpdir/"sh.brew.name.plist", "service"),
+        dest:                dest_dir/"sh.brew.name.plist",
+        destinations:        [dest_dir/"sh.brew.name.plist"],
+        dest_dir:,
+      )
+
+      services_cli.install_service_file(service, write_test_file(mktmpdir/"custom.plist", "custom service"))
+
+      expect((dest_dir/"sh.brew.name.plist").read).to eq("custom service")
     end
 
     context "with compatible macOS service files" do

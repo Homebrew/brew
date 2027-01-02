@@ -11,8 +11,10 @@ Homebrew installs software from across the open source ecosystem.
 That makes the security of the software supply chain, the humans involved, repositories, build systems and download servers that turn source code into something you run, a core concern for us.
 This Homebrew security guide explains the recent supply-chain security incidents affecting other package managers, how Homebrew's trust model differs and the steps we have taken to protect our users.
 
-See Homebrew's [security policy](https://github.com/Homebrew/.github/blob/HEAD/SECURITY.md) for what counts as a security vulnerability.
-[Report suspected vulnerabilities in `brew` privately on GitHub](https://github.com/Homebrew/brew/security/advisories/new).
+Read Homebrew's [security policy](https://github.com/Homebrew/.github/blob/HEAD/SECURITY.md) before reporting a suspected vulnerability.
+Use only [GitHub's private security advisory form](https://github.com/Homebrew/brew/security/advisories/new) for vulnerabilities in `brew`.
+Do not submit reports anywhere else, including HackerOne, which Homebrew previously used.
+Homebrew pays no bug bounties and has not authorised any third party to offer rewards on its behalf.
 
 * Table of Contents
 {:toc}
@@ -136,9 +138,9 @@ A bottle is only installed if its attestation is for the checksum in the formula
 One whose attestation is missing or does not verify is refused with a message that says what failed and what to do about it.
 `brew verify` makes the same check of any bottle without installing it and `HOMEBREW_NO_VERIFY_ATTESTATIONS` turns verification off.
 A `HOMEBREW_BOTTLE_DOMAIN` mirror has to serve each bottle's manifest or let `brew` fetch it from GitHub Packages: a bottle whose manifest cannot be fetched is refused.
-Bottles from third-party taps are not verified.
-On Intel macOS and on macOS versions Homebrew no longer builds bottles for, a bottle other than `portable-ruby`'s that has no attestation cannot be replaced by one that has, so it still installs.
-Third-party taps can attest their own bottles with `actions/attest` too.
+A bottle from a third-party tap is verified against the GitHub repository of its tap if it was [published with an attestation](Bottles.md#attestations-for-third-party-taps).
+One that was not is refused if its tap says that it attests every bottle and installs unverified otherwise.
+On Intel macOS and on macOS versions Homebrew no longer builds bottles for, a `homebrew/core` bottle other than `portable-ruby`'s that has no attestation cannot be replaced by one that has, so it still installs.
 
 The manifest that holds an attestation is itself checked against a checksum: one for each bottle in the signed JSON API or the [`manifest_sha256`](Bottles.md#manifest-checksum-manifest_sha256) of the formula's bottle block.
 Environments that would rather not trust the JSON API and its signing key can set `HOMEBREW_NO_INSTALL_FROM_API`, so that every checksum comes from the reviewed formulae in their `homebrew/core` checkout.

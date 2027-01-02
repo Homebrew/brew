@@ -1,3 +1,5 @@
+---
+---
 # brew(1) -- The Package Manager for Everywhere
 
 ## SYNOPSIS
@@ -1199,7 +1201,7 @@ installs it if needed and runs that executable.
 Example: `brew exec --formulae=jq,yq -- ./script.sh`
 
 Scripts can also use a shebang on systems with `env -S`: `#!/usr/bin/env -S brew
-exec --formulae=jq,yq --`
+exec --formulae=jq,yq -- bash`
 
 `--formulae`
 
@@ -3823,7 +3825,18 @@ Generate a new tap with GitHub Actions workflows for testing formulae and casks.
 
 `--github-packages`
 
-: Upload bottles to GitHub Packages.
+: Upload bottles to GitHub Packages, each with a build provenance attestation.
+  This is the default.
+
+`--github-releases`
+
+: Upload bottles to GitHub Releases instead, without an attestation that `brew`
+  can verify.
+
+`--private`
+
+: Generate workflows for a private repository, which attest nothing: `brew`
+  cannot verify the attestations that GitHub signs for a private repository.
 
 ### `test` \[*`options`*\] *`installed_formula`* \[...\]
 
@@ -4060,7 +4073,8 @@ and Linux workers.
 
 ### `tests` \[*`options`*\]
 
-Run Homebrew's unit and integration tests.
+Run Homebrew's unit and integration tests. This also runs most of the tests for
+other operating systems by simulating them.
 
 `--coverage`
 
@@ -4309,12 +4323,13 @@ Install and commit Homebrew's vendored gems.
 
 ### `verify` \[*`options`*\] \[*`formula`* ...\]
 
-Verify the build provenance of `homebrew/core` bottles against the Sigstore
-attestations published with them. This fetches each bottle's manifest, which
-holds its attestation, and verifies it for the bottle's checksum in the formula.
-It does not download the bottles: `brew fetch` checks one against that checksum.
-A bottle that has no attestation is only warned about if it is for a system that
-Homebrew no longer builds bottles for.
+Verify the build provenance of bottles against the Sigstore attestations
+published with them. This fetches each bottle's manifest, which holds its
+attestation, and verifies it for the bottle's checksum in the formula. It does
+not download the bottles: `brew fetch` checks one against that checksum. A
+bottle that has no attestation is only warned about if it is from a tap that
+does not attest its bottles or for a system that Homebrew no longer builds
+bottles for.
 
 `--os`
 
@@ -4837,10 +4852,9 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 `HOMEBREW_DOWNLOAD_CONCURRENCY`
 
-: Homebrew will download in parallel using this many concurrent connections. The
-  default, `auto`, will use twice the number of available CPU cores (what our
-  benchmarks showed to produce the best performance). If set to `1`, Homebrew
-  will download in serial.
+: Use this many concurrent connections for downloads. The default, `auto`, uses
+  twice the number of available CPU cores, which gave the best performance in
+  Homebrew's benchmarks. Set to `1` to download one file at a time.
   
   *Default:* `auto`.
 
@@ -5149,7 +5163,7 @@ For MDM configuration, package restrictions and policy ownership, see:
 `HOMEBREW_NO_VERIFY_ATTESTATIONS`
 
 : If set, Homebrew will not verify cryptographic attestations of build
-  provenance for bottles from `homebrew/core`.
+  provenance for bottles.
 
 `HOMEBREW_PIP_INDEX_URL`
 
@@ -5157,6 +5171,13 @@ For MDM configuration, package restrictions and policy ownership, see:
   resources.
   
   *Default:* `https://pypi.org/simple`.
+
+`HOMEBREW_RELEASE_COOLDOWN_NOW`
+
+: If set to an ISO 8601 time, delay npm and PyPI packages published within the
+  day before it rather than before the current time, so every build in a CI run
+  resolves the same dependency versions. Times without an offset are UTC. Times
+  in the future use the current time, so the delay is never shorter.
 
 `HOMEBREW_SIMULATE_MACOS_ON_LINUX`
 
@@ -5307,7 +5328,7 @@ Coudert, Harald Nordgren, Issy Long, Klaus Hipp, Markus Reiter, Michka Popoff,
 
 ## BUGS
 
-See our issues on GitHub:
+See Homebrew's issue trackers on GitHub:
 
 **Homebrew/brew**
 

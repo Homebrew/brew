@@ -274,6 +274,110 @@ RSpec.describe Homebrew::Cmd::List do
       expect { described_class.new(["--installed-on-request", "--no-installed-on-request"]).run }
         .to output("dependency: installed as dependency\non-request: installed on request\n").to_stdout
     end
+
+    it "lists the most recently modified formulae first with -t" do
+      [dependency, on_request].each { |formula| formula.rack.mkpath }
+      an_hour_ago = Time.now - 3600
+      File.utime(an_hour_ago, an_hour_ago, dependency.rack)
+
+      expect { described_class.new(["--installed-on-request", "--no-installed-on-request", "-t"]).run }
+        .to output("on-request: installed on request\ndependency: installed as dependency\n").to_stdout
+    end
+
+    it "prints full names with core formulae first with --full-name" do
+      tapped = formula("another", tap: Tap.fetch("user/repo"), url: "https://brew.sh/another-1.0")
+      allow(Formula).to receive(:installed).and_return([tapped, on_request])
+      allow(Tab).to receive(:for_formula).with(tapped).and_return(instance_double(Tab, installed_on_request: true))
+
+      expect { described_class.new(["--installed-on-request", "--full-name"]).run }
+        .to output("on-request\nuser/repo/another\n").to_stdout
+    end
+  end
+
+  it "prints the full names of named formulae" do
+    tapped = formula("tapped", tap: Tap.fetch("user/repo"), url: "https://brew.sh/tapped-1.0")
+    allow(Formulary).to receive(:resolve).with("tapped", any_args).and_return(tapped)
+
+    expect { described_class.new(["--formula", "--full-name", "-1", "tapped"]).run }
+      .to output("user/repo/tapped\n").to_stdout
+  end
+
+  it "lists a cask once when another Caskroom entry links to it", :cask do
+    install_cask "local-caffeine"
+    FileUtils.ln_s "local-caffeine", Cask::Caskroom.path/"old-caffeine"
+
+    expect { described_class.new(["--cask", "--versions"]).run }.to output("local-caffeine 1.2.3\n").to_stdout
+  end
+
+  it "prints the files of a named cask when stdout is not a TTY", :cask do
+    cask = install_cask "local-caffeine"
+
+    expect { described_class.new(["--cask", "local-caffeine"]).run }
+      .to output(a_string_including("#{cask.caskroom_path}/.metadata/")).to_stdout
+  end
+
+  context "with named packages on a TTY" do
+    let(:keg) { HOMEBREW_CELLAR/"testball/0.1" }
+
+    def touch_in_keg(*files)
+      files.each do |file|
+        (keg/file).dirname.mkpath
+        FileUtils.touch keg/file
+      end
+    end
+
+    def keg_summary
+      described_class.new(["--formula", "testball"]).run
+    end
+
+    before { allow_any_instance_of(StringIO).to receive(:tty?).and_return(true) }
+
+    it "prints every file in bin and sbin" do
+      touch_in_keg "bin/testball", "sbin/helpers/testballd"
+
+      expect { keg_summary }.to output("#{keg}/bin/testball\n#{keg}/sbin/helpers/testballd\n").to_stdout
+    end
+
+    it "prints libraries and counts the other files in lib" do
+      touch_in_keg "lib/libtestball.dylib", "lib/libtestball.a", "lib/.DS_Store", "lib/pkgconfig/testball.pc"
+      FileUtils.ln_s "libtestball.dylib", keg/"lib/libtestball.1.dylib"
+
+      expect { keg_summary }.to output(<<~EOS).to_stdout
+        #{keg}/lib/libtestball.dylib
+        #{keg}/lib/pkgconfig/testball.pc
+        #{keg}/lib/ (2 other files)
+      EOS
+    end
+
+    it "prints lone files in other directories and counts several" do
+      touch_in_keg "share/doc/first.txt", "share/doc/second.txt", "share/man/man1/testball.1", "share/testball.dat"
+
+      expect { keg_summary }.to output(<<~EOS).to_stdout
+        #{keg}/share/doc/ (2 files)
+        #{keg}/share/man/man1/testball.1
+        #{keg}/share/testball.dat
+      EOS
+    end
+
+    it "prints symlinked directories with their targets" do
+      touch_in_keg "libexec/include/testball.h"
+      FileUtils.ln_s "libexec/include", keg/"include"
+
+      expect { keg_summary }
+        .to output("#{keg}/include -> libexec/include\n#{keg}/libexec/include/testball.h\n").to_stdout
+    end
+
+    it "only prints top-level files that are not metafiles" do
+      touch_in_keg ".brew/testball.rb", "README.md", "INSTALL_RECEIPT.json", "testball.cfg"
+
+      expect { keg_summary }.to output("#{keg}/testball.cfg\n").to_stdout
+    end
+
+    it "lists a named cask's artifacts", :cask do
+      install_cask "local-caffeine"
+
+      expect { described_class.new(["--cask", "local-caffeine"]).run }.to output(/==> App\n.*Caffeine\.app/).to_stdout
+    end
   end
 
   context "with multiple formula versions and a cask" do

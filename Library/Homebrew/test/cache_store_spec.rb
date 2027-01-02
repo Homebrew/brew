@@ -4,6 +4,7 @@
 require "cache_store"
 
 RSpec.describe CacheStoreDatabase do
+  sig { returns(CacheStoreDatabase[T.any(String, Symbol), String]) }
   subject(:sample_db) { described_class.new(:sample) }
 
   describe "self.use" do
@@ -132,6 +133,27 @@ RSpec.describe CacheStoreDatabase do
         sample_db.get(:foo)
       end
     end
+
+    context "with a database on disk" do
+      before do
+        sample_db.set("foo", "bar")
+        sample_db.write_if_dirty!
+      end
+
+      it "returns a stored value to a reader that arrives while it is being loaded" do
+        store = described_class.new(:sample)
+        loads = 0
+        value_during_load = T.let(nil, T.nilable(String))
+        allow(JSON).to receive(:parse).and_wrap_original do |original, *args|
+          value_during_load = store.get("foo") if (loads += 1) == 1
+          original.call(*args)
+        end
+
+        store.get("foo")
+
+        expect(value_during_load).to eq("bar")
+      end
+    end
   end
 
   describe "#delete" do
@@ -159,6 +181,47 @@ RSpec.describe CacheStoreDatabase do
         expect(db).not_to receive(:delete)
         sample_db.delete(:foo)
       end
+    end
+  end
+
+  describe "#clear!" do
+    it "leaves a written database empty when it is read again" do
+      sample_db.set("foo", "bar")
+      sample_db.write_if_dirty!
+
+      sample_db.clear!
+
+      expect(sample_db.get("foo")).to be_nil
+    end
+
+    it "deletes all content from an existing database" do
+      sample_db.set("foo", "bar")
+      sample_db.write_if_dirty!
+
+      sample_db.clear!
+      sample_db.write_if_dirty!
+
+      expect(described_class.new(:sample).get("foo")).to be_nil
+    end
+
+    it "does not create a database" do
+      sample_db.clear!
+      sample_db.write_if_dirty!
+
+      expect(sample_db.created?).to be(false)
+    end
+  end
+
+  describe "#mtime" do
+    it "is the modification time of the cache file" do
+      sample_db.set("foo", "bar")
+      sample_db.write_if_dirty!
+
+      expect(sample_db.mtime).to eq((HOMEBREW_CACHE/"sample.json").mtime)
+    end
+
+    it "is nil before the database is created" do
+      expect(sample_db.mtime).to be_nil
     end
   end
 

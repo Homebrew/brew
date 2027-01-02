@@ -144,4 +144,10 @@ RSpec.describe Cask::Artifact::CommandWrapper, :cask do
       described_class.from_args(cask, "other", content: "#!/bin/sh\n", executable: "example")
     end.to raise_error(Cask::CaskInvalidError, /content or executable, not both/)
   end
+
+  it "rejects content with arguments" do
+    expect do
+      described_class.from_args(cask, "other", content: "#!/bin/sh\n", args: ["--cli"])
+    end.to raise_error(Cask::CaskInvalidError, /args and env require executable/)
+  end
 end

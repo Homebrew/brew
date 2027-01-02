@@ -58,6 +58,21 @@ InternalAffairs/UselessMessageAssertion:
 Layout/HeredocArgumentClosingParenthesis:
   Enabled: true
 
+# Private methods should come last.
+Layout/ClassStructure:
+  Enabled: true
+  Categories:
+    public_section:
+      - constants
+      - public_class_methods
+      - private_class_methods
+      - initializer
+      - public_methods
+  ExpectedOrder:
+    - public_section
+    - protected_methods
+    - private_methods
+
 # The project index does not model explicit removal or isolated entry points.
 Lint/ConstantReassignment:
   Exclude:
@@ -113,7 +128,7 @@ Metrics:
     - "test/support/fixtures/**/*"
 
 Metrics/AbcSize:
-  Max: 170
+  Max: 100
 
 # Keep blocks at 25 lines, close to the method target despite a median
 # override of 50. The DSL exceptions cover declarations and shared setup.
@@ -141,10 +156,10 @@ Metrics/CollectionLiteralLength:
   Max: 100
 
 Metrics/CyclomaticComplexity:
-  Max: 40
+  Max: 22
 
 Metrics/MethodLength:
-  Max: 100
+  Max: 90
   CountAsOne: [array, hash, heredoc]
 
 Metrics/ModuleLength:
@@ -156,7 +171,7 @@ Metrics/ParameterLists:
   CountKeywordArgs: false
 
 Metrics/PerceivedComplexity:
-  Max: 40
+  Max: 15
 
 Naming/InclusiveLanguage:
   Enabled: true
@@ -225,6 +240,10 @@ Sorbet/HasSigil:
 
 Sorbet/SingleLineRbiClassModuleDefinitions:
   Enabled: true
+
+# Use e.g. a `private` section rather than `private :name`.
+Style/AccessModifierDeclarations:
+  AllowModifiersOnSymbols: false
 
 Style/ClassMethodsDefinitions:
   Enabled: true
@@ -321,6 +340,11 @@ Style/Documentation:
     - utils/string_inreplace_extension.rb
     - version.rb
     - tap.rb
+
+# `module_function` without arguments copies methods before Sorbet wraps them, so calls on the module are not checked.
+# Use `def self.` or, if the module is also included, `module_function def` instead.
+Style/ModuleFunction:
+  EnforcedStyle: forbidden
 
 Style/OneClassPerFile:
   Enabled: true

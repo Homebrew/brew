@@ -65,7 +65,6 @@ class Sandbox
 
       tmpdir = temporary.to_s
       env = sandbox_environment(tmpdir)
-      @start = T.let(Time.now, T.nilable(Time))
 
       begin
         command = sandbox_command(args, tmpdir)
@@ -84,10 +83,7 @@ class Sandbox
       # Preserve temporary files for debugging, including interrupted commands.
       rescue StandardError, SignalException
         staging.retain! if debug
-        @failed = true
         raise
-      ensure
-        record_sandbox_log
       end
     end
   ensure
@@ -116,7 +112,4 @@ class Sandbox
 
   sig { void }
   def ensure_child_tty_available; end
-
-  sig { void }
-  def record_sandbox_log; end
 end

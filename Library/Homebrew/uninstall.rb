@@ -38,37 +38,44 @@ module Homebrew
           next
         end
 
-        kegs.each do |keg|
-          pinned_name = begin
-            formula = Formulary.from_rack(rack)
-            formula.full_name if formula.pinned?
-          rescue
-            keg.name if (HOMEBREW_PINNED_KEGS/keg.name).symlink?
-          end
-          if pinned_name
-            onoe "#{pinned_name} is pinned. You must unpin it to uninstall."
-            break # exit keg loop and move on to next rack
-          end
-
-          keg.lock do
-            puts "Uninstalling #{keg}... (#{keg.abv})" unless dry_run
-            uninstall_keg(keg, kegs_to_uninstall, dry_run:)
-            # Only after the last keg, so versions about to be uninstalled aren't listed.
-            report_remaining_files(keg, formula) if !dry_run && keg == kegs.last
-          end
-        end
+        uninstall_unpinned_kegs(kegs_to_uninstall, rack, kegs, dry_run:)
       end
       kegs_to_uninstall
-    rescue MultipleVersionsInstalledError => e
-      ofail e
-      nil
     ensure
+      remove_broken_cellar_symlinks unless dry_run
+    end
+
+    sig { params(kegs_to_uninstall: T::Array[Keg], rack: Pathname, kegs: T::Array[Keg], dry_run: T::Boolean).void }
+    private_class_method def self.uninstall_unpinned_kegs(kegs_to_uninstall, rack, kegs, dry_run:)
+      kegs.each do |keg|
+        pinned_name = begin
+          formula = Formulary.from_rack(rack)
+          formula.full_name if formula.pinned?
+        rescue
+          keg.name if (HOMEBREW_PINNED_KEGS/keg.name).symlink?
+        end
+        if pinned_name
+          onoe "#{pinned_name} is pinned. You must unpin it to uninstall."
+          break # exit keg loop and move on to next rack
+        end
+
+        keg.lock do
+          puts "Uninstalling #{keg}... (#{keg.abv})" unless dry_run
+          uninstall_keg(keg, kegs_to_uninstall, dry_run:)
+          # Only after the last keg, so versions about to be uninstalled aren't listed.
+          report_remaining_files(keg, formula) if !dry_run && keg == kegs.last
+        end
+      end
+    end
+
+    sig { void }
+    private_class_method def self.remove_broken_cellar_symlinks
       # If we delete Cellar/newname, then Cellar/oldname symlink
       # can become broken and we have to remove it.
-      if !dry_run && HOMEBREW_CELLAR.directory?
-        HOMEBREW_CELLAR.children.each do |rack|
-          rack.unlink if rack.symlink? && !Utils::Path.resolved_path_exists?(rack)
-        end
+      return unless HOMEBREW_CELLAR.directory?
+
+      HOMEBREW_CELLAR.children.each do |rack|
+        rack.unlink if rack.symlink? && !Utils::Path.resolved_path_exists?(rack)
       end
     end
 
@@ -99,6 +106,12 @@ module Homebrew
 
       return unless formula
 
+      report_configuration_files(formula)
+    end
+    private_class_method :report_remaining_files
+
+    sig { params(formula: Formula).void }
+    private_class_method def self.report_configuration_files(formula)
       paths = formula.pkgetc.find.map(&:to_s) if formula.pkgetc.exist?
       warn_about_config_files(paths, "The following #{formula.name} configuration files") if paths.present?
 
@@ -119,7 +132,6 @@ module Homebrew
 
       warn_about_config_files(maybe_paths, "The following may be #{formula.name} configuration files and")
     end
-    private_class_method :report_remaining_files
 
     sig { params(paths: T::Array[String], description: String).void }
     def self.warn_about_config_files(paths, description)

@@ -60,11 +60,6 @@ module Cask
         [trashed, untrashable]
       end
 
-      sig { params(directories: Pathname).returns(T::Boolean) }
-      def all_dirs?(*directories)
-        directories.all?(&:directory?)
-      end
-
       sig { params(directories: T::Array[Pathname], command: T.class_of(SystemCommand)).returns(T::Boolean) }
       def recursive_rmdir(directories, command:)
         directories.all? do |resolved_path|
@@ -74,7 +69,7 @@ module Cask
           if resolved_path.readable?
             children = resolved_path.children
 
-            next false unless children.all? { |child| child.directory? || child.basename.to_s == ".DS_Store" }
+            next false unless only_directories_and_ds_store?(children)
           else
             lines = command.run!("/bin/ls", args: ["-A", "-F", "--", resolved_path], sudo: true, print_stderr: false)
                            .stdout
@@ -104,6 +99,11 @@ module Cask
 
           true
         end
+      end
+
+      sig { params(children: T::Array[Pathname]).returns(T::Boolean) }
+      def only_directories_and_ds_store?(children)
+        children.all? { |child| child.directory? || child.basename.to_s == ".DS_Store" }
       end
 
       sig {

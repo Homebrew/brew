@@ -24,74 +24,102 @@ module Homebrew
       def stale_formula?(pathname, scrub)
         return false unless HOMEBREW_CELLAR.directory?
 
+        parsed = cached_formula_version(pathname)
+        return false unless parsed
+
+        formula_name, version = parsed
+
+        formula = cached_formula(formula_name)
+        if formula.blank? && formula_name.delete_suffix!("_bottle_manifest")
+          return stale_bottle_manifest?(formula_name, version, scrub)
+        end
+
+        return false if formula.blank?
+
+        stale_formula_file?(pathname, version, formula, scrub:)
+      end
+
+      sig { params(pathname: Pathname, version: Version, formula: Formula, scrub: T::Boolean).returns(T::Boolean) }
+      def stale_formula_file?(pathname, version, formula, scrub:)
+        resource_name = pathname.basename.to_s[/\A.*?--(.*?)--?(?:#{Regexp.escape(version.to_s)})/, 1]
+
+        stable = formula.stable
+        if resource_name == "patch"
+          return true unless current_patch?(stable, version)
+        elsif resource_name && stable && (resource_version = stable.resources[resource_name]&.version)
+          return true if resource_version != version
+        elsif excluded_versions_from_cleanup(formula).include?(version.to_s)
+          return false
+        elsif superseded_formula_version?(formula, version)
+          return true
+        end
+
+        return true if scrub && !formula.latest_version_installed?
+
+        Utils::Bottles.file_outdated?(formula, pathname)
+      end
+
+      sig { params(formula: Formula, version: Version).returns(T::Boolean) }
+      def superseded_formula_version?(formula, version)
+        current = formula.pkg_version.to_s
+        (formula.latest_version_installed? && current != version) || current > version
+      end
+
+      sig { params(stable: T.nilable(SoftwareSpec), version: Version).returns(T::Boolean) }
+      def current_patch?(stable, version)
+        return false unless stable
+
+        stable.patches.any? do |patch|
+          patch.is_a?(ExternalPatch) && patch.resource.version == version
+        end
+      end
+
+      sig { params(pathname: Pathname).returns(T.nilable([String, Version])) }
+      def cached_formula_version(pathname)
         basename_str = pathname.basename.to_s
 
         version = basename_str[/\A.*(?:--.*?)*--(.*?)#{Regexp.escape(pathname.extname)}\Z/, 1]
         version ||= basename_str[/\A.*--?(.*?)#{Regexp.escape(pathname.extname)}\Z/, 1]
 
-        return false if version.blank?
+        return if version.blank?
 
         version = Version.new(version)
 
-        unless (formula_name = basename_str[/\A(.*?)(?:--.*?)*--?(?:#{Regexp.escape(version.to_s)})/, 1])
-          return false
-        end
+        formula_name = basename_str[/\A(.*?)(?:--.*?)*--?(?:#{Regexp.escape(version.to_s)})/, 1]
+        return if formula_name.nil? || !valid_cache_formula_name?(formula_name)
+
+        [formula_name, version]
+      end
+
+      sig { params(formula_name: String, version: Version, scrub: T::Boolean).returns(T::Boolean) }
+      def stale_bottle_manifest?(formula_name, version, scrub)
         return false unless valid_cache_formula_name?(formula_name)
 
         formula = cached_formula(formula_name)
-        if formula.blank? && formula_name.delete_suffix!("_bottle_manifest")
-          return false unless valid_cache_formula_name?(formula_name)
-
-          formula = cached_formula(formula_name)
-          return false if formula.blank?
-
-          formula_excluded_versions_from_cleanup = excluded_versions_from_cleanup(formula)
-          return false if formula_excluded_versions_from_cleanup.include?(version.to_s)
-
-          if pathname.to_s.include?("_bottle_manifest")
-            # Not `sub!`: `version` keeps its rebuild for the comparison below.
-            excluded_version = version.to_s.sub(/-\d+$/, "")
-            return false if formula_excluded_versions_from_cleanup.include?(excluded_version)
-          end
-
-          # A manifest goes when its bottle does and not before, so that a cached
-          # bottle can still be verified offline: with a scrub of a formula whose
-          # latest version is not installed, once its version is superseded or,
-          # if it is newer than the formula, once the latest version is installed.
-          latest_version_installed = formula.latest_version_installed?
-          return true if scrub && !latest_version_installed
-          return latest_version_installed if (bottle = formula.bottle).blank?
-
-          resource_version = bottle.resource.version
-          return false unless resource_version
-
-          current_version = GitHubPackages.version_rebuild(resource_version, bottle.rebuild)
-          return version != current_version if latest_version_installed
-
-          return version < current_version
-        end
-
         return false if formula.blank?
 
-        resource_name = basename_str[/\A.*?--(.*?)--?(?:#{Regexp.escape(version.to_s)})/, 1]
+        excluded = excluded_versions_from_cleanup(formula)
+        return false if excluded.include?(version.to_s)
 
-        stable = formula.stable
-        if resource_name == "patch"
-          patch_hashes = stable&.patches&.filter_map { T.cast(it, ExternalPatch).resource.version if it.external? }
-          return true unless patch_hashes&.include?(Checksum.new(version.to_s))
-        elsif resource_name && stable && (resource_version = stable.resources[resource_name]&.version)
-          return true if resource_version != version
-        elsif excluded_versions_from_cleanup(formula).include?(version.to_s)
-          return false
-        elsif (formula.latest_version_installed? && formula.pkg_version.to_s != version) ||
-              formula.pkg_version.to_s > version
-          return true
-        end
+        # Not `sub!`: `version` keeps its rebuild for the comparison below.
+        excluded_version = version.to_s.sub(/-\d+$/, "")
+        return false if excluded.include?(excluded_version)
 
-        return true if scrub && !formula.latest_version_installed?
-        return true if Utils::Bottles.file_outdated?(formula, pathname)
+        # A manifest goes when its bottle does and not before, so that a cached
+        # bottle can still be verified offline: with a scrub of a formula whose
+        # latest version is not installed, once its version is superseded or,
+        # if it is newer than the formula, once the latest version is installed.
+        latest_version_installed = formula.latest_version_installed?
+        return true if scrub && !latest_version_installed
+        return latest_version_installed if (bottle = formula.bottle).blank?
 
-        false
+        resource_version = bottle.resource.version
+        return false unless resource_version
+
+        current_version = GitHubPackages.version_rebuild(resource_version, bottle.rebuild)
+        return version != current_version if latest_version_installed
+
+        version < current_version
       end
 
       sig { params(pathname: Pathname, scrub: T::Boolean).returns(T::Boolean) }

@@ -43,27 +43,12 @@ class Keg
 
       strings = T.let([], T::Array[[Integer, String]])
 
-      if (interp = elf.segment_by_type(:interp))
-        strings << [interp.header.p_offset.to_i, interp.interp_name]
-      end
-
-      string_table_range = T.let(nil, T.nilable(T::Range[Integer]))
-      if (references = elf_dynamic_string_references(elf))
-        string_table_range = references.string_table_range
-        referenced_offsets = references.offsets
-        # A referenced string runs from its offset to the terminating NUL,
-        # so a suffix-merged reference to the interior `libfoo.so` of
-        # `/old/prefix/libfoo.so` never yields the dead prefix before it.
-        referenced_offsets.each do |offset|
-          stream.pos = offset
-          referenced = stream.gets("\0")&.delete_suffix("\0")
-          strings << [offset, referenced] if referenced
-        end
-      end
+      string_table_range = collect_elf_strings(stream, elf, strings)
 
       # Everything else the program itself can reach: the contents of the
       # remaining sections. Loader-owned string regions are covered above and
       # bytes outside every section are deliberately excluded from relocation.
+      movabs = movabs_prefix_pattern(string) if elf.header.e_machine.to_i == ELFTools::Constants::EM::EM_X86_64
       elf.sections.each do |section|
         header = section.header
         # SHT_NOBITS sections (e.g. `.bss`) occupy no file bytes.
@@ -75,22 +60,19 @@ class Keg
         next if string_table_range&.cover?(section_start)
 
         data = section.data
+        # The patcher can reconstruct the prefix and trailing slash from instruction operands.
+        if movabs && header.sh_flags.to_i.anybits?(ELFTools::Constants::SHF::SHF_EXECINSTR) &&
+           (offset = data.index(movabs))
+          strings << [section_start + offset, "#{string}/"]
+        end
+
         # Cheap pre-check before extracting every printable run.
         next unless data.include?(string)
 
-        scanner = StringScanner.new(data)
-        while scanner.skip_until(PRINTABLE_RUN_REGEX)
-          run = scanner.matched
-          strings << [section_start + scanner.pos - run.bytesize, run]
-        end
+        append_printable_runs(strings, data, section_start)
       end
 
-      strings.filter_map do |offset, match|
-        match.force_encoding(Encoding::UTF_8)
-        next unless match.valid_encoding?
-
-        [offset.to_s(16), match]
-      end
+      utf8_relocation_strings(strings)
     ensure
       stream.close
     end
@@ -99,6 +81,49 @@ class Keg
     # pointing outside the file mid-parse (Linux raises `Errno::EINVAL`
     # for the resulting seek where macOS returns EOF).
     nil
+  end
+
+  sig {
+    params(stream: File, elf: ELFTools::ELFFile, strings: T::Array[[Integer, String]])
+      .returns(T.nilable(T::Range[Integer]))
+  }
+  private_class_method def self.collect_elf_strings(stream, elf, strings)
+    if (interp = elf.segment_by_type(:interp))
+      strings << [interp.header.p_offset.to_i, interp.interp_name]
+    end
+
+    return unless (references = elf_dynamic_string_references(elf))
+
+    # A referenced string runs from its offset to the terminating NUL,
+    # so a suffix-merged reference to the interior `libfoo.so` of
+    # `/old/prefix/libfoo.so` never yields the dead prefix before it.
+    references.offsets.each do |offset|
+      stream.pos = offset
+      next unless (referenced = stream.gets("\0"))
+
+      strings << [offset, referenced.delete_suffix("\0")]
+    end
+
+    references.string_table_range
+  end
+
+  sig { params(strings: T::Array[[Integer, String]], data: String, section_start: Integer).void }
+  private_class_method def self.append_printable_runs(strings, data, section_start)
+    scanner = StringScanner.new(data)
+    while scanner.skip_until(PRINTABLE_RUN_REGEX)
+      run = scanner.matched
+      strings << [section_start + scanner.pos - run.bytesize, run]
+    end
+  end
+
+  sig { params(strings: T::Array[[Integer, String]]).returns(T::Array[[String, String]]) }
+  private_class_method def self.utf8_relocation_strings(strings)
+    strings.filter_map do |offset, match|
+      match.force_encoding(Encoding::UTF_8)
+      next unless match.valid_encoding?
+
+      [offset.to_s(16), match]
+    end
   end
 
   class DynamicStringReferences < T::Struct

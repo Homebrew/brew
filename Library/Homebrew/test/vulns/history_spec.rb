@@ -5,14 +5,17 @@ require "vulns/history"
 require "vulns/match"
 
 RSpec.describe Homebrew::Vulns::History do
+  sig { returns(Homebrew::Vulns::History) }
   subject(:history) { described_class.new }
 
+  sig { returns(Formula) }
   let(:requests) do
     formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz")
   end
   let(:other) do
     formula("other", url: "https://example.test/other-1.0.tar.gz")
   end
+  sig { returns(FormulaVersions) }
   let(:formula_versions) { instance_double(FormulaVersions) }
 
   before do
@@ -264,6 +267,20 @@ RSpec.describe Homebrew::Vulns::History do
 
     Homebrew::SimulateSystem.with(os: :linux, arch: :arm) { history.walk(requests) { nil } }
     Homebrew::SimulateSystem.with(os: :linux, arch: :intel) { history.walk(requests) { nil } }
+  end
+
+  it "does not share a revision across platforms when Git cannot read its source" do
+    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+    allow(formula_versions).to receive(:formula_at_revision).with("r0", "Formula/r/requests.rb").and_yield(requests)
+    allow(Utils).to receive(:popen_read).and_raise(ErrorDuringExecution.new(["git"], status: 128))
+    independent = []
+
+    history.walk(requests, reuse_platforms: true) do |old|
+      independent << history.platform_independent?(old)
+      nil
+    end
+
+    expect(independent).to eq [false]
   end
 
   it "leaves history unavailable when Git cannot verify the formula's creation" do

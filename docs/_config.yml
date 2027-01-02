@@ -15,14 +15,10 @@ exclude:
 include:
   - _*.html
 plugins:
-  - jekyll-optional-front-matter
   - jekyll-redirect-from
   - jekyll-relative-links
   - jekyll-seo-tag
-  - jekyll-sitemap
   - jekyll-titles-from-headings
-optional_front_matter:
-  remove_originals: true
 
 permalink: :title
 

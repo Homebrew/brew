@@ -22,11 +22,13 @@ class Hash
   # h1.deep_merge(h2) { |key, this_val, other_val| this_val + other_val }
   # # => { a: 100, b: 450, c: { c1: 300 } }
   # ```
+  #: [K2] (Hash[K2, untyped] other_hash) ?{ (untyped k, untyped v1, untyped v2) -> untyped } -> Hash[K | K2, untyped]
   def deep_merge(other_hash, &block)
     dup.deep_merge!(other_hash, &block)
   end
 
   # Same as {#deep_merge}, but modifies `self`.
+  #: [K2] (Hash[K2, untyped] other_hash) ?{ (untyped k, untyped v1, untyped v2) -> untyped } -> Hash[K | K2, untyped]
   def deep_merge!(other_hash, &block)
     merge!(other_hash) do |key, this_val, other_val|
       case this_val

@@ -55,6 +55,28 @@ module Homebrew
         step
       end
 
+      sig {
+        params(
+          tap:       T.nilable(Tap),
+          git:       T.nilable(String),
+          dry_run:   T::Boolean,
+          fail_fast: T::Boolean,
+          verbose:   T::Boolean,
+        ).void
+      }
+      def initialize(tap: nil, git: nil, dry_run: false, fail_fast: false, verbose: false)
+        @tap = tap
+        @git = git
+        @dry_run = dry_run
+        @fail_fast = fail_fast
+        @verbose = verbose
+
+        @steps = T.let([], T::Array[Step])
+
+        tap_path = @tap ? @tap.path : CoreTap.instance.path
+        @repository = T.let(tap_path, Pathname)
+      end
+
       protected
 
       sig { params(args: Homebrew::Cmd::TestBotCmd::Args).returns(T::Boolean) }
@@ -110,28 +132,6 @@ module Homebrew
 
       sig { returns(Pathname) }
       attr_reader :repository
-
-      sig {
-        params(
-          tap:       T.nilable(Tap),
-          git:       T.nilable(String),
-          dry_run:   T::Boolean,
-          fail_fast: T::Boolean,
-          verbose:   T::Boolean,
-        ).void
-      }
-      def initialize(tap: nil, git: nil, dry_run: false, fail_fast: false, verbose: false)
-        @tap = tap
-        @git = git
-        @dry_run = dry_run
-        @fail_fast = fail_fast
-        @verbose = verbose
-
-        @steps = T.let([], T::Array[Step])
-
-        tap_path = @tap ? @tap.path : CoreTap.instance.path
-        @repository = T.let(tap_path, Pathname)
-      end
 
       sig { params(klass: Symbol, method: T.nilable(T.any(String, Symbol))).void }
       def test_header(klass, method: "run!")

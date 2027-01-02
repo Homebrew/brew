@@ -102,6 +102,29 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
   end
 
+  describe "#audit" do
+    def audit_messages(**options)
+      offense = Homebrew::Style::Offense.new(
+        "message" => "Style problem", "corrected" => false, "location" => { "line" => 1 },
+      )
+      fa = formula_auditor "Foo", <<~RUBY, { style_offenses: [offense] }.merge(options)
+        class Foo < Formula
+          url "https://brew.sh/Foo-1.0.tgz"
+        end
+      RUBY
+      fa.audit
+      fa.problems.map { |problem| problem[:message] }
+    end
+
+    it "only runs the audits named in `only`" do
+      expect(audit_messages(only: ["name"])).to eq(["Formula name 'Foo' must not contain uppercase letters."])
+    end
+
+    it "does not run the audits named in `except`" do
+      expect(audit_messages(only: ["name", "style"], except: ["name"])).to eq(["Style problem"])
+    end
+  end
+
   describe "#audit_text" do
     it "reports unscoped commands only inside the formula test" do
       auditor = formula_auditor "foo", <<~RUBY
@@ -248,6 +271,11 @@ RSpec.describe Homebrew::FormulaAuditor do
       auditors = [bottle_auditor("manifest_sha256 \"#{"b" * 64}\"", core_tap: true), bottle_auditor("")]
 
       expect(auditors.flat_map(&:problems)).to be_empty
+    end
+
+    it "discourages bottle blocks in new homebrew/core formulae" do
+      expect(bottle_auditor("", core_tap: true, new_formula: true).new_formula_problems.first[:message])
+        .to eq("New formulae in homebrew/core should not have a `bottle do` block")
     end
   end
 
@@ -681,6 +709,44 @@ RSpec.describe Homebrew::FormulaAuditor do
       fa.audit_license
       expect(fa.problems).to be_empty
     end
+
+    test_each([
+      [true, [/\AFormula foo contains incompatible licenses: \["SSPL-1\.0", "JSON"\]\.$/]],
+      [false, []],
+    ]) do |core_tap, messages|
+      it "audits licenses that homebrew/core does not accept when core_tap is #{core_tap}" do
+        fa = formula_auditor("foo", <<~RUBY, core_tap:)
+          class Foo < Formula
+            url "https://brew.sh/foo-1.0.tgz"
+            license any_of: ["SSPL-1.0", "JSON", "MIT"]
+          end
+        RUBY
+
+        fa.audit_license
+        expect(fa.problems.map { |problem| problem[:message] }).to match(messages)
+      end
+    end
+  end
+
+  describe "#audit_relicensed_formulae" do
+    test_each([
+      ["1.0", "foo", ["foo was relicensed to a non-open-source license from version 1.0. " \
+                      "It must not be upgraded to version 1.0 or newer."]],
+      ["0.9", "foo", []],
+      ["1.0", "bar", []],
+    ]) do |version, relicensed_formula, messages|
+      it "audits foo #{version} when #{relicensed_formula} was relicensed from version 1.0" do
+        tap_audit_exceptions = { relicensed_formulae_versions: { relicensed_formula => "1.0" } }
+        fa = formula_auditor("foo", <<~RUBY, core_tap: true, tap_audit_exceptions:)
+          class Foo < Formula
+            url "https://brew.sh/foo-#{version}.tgz"
+          end
+        RUBY
+
+        fa.audit_relicensed_formulae
+        expect(fa.problems.map { |problem| problem[:message] }).to eq(messages)
+      end
+    end
   end
 
   describe "#audit_node_modules" do
@@ -755,6 +821,150 @@ RSpec.describe Homebrew::FormulaAuditor do
       fa.audit_file
       expect(fa.problems).to be_empty
     end
+
+    def audit_file_messages(formula)
+      fa = described_class.new(formula)
+      fa.audit_file
+      fa.problems.map { |problem| problem[:message] }
+    end
+
+    context "with a versioned homebrew/core formula", :no_api do
+      let(:versioned_formula) { formula("foo@1", url: "https://brew.sh/foo-1.0.tgz") }
+
+      it "requires an unversioned formula to exist" do
+        expect(audit_file_messages(versioned_formula)).to eq(["foo@1 is versioned but no foo formula exists"])
+      end
+
+      it "accepts an existing unversioned formula" do
+        CoreTap.instance.new_formula_path("foo").write <<~RUBY
+          class Foo < Formula
+            url "https://brew.sh/foo-2.0.tgz"
+          end
+        RUBY
+
+        expect(audit_file_messages(versioned_formula)).to be_empty
+      end
+
+      it "accepts an unversioned formula that was renamed" do
+        allow(CoreTap.instance).to receive(:formula_renames).and_return({ "foo" => "bar" })
+
+        expect(audit_file_messages(versioned_formula)).to be_empty
+      end
+    end
+
+    context "with a formula that has other versions" do
+      def formula_with_versions(versioned_names, aliases: [], **options)
+        f = formula("foo", url: "https://brew.sh/foo-2.3.4.tgz", **options)
+        versioned_formulae = versioned_names.map { |name| formula(name, url: "https://brew.sh/foo-1.0.tgz") }
+        allow(f).to receive_messages(versioned_formulae:, aliases:)
+        f
+      end
+
+      test_each([
+        ["foo@1", "foo@2"],
+        ["foo@2.2", "foo@2.3"],
+      ]) do |versioned_name, alias_name|
+        it "asks for a #{alias_name} alias when the oldest other version is #{versioned_name}" do
+          expect(audit_file_messages(formula_with_versions(["foo@2.2", versioned_name].uniq))).to eq([<<~EOS])
+            Formula has other versions so create a versioned alias:
+              cd #{CoreTap.instance.alias_dir}
+              ln -s ../Formula/foo.rb #{alias_name}
+          EOS
+        end
+      end
+
+      it "names the alias to create for a formula outside a tap" do
+        f = formula_with_versions(["foo@1"], path: mktmpdir/"foo.rb")
+
+        expect(audit_file_messages(f))
+          .to eq(["Formula has other versions so create an alias named 'foo@2'."])
+      end
+
+      it "only accepts versioned aliases that match the formula's version" do
+        f = formula_with_versions(
+          ["foo@1"],
+          aliases: ["foo@2", "foobar", "foobar@2.3", "foo@9", "foobar@9"],
+          tap:     Tap.fetch("user/repo"),
+        )
+
+        expect(audit_file_messages(f)).to eq([<<~EOS])
+          Formula has invalid versioned aliases:
+            user/repo/foo@9
+            user/repo/foobar@9
+        EOS
+      end
+    end
+
+    it "requires a homebrew/core formula to be at its expected path", :no_api do
+      path = CoreTap.instance.path/"Formula/misplaced/foo.rb"
+      f = formula("foo", path:, tap: CoreTap.instance, url: "https://brew.sh/foo-1.0.tgz")
+
+      expect(audit_file_messages(f)).to eq([<<~EOS])
+        Formula is in wrong path:
+          Expected: #{CoreTap.instance.new_formula_path("foo")}
+            Actual: #{path}
+      EOS
+    end
+  end
+
+  describe "#audit_style" do
+    def style_auditor(**options)
+      fa = formula_auditor "foo", <<~RUBY, **options
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+        end
+      RUBY
+      fa.audit_style
+      fa
+    end
+
+    it "reports precomputed style offences with their location and correction status" do
+      offense = Homebrew::Style::Offense.new(
+        "message" => "Use `bin` instead of `prefix/\"bin\"`", "corrected" => true, "location" => { "line" => 3 },
+      )
+
+      expect(style_auditor(style_offenses: [offense]).problems)
+        .to eq([{ message: offense.message, location: offense.location, corrected: true }])
+    end
+
+    it "reports nothing without precomputed style offences" do
+      expect(style_auditor.problems).to be_empty
+    end
+  end
+
+  describe "#audit_prefix_has_contents" do
+    def prefix_auditor
+      formula_auditor "foo", <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+        end
+      RUBY
+    end
+
+    it "reports an installation that only contains metafiles" do
+      fa = prefix_auditor
+      fa.formula.prefix.mkpath
+      touch fa.formula.prefix/"README.md"
+
+      fa.audit_prefix_has_contents
+      expect(fa.problems.first[:message]).to start_with("The installation seems to be empty.")
+    end
+
+    it "accepts an installation with files" do
+      fa = prefix_auditor
+      fa.formula.bin.mkpath
+      touch fa.formula.bin/"foo"
+
+      fa.audit_prefix_has_contents
+      expect(fa.problems).to be_empty
+    end
+
+    it "skips formulae that are not installed" do
+      fa = prefix_auditor
+
+      fa.audit_prefix_has_contents
+      expect(fa.problems).to be_empty
+    end
   end
 
   describe "#audit_name" do
@@ -780,6 +990,87 @@ RSpec.describe Homebrew::FormulaAuditor do
 
       fa.audit_name
       expect(fa.problems.first[:message]).to match "must not contain uppercase letters"
+    end
+
+    def strict_core_name_messages
+      fa = formula_auditor "foo", <<~RUBY, core_tap: true, strict: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          homepage "https://brew.sh"
+        end
+      RUBY
+      fa.audit_name
+      fa.problems.map { |problem| problem[:message] }
+    end
+
+    it "reports a name that is an alias in homebrew/core", :no_api do
+      allow(Formula).to receive(:aliases).and_return(["foo"])
+
+      expect(strict_core_name_messages).to eq(["Formula name conflicts with existing aliases in homebrew/core."])
+    end
+
+    it "reports a name that is the old name of a homebrew/core formula", :no_api do
+      allow(CoreTap.instance).to receive(:formula_renames).and_return({ "foo" => "bar" })
+
+      expect(strict_core_name_messages).to eq(["'foo' is reserved as the old name of bar in homebrew/core."])
+    end
+
+    it "reports a name that is a cask token", :no_api do
+      allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return(["foo"])
+
+      expect(strict_core_name_messages)
+        .to eq(["Formula name conflicts with an existing Homebrew/cask cask's token."])
+    end
+
+    it "reports a name that another formula in homebrew/core already has", :no_api do
+      allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return(["bar"])
+      allow(Formula).to receive(:core_names).and_return(["foo"])
+
+      expect(strict_core_name_messages)
+        .to eq(["Formula name conflicts with an existing formula in homebrew/core."])
+    end
+  end
+
+  describe "#audit_synced_versions_formulae" do
+    test_each([
+      [[["baz", "qux"], ["foo", "bar"]], "2.0", ["Version of bar (2.0) should match version of foo (1.0)"]],
+      [[["baz", "qux"], ["foo", "bar"]], "1.0", []],
+      [[["baz", "qux"]], "2.0", []],
+    ]) do |synced_versions_formulae, bar_version, messages|
+      it "audits foo 1.0 against bar #{bar_version} with synced formulae #{synced_versions_formulae}" do
+        tap = Tap.fetch("user/repo")
+        allow(tap).to receive(:synced_versions_formulae).and_return(synced_versions_formulae)
+        stub_formula_loader formula("bar", tap:, url: "https://brew.sh/bar-#{bar_version}.tgz"), "bar"
+        fa = described_class.new(formula("foo", tap:, url: "https://brew.sh/foo-1.0.tgz"))
+
+        fa.audit_synced_versions_formulae
+        expect(fa.problems.map { |problem| problem[:message] }).to eq(messages)
+      end
+    end
+  end
+
+  describe "#audit_reverse_migration" do
+    def reverse_migration_messages(tap_migrations, strict: true)
+      allow(CoreTap.instance).to receive(:tap_migrations).and_return(tap_migrations)
+      fa = described_class.new(formula("foo", url: "https://brew.sh/foo-1.0.tgz"), strict:)
+      fa.audit_reverse_migration
+      fa.problems.map { |problem| problem[:message] }
+    end
+
+    it "reports a homebrew/core formula that was migrated to another tap" do
+      expect(reverse_migration_messages({ "foo" => "homebrew/cask" })).to eq([<<~EOS])
+        foo seems to be listed in tap_migrations.json!
+        Please remove foo from present tap & tap_migrations.json
+        before submitting it to Homebrew/homebrew-core.
+      EOS
+    end
+
+    it "accepts a formula that was not migrated" do
+      expect(reverse_migration_messages({ "bar" => "homebrew/cask" })).to be_empty
+    end
+
+    it "only checks migrations in strict mode" do
+      expect(reverse_migration_messages({ "foo" => "homebrew/cask" }, strict: false)).to be_empty
     end
   end
 
@@ -898,6 +1189,19 @@ RSpec.describe Homebrew::FormulaAuditor do
       fa.audit_github_repository
       expect(fa.problems).to be_empty
     end
+
+    test_each([
+      [{ self_submission_for_repo_owner?: true, commit_email_domain_match: nil }, true],
+      [{ self_submission_for_repo_owner?: false, commit_email_domain_match: [:homepage, "example.com"] }, true],
+      [{ self_submission_for_repo_owner?: false, commit_email_domain_match: nil }, false],
+    ]) do |submission_signals, self_submission|
+      it "checks notability with self_submission: #{self_submission} given #{submission_signals}" do
+        allow(SharedAudits).to receive_messages(submission_signals)
+        expect(SharedAudits).to receive(:github).with("example", "example", self_submission:)
+
+        repository_auditor("https://github.com/example/example", new_formula: true).audit_github_repository
+      end
+    end
   end
 
   describe "#audit_github_repository_archived" do
@@ -952,6 +1256,142 @@ RSpec.describe Homebrew::FormulaAuditor do
       RUBY
 
       fa.audit_bitbucket_repository
+      expect(fa.problems).to be_empty
+    end
+  end
+
+  def repository_auditor(homepage, stanza: "", **options)
+    formula_auditor "foo", <<~RUBY, { core_tap: true, online: true }.merge(options)
+      class Foo < Formula
+        homepage "#{homepage}"
+        url "https://brew.sh/foo-1.0.tgz"
+        #{stanza}
+      end
+    RUBY
+  end
+
+  test_each([
+    [:audit_github_repository_archived, :github_repo_data, "https://github.com/example/example",
+     { "archived" => true }, "GitHub repository is archived"],
+    [:audit_gitlab_repository_archived, :gitlab_repo_data, "https://gitlab.com/example/example",
+     { "archived" => true }, "GitLab repository is archived"],
+    [:audit_forgejo_repository_archived, :forgejo_repo_data, "https://codeberg.org/example/example",
+     { "archived" => true, "archived_at" => "2024-01-01" }, "Forgejo repository is archived since 2024-01-01"],
+  ]) do |audit, repo_data, homepage, archived_metadata, message|
+    describe "##{audit}" do
+      it "reports an archived repository" do
+        allow(SharedAudits).to receive(repo_data).with("example", "example").and_return(archived_metadata)
+        fa = repository_auditor(homepage)
+
+        fa.public_send(audit)
+        expect(fa.problems.map { |problem| problem[:message] }).to eq([message])
+      end
+
+      it "accepts a repository that is not archived" do
+        allow(SharedAudits).to receive(repo_data).and_return({ "archived" => false })
+        fa = repository_auditor(homepage)
+
+        fa.public_send(audit)
+        expect(fa.problems).to be_empty
+      end
+
+      it "accepts a repository without metadata" do
+        allow(SharedAudits).to receive(repo_data).and_return(nil)
+        fa = repository_auditor(homepage)
+
+        fa.public_send(audit)
+        expect(fa.problems).to be_empty
+      end
+
+      it "does not look up the repository of a deprecated formula" do
+        expect(SharedAudits).not_to receive(repo_data)
+
+        repository_auditor(homepage, stanza: 'deprecate! date: "2020-01-01", because: :unmaintained')
+          .public_send(audit)
+      end
+    end
+  end
+
+  test_each([
+    [:audit_github_repository, :github, "https://github.com/example/example"],
+    [:audit_gitlab_repository, :gitlab, "https://gitlab.com/example/example"],
+    [:audit_bitbucket_repository, :bitbucket, "https://bitbucket.org/example/example"],
+    [:audit_forgejo_repository, :forgejo, "https://codeberg.org/example/example"],
+  ]) do |audit, service, homepage|
+    describe "##{audit}" do
+      before do
+        allow(SharedAudits).to receive_messages(self_submission_for_repo_owner?: false,
+                                                commit_email_domain_match:       nil)
+      end
+
+      it "reports the notability problem of a new formula's repository" do
+        allow(SharedAudits).to receive(service).with("example", "example", self_submission: false)
+                                               .and_return("Repository not notable enough")
+        fa = repository_auditor(homepage, new_formula: true)
+
+        fa.public_send(audit)
+        expect(fa.new_formula_problems.map { |problem| problem[:message] }).to eq(["Repository not notable enough"])
+      end
+
+      it "accepts a notable repository" do
+        allow(SharedAudits).to receive(service).and_return(nil)
+        fa = repository_auditor(homepage, new_formula: true)
+
+        fa.public_send(audit)
+        expect(fa.new_formula_problems).to be_empty
+      end
+
+      it "does not check the repository of an existing formula" do
+        expect(SharedAudits).not_to receive(service)
+
+        repository_auditor(homepage).public_send(audit)
+      end
+    end
+  end
+
+  describe "#audit_wayback_url" do
+    def wayback_messages(stanza: "", **options)
+      fa = formula_auditor "foo", <<~RUBY, { core_tap: true }.merge(options)
+        class Foo < Formula
+          homepage "https://web.archive.org/web/2020/https://brew.sh"
+          url "https://web.archive.org/web/2020/https://brew.sh/foo-1.0.tgz"
+          head "https://web.archive.org/web/2020/https://brew.sh/foo.git", branch: "main"
+          #{stanza}
+        end
+      RUBY
+      fa.audit_wayback_url
+      fa.problems.map { |problem| problem[:message] }
+    end
+
+    it "reports Wayback Machine URLs in homebrew/core" do
+      prefix = "Formula with an Internet Archive Wayback Machine"
+
+      expect(wayback_messages).to eq([
+        "#{prefix} `url` should be deprecated with `:repo_removed`",
+        "#{prefix} `homepage` should find an alternative `homepage` or be deprecated.",
+        "Remove Internet Archive Wayback Machine `head` URL",
+      ])
+    end
+
+    test_each([
+      ["of a deprecated formula", { stanza: 'deprecate! date: "2020-01-01", because: :repo_removed' }],
+      ["outside homebrew/core", { core_tap: false }],
+    ]) do |condition, options|
+      it "accepts Wayback Machine URLs #{condition}" do
+        expect(wayback_messages(**options)).to be_empty
+      end
+    end
+
+    it "accepts other URLs" do
+      fa = formula_auditor "foo", <<~RUBY, core_tap: true
+        class Foo < Formula
+          homepage "https://brew.sh"
+          url "https://brew.sh/foo-1.0.tgz"
+          head "https://brew.sh/foo.git", branch: "main"
+        end
+      RUBY
+
+      fa.audit_wayback_url
       expect(fa.problems).to be_empty
     end
   end
@@ -1474,6 +1914,153 @@ RSpec.describe Homebrew::FormulaAuditor do
       fa.audit_specs
       expect(fa.problems).to be_empty
     end
+
+    def stable_url_messages(url, **options)
+      fa = formula_auditor "foo", <<~RUBY, { core_tap: true, only: ["specs"] }.merge(options)
+        class Foo < Formula
+          url "#{url}"
+          sha256 "#{TEST_SHA256}"
+        end
+      RUBY
+      yield fa if block_given?
+      fa.audit_specs
+      fa.problems.map { |problem| problem[:message] }
+    end
+
+    it "doesn't allow stable versions to begin with `HEAD`" do
+      fa = formula_auditor "foo", <<~RUBY, core_tap: true, only: ["specs"]
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          version "HEAD-1.0"
+          sha256 "#{TEST_SHA256}"
+        end
+      RUBY
+
+      fa.audit_specs
+      expect(fa.problems.map { |problem| problem[:message] })
+        .to eq(["Stable: non-HEAD version (HEAD-1.0) should not begin with `HEAD`"])
+    end
+
+    test_each([
+      [{}, ["Stable: version URLs should not contain `beta`"]],
+      [{ unstable_allowlist: { "foo" => "1.0-beta" } }, []],
+      [{ unstable_devel_allowlist: { "foo" => "1.0-beta" } }, []],
+    ]) do |tap_audit_exceptions, messages|
+      it "audits an unstable version in the stable URL with audit exceptions #{tap_audit_exceptions}" do
+        expect(stable_url_messages("https://brew.sh/foo-1.0-beta1.tgz", tap_audit_exceptions:)).to eq(messages)
+      end
+    end
+
+    test_each([
+      ["1.3.0", {}, ["Stable: version (1.3.0) is a development release"]],
+      ["1.2.0", {}, []],
+      ["0.3.0", {}, []],
+      ["41.1", {}, []],
+      ["1.3.0", { gnome_devel_allowlist: { "foo" => "1.2" } }, ["Stable: version (1.3.0) is a development release"]],
+      ["1.3.0", { gnome_devel_allowlist: { "foo" => "1.3" } }, []],
+      ["1.3.0", { gnome_devel_allowlist: { "foo" => "all" } }, []],
+    ]) do |version, tap_audit_exceptions, messages|
+      it "audits GNOME version #{version} with audit exceptions #{tap_audit_exceptions}" do
+        url = "https://download.gnome.org/sources/foo/foo-#{version}.tar.xz"
+
+        expect(stable_url_messages(url, tap_audit_exceptions:)).to eq(messages)
+      end
+    end
+
+    test_each([
+      ["9.17.1", ["Stable: version (9.17.1) is a development release"]],
+      ["9.18.1", []],
+    ]) do |version, messages|
+      it "audits ISC BIND version #{version}" do
+        expect(stable_url_messages("https://downloads.isc.org/isc/bind9/#{version}/bind-#{version}.tar.xz"))
+          .to eq(messages)
+      end
+    end
+
+    test_each([
+      ["GitLab", "https://gitlab.com/foo/bar/-/archive/v1.0/bar-v1.0.tar.gz", :gitlab_release, "v1.0"],
+      ["GitLab", "https://gitlab.com/foo/bar/-/raw/main/bar-1.0.tar.gz", :gitlab_release, "1.0"],
+      ["GitHub", "https://github.com/foo/bar/archive/refs/tags/v1.0.tar.gz", :github_release, "v1.0"],
+      ["Codeberg", "https://codeberg.org/foo/bar/archive/v1.0.tar.gz", :forgejo_release, "v1.0"],
+    ]) do |forge, url, release_audit, tag|
+      it "reports the problem with #{forge} release #{tag} of #{url}" do
+        release_problem = "#{tag} is a #{forge} pre-release."
+        messages = stable_url_messages(url, online: true) do |fa|
+          allow(SharedAudits).to receive(release_audit).with("foo", "bar", tag, formula: fa.formula)
+                                                       .and_return(release_problem)
+        end
+
+        expect(messages).to eq([release_problem])
+      end
+    end
+
+    it "accepts a stable release without a problem" do
+      url = "https://github.com/foo/bar/archive/refs/tags/v1.0.tar.gz"
+      messages = stable_url_messages(url, online: true) do
+        allow(SharedAudits).to receive(:github_release).and_return(nil)
+      end
+
+      expect(messages).to be_empty
+    end
+
+    test_each([
+      ["https://github.com/foo/bar/raw/main/bar-1.0.tar.gz", :github_release],
+      ["https://codeberg.org/foo/bar/raw/branch/main/bar-1.0.tar.gz", :forgejo_release],
+    ]) do |url, release_audit|
+      it "does not look for a release of #{url}, which has no tag" do
+        expect(SharedAudits).not_to receive(release_audit)
+
+        stable_url_messages(url, online: true)
+      end
+    end
+
+    test_each([
+      ["master", []],
+      ["develop",
+       ["HEAD: To use a non-default HEAD branch, add the formula to `head_non_default_branch_allowlist.json`."]],
+    ]) do |allowed_branch, messages|
+      it "audits a non-default head branch when #{allowed_branch} is on the allowlist" do
+        head_url = "https://github.com/Homebrew/homebrew-test-bot.git"
+        options = { online: true, core_tap: true, only: ["head_branch"],
+                    tap_audit_exceptions: { head_non_default_branch_allowlist: { "foo" => allowed_branch } } }
+        fa = formula_auditor "foo", <<~RUBY, options
+          class Foo < Formula
+            url "https://brew.sh/foo-1.0.tgz"
+            sha256 "#{TEST_SHA256}"
+            head "#{head_url}", branch: "master"
+          end
+        RUBY
+        allow(Utils::Git).to receive(:remote_exists?).and_return(true)
+        allow(Utils).to receive(:popen_read)
+          .with("git", "ls-remote", "--symref", "--end-of-options", head_url, "HEAD")
+          .and_return("ref: refs/heads/main\tHEAD\n")
+
+        fa.audit_specs
+        expect(fa.problems.map { |problem| problem[:message] }).to eq(messages)
+      end
+    end
+
+    test_each([
+      [true, ["Formulae should not require patches to build. " \
+              "Patches should be submitted and accepted upstream first."]],
+      [false, []],
+    ]) do |new_formula, messages|
+      it "audits the patches of a homebrew/core formula when new_formula is #{new_formula}" do
+        fa = formula_auditor("foo", <<~RUBY, core_tap: true, only: ["specs"], new_formula:)
+          class Foo < Formula
+            url "https://brew.sh/foo-1.0.tgz"
+            sha256 "#{TEST_SHA256}"
+            patch do
+              url "https://brew.sh/foo.diff"
+              sha256 "#{TEST_SHA256}"
+            end
+          end
+        RUBY
+
+        fa.audit_specs
+        expect(fa.new_formula_problems.map { |problem| problem[:message] }).to eq(messages)
+      end
+    end
   end
 
   it "reports an unavailable dependency by name" do
@@ -1483,6 +2070,68 @@ RSpec.describe Homebrew::FormulaAuditor do
 
     auditor.check_dependency(dependency, auditor.formula.stable)
     expect(auditor.problems.map { |problem| problem[:message] }).to include("Can't find dependency 'missing'.")
+  end
+
+  describe "#check_dependency", :no_api do
+    def dependency_messages(dependency, **options)
+      auditor = formula_auditor("foo", test_formula_source(name: "foo"), options)
+      auditor.check_dependency(dependency, auditor.formula.stable)
+      auditor.problems.map { |problem| problem[:message] }
+    end
+
+    def dependency_on(formula, name = formula.name)
+      dependency = Dependency.new(name)
+      allow(dependency).to receive(:to_formula).and_return(formula)
+      dependency
+    end
+
+    it "ignores a dependency in a tap that is not installed" do
+      expect(dependency_messages(Dependency.new("user/repo/missing"))).to be_empty
+    end
+
+    it "reports a dependency that several taps provide" do
+      dependency = Dependency.new("bar")
+      allow(dependency).to receive(:to_formula).and_raise(TapFormulaAmbiguityError.new("bar", []))
+
+      expect(dependency_messages(dependency)).to eq(["Ambiguous dependency 'bar'."])
+    end
+
+    it "reports a dependency declared by its old name" do
+      bar = formula("bar", url: "https://brew.sh/bar-1.0.tgz")
+      allow(bar).to receive(:oldnames).and_return(["oldbar"])
+
+      expect(dependency_messages(dependency_on(bar, "oldbar")))
+        .to eq(["Dependency 'oldbar' was renamed; use new name 'bar'."])
+    end
+
+    it "reports a homebrew/core dependency that is not in any tap" do
+      bar = formula("bar", path: mktmpdir/"bar.rb", url: "https://brew.sh/bar-1.0.tgz")
+
+      expect(dependency_messages(dependency_on(bar), core_tap: true))
+        .to include("Dependency 'bar' does not exist in any tap.\n")
+    end
+
+    it "reports a homebrew/core dependency in another tap" do
+      bar = formula("bar", tap: Tap.fetch("user/repo"), url: "https://brew.sh/bar-1.0.tgz")
+
+      expect(dependency_messages(dependency_on(bar), core_tap: true)).to include(<<~EOS)
+        Dependency 'bar' is not in homebrew/core. Formulae in homebrew/core
+        should not have dependencies in external taps.
+      EOS
+    end
+
+    it "reports a deprecated homebrew/core dependency of a formula that is not deprecated" do
+      bar = formula("bar") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/bar-1.0.tgz"
+        deprecate! date: "2020-01-01", because: :unmaintained
+      end
+
+      expect(dependency_messages(dependency_on(bar), core_tap: true)).to include(<<~EOS)
+        Dependency 'bar' is deprecated but has un-deprecated dependents. Either
+        un-deprecate 'bar' or deprecate it and all of its dependents.
+      EOS
+    end
   end
 
   describe "#audit_deps" do
@@ -1720,6 +2369,67 @@ RSpec.describe Homebrew::FormulaAuditor do
       end
 
       it(:problems) { expect(f_a.problems).to be_empty }
+    end
+
+    test_each([
+      ["with-xcode", :recommended, []],
+      ["without-xcode", :optional, []],
+      ["with-xcode", :build, [/does not define option: "with-xcode"/]],
+    ]) do |option, requirement_tag, messages|
+      describe "when the option is #{option} and the dependency's Xcode requirement is #{requirement_tag}" do
+        let(:tag) { option }
+        let(:f_bar) do
+          formula do
+            T.bind(self, T.class_of(Formula))
+            url "https://brew.sh/bar-1.0.tgz"
+            depends_on xcode: requirement_tag
+          end
+        end
+
+        it(:problems) { expect(f_a.problems.map { |problem| problem[:message] }).to match(messages) }
+      end
+    end
+  end
+
+  describe "#audit_deps requirements" do
+    test_each([
+      [:optional, true, ["Formulae in homebrew/core should not have optional or recommended requirements"]],
+      [:recommended, true, ["Formulae in homebrew/core should not have optional or recommended requirements"]],
+      [:build, true, []],
+      [:optional, false, []],
+    ]) do |requirement_tag, core_tap, messages|
+      it "audits an Xcode requirement tagged #{requirement_tag} when core_tap is #{core_tap}" do
+        fa = formula_auditor("foo", <<~RUBY, core_tap:)
+          class Foo < Formula
+            url "https://brew.sh/foo-1.0.tgz"
+            depends_on xcode: #{requirement_tag.inspect}
+          end
+        RUBY
+
+        fa.audit_deps
+        expect(fa.problems.map { |problem| problem[:message] }).to eq(messages)
+      end
+    end
+  end
+
+  describe "#audit_glibc" do
+    test_each([
+      ["glibc", "1.0", ["The glibc version must match the system glibc used to build Linux bottles in CI " \
+                        "(#{OS::LINUX_GLIBC_CI_VERSION}). " \
+                        "The glibc formula lets users with older versions use these bottles."]],
+      ["glibc", OS::LINUX_GLIBC_CI_VERSION, []],
+      ["foo", "1.0", []],
+    ]) do |name, version, messages|
+      it "audits #{name} #{version} in homebrew/core" do
+        fa = formula_auditor name, <<~RUBY, core_tap: true
+          class #{name.capitalize} < Formula
+            url "https://brew.sh/#{name}-#{version}.tgz"
+          end
+        RUBY
+
+        fa.audit_glibc
+        expect(fa.problems.map { |problem| problem[:message] }).to eq(messages)
+      end
     end
   end
 
@@ -2127,6 +2837,101 @@ RSpec.describe Homebrew::FormulaAuditor do
 
       described_class.new(target_formula, git: true).committed_version_info
     end
+
+    context "with two revisions in the formula's history" do
+      let(:auditor) { described_class.new(target_formula, git: true) }
+
+      def history_path = Pathname("Formula/foo.rb")
+
+      before { allow(FormulaVersions).to receive(:new).with(target_formula).and_return(formula_versions) }
+
+      it "walks the history of a formula only once" do
+        allow(formula_versions).to receive(:formula_at_revision).and_yield(target_formula)
+        expect(formula_versions).to receive(:rev_list).once
+                                                      .and_yield("newer-sha", history_path)
+                                                      .and_yield("older-sha", history_path)
+
+        2.times { auditor.committed_version_info }
+      end
+
+      it "stops at a revision that needs an unsupported macOS version", :aggregate_failures do
+        allow(formula_versions).to receive(:rev_list).and_yield("newer-sha", history_path)
+                                                     .and_yield("older-sha", history_path)
+        expect(formula_versions).to receive(:formula_at_revision).once.and_raise(MacOSVersion::Error.new(:tiger))
+
+        expect(auditor.committed_version_info).to eq([{}, {}])
+      end
+    end
+  end
+
+  # Makes `committed` the only revision of the audited formula in the Git history of its tap.
+  def stub_committed_formula(auditor, committed)
+    formula_versions = instance_double(FormulaVersions)
+    allow(auditor.formula).to receive(:tap).and_return(instance_double(Tap, git?: true, path: mktmpdir))
+    allow(FormulaVersions).to receive(:new).with(auditor.formula).and_return(formula_versions)
+    allow(formula_versions).to receive(:rev_list).and_yield("committed-sha", Pathname("Formula/foo.rb"))
+    allow(formula_versions).to receive(:formula_at_revision).and_yield(committed)
+  end
+
+  describe "#audit_version_scheme" do
+    def version_scheme_auditor(version_scheme)
+      formula_auditor "foo", <<~RUBY, git: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          version_scheme #{version_scheme}
+        end
+      RUBY
+    end
+
+    test_each([
+      [0, 1, ["`version_scheme` should not decrease (from 1 to 0)"]],
+      [3, 1, ["`version_scheme` should only increment by 1"]],
+      [2, 1, []],
+      [1, 1, []],
+    ]) do |version_scheme, committed_version_scheme, messages|
+      it "audits version_scheme #{version_scheme} when version_scheme #{committed_version_scheme} is committed" do
+        fa = version_scheme_auditor(version_scheme)
+        stub_committed_formula(fa, version_scheme_auditor(committed_version_scheme).formula)
+
+        fa.audit_version_scheme
+        expect(fa.problems.map { |problem| problem[:message] }).to eq(messages)
+      end
+    end
+
+    it "accepts any version_scheme when the formula has no Git history" do
+      fa = version_scheme_auditor(3)
+
+      fa.audit_version_scheme
+      expect(fa.problems).to be_empty
+    end
+  end
+
+  describe "#audit_unconfirmed_checksum_change" do
+    def checksum_auditor(url, sha256)
+      formula_auditor "foo", <<~RUBY, git: true
+        class Foo < Formula
+          url "#{url}"
+          sha256 "#{sha256}"
+        end
+      RUBY
+    end
+
+    test_each([
+      ["https://brew.sh/foo-1.0.tgz", "a" * 64, ["stable sha256 changed without the url/version also changing; " \
+                                                 "please create an issue upstream to rule out malicious " \
+                                                 "circumstances and to find out why the file changed."]],
+      ["https://brew.sh/foo-1.0.tgz", TEST_SHA256, []],
+      ["https://brew.sh/foo-0.9.tgz", "a" * 64, []],
+      ["https://example.com/foo-1.0.tgz", "a" * 64, []],
+    ]) do |committed_url, committed_sha256, messages|
+      it "audits a stable checksum when #{committed_url} with sha256 #{committed_sha256[0, 7]} is committed" do
+        fa = checksum_auditor("https://brew.sh/foo-1.0.tgz", TEST_SHA256)
+        stub_committed_formula(fa, checksum_auditor(committed_url, committed_sha256).formula)
+
+        fa.audit_unconfirmed_checksum_change
+        expect(fa.problems.map { |problem| problem[:message] }).to eq(messages)
+      end
+    end
   end
 
   describe "#audit_compatibility_version" do
@@ -2151,6 +2956,7 @@ RSpec.describe Homebrew::FormulaAuditor do
         compatibility_version: 2,
       )
     end
+    sig { returns(Homebrew::FormulaAuditor) }
     let(:auditor) { described_class.new(target_formula, git: true) }
 
     before do
@@ -2376,6 +3182,15 @@ RSpec.describe Homebrew::FormulaAuditor do
 
       expect(fa.problems).to be_empty
     end
+
+    it "ignores a newly added dependency whose formula is unavailable", :no_api do
+      allow(fa.formula).to receive(:deps).and_return([Dependency.new("missing"), *fa.formula.deps])
+
+      fa.audit_dependencies_compatibility_version
+
+      expect(fa.problems.map { |problem| problem[:message] })
+        .to contain_exactly(a_string_matching(/`bar` should define `compatibility_version 1`/))
+    end
   end
 
   describe "#audit_revision" do
@@ -2550,7 +3365,7 @@ RSpec.describe Homebrew::FormulaAuditor do
         .to match("Versioned formulae in homebrew/core should use `keg_only :versioned_formula`")
     end
 
-    specify "it warns when a versioned formula has an incorrect `keg_only` reason" do
+    specify "it warns when a versioned formula has an incorrect `keg_only` reason", :every_os do
       fa = formula_auditor "foo@1.1", <<~RUBY, core_tap: true
         class FooAT11 < Formula
           url "https://brew.sh/foo-1.1.tgz"
@@ -2697,6 +3512,106 @@ RSpec.describe Homebrew::FormulaAuditor do
         fa.audit_conflicts
 
         expect(fa.problems.fetch(0)[:message]).to match("Formula foo should also have a conflict declared with bar")
+      end
+    end
+
+    def conflict_messages(formula)
+      fa = described_class.new(formula)
+      fa.audit_conflicts
+      fa.problems.map { |problem| problem[:message] }
+    end
+
+    def conflicting_formula(name, conflict)
+      formula(name) do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/#{name}-1.0.tgz"
+
+        conflicts_with conflict
+      end
+    end
+
+    context "when a conflict is declared with the old name of a renamed formula", :no_api do
+      it "asks for the canonical name" do
+        foo = conflicting_formula("foo", "oldbar")
+        bar = conflicting_formula("bar", "foo")
+        stub_formula_loader foo
+        stub_formula_loader bar, "oldbar"
+        allow(CoreTap.instance).to receive(:formula_renames).and_return({ "oldbar" => "bar" })
+
+        expect(conflict_messages(foo))
+          .to eq(["Formula conflict should be declared using canonical name (bar) instead of 'oldbar'"])
+      end
+
+      it "asks for the canonical name in the conflicting formula" do
+        foo = conflicting_formula("foo", "bar")
+        stub_formula_loader foo, "oldfoo"
+        stub_formula_loader conflicting_formula("bar", "oldfoo")
+        allow(CoreTap.instance).to receive(:formula_renames).and_return({ "oldfoo" => "foo" })
+
+        expect(conflict_messages(foo))
+          .to eq(["Formula bar conflict should be declared using canonical name (foo) instead of 'oldfoo'"])
+      end
+    end
+
+    it "ignores a conflict with a formula in a tap that is not installed", :no_api do
+      expect(conflict_messages(conflicting_formula("foo", "user/repo/bar"))).to be_empty
+    end
+
+    it "reports a conflict with a formula that several taps provide" do
+      allow(Formulary).to receive(:factory).with("bar").and_raise(TapFormulaAmbiguityError.new("bar", []))
+
+      expect(conflict_messages(conflicting_formula("foo", "bar"))).to eq(['Ambiguous conflicting formula "bar".'])
+    end
+  end
+
+  describe "#audit_eol" do
+    def eol_auditor(name = "foo", stanza: "", **options)
+      formula_auditor name, <<~RUBY, { core_tap: true, online: true }.merge(options)
+        class #{Formulary.class_s(name)} < Formula
+          url "https://brew.sh/foo-1.2.3.tgz"
+          #{stanza}
+        end
+      RUBY
+    end
+
+    it "reports an end-of-life product with the date its support ended" do
+      eol_data = { "result" => { "isEol" => true, "eolFrom" => "2020-01-01" } }
+      allow(SharedAudits).to receive(:eol_data).with("foo", "1").and_return(eol_data)
+      fa = eol_auditor
+
+      fa.audit_eol
+      expect(fa.problems.map { |problem| problem[:message] })
+        .to match([%r{\AProduct is EOL since 2020-01-01, see .*https://endoflife\.date/foo}])
+    end
+
+    it "looks up a versioned formula by its unversioned name and its major and minor version" do
+      allow(SharedAudits).to receive(:eol_data).with("foo", "1").and_return(nil)
+      allow(SharedAudits).to receive(:eol_data).with("foo", "1.2").and_return({ "result" => { "isEol" => true } })
+      fa = eol_auditor("foo@1.2")
+
+      fa.audit_eol
+      expect(fa.problems.map { |problem| problem[:message] })
+        .to match([%r{\AProduct is EOL, see .*https://endoflife\.date/foo}])
+    end
+
+    it "accepts a product that is still supported" do
+      allow(SharedAudits).to receive(:eol_data).and_return({ "result" => { "isEol" => false } })
+      fa = eol_auditor
+
+      fa.audit_eol
+      expect(fa.problems).to be_empty
+    end
+
+    test_each([
+      ["offline", { online: false }],
+      ["for formulae outside homebrew/core", { core_tap: false }],
+      ["for deprecated formulae", { stanza: 'deprecate! date: "2020-01-01", because: :unmaintained' }],
+      ["for formulae on the blocklist", { tap_audit_exceptions: { eol_date_blocklist: ["foo"] } }],
+    ]) do |condition, options|
+      it "does not look up end-of-life data #{condition}" do
+        expect(SharedAudits).not_to receive(:eol_data)
+
+        eol_auditor(**options).audit_eol
       end
     end
   end

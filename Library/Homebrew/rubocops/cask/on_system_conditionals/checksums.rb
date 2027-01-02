@@ -22,43 +22,12 @@ module RuboCop
 
           offending_node(linux_block)
           os_blocks_and_sha256 = [macos, linux]
-          stanza_sequences = [
-            toplevel_stanzas,
-            RuboCop::Cask::AST::StanzaBlock.new(macos_block, processed_source.comments).stanzas,
-            RuboCop::Cask::AST::StanzaBlock.new(linux_block, processed_source.comments).stanzas,
-          ]
-          stanzas_need_reordering = stanza_sequences.any? do |stanzas|
-            stanzas.each_cons(2).any? do |previous, current|
-              previous_index = previous&.stanza_index
-              current_index = current&.stanza_index
-              previous_index && current_index && previous_index > current_index
-            end
-          end
-          stanza_grouping_will_edit = os_blocks_and_sha256.any? do |block, node|
-            stanzas, stanza_index = stanzas_and_index(block, node)
-            next false unless stanza_index
-
-            stanza = stanzas.fetch(stanza_index)
-            next_stanza = stanzas[stanza_index + 1]
-            next false unless next_stanza
-
-            stanza.same_group?(next_stanza) == processed_source[stanza.source_range.last_line].empty?
-          end
-          comments_would_be_lost = sha256_comments?(macos_block, macos_sha256) ||
-                                   sha256_comments?(linux_block, linux_sha256)
-          if stanzas_need_reordering || stanza_grouping_will_edit || comments_would_be_lost
+          if conflicting_stanza_edits?(os_blocks_and_sha256)
             problem OS_SHA256_MESSAGE
             return
           end
 
-          macos_argument = macos_sha256.first_argument
-          linux_argument = linux_sha256.first_argument
-          identical_sha256_source = if macos_argument && linux_argument &&
-                                       macos_argument.source == linux_argument.source &&
-                                       (macos_argument.str_type? ||
-                                         node_equals?(macos_argument, :no_check))
-            macos_argument.source
-          end
+          identical_sha256_source = shared_checksum_source(macos_sha256, linux_sha256)
 
           replacement = if identical_sha256_source
             "sha256 #{identical_sha256_source}"
@@ -73,6 +42,16 @@ module RuboCop
             format_sha256_pairs(macos_pairs + linux_pairs, node_range(version_node).column)
           end
 
+          replace_os_checksums(version_node, os_blocks_and_sha256, replacement)
+        end
+
+        sig {
+          params(version_node:         RuboCop::AST::SendNode,
+                 os_blocks_and_sha256: T::Array[[RuboCop::AST::BlockNode, RuboCop::AST::SendNode]],
+                 replacement:          String)
+            .void
+        }
+        def replace_os_checksums(version_node, os_blocks_and_sha256, replacement)
           problem OS_SHA256_MESSAGE do |corrector|
             indentation = " " * node_range(version_node).column
             corrector.insert_after(range_by_whole_lines(version_node.source_range, include_final_newline: false),
@@ -82,23 +61,44 @@ module RuboCop
               removal_node = node
               removal_node = block if block.block_body == node
               range = range_by_whole_lines(removal_node.source_range, include_final_newline: true)
-              if remove_both_os_blocks && index.zero? &&
-                 (preceding_blank_line = processed_source.buffer.source[...range.begin_pos].to_s[/\n[ \t]*\n\z/])
-                range = range.adjust(begin_pos: -(preceding_blank_line.length - 1))
-              end
-              stanzas, stanza_index = stanzas_and_index(block, node)
-              preserve_following_blank_line = if stanza_index&.positive?
-                previous_stanza = stanzas.fetch(stanza_index - 1)
-                next_stanza = stanzas[stanza_index + 1]
-                next_stanza && !previous_stanza.same_group?(next_stanza)
-              end
+              range = include_preceding_blank_line(range) if remove_both_os_blocks && index.zero?
               following_blank_line = ""
-              unless preserve_following_blank_line
+              unless preserve_following_blank_line?(block, node)
                 following_blank_line = processed_source.buffer.source[range.end_pos..].to_s[/\A[ \t]*\n/].to_s
               end
               corrector.remove(range.adjust(end_pos: following_blank_line.length))
             end
           end
+        end
+
+        sig { params(range: Parser::Source::Range).returns(Parser::Source::Range) }
+        def include_preceding_blank_line(range)
+          blank_line = processed_source.buffer.source[...range.begin_pos].to_s[/\n[ \t]*\n\z/]
+          return range unless blank_line
+
+          range.adjust(begin_pos: -(blank_line.length - 1))
+        end
+
+        sig { params(block: RuboCop::AST::BlockNode, node: RuboCop::AST::SendNode).returns(T::Boolean) }
+        def preserve_following_blank_line?(block, node)
+          stanzas, stanza_index = stanzas_and_index(block, node)
+          return false unless stanza_index&.positive?
+
+          previous_stanza = stanzas.fetch(stanza_index - 1)
+          next_stanza = stanzas[stanza_index + 1]
+          !next_stanza.nil? && !previous_stanza.same_group?(next_stanza)
+        end
+
+        sig {
+          params(macos_sha256: RuboCop::AST::SendNode, linux_sha256: RuboCop::AST::SendNode)
+            .returns(T.nilable(String))
+        }
+        def shared_checksum_source(macos_sha256, linux_sha256)
+          macos_argument = macos_sha256.first_argument
+          linux_argument = linux_sha256.first_argument
+          return if !macos_argument || !linux_argument || macos_argument.source != linux_argument.source
+
+          macos_argument.source if macos_argument.str_type? || node_equals?(macos_argument, :no_check)
         end
 
         sig { params(os: Symbol).returns(T.nilable([RuboCop::AST::BlockNode, RuboCop::AST::SendNode])) }
@@ -124,6 +124,36 @@ module RuboCop
             line_prefix = index.zero? ? prefix : continuation
             "#{line_prefix}#{key_with_padding}#{value}"
           end.join(",\n")
+        end
+
+        sig { params(os_blocks_and_sha256: T::Array[[RuboCop::AST::BlockNode, RuboCop::AST::SendNode]]).returns(T::Boolean) }
+        def conflicting_stanza_edits?(os_blocks_and_sha256)
+          stanza_sequences = [
+            toplevel_stanzas,
+            *os_blocks_and_sha256.map do |block, _|
+              RuboCop::Cask::AST::StanzaBlock.new(block, processed_source.comments).stanzas
+            end,
+          ]
+          return true if stanza_sequences.any? do |stanzas|
+            stanzas.each_cons(2).any? do |previous, current|
+              previous_index = previous&.stanza_index
+              current_index = current&.stanza_index
+              previous_index && current_index && previous_index > current_index
+            end
+          end
+
+          os_blocks_and_sha256.any? do |block, node|
+            next true if sha256_comments?(block, node)
+
+            stanzas, stanza_index = stanzas_and_index(block, node)
+            next false unless stanza_index
+
+            stanza = stanzas.fetch(stanza_index)
+            next_stanza = stanzas[stanza_index + 1]
+            next false unless next_stanza
+
+            stanza.same_group?(next_stanza) == processed_source[stanza.source_range.last_line].empty?
+          end
         end
       end
     end

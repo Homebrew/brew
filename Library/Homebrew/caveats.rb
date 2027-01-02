@@ -82,50 +82,30 @@ class Caveats
       EOS
     end.dup
 
-    if formula.bin.directory? || formula.sbin.directory?
+    has_bin = formula.bin.directory?
+    has_sbin = formula.sbin.directory?
+    if has_bin || has_sbin
       s << <<~EOS
 
         To put #{formula.name} first in your PATH, run:
       EOS
-      s << "  #{Utils::Shell.prepend_path_in_profile(formula.opt_bin.to_s)}\n" if formula.bin.directory?
-      s << "  #{Utils::Shell.prepend_path_in_profile(formula.opt_sbin.to_s)}\n" if formula.sbin.directory?
+      s << "  #{Utils::Shell.prepend_path_in_profile(formula.opt_bin.to_s)}\n" if has_bin
+      s << "  #{Utils::Shell.prepend_path_in_profile(formula.opt_sbin.to_s)}\n" if has_sbin
     end
 
-    if formula.lib.directory? || formula.include.directory?
+    has_lib = formula.lib.directory?
+    has_include = formula.include.directory?
+    if has_lib || has_include
       s << <<~EOS
 
         If compilers cannot find #{formula.name}, set:
       EOS
 
-      s << "  #{Utils::Shell.export_value("LDFLAGS", "-L#{formula.opt_lib}")}\n" if formula.lib.directory?
+      s << "  #{Utils::Shell.export_value("LDFLAGS", "-L#{formula.opt_lib}")}\n" if has_lib
 
-      s << "  #{Utils::Shell.export_value("CPPFLAGS", "-I#{formula.opt_include}")}\n" if formula.include.directory?
+      s << "  #{Utils::Shell.export_value("CPPFLAGS", "-I#{formula.opt_include}")}\n" if has_include
 
-      if which("pkgconf", ORIGINAL_PATHS) &&
-         ((formula.lib/"pkgconfig").directory? || (formula.share/"pkgconfig").directory?)
-        s << <<~EOS
-
-          If `pkgconf` cannot find #{formula.name}, set:
-        EOS
-
-        if (formula.lib/"pkgconfig").directory?
-          s << "  #{Utils::Shell.export_value("PKG_CONFIG_PATH", "#{formula.opt_lib}/pkgconfig")}\n"
-        end
-
-        if (formula.share/"pkgconfig").directory?
-          s << "  #{Utils::Shell.export_value("PKG_CONFIG_PATH", "#{formula.opt_share}/pkgconfig")}\n"
-        end
-      end
-
-      if which("cmake", ORIGINAL_PATHS) &&
-         ((formula.lib/"cmake").directory? || (formula.share/"cmake").directory?)
-        cmake_path = Utils::Shell.export_value("CMAKE_PREFIX_PATH", formula.opt_prefix.to_s)
-        s << <<~EOS
-
-          If `cmake` cannot find #{formula.name}, set:
-            #{cmake_path}
-        EOS
-      end
+      append_build_tool_caveats(s)
     end
     s << "\n" unless s.end_with?("\n")
     s
@@ -192,6 +172,35 @@ class Caveats
   end
 
   private
+
+  sig { params(text: String).void }
+  def append_build_tool_caveats(text)
+    if which("pkgconf", ORIGINAL_PATHS) &&
+       ((formula.lib/"pkgconfig").directory? || (formula.share/"pkgconfig").directory?)
+      text << <<~EOS
+
+        If `pkgconf` cannot find #{formula.name}, set:
+      EOS
+
+      if (formula.lib/"pkgconfig").directory?
+        text << "  #{Utils::Shell.export_value("PKG_CONFIG_PATH", "#{formula.opt_lib}/pkgconfig")}\n"
+      end
+
+      if (formula.share/"pkgconfig").directory?
+        text << "  #{Utils::Shell.export_value("PKG_CONFIG_PATH", "#{formula.opt_share}/pkgconfig")}\n"
+      end
+    end
+
+    if which("cmake", ORIGINAL_PATHS) &&
+       ((formula.lib/"cmake").directory? || (formula.share/"cmake").directory?)
+      cmake_path = Utils::Shell.export_value("CMAKE_PREFIX_PATH", formula.opt_prefix.to_s)
+      text << <<~EOS
+
+        If `cmake` cannot find #{formula.name}, set:
+          #{cmake_path}
+      EOS
+    end
+  end
 
   sig { params(shadowed: T::Array[[String, Pathname]]).returns(String) }
   def shadowed_columns(shadowed)
@@ -309,30 +318,23 @@ class Caveats
 
   sig { returns(T.nilable(String)) }
   def service_caveats
-    return if !formula.service? && !Utils::Service.installed?(formula) && !keg&.plist_installed?
-    return if formula.service? && !formula.service.command? && !Utils::Service.installed?(formula)
+    if formula.service?
+      return if !formula.service.command? && !Utils::Service.installed?(formula)
+    elsif !Utils::Service.installed?(formula) && !keg&.plist_installed?
+      return
+    end
 
     s = []
 
     # Brew services only works with these two tools
     return <<~EOS if !Utils::Service.systemctl? && !Utils::Service.launchctl? && formula.service.command?
-      #{Formatter.warning("Warning:")} Homebrew could not find `launchctl` or `systemctl`.
+      #{Formatter.warning("Warning:")} Could not find `launchctl` or `systemctl`.
       To start #{formula.name} manually, run:
         #{formula.service.manual_command}
     EOS
 
     startup = formula.service.requires_root?
-    if Utils::Service.running?(formula)
-      s << "To restart #{formula.full_name} after an upgrade:"
-      sudo = startup ? "sudo " : ""
-      s << "  #{sudo}brew services restart #{formula.full_name}"
-    elsif startup
-      s << "To start #{formula.full_name} now and restart at startup:"
-      s << "  sudo brew services start #{formula.full_name}"
-    else
-      s << "To start #{formula.full_name} now and restart at login:"
-      s << "  brew services start #{formula.full_name}"
-    end
+    append_service_start_instructions(s, startup:)
 
     if formula.service.command?
       s << "To start #{formula.full_name} without a background service, run:"
@@ -346,6 +348,21 @@ class Caveats
       s << "" << "Warning: `brew services` does not work under `tmux`. Run it outside this session."
     end
 
-    "#{s.join("\n")}\n" unless s.empty?
+    "#{s.join("\n")}\n"
+  end
+
+  sig { params(lines: T::Array[String], startup: T::Boolean).void }
+  def append_service_start_instructions(lines, startup:)
+    if Utils::Service.running?(formula)
+      lines << "To restart #{formula.full_name} after an upgrade:"
+      sudo = startup ? "sudo " : ""
+      lines << "  #{sudo}brew services restart #{formula.full_name}"
+    elsif startup
+      lines << "To start #{formula.full_name} now and restart at startup:"
+      lines << "  sudo brew services start #{formula.full_name}"
+    else
+      lines << "To start #{formula.full_name} now and restart at login:"
+      lines << "  brew services start #{formula.full_name}"
+    end
   end
 end

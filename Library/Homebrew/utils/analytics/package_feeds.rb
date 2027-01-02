@@ -19,6 +19,11 @@ module Utils
         prop :old_path, String
         prop :before, T.nilable(String)
         prop :added, T::Boolean
+
+        sig { returns(String) }
+        def feed
+          added ? "new" : "updated"
+        end
       end
 
       Entry = T.type_alias { T::Hash[String, T.any(String, T::Array[String])] }
@@ -55,36 +60,7 @@ module Utils
           changes = changes(offset)
           break if changes.nil?
 
-          selected = changes.select do |change|
-            feed = change.added ? "new" : "updated"
-            feeds.fetch(feed).length < LIMITS.fetch(feed)
-          end
-          blobs = selected.flat_map { |change| [change.before, change.after] }.compact.uniq
-          sources = blobs.empty? ? {} : @history.sources(blobs)
-          selected.each do |change|
-            feed = change.added ? "new" : "updated"
-            next if feeds.fetch(feed).length >= LIMITS.fetch(feed)
-
-            after = builds(change.path, change.after, sources)
-            before_blob = change.before
-            before = (builds(change.old_path, before_blob, sources) if before_blob)
-            next if before && after.none? do |platform, build|
-              old = before.fetch(platform)
-              build.version && (old.version != build.version || build.revision > old.revision)
-            end
-
-            feeds.fetch(feed) << {
-              "id"       => "#{change.commit}:#{change.path}",
-              "name"     => File.basename(change.path, ".rb"),
-              "date"     => Time.at(change.timestamp).utc.iso8601,
-              "commit"   => change.commit,
-              "versions" => after.values.filter_map do |build|
-                next unless (version = build.version)
-
-                build.revision.positive? ? "#{version}_#{build.revision}" : version
-              end.uniq,
-            }
-          end
+          select_feed_changes(feeds, changes)
           offset += BATCH_SIZE
         end
         { "revision" => @revision, **feeds }
@@ -128,20 +104,66 @@ module Utils
             after = metadata.fetch(3)
             status = metadata.fetch(4)
             old_path = tokens.shift || raise("Missing package path")
-            path = if status.start_with?("R", "C")
-              tokens.shift || raise("Missing renamed package path")
-            else
-              old_path
+            path = old_path
+            if status.start_with?("R", "C")
+              path = tokens.shift || raise("Missing renamed package path")
             end
-            if status == "D" && %w[100644 100755].include?(old_mode) && package_path?(old_path)
+            was_package = package_file?(old_path, old_mode)
+            if status == "D" && was_package
               deleted[[commit, File.basename(old_path)]] = [old_path, before]
             end
-            next if %w[100644 100755].exclude?(mode) || !package_path?(path)
+            next unless package_file?(path, mode)
 
-            added = %w[100644 100755].exclude?(old_mode) || !package_path?(old_path)
+            added = !was_package
             result << Change.new(commit:, timestamp:, path:, old_path:, before: added ? nil : before, after:, added:)
           end
         end
+        reconcile_renames(result, deleted)
+        result
+      end
+
+      private
+
+      sig {
+        params(feeds:   T::Hash[String, T::Array[T::Hash[String, T.any(T::Array[String], String)]]],
+               changes: T::Array[Utils::Analytics::PackageFeeds::Change])
+          .void
+      }
+      def select_feed_changes(feeds, changes)
+        selected = changes.select do |change|
+          feeds.fetch(change.feed).length < LIMITS.fetch(change.feed)
+        end
+        blobs = selected.flat_map { |change| [change.before, change.after] }.compact.uniq
+        sources = blobs.empty? ? {} : @history.sources(blobs)
+        selected.each do |change|
+          feed = change.feed
+          next if feeds.fetch(feed).length >= LIMITS.fetch(feed)
+
+          after = builds(change.path, change.after, sources)
+          before_blob = change.before
+          before = (builds(change.old_path, before_blob, sources) if before_blob)
+          next if before && !updated?(before, after)
+
+          feeds.fetch(feed) << {
+            "id"       => "#{change.commit}:#{change.path}",
+            "name"     => File.basename(change.path, ".rb"),
+            "date"     => Time.at(change.timestamp).utc.iso8601,
+            "commit"   => change.commit,
+            "versions" => after.values.filter_map do |build|
+              next unless (version = build.version)
+
+              build.revision.positive? ? "#{version}_#{build.revision}" : version
+            end.uniq,
+          }
+        end
+      end
+
+      sig {
+        params(result:  T::Array[Utils::Analytics::PackageFeeds::Change],
+               deleted: T::Hash[[String, String], [String, String]])
+          .void
+      }
+      def reconcile_renames(result, deleted)
         result.each do |change|
           next unless change.added
           next unless (previous = deleted[[change.commit, File.basename(change.path)]])
@@ -149,7 +171,19 @@ module Utils
           change.old_path, change.before = previous
           change.added = false
         end
-        result
+      end
+
+      sig { params(before: Builds, after: Builds).returns(T::Boolean) }
+      def updated?(before, after)
+        after.any? do |platform, build|
+          old = before.fetch(platform)
+          build.version && (old.version != build.version || build.revision > old.revision)
+        end
+      end
+
+      sig { params(path: String, mode: String).returns(T::Boolean) }
+      def package_file?(path, mode)
+        %w[100644 100755].include?(mode) && package_path?(path)
       end
     end
   end

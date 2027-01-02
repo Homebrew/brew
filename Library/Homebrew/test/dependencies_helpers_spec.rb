@@ -69,6 +69,54 @@ RSpec.describe DependenciesHelpers do
     end
   end
 
+  describe "#recursive_req_includes" do
+    sig { returns(Formula) }
+    subject(:foo) do
+      formula "foo" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        depends_on "bar"
+        depends_on arch: :arm64
+        depends_on xcode: :build
+      end
+    end
+
+    before do
+      stub_formula_loader(formula("bar") do
+        T.bind(self, T.class_of(Formula))
+        url "bar-1.0"
+        depends_on :xcode
+      end)
+    end
+
+    it "only includes the wanted requirements of a formula and its dependencies that are not ignored",
+       :aggregate_failures do
+      runtime = [ArchRequirement.new([:arm64]), XcodeRequirement.new]
+
+      expect(recursive_req_includes(foo, [:required?], []).to_a).to match_array(runtime)
+      expect(recursive_req_includes(foo, [:required?, :build?], []).to_a)
+        .to contain_exactly(*runtime, XcodeRequirement.new([:build]))
+      expect(recursive_req_includes(foo, [:required?, :build?], [:build?]).to_a).to match_array(runtime)
+    end
+  end
+
+  describe "#select_includes" do
+    it "selects the wanted dependencies that are not ignored" do
+      deps = [Dependency.new("required"), Dependency.new("recommended", [:recommended]),
+              Dependency.new("build", [:build]), Dependency.new("optional", [:optional])]
+
+      expect(select_includes(deps, [:recommended?], [:required?, :recommended?, :optional?]).map(&:name))
+        .to eq(%w[required optional])
+    end
+  end
+
+  it "does not support kegs as dependents" do
+    keg_path = HOMEBREW_CELLAR/"foo/1.0"
+    keg_path.mkpath
+
+    expect { dependents([Keg.new(keg_path)]) }.to raise_error(TypeError, "Unsupported type: Keg")
+  end
+
   specify "#dependents" do
     methods = [
       :name,

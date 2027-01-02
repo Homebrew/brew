@@ -16,20 +16,7 @@ module Homebrew
         version_args = T.let([], T::Array[String])
 
         if multiple_versions[:new]
-          (BumpVersionParser::VERSION_SYMBOLS - [:general]).each do |arch|
-            new_arch_version = new_version.public_send(arch)
-            next if new_arch_version.blank? || message?(new_arch_version)
-
-            current_arch_version = if multiple_versions[:current]
-              current_version.public_send(arch)
-            else
-              current_version.general
-            end
-            next if current_arch_version.blank? || new_arch_version <= current_arch_version
-
-            arch_flag = arch.to_s.tr("_", "-")
-            version_args << "--version-#{arch_flag}=#{new_arch_version}"
-          end
+          append_arch_version_args(version_args, current_version, new_version, multiple_versions)
         elsif multiple_versions[:current]
           if (new_version_general = new_version.general) && !message?(new_version_general)
             (BumpVersionParser::VERSION_SYMBOLS - [:general]).each do |arch|
@@ -80,6 +67,47 @@ module Homebrew
           new:     new_versions.length > 1,
         }
 
+        compare_version_types(current_versions, new_versions, multiple_versions)
+      end
+
+      sig { params(value: T.nilable(T.any(Version, Cask::DSL::Version, String))).returns(T::Boolean) }
+      def message?(value)
+        return false if !value.is_a?(Cask::DSL::Version) && !value.is_a?(String)
+
+        value.match?(LIVECHECK_MESSAGE_REGEX)
+      end
+
+      private
+
+      sig {
+        params(version_args: T::Array[String], current_version: BumpVersionParser, new_version: BumpVersionParser,
+               multiple_versions: T::Hash[Symbol, T::Boolean])
+          .void
+      }
+      def append_arch_version_args(version_args, current_version, new_version, multiple_versions)
+        (BumpVersionParser::VERSION_SYMBOLS - [:general]).each do |arch|
+          new_arch_version = new_version.public_send(arch)
+          next if new_arch_version.blank? || message?(new_arch_version)
+
+          current_arch_version = if multiple_versions[:current]
+            current_version.public_send(arch)
+          else
+            current_version.general
+          end
+          next if current_arch_version.blank? || new_arch_version <= current_arch_version
+
+          arch_flag = arch.to_s.tr("_", "-")
+          version_args << "--version-#{arch_flag}=#{new_arch_version}"
+        end
+      end
+
+      sig {
+        params(current_versions:  T::Hash[Symbol, Livecheck::LivecheckVersion],
+               new_versions:      T::Hash[Symbol, T.any(String, Livecheck::LivecheckVersion)],
+               multiple_versions: T::Hash[Symbol, T::Boolean])
+          .returns(T::Hash[Symbol, T::Hash[Symbol, T::Boolean]])
+      }
+      def compare_version_types(current_versions, new_versions, multiple_versions)
         current_version_types = current_versions.keys
         new_version_types = new_versions.keys
         comparison_pairs = {}
@@ -121,13 +149,6 @@ module Homebrew
         end
 
         { multiple_versions:, newer_than_upstream: }
-      end
-
-      sig { params(value: T.nilable(T.any(Version, Cask::DSL::Version, String))).returns(T::Boolean) }
-      def message?(value)
-        return false if !value.is_a?(Cask::DSL::Version) && !value.is_a?(String)
-
-        value.match?(LIVECHECK_MESSAGE_REGEX)
       end
     end
   end

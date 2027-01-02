@@ -21,6 +21,23 @@ RSpec.describe UnpackStrategy do
     end
   end
 
+  describe ".from_name" do
+    it "finds a strategy by its class name" do
+      expect(described_class.from_name("UnpackStrategy::Dmg::Mount")).to eq(UnpackStrategy::Dmg::Mount)
+    end
+
+    it "raises an error for an unknown strategy name" do
+      expect { described_class.from_name("UnpackStrategy::Unknown") }
+        .to raise_error(ArgumentError, "Unknown unpack strategy: UnpackStrategy::Unknown")
+    end
+  end
+
+  describe ".from_type" do
+    it "returns nil for an unknown type" do
+      expect(described_class.from_type(:unknown)).to be_nil
+    end
+  end
+
   describe "#each_directory" do
     it "only yields directories owned by the extracted tree" do
       root = mktmpdir

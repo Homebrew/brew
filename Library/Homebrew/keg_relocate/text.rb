@@ -2,8 +2,10 @@
 # frozen_string_literal: true
 
 class Keg
-  sig { params(relocation: Relocation, files: T.nilable(T::Array[Pathname])).returns(T::Array[Pathname]) }
-  def replace_text_in_files(relocation, files: nil)
+  sig {
+    params(relocation: Relocation, files: T.nilable(T::Array[Pathname]), bottling: T::Boolean).returns(T::Array[Pathname])
+  }
+  def replace_text_in_files(relocation, files: nil, bottling: false)
     files ||= text_files | libtool_files
 
     changed_files = T.let([], T::Array[Pathname])
@@ -11,9 +13,11 @@ class Keg
       first = hardlinks.fetch(0)
       rest = hardlinks.drop(1)
       s = first.open("rb", &:read)
+      # Older bottles still need their placeholders restored on pour.
+      next if bottling && signed_phar?(s)
 
       # Use full prefix replacement for Homebrew-created files when using selective relocation
-      file_relocation = if new_usr_local_relocation? && homebrew_created_file?(first)
+      file_relocation = if bottling && new_usr_local_relocation? && homebrew_created_file?(first)
         prepare_relocation_to_placeholders(new_usr_local_relocation: false)
       else
         relocation
@@ -44,7 +48,7 @@ class Keg
       next true if pn.symlink?
       next true if pn.directory?
       next false if pn.basename.to_s == "orig-prefix.txt" # for python virtualenvs
-      next true if pn == self/".brew/#{name}.rb"
+      next true if pn.dirname == self/".brew" && pn.stem == name && %w[.rb .json .jsonc].include?(pn.extname)
 
       require "metafiles"
       next true if Metafiles::EXTENSIONS.include?(pn.extname)
@@ -81,7 +85,8 @@ class Keg
   sig { params(prefix: String).returns(Regexp) }
   def self.prefix_assignment_regex(prefix)
     variable = /[a-zA-Z_]\w*/
-    %r{^[ \t]*(?:set[ \t]+#{variable}[ \t]+|#{variable}=)(?=#{Regexp.escape(prefix)}(?:[/:]|\r?$))}
+    # CLISP marks embedded library and locale directory assignments with %MAGIC%.
+    %r{^[ \t]*(?:set[ \t]+#{variable}[ \t]+|(?:%MAGIC%)?#{variable}=)(?=#{Regexp.escape(prefix)}(?:[/:]|\r?$))}
   end
 
   sig {
@@ -92,35 +97,51 @@ class Keg
     text_matches = []
     path_regex = Relocation.path_to_regex(string)
     assignment = prefix_assignment_regex(string)
+    runtime_path = %r{\A(?:file://)?#{Regexp.escape(string)}/(?:etc/(?:sgml|xml)/catalog|var/[^\s:;]+)\z}
     each_candidate_string(file, string) do |(offset, match)|
       next if ignores.any? { |i| match.match?(i) }
       next unless match.match? path_regex
 
-      # Some binaries contain strings with lists of files
-      # e.g. `/usr/local/lib/foo:/usr/local/share/foo:/usr/lib/foo`
-      # Each item in the list should be checked separately
-      # A high byte just before a path can be reported as part of the same run.
-      match.sub(assignment, "").split(":").map { it.b.sub(%r{\A[\x80-\xFF]+(?=/)}n, "") }.each do |sub_match|
-        # Not all items in the list may be matches
+      # Lua separates module search templates with semicolons, e.g. `./?.lua;/opt/homebrew/share/luajit-2.1/?.lua`.
+      match.sub(assignment, "").split(/[:;]/).each do |item|
+        # A high byte just before a path can be reported as part of the same run.
+        sub_match = item.b.sub(%r{\A[\x80-\xFF]+(?=/)}n, "")
         next unless sub_match.match? path_regex
         next if linked_libraries.include? sub_match # Don't bother reporting a string if it was found by otool
 
-        # Do not report matches to files that do not exist.
-        next unless File.exist? sub_match
+        # Lua's versioned search directories may only be created when the first module is installed.
+        sub_match.sub!(%r{/lua(?:/|jit-)\d+\.\d+/\?(?:\.lua|/init\.lua|\.so)\z}, "")
 
-        # Do not report matches to build dependencies.
-        if formula_and_runtime_deps_names.present?
-          begin
-            keg_name = Keg.for(Pathname.new(sub_match)).name
-            next unless formula_and_runtime_deps_names.include? keg_name
-          rescue NotAKegError
-            nil
-          end
-        end
+        next if ignore_text_path?(sub_match, string, match, assignment, runtime_path, formula_and_runtime_deps_names:)
 
         text_matches << [match, offset] unless text_matches.any? { |text| text.last == offset }
       end
     end
     text_matches
+  end
+
+  sig {
+    params(sub_match: String, string: String, match: String, assignment: Regexp, runtime_path: Regexp,
+           formula_and_runtime_deps_names: T.nilable(T::Array[String]))
+      .returns(T::Boolean)
+  }
+  private_class_method def self.ignore_text_path?(sub_match, string, match, assignment, runtime_path,
+                                                  formula_and_runtime_deps_names:)
+    # Programs can search the brewed terminfo database without depending on ncurses.
+    optional_terminfo = sub_match == "#{string}/opt/ncurses/share/terminfo"
+    if !File.exist?(sub_match)
+      # Vendor directories, catalogues, databases and sockets may only be created after the pour.
+      vendor_path = match.match?(assignment) && must_be_writable_directories.include?(Pathname.new(sub_match))
+      return true if !optional_terminfo && !vendor_path && !match.match?(runtime_path)
+    elsif !optional_terminfo && formula_and_runtime_deps_names.present?
+      # Do not report matches to build dependencies.
+      begin
+        keg_name = Keg.for(Pathname.new(sub_match)).name
+        return true unless formula_and_runtime_deps_names.include? keg_name
+      rescue NotAKegError
+        nil
+      end
+    end
+    false
   end
 end

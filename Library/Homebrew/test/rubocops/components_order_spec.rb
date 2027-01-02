@@ -50,6 +50,27 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder, :config do
       RUBY
     end
 
+    it "reports and corrects an offense without adding a blank line when `head` precedes `version_scheme`" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          homepage "https://brew.sh"
+          url "https://brew.sh/foo-1.0.tgz"
+          head "https://github.com/Homebrew/foo.git"
+          version_scheme 1
+          ^^^^^^^^^^^^^^^^ `version_scheme` (line 5) should be put before `head` (line 4)
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        class Foo < Formula
+          homepage "https://brew.sh"
+          url "https://brew.sh/foo-1.0.tgz"
+          version_scheme 1
+          head "https://github.com/Homebrew/foo.git"
+        end
+      RUBY
+    end
+
     it "reports and corrects an offense when `bottle` precedes `livecheck`" do
       expect_offense(<<~RUBY)
         class Foo < Formula
@@ -441,6 +462,19 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder, :config do
           end
 
           def install
+          end
+        end
+      RUBY
+    end
+
+    it "reports no offenses for a conditional `depends_on` in an `on_macos` block" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          homepage "https://brew.sh"
+
+          on_macos do
+            depends_on "readline" if build.with? "readline"
+            depends_on "zlib"
           end
         end
       RUBY
@@ -1276,6 +1310,16 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder, :config do
           end
         RUBY
       end
+    end
+  end
+
+  describe "#get_state" do
+    it "raises an error for a node that is not one of the present components" do
+      node = RuboCop::ProcessedSource.new("foo", RuboCop::TargetRuby::DEFAULT_VERSION).ast
+      raise "Failed to parse source" unless node
+
+      expect { described_class.new.get_state(node) }
+        .to raise_error(RuntimeError, "Could not find node1 in present_components")
     end
   end
 end

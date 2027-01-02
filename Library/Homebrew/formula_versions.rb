@@ -118,14 +118,14 @@ class FormulaVersions
       @legacy_cellar = T.let(nil, T.nilable(T.any(Symbol, String)))
     end
 
-    sig { override.params(hash: T::Hash[T.any(Symbol, String), T.any(String, Symbol)]).void }
+    # String keys are the removed `"69489ae397e4645..." => :big_sur` syntax.
+    sig { override.params(hash: T::Hash[T.any(Symbol, String), T.any(String, Symbol)]).void } # rubocop:disable Homebrew/NoUnionHashKeys
     def sha256(hash)
-      legacy = hash.find do |key, value|
+      digest, tag = hash.find do |key, value|
         key.is_a?(String) && key.match?(SHA256_REGEX) && value.is_a?(Symbol)
       end
-      if legacy
-        digest, tag = legacy
-        converted = T.let({ tag => digest }, T::Hash[T.any(Symbol, String), T.any(String, Symbol)])
+      if digest && tag.is_a?(Symbol)
+        converted = T.let({ tag => digest }, T::Hash[Symbol, T.any(String, Symbol)])
         cellar = hash[:cellar] || @legacy_cellar
         converted[:cellar] = cellar unless cellar.nil?
         super(converted)
@@ -239,6 +239,19 @@ class FormulaVersions
       end)
     end
 
+    sig { params(macos: Symbol).returns([Symbol, T.nilable(Symbol)]) }
+    def self.parse_condition(macos)
+      version, condition = macos.to_s.split(/_(?=or_)/).map(&:to_sym)
+      if condition && [:or_older, :or_newer].exclude?(condition)
+        raise FormulaSpecificationError, "Invalid OS condition: #{condition.inspect}"
+      end
+      if !version || !LegacyMacOSVersion::RELEASES.key?(version)
+        raise FormulaSpecificationError, "Unknown historical macOS release: #{version.inspect}"
+      end
+
+      [version, condition]
+    end
+
     sig {
       params(name: Symbol, args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.anything)
     }
@@ -289,13 +302,7 @@ class FormulaVersions
           # invalid historical arguments before delegating.
           raise FormulaSpecificationError, "The first argument to `on_system` must be `:linux`" if linux != :linux
 
-          version, condition = macos.to_s.split(/_(?=or_)/).map(&:to_sym)
-          if condition && [:or_older, :or_newer].exclude?(condition)
-            raise FormulaSpecificationError, "Invalid OS condition: #{condition.inspect}"
-          end
-          unless LegacyMacOSVersion::RELEASES.key?(version)
-            raise FormulaSpecificationError, "Unknown historical macOS release: #{version.inspect}"
-          end
+          version, condition = LegacyMacOS.parse_condition(macos)
           next super(linux, macos:, &block) if MacOSVersion::SYMBOLS.key?(version)
 
           if Homebrew::SimulateSystem.current_os == :linux

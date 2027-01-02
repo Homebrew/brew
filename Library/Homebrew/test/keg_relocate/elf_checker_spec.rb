@@ -155,6 +155,21 @@ RSpec.describe Keg do
       expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).size).to eq 1
     end
 
+    it "finds no matches in a file truncated within the ELF identifier" do
+      file.binwrite "\x7fELF\x02\x01\x01"
+
+      expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil)).to be_empty
+    end
+
+    it "keeps matches in files whose section headers lie beyond the end of the file" do
+      section_header_offset = 0x1000
+      # The ELF64 header fields after the identifier, from `e_type` to `e_shstrndx`.
+      header = [2, 62, 1, 0, 0, section_header_offset, 0, 64, 56, 0, 64, 2, 1].pack("S<S<L<Q<Q<Q<L<S<S<S<S<S<S<")
+      file.binwrite "\x7fELF\x02\x01\x01#{"\x00" * 9}#{header}#{dir}\x00"
+
+      expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).size).to eq 1
+    end
+
     it "keeps prefix strings compiled into ordinary sections" do
       patch_rpath "#{Keg::PREFIX_PLACEHOLDER}/lib"
       text_offset = file.open("rb") do |stream|

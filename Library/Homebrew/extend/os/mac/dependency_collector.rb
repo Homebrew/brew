@@ -4,6 +4,11 @@
 module OS
   module Mac
     module DependencyCollector
+      module ClassMethods
+        sig { returns(T::Boolean) }
+        def tar_has_builtin_decompressors? = true
+      end
+
       sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
       def git_dep_if_needed(tags); end
 
@@ -18,15 +23,10 @@ module OS
       end
 
       sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
-      def xz_dep_if_needed(tags); end
-
-      sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
       def unzip_dep_if_needed(tags); end
-
-      sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
-      def bzip2_dep_if_needed(tags); end
     end
   end
 end
 
 DependencyCollector.prepend(OS::Mac::DependencyCollector)
+DependencyCollector.singleton_class.prepend(OS::Mac::DependencyCollector::ClassMethods)

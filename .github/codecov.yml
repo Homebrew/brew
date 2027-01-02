@@ -1,10 +1,19 @@
+codecov:
+  notify:
+    # The `coverage` job in `tests.yml` triggers this when every report has been uploaded.
+    manual_trigger: true
 coverage:
-  round: nearest
+  # Rounding up would show a failing 99.999% as 100%.
+  round: down
   status:
     project:
       default:
-        informational: true
-        threshold: 0.05%
+        target: 100%
     patch:
       default:
         informational: true
+parsers:
+  cobertura:
+    # Count executed lines as covered. Without this a line with branches that
+    # one test shard executes and another does not is reported as missed.
+    partials_as_hits: true

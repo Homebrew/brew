@@ -170,6 +170,8 @@ module Homebrew
           end
         end
 
+        private
+
         sig {
           params(npm: Pathname, command: String, names: T.nilable(T::Array[String]))
             .returns([SystemCommand::Result, T::Hash[String, Object]])
@@ -194,7 +196,6 @@ module Homebrew
 
           [result, json]
         end
-        private :inventory_json
 
         sig { params(npm: Pathname).returns(T::Array[String]) }
         def listed_package_names(npm)
@@ -218,7 +219,6 @@ module Homebrew
 
           dependencies.keys.reject { |name| name == "npm" }
         end
-        private :listed_package_names
 
         sig { params(npm: Pathname, names: T.nilable(T::Array[String])).returns(T::Array[String]) }
         def outdated_package_names(npm, names)
@@ -229,10 +229,7 @@ module Homebrew
           root = File.realpath(command_output(npm, args: ["root", "-g"]).chomp) if names && json.present?
           json.filter_map do |name, value|
             records = value.is_a?(Array) ? value : [value]
-            valid = records.present? && records.all? do |record|
-              record.is_a?(Hash) && record.values_at("wanted", "latest").all?(String) &&
-                (!root || record["location"].is_a?(String))
-            end
+            valid = valid_outdated_records?(records, root)
             unless valid
               result.assert_success!
               raise "Invalid npm outdated inventory: unexpected JSON structure"
@@ -243,7 +240,14 @@ module Homebrew
             name
           end
         end
-        private :outdated_package_names
+
+        sig { params(records: T::Array[Object], root: T.nilable(String)).returns(T::Boolean) }
+        def valid_outdated_records?(records, root)
+          records.present? && records.all? do |record|
+            record.is_a?(Hash) && record.values_at("wanted", "latest").all?(String) &&
+              (!root || record["location"].is_a?(String))
+          end
+        end
       end
     end
   end

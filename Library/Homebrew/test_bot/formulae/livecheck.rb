@@ -21,26 +21,7 @@ module Homebrew
 
         livecheck_info = JSON.parse(livecheck_output).first
 
-        if livecheck_info["status"] == "error"
-          error_msg = if livecheck_info["messages"].present? && livecheck_info["messages"].length.positive?
-            livecheck_info["messages"].join("\n")
-          else
-            # An error message should always be provided alongside an "error"
-            # status but this is a failsafe
-            "Error encountered (no message provided)"
-          end
-
-          if GitHub::Actions.env_set?
-            puts GitHub::Actions::Annotation.new(
-              :error,
-              error_msg,
-              title: "#{formula}: livecheck error",
-              file:  formula.path.to_s.delete_prefix("#{repository}/"),
-            )
-          else
-            onoe error_msg
-          end
-        end
+        report_livecheck_error(formula, livecheck_info["messages"]) if livecheck_info["status"] == "error"
 
         # `status` and `version` are mutually exclusive (the presence of one
         # indicates the absence of the other)
@@ -67,6 +48,32 @@ module Homebrew
           )
         else
           opoo newer_than_upstream_msg
+        end
+      end
+
+      sig {
+        params(formula:  Formula,
+               messages: T.nilable(T::Array[String]))
+          .void
+      }
+      def report_livecheck_error(formula, messages)
+        error_msg = if messages.present?
+          messages.join("\n")
+        else
+          # An error message should always be provided alongside an "error"
+          # status but this is a failsafe
+          "Error encountered (no message provided)"
+        end
+
+        if GitHub::Actions.env_set?
+          puts GitHub::Actions::Annotation.new(
+            :error,
+            error_msg,
+            title: "#{formula}: livecheck error",
+            file:  formula.path.to_s.delete_prefix("#{repository}/"),
+          )
+        else
+          onoe error_msg
         end
       end
     end

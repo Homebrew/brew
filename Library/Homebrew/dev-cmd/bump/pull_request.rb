@@ -18,60 +18,35 @@ module Homebrew
         multiple_versions = version_info.multiple_versions
         current_version = version_info.current_version
         new_version = version_info.new_version
-        repology_latest = version_info.repology_latest
         newer_than_upstream = version_info.newer_than_upstream
         duplicate_pull_requests = version_info.duplicate_pull_requests
         open_bump_pull_requests = version_info.open_bump_pull_requests
 
         versions_equal = (new_version == current_version)
-        all_newer_than_upstream = newer_than_upstream.all? { |_k, v| v == true }
+        all_newer_than_upstream = newer_than_upstream.values.all?
 
         title_name = ambiguous_cask ? "#{name} (cask)" : name
         display_versions(formula_or_cask, title_name, version_info)
         if formula_or_cask.is_a?(Formula) && formula_or_cask.synced_with_other_formulae?
+          # `bump-formula-pr --bump-synced` expects this list to include the formula itself.
           outdated_synced_formulae = synced_with(formula_or_cask, new_version.general)
-          if !args.bump_synced? && outdated_synced_formulae.present?
-            puts <<~EOS
-              Version syncing:          #{title_name} version should be kept in sync with
-                                        #{outdated_synced_formulae.join(", ")}.
-            EOS
-          end
+          display_version_syncing(title_name, outdated_synced_formulae - [formula_or_cask.name])
         end
 
         # Display resource version info for formulae
-        resource_versions = version_info.resource_versions
-        display_resource_versions(resource_versions)
+        display_resource_versions(version_info.resource_versions)
 
-        if !args.no_pull_requests? &&
-           !message?(new_version.general) &&
-           !versions_equal &&
-           !all_newer_than_upstream
-          duplicates = duplicate_pull_requests || "none"
-          puts "Duplicate pull requests:  #{duplicates}"
-          unless duplicate_pull_requests
-            open_bumps = open_bump_pull_requests || "none"
-            puts "Open bump pull requests:  #{open_bumps}"
-          end
-        end
+        can_bump = display_existing_pull_requests(
+          version_info, new_version, versions_equal:, all_newer_than_upstream:
+        )
 
-        if (!args.open_pr? && !args.write_pr_to) ||
-           message?(new_version.general) ||
-           all_newer_than_upstream
-          return
-        end
+        return if !can_bump || (!args.open_pr? && !args.write_pr_to)
 
         if GitHub.too_many_open_prs?(formula_or_cask.tap)
           odie "You have too many PRs open: close or merge some first!"
         end
 
-        if repology_latest.is_a?(Version) &&
-           current_version.general &&
-           new_version.general &&
-           repology_latest > current_version.general &&
-           repology_latest > new_version.general &&
-           formula_or_cask.livecheck_defined?
-          puts "#{title_name} was not bumped to the Repology version because it has a `livecheck` block."
-        end
+        explain_repology_version(formula_or_cask, title_name, version_info)
         if new_version.blank? || versions_equal ||
            (!new_version.general.is_a?(Version) && !multiple_versions[:new])
           return
@@ -82,6 +57,62 @@ module Homebrew
         version_args = version_args_for_bump(current_version:, new_version:, multiple_versions:, name:)
         return if version_args.blank?
 
+        run_bump_pr(formula_or_cask, version_info, version_args, outdated_synced_formulae)
+      end
+
+      private
+
+      sig {
+        params(version_info: Homebrew::DevCmd::Bump::VersionBumpInfo, new_version: Homebrew::BumpVersionParser,
+               versions_equal: T::Boolean, all_newer_than_upstream: T::Boolean)
+          .returns(T::Boolean)
+      }
+      def display_existing_pull_requests(version_info, new_version, versions_equal:, all_newer_than_upstream:)
+        can_bump = !message?(new_version.general) && !all_newer_than_upstream
+        if can_bump && !args.no_pull_requests? && !versions_equal
+          display_pull_requests(version_info)
+        end
+
+        can_bump
+      end
+
+      sig { params(version_info: VersionBumpInfo).void }
+      def display_pull_requests(version_info)
+        duplicate_pull_requests = version_info.duplicate_pull_requests
+        open_bump_pull_requests = version_info.open_bump_pull_requests
+
+        duplicates = duplicate_pull_requests || "none"
+        puts "Duplicate pull requests:  #{duplicates}"
+        return if duplicate_pull_requests
+
+        open_bumps = open_bump_pull_requests || "none"
+        puts "Open bump pull requests:  #{open_bumps}"
+      end
+
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask), title_name: String, version_info: VersionBumpInfo)
+          .void
+      }
+      def explain_repology_version(formula_or_cask, title_name, version_info)
+        repology_latest = version_info.repology_latest
+        current_version = version_info.current_version
+        new_version = version_info.new_version
+        if repology_latest.is_a?(Version) &&
+           current_version.general &&
+           new_version.general &&
+           repology_latest > current_version.general &&
+           repology_latest > new_version.general &&
+           formula_or_cask.livecheck_defined?
+          puts "#{title_name} was not bumped to the Repology version because it has a `livecheck` block."
+        end
+      end
+
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask), version_info: VersionBumpInfo,
+               version_args: T::Array[String], outdated_synced_formulae: T.nilable(T::Array[String]))
+          .void
+      }
+      def run_bump_pr(formula_or_cask, version_info, version_args, outdated_synced_formulae)
         bump_pr_args = [
           "bump-#{version_info.type}-pr",
           formula_or_cask.full_name,
@@ -97,6 +128,7 @@ module Homebrew
           bump_pr_args << "--bump-synced=#{outdated_synced_formulae.join(",")}"
         end
 
+        resource_versions = version_info.resource_versions
         # Pass all livecheck-checked resources to bump-formula-pr, including
         # up-to-date and failed ones, so it can track what was checked
         if version_info.type == :formula && !resource_versions.empty?
@@ -111,7 +143,15 @@ module Homebrew
         Homebrew.failed = true unless result
       end
 
-      private
+      sig { params(title_name: String, formulae: T::Array[String]).void }
+      def display_version_syncing(title_name, formulae)
+        return if args.bump_synced? || formulae.empty?
+
+        puts <<~EOS
+          Version syncing:          #{title_name} version should be kept in sync with
+                                    #{formulae.join(", ")}.
+        EOS
+      end
 
       sig { params(resource_versions: T::Array[ResourceVersionInfo]).void }
       def display_resource_versions(resource_versions)

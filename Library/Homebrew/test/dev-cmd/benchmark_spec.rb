@@ -113,4 +113,26 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
       ])
     end
   end
+
+  context "when `hyperfine` is missing" do
+    sig { returns(Homebrew::DevCmd::Benchmark) }
+    subject(:benchmark) { described_class.new(["testball"]) }
+
+    before do
+      ENV["HOMEBREW_PATH"] = mktmpdir.to_s
+      allow(SystemCommand).to receive(:safe_system)
+    end
+
+    it "installs it with `brew install`", :aggregate_failures do
+      expect(SystemCommand).to receive(:safe_system)
+        .with(HOMEBREW_BREW_FILE, "install", "--formula", "hyperfine", env: an_instance_of(Hash))
+
+      expect { benchmark.run }.to raise_error(RuntimeError)
+    end
+
+    it "fails when the install does not provide it" do
+      expect { benchmark.run }
+        .to raise_error(RuntimeError, "`#{HOMEBREW_PREFIX}/bin/hyperfine` is missing: try `brew link hyperfine`.")
+    end
+  end
 end

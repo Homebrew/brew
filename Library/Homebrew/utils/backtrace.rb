@@ -50,7 +50,6 @@ module Utils
       backtrace.each do |line|
         next unless (tap_name = line[%r{/Library/Taps/([^/]+/[^/]+)/}, 1])
 
-        require "tap"
         return Tap.fetch(tap_name)
       end
 

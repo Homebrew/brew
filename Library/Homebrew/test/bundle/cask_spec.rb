@@ -126,8 +126,7 @@ RSpec.describe Homebrew::Bundle::Cask do
     end
 
     shared_context "with recursive formula dependencies" do
-      let(:installed_cask) { instance_double(Cask::Cask, to_s: "editor", full_name: "editor", depends_on:) }
-      let(:depends_on) { instance_double(Cask::DSL::DependsOn, formula: []) }
+      let(:installed_cask) { Cask::Cask.new("editor") }
       let(:dependency_formula) do
         formula("backend", url: "backend-1.0")
       end
@@ -213,11 +212,8 @@ RSpec.describe Homebrew::Bundle::Cask do
     describe "#formula_dependencies when multiple casks have the same dependency" do
       before do
         described_class.reset!
-        foo = instance_double(Cask::Cask, to_s: "foo", full_name: "foo",
-                                         depends_on: instance_double(Cask::DSL::DependsOn, formula: ["baz", "qux"]))
-        bar = instance_double(Cask::Cask, to_s: "bar", full_name: "bar",
-                                         depends_on: instance_double(Cask::DSL::DependsOn, formula: []))
-        allow(Cask::Caskroom).to receive(:casks).and_return([foo, bar])
+        foo = Cask::Cask.new("foo") { depends_on formula: %w[baz qux] }
+        allow(Cask::Caskroom).to receive(:casks).and_return([foo, Cask::Cask.new("bar")])
       end
 
       it "returns an array of unique formula dependencies" do
@@ -229,12 +225,7 @@ RSpec.describe Homebrew::Bundle::Cask do
 
     describe "#formula_dependencies when the cask is not installed" do
       let(:cask) do
-        instance_double(
-          Cask::Cask,
-          to_s:       "tpack",
-          full_name:  "tmuxpack/tpack/tpack",
-          depends_on: instance_double(Cask::DSL::DependsOn, formula: ["tmux"]),
-        )
+        Cask::Cask.new("tpack", tap: Tap.fetch("tmuxpack/tpack")) { depends_on formula: "tmux" }
       end
 
       before do
@@ -317,6 +308,32 @@ RSpec.describe Homebrew::Bundle::Cask do
                         .and_return(true)
       expect(described_class.preinstall!("google-chrome")).to be(true)
       expect(described_class.install!("google-chrome")).to be(true)
+    end
+
+    it "reports that it will upgrade an outdated cask" do
+      allow(described_class).to receive_messages(installed_casks: ["google-chrome"],
+                                                 outdated_casks:  ["google-chrome"])
+
+      expect(described_class.install_verb("google-chrome")).to eq("Upgrading")
+    end
+
+    it "is installable or upgradable only when missing or outdated", :aggregate_failures do
+      allow(Cask::Caskroom).to receive(:casks).and_return([])
+      allow(described_class).to receive_messages(installed_casks: ["firefox", "opera"], outdated_casks: ["opera"])
+
+      expect(described_class.installable_or_upgradable?("google-chrome")).to be(true)
+      expect(described_class.installable_or_upgradable?("opera")).to be(true)
+      expect(described_class.installable_or_upgradable?("firefox")).to be(false)
+      expect(described_class.installable_or_upgradable?("opera", no_upgrade: true)).to be(false)
+    end
+
+    it "treats a cask requested by an old token as installed", :aggregate_failures do
+      renamed = Cask::Cask.new("google-chrome")
+      allow(renamed).to receive(:old_tokens).and_return(["chrome"])
+      allow(Cask::Caskroom).to receive(:casks).and_return([renamed])
+
+      expect { expect(described_class.cask_installed?("chrome")).to be(true) }
+        .to output("Warning: chrome was renamed to google-chrome\n").to_stderr
     end
 
     shared_context "when a cask is requested from another tap" do
@@ -509,6 +526,13 @@ RSpec.describe Homebrew::Bundle::Cask do
                                                   .and_return(true)
         expect(described_class.preinstall!("google-chrome")).to be(true)
         expect(described_class.install!("google-chrome")).to be(true)
+      end
+
+      it "describes the installation when verbose" do
+        allow(Homebrew::Bundle).to receive(:brew).and_return(true)
+
+        expect { described_class.install!("google-chrome", verbose: true) }
+          .to output("Installing google-chrome cask with --adopt.\n").to_stdout
       end
 
       it "trusts the cask before installing it" do

@@ -48,37 +48,8 @@ class CurlDownloadStrategy
 
     final_url = curl_response_follow_redirections(responses, url)
 
-    content_disposition_parser = Mechanize::HTTP::ContentDispositionParser.new
-
-    parse_content_disposition = lambda do |line|
-      next unless (content_disposition = content_disposition_parser.parse(line.sub(/; *$/, ""), true))
-
-      filename = nil
-
-      if (filename_with_encoding = content_disposition.parameters["filename*"])
-        encoding, encoded_filename = filename_with_encoding.split("''", 2)
-        # If the `filename*` has incorrectly added double quotes, e.g.
-        #   content-disposition: attachment; filename="myapp-1.2.3.pkg"; filename*=UTF-8''"myapp-1.2.3.pkg"
-        # Then the encoded_filename will come back as the empty string, in which case we should fall back to the
-        # `filename` parameter.
-        if encoding.present? && encoded_filename.present?
-          filename = URI.decode_www_form_component(encoded_filename).encode(encoding)
-        end
-      end
-
-      filename = content_disposition.filename if filename.blank?
-      next if filename.blank?
-
-      # Servers may include '/' in their Content-Disposition filename header. Take only the basename of this, because:
-      # - Unpacking code assumes this is a single file - not something living in a subdirectory.
-      # - Directory traversal attacks are possible without limiting this to just the basename.
-      File.basename(filename)
-    end
-
     filenames = parsed_headers.flat_map do |headers|
-      next [] unless (header = headers["content-disposition"])
-
-      [*parse_content_disposition.call("Content-Disposition: #{header}")]
+      Array(headers["content-disposition"]).filter_map { |header| content_disposition_filename(header) }
     end
 
     final_headers = parsed_headers.last || {}
@@ -105,6 +76,39 @@ class CurlDownloadStrategy
     basename = filenames.last || parse_basename(final_url, search_query: !is_redirection)
 
     [final_url, basename, time.last, file_size, content_type, is_redirection]
+  end
+
+  sig { params(header: String).returns(T.nilable(String)) }
+  def content_disposition_filename(header)
+    return unless header.valid_encoding?
+
+    require "vendor/gems/mechanize/content_disposition_parser"
+
+    parameters = ContentDispositionParser.new.parse(header.strip)
+    return unless parameters
+
+    # Prefer RFC 6266's filename*. Fall back to filename for malformed values
+    # such as filename*=UTF-8''"myapp-1.2.3.pkg".
+    [decoded_filename(parameters["filename*"]), parameters["filename"]].each do |filename|
+      next if filename.nil? || !filename.valid_encoding? || filename.blank? || filename.match?(/[[:cntrl:]]/)
+
+      # A server-supplied path must never escape the download directory.
+      basename = File.basename(filename)
+      return basename if Utils::INVALID_PATH_COMPONENTS.exclude?(basename) && Utils.safe_filename?(basename)
+    end
+    nil
+  end
+
+  sig { params(value: T.nilable(String)).returns(T.nilable(String)) }
+  def decoded_filename(value)
+    return if value.nil?
+
+    encoding, _, filename = value.split("'", 3)
+    return if filename.blank? || !encoding&.match?(/\A(?:UTF-8|ISO-8859-1)\z/i)
+
+    URI.decode_www_form_component(filename.gsub("+", "%2B"), Encoding.find(encoding)).encode(Encoding::UTF_8)
+  rescue ArgumentError, EncodingError
+    nil
   end
 
   sig { params(url: String, resolved_url: String).void }

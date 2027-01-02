@@ -289,6 +289,47 @@ RSpec.describe Utils::Bottles do
       expect { described_class.formula_from_bottle_metadata("metadata-test", alias_path.to_s) }
         .to raise_error(UsageError, /installed tap formula/)
     end
+
+    it "rejects a tap formula that is removed before it is loaded" do
+      allow(Formulary).to receive(:from_path).with(path).and_raise(Errno::ENOENT)
+
+      expect { described_class.formula_from_bottle_metadata("metadata-test", path.to_s) }
+        .to raise_error(UsageError, /Bottle metadata for metadata-test must reference its installed tap formula/)
+    end
+  end
+
+  describe ".file_outdated?" do
+    sig { returns(Formula) }
+    let(:f) { formula("foo", url: "https://brew.sh/foo-1.0.tar.gz") }
+
+    before do
+      bottle = instance_double(Bottle, tag: Utils::Bottles::Tag.from_symbol(:arm64_sequoia), rebuild: 1)
+      allow(f).to receive(:bottle).and_return(bottle)
+    end
+
+    test_each_hash({
+      "the formula's current bottle"  => ["foo--1.0.arm64_sequoia.bottle.1.tar.gz", false],
+      "a bottle for another tag"      => ["foo--1.0.arm64_sonoma.bottle.1.tar.gz", true],
+      "a bottle with another rebuild" => ["foo--1.0.arm64_sequoia.bottle.tar.gz", true],
+      "a file that is not a bottle"   => ["foo--1.0.tar.gz", false],
+    }) do |description, (filename, outdated)|
+      it "is #{outdated} for #{description}" do
+        expect(described_class.file_outdated?(f, HOMEBREW_CACHE/filename)).to be(outdated)
+      end
+    end
+
+    it "is false when the formula has no bottle" do
+      allow(f).to receive(:bottle).and_return(nil)
+
+      expect(described_class.file_outdated?(f, HOMEBREW_CACHE/"foo--1.0.arm64_sonoma.bottle.1.tar.gz")).to be(false)
+    end
+
+    it "checks the bottle that a cache symlink points to" do
+      symlink = HOMEBREW_CACHE/"foo--1.0"
+      symlink.make_symlink("downloads/0123abcd--foo--1.0.arm64_sonoma.bottle.1.tar.gz")
+
+      expect(described_class.file_outdated?(f, symlink)).to be(true)
+    end
   end
 
   describe "#tag", :needs_macos do
@@ -334,9 +375,10 @@ RSpec.describe Utils::Bottles do
         RUBY
       end
 
-      it "includes runtime_dependencies" do
+      it "uses declared runtime dependencies without scanning the unrelocated keg", :aggregate_failures do
         formula = Formula["testball2"]
-        formula.prefix.mkpath
+        formula.bin.mkpath
+        expect(LinkageChecker).not_to receive(:new)
 
         runtime_dependencies = described_class.load_tab(formula).runtime_dependencies
 

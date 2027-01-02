@@ -15,6 +15,7 @@ module UnpackStrategy
         ".tar",
         ".tbz", ".tbz2", ".tar.bz2",
         ".tgz", ".tar.gz",
+        ".tar.lz",
         ".tlzma", ".tar.lzma",
         ".txz", ".tar.xz",
         ".tzst", ".tar.zst",
@@ -33,17 +34,46 @@ module UnpackStrategy
       (status.success? && !stdout.empty?) || false
     end
 
+    sig { override.returns(T.any(T::Array[Cask::Cask], T::Array[Formula])) }
+    def dependencies
+      decompressor&.dependencies || []
+    end
+
+    sig { override.returns(T.nilable(String)) }
+    def retained_formula_dependency
+      strategy = compression_strategy
+      return unless (name = strategy&.formula_dependency)
+      return name if strategy == Zstd
+      return if DependencyCollector.tar_has_builtin_decompressors?
+
+      # GNU tar tries lzma before falling back to xz.
+      executable = which("lzma") if strategy == Lzma
+      formula_for_command(name, executable:)
+    end
+
     private
+
+    sig { returns(T.nilable(UnpackStrategyType)) }
+    def compression_strategy
+      [Xz, Bzip2, Lzip, Lzma, Zstd].find { |strategy| strategy.can_extract?(path) }
+    end
+
+    sig { returns(T.nilable(T.any(Bzip2, Xz, Zstd))) }
+    def decompressor
+      strategy = compression_strategy
+      return Zstd.new(path) if strategy == Zstd
+      return Xz.new(path) if strategy == Xz && DependencyCollector.tar_needs_xz_dependency?
+
+      Bzip2.new(path) if strategy == Bzip2 && DependencyCollector.tar_needs_bzip2_dependency?
+    end
 
     sig { override.params(unpack_dir: Pathname, basename: Pathname, verbose: T::Boolean).void }
     def extract_to_dir(unpack_dir, basename:, verbose:)
       Dir.mktmpdir("homebrew-tar", temporary_directory.to_s) do |tmpdir|
-        tar_path = if DependencyCollector.tar_needs_xz_dependency? && Xz.can_extract?(path)
-          subextract(Xz, Pathname(tmpdir), verbose)
-        elsif DependencyCollector.tar_needs_bzip2_dependency? && Bzip2.can_extract?(path)
-          subextract(Bzip2, Pathname(tmpdir), verbose)
-        elsif Zstd.can_extract?(path)
-          subextract(Zstd, Pathname(tmpdir), verbose)
+        tar_path = if (extractor = decompressor)
+          dir = Pathname(tmpdir)
+          extractor.extract(to: dir, verbose:)
+          dir.children.fetch(0)
         else
           path
         end
@@ -58,15 +88,6 @@ module UnpackStrategy
                         env:     { "LC_ALL" => "en_US.UTF-8" },
                         verbose:
       end
-    end
-
-    sig {
-      params(extractor: T.any(T.class_of(Bzip2), T.class_of(Xz), T.class_of(Zstd)), dir: Pathname,
-             verbose: T::Boolean).returns(Pathname)
-    }
-    def subextract(extractor, dir, verbose)
-      extractor.new(path).extract(to: dir, verbose:)
-      dir.children.fetch(0)
     end
   end
 end

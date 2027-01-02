@@ -80,13 +80,14 @@ module OS
         keg = ::Keg.new(formula.prefix)
 
         CacheStoreDatabase.use(:linkage) do |db|
-          typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]])
+          typed_db = T.cast(db, CacheStoreDatabase[String, T::Hash[String, T.anything]])
           checker = ::LinkageChecker.new(keg, formula, cache_db: typed_db)
           next unless checker.broken_library_linkage?
 
+          broken_links = checker.display_test_output(puts_output: false).gsub("\n", "\n  ")
           output = <<~EOS
             #{formula} has broken dynamic library links:
-              #{checker.display_test_output}
+              #{broken_links}
           EOS
 
           tab = keg.tab

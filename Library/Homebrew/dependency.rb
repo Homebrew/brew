@@ -5,6 +5,8 @@ require "dependable"
 require "utils"
 require "utils/path"
 
+autoload :CaskDependent, "cask_dependent"
+
 # A dependency on another Homebrew formula.
 #
 # @api internal
@@ -97,7 +99,7 @@ class Dependency
   end
 
   class << self
-    sig { params(key: T.nilable(String), cache_timestamp: T.nilable(Time)).returns(T::Hash[T.any(String, Symbol), T.untyped]) }
+    sig { params(key: T.nilable(String), cache_timestamp: T.nilable(Time)).returns(T::Hash[String, T.untyped]) }
     def cache(key, cache_timestamp: nil)
       @cache = T.let(@cache, T.nilable(T::Hash[Symbol, T.untyped]))
       @cache ||= { timestamped: {}, not_timestamped: {} }
@@ -130,8 +132,7 @@ class Dependency
 
     private
 
-    # CaskDependent may not be initialized yet, so we don't use a runtime sig
-    T::Sig::WithoutRuntime.sig { params(dependent: T.any(Formula, CaskDependent)).returns(String) }
+    sig { params(dependent: T.any(Formula, CaskDependent)).returns(String) }
     def cache_id(dependent)
       "#{dependent.full_name}_#{dependent.class}"
     end
@@ -235,14 +236,7 @@ class Dependency
     # As a result, we have to be more conversative when we do not have
     # a minimum revision from the tab and assume that if the formula has a
     # the same version and a non-zero revision that it needs upgraded.
-    if minimum_revision.present?
-      minimum_pkg_version = PkgVersion.new(minimum_version, minimum_revision)
-      installed_version >= minimum_pkg_version
-    elsif installed_version.version == minimum_version
-      formula.revision.zero?
-    else
-      installed_version.version > minimum_version
-    end
+    minimum_version_installed?(minimum_version, minimum_revision, formula, installed_version)
   end
 
   sig {
@@ -281,9 +275,8 @@ class Dependency
     # to `cache_key`, which is used for every recursive expansion.
     #
     # @api internal
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(
-        # CaskDependent may not be initialized yet, so we don't use a runtime sig
         dependent:       T.any(Formula, CaskDependent),
         deps:            T::Array[Dependency],
         cache_key:       T.nilable(String),
@@ -343,8 +336,7 @@ class Dependency
       end
     end
 
-    # CaskDependent may not be initialized yet, so we don't use a runtime sig
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(
         dependent: T.any(Formula, CaskDependent),
         dep:       Dependency,
@@ -414,6 +406,24 @@ class Dependency
       new_tags << :build if deps.all?(&:build?)
       new_tags << :implicit if deps.all?(&:implicit?)
       new_tags
+    end
+  end
+
+  private
+
+  sig {
+    params(minimum_version: Version, minimum_revision: T.nilable(Integer), formula: Formula,
+           installed_version: PkgVersion)
+      .returns(T::Boolean)
+  }
+  def minimum_version_installed?(minimum_version, minimum_revision, formula, installed_version)
+    if minimum_revision.present?
+      minimum_pkg_version = PkgVersion.new(minimum_version, minimum_revision)
+      installed_version >= minimum_pkg_version
+    elsif installed_version.version == minimum_version
+      formula.revision.zero?
+    else
+      installed_version.version > minimum_version
     end
   end
 end

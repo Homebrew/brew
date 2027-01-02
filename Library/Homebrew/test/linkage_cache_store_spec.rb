@@ -55,6 +55,14 @@ RSpec.describe LinkageCacheStore do
       end
     end
 
+    it "returns values that were set before the cache was written" do
+      (HOMEBREW_CACHE/"linkage.json").write "{}"
+      linkage_cache = described_class.new(keg_name, CacheStoreDatabase.new(:linkage))
+      linkage_cache.update!(keg_files_dylibs: { "bin/foo" => ["libbar.dylib"] })
+
+      expect(linkage_cache.fetch(:keg_files_dylibs)).to eq("bin/foo" => ["libbar.dylib"])
+    end
+
     context "when `type` is not in `HASH_LINKAGE_TYPES`" do
       it "raises a `TypeError` if the `type` is not supported" do
         expect { linkage_cache.fetch(:bad_type) }.to raise_error(TypeError)

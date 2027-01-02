@@ -155,6 +155,27 @@ RSpec.describe Homebrew::API::CaskStruct do
         ["english", ["https://example.com/en.dmg"], "en-US"],
       ])
     end
+
+    it "skips languages that are not valid locales" do
+      struct = described_class.new(
+        sha256:              "english",
+        version:             "1.0.0",
+        language_variations: [
+          { languages: ["zh"], value: "zh-CN", overrides: {} },
+          { languages: ["en"], default: true, value: "en-US", overrides: {} },
+        ],
+      )
+
+      expect(struct.language(["not a locale", "zh"])).to eq("zh-CN")
+    end
+  end
+
+  describe "#==" do
+    it "is not equal to something that is not a cask struct" do
+      struct = described_class.new(sha256: "abc123", version: "1.0.0")
+
+      expect(struct).not_to eq(struct.serialize)
+    end
   end
 
   specify "#serialize_artifact_args", :aggregate_failures do
@@ -257,6 +278,11 @@ RSpec.describe Homebrew::API::CaskStruct do
     it "restores a block with both kinds of arguments" do
       expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"], { ghi: "jkl" }, :empty_block]))
         .to eq([:foo, ["abc", "def"], { ghi: "jkl" }, Homebrew::API::CaskStruct::EMPTY_BLOCK])
+    end
+
+    it "rejects a block placeholder it does not know" do
+      expect { described_class.deserialize_artifact_args([:foo, :unknown_block]) }
+        .to raise_error(RuntimeError, "Invalid artifact args: [:foo, :unknown_block]")
     end
   end
 

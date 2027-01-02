@@ -20,9 +20,6 @@ module Homebrew
     class PackagesIndex
       FORMAT_VERSION = 1
       SECTION_KEYS = %w[formulae casks].freeze
-      # Bounds index building when payload bytes stop round-tripping through
-      # `JSON.generate`; giving up just means no index is written.
-      MAX_FALSE_MATCH_RETRIES = 100
 
       # Raised when index contents do not match the verified payload.
       class Invalid < RuntimeError; end
@@ -132,7 +129,6 @@ module Homebrew
       def self.build(payload:, parsed:)
         data = T.let({ "top_level" => {} }, T::Hash[String, T::Hash[String, [Integer, Integer]]])
         SECTION_KEYS.each { |section| data[section] = {} }
-        retries = 0
         position = 0
 
         parsed.each do |key, value|
@@ -145,19 +141,8 @@ module Homebrew
           if SECTION_KEYS.include?(key) && value.is_a?(Hash)
             entry_position = value_start
             value.each do |name, entry|
-              entry_location = T.let(nil, T.nilable([Integer, Integer]))
-              loop do
-                entry_location = locate(payload, name, entry, entry_position)
-                break unless entry_location.nil?
-
-                retries += 1
-                return nil if retries > MAX_FALSE_MATCH_RETRIES
-
-                next_position = payload.byteindex("#{name.to_json}:", entry_position)
-                return nil if next_position.nil?
-
-                entry_position = next_position + 1
-              end
+              entry_location = locate(payload, name, entry, entry_position)
+              return nil if entry_location.nil?
 
               entry_start, entry_bytesize = entry_location
               data.fetch(key)[name] = [entry_start, entry_bytesize]
@@ -260,10 +245,7 @@ module Homebrew
         end
         return if !entries_tile_section || position + 1 != section_offset + section_bytesize
 
-        entries.filter_map do |name, (offset, bytesize)|
-          entry = payload.byteslice(offset, bytesize)
-          name if entry && texts.any? { |text| entry.include?(text) }
-        end
+        matching_entry_names(texts, entries)
       end
 
       sig { params(key: String).returns(T.untyped) }
@@ -277,6 +259,17 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(texts: T::Array[String], entries: T::Hash[String, T.untyped])
+          .returns(T.nilable(T::Array[String]))
+      }
+      def matching_entry_names(texts, entries)
+        entries.filter_map do |name, (offset, bytesize)|
+          entry = payload.byteslice(offset, bytesize)
+          name if entry && texts.any? { |text| entry.include?(text) }
+        end
+      end
 
       # Loading a package reads both its struct and its source hash, so keep
       # each frozen parse rather than parsing the same slice twice.

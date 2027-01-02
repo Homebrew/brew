@@ -36,6 +36,50 @@ module Homebrew
         return
       end
 
+      report_parallel_downloads(fetchable_downloads, allow_failures:)
+    # `Interrupt` inherits from `Exception`, so rescue it to cancel active workers
+    # even when it arrives before fetch setup completes.
+    rescue Exception # rubocop:disable Lint/RescueException
+      cancel
+      raise
+    ensure
+      # Restore the pre-parallel fetch context to avoid quiet state bleeding out
+      # from threads, and clear queue state even when a fatal download error
+      # aborts the fetch above.
+      Context.current = context_before_fetch if context_before_fetch
+
+      locations = download_locations(fetchable_downloads, verbose:)
+
+      if only.nil?
+        downloads.clear
+        @downloads_by_location.clear
+        @staged_downloads_by_location.clear
+        @symlink_targets.clear
+      elsif fetchable_downloads
+        # Keep unfetched downloads (and their location dedup entries) queued
+        # for the next fetch.
+        fetchable_downloads.each_key { |downloadable| downloads.delete(downloadable) }
+        fetched_staging = fetchable_downloads.each_value.to_set
+        @staged_downloads_by_location.delete_if { |_, future| fetched_staging.include?(future) }
+      end
+
+      ohai "Download locations", *locations if locations.present?
+    end
+
+    private
+
+    sig {
+      params(fetchable_downloads: T.nilable(T::Hash[Downloadable, Concurrent::Promises::Future]), verbose: T::Boolean)
+        .returns(T.nilable(T::Array[Pathname]))
+    }
+    def download_locations(fetchable_downloads, verbose:)
+      return if !verbose || !fetchable_downloads
+
+      fetchable_downloads.each_value.filter_map { |future| future.value if future.fulfilled? }.uniq
+    end
+
+    sig { params(fetchable_downloads: T::Hash[Downloadable, Concurrent::Promises::Future], allow_failures: T::Boolean).void }
+    def report_parallel_downloads(fetchable_downloads, allow_failures:)
       message_length_max = fetchable_downloads.each_key.map { it.download_queue_message.length }.max.to_i
       remaining_downloads = fetchable_downloads.to_a
       previous_pending_line_count = 0
@@ -59,12 +103,7 @@ module Homebrew
         until remaining_downloads.empty?
           begin
             stdout_print_and_flush_if_tty Tty.begin_synchronized_update
-            # Terminals rewrap the frame already on screen when their width
-            # changes, so clear any rows the next frame won't overwrite.
-            if frame_width && (width = Tty.width) && width != frame_width
-              frame_width = width
-              stdout_print_and_flush Tty.clear_to_end_of_screen
-            end
+            frame_width = clear_resized_frame(frame_width)
 
             finished_downloads, remaining_downloads = remaining_downloads.partition { |_, future| future.resolved? }
 
@@ -74,20 +113,10 @@ module Homebrew
               stdout_print_and_flush_if_tty Tty.clear_to_end
             end
 
-            previous_pending_line_count = 0
-            remaining_downloads.each_with_index do |(downloadable, future), i|
-              break if previous_pending_line_count >= max_lines
+            previous_pending_line_count = print_pending_downloads(remaining_downloads, max_lines, message_length_max,
+                                                                  allow_failures:)
 
-              newline = "\n" if i != max_lines - 1 && i != remaining_downloads.count - 1
-              previous_pending_line_count += output_message(downloadable, future, message_length_max,
-                                                            newline:, finished: false, allow_failures:)
-            end
-
-            if (previous_pending_line_count - 1).zero?
-              stdout_print_and_flush_if_tty Tty.move_cursor_beginning
-            elsif previous_pending_line_count.positive?
-              stdout_print_and_flush_if_tty Tty.move_cursor_up_beginning(previous_pending_line_count - 1)
-            end
+            rewind_pending_lines(previous_pending_line_count)
 
             stdout_print_and_flush_if_tty Tty.end_synchronized_update
 
@@ -115,35 +144,44 @@ module Homebrew
         stdout_print_and_flush_if_tty "#{Tty.restore_line_wrap}#{Tty.show_cursor}"
         @deferred_failure_messages.each(&:call)
       end
-    # `Interrupt` inherits from `Exception`, so rescue it to cancel active workers
-    # even when it arrives before fetch setup completes.
-    rescue Exception # rubocop:disable Lint/RescueException
-      cancel
-      raise
-    ensure
-      # Restore the pre-parallel fetch context to avoid quiet state bleeding out
-      # from threads, and clear queue state even when a fatal download error
-      # aborts the fetch above.
-      Context.current = context_before_fetch if context_before_fetch
+    end
 
-      locations = if verbose && fetchable_downloads
-        fetchable_downloads.each_value.filter_map { |future| future.value if future.fulfilled? }.uniq
+    sig { params(line_count: Integer).void }
+    def rewind_pending_lines(line_count)
+      if line_count == 1
+        stdout_print_and_flush_if_tty Tty.move_cursor_beginning
+      elsif line_count.positive?
+        stdout_print_and_flush_if_tty Tty.move_cursor_up_beginning(line_count - 1)
       end
+    end
 
-      if only
-        # Keep unfetched downloads (and their location dedup entries) queued
-        # for the next fetch.
-        fetchable_downloads.each_key { |downloadable| downloads.delete(downloadable) }
-        fetched_staging = fetchable_downloads.each_value.to_set
-        @staged_downloads_by_location.delete_if { |_, future| fetched_staging.include?(future) }
-      else
-        downloads.clear
-        @downloads_by_location.clear
-        @staged_downloads_by_location.clear
-        @symlink_targets.clear
+    sig {
+      params(remaining_downloads: T::Array[[Downloadable, Concurrent::Promises::Future]], max_lines: Integer,
+             message_length_max: Integer, allow_failures: T::Boolean)
+        .returns(Integer)
+    }
+    def print_pending_downloads(remaining_downloads, max_lines, message_length_max, allow_failures:)
+      previous_pending_line_count = 0
+      visible_downloads = [max_lines, remaining_downloads.size].min
+      remaining_downloads.each_with_index do |(downloadable, future), i|
+        break if previous_pending_line_count >= max_lines
+
+        newline = "\n" if i < visible_downloads - 1
+        previous_pending_line_count += output_message(downloadable, future, message_length_max,
+                                                      newline:, finished: false, allow_failures:)
       end
+      previous_pending_line_count
+    end
 
-      ohai "Download locations", *locations if locations.present?
+    sig { params(frame_width: T.nilable(Integer)).returns(T.nilable(Integer)) }
+    def clear_resized_frame(frame_width)
+      # Terminals rewrap the frame already on screen when their width
+      # changes, so clear any rows the next frame won't overwrite.
+      if frame_width && (width = Tty.width) && width != frame_width
+        frame_width = width
+        stdout_print_and_flush Tty.clear_to_end_of_screen
+      end
+      frame_width
     end
   end
 end

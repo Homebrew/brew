@@ -64,34 +64,7 @@ module Homebrew
           puts Homebrew::EnvConfig.livecheck_watchlist if Homebrew::EnvConfig.livecheck_watchlist.present?
         end
 
-        formulae_and_casks_to_check = Homebrew::API.with_no_api_env do
-          if (tap_name = args.tap)
-            tap = Tap.fetch(tap_name)
-            formula_files = args.cask? ? [] : tap.formula_files
-            cask_files = args.formula? ? [] : tap.cask_files
-            formula_files.map { |path| Formulary.from_path(path) } +
-              cask_files.map { |path| Cask::CaskLoader.from_path(path) }
-          elsif args.installed?
-            formulae = args.cask? ? [] : Formula.installed
-            casks = args.formula? ? [] : Cask::Caskroom.casks
-            formulae + casks
-          elsif args.named.present?
-            args.named.to_formulae_and_casks_with_taps
-          elsif File.exist?(watchlist_path)
-            begin
-              # This removes blank lines, comment lines, and trailing comments
-              names = File.foreach(watchlist_path).filter_map { |line| line.partition("#").first.strip.presence }
-              CLI::NamedArgs.new(*names, parent: args).to_formulae_and_casks(ignore_unavailable: true)
-            rescue Errno::ENOENT => e
-              odie e
-            end
-          else
-            formulae = args.cask? ? [] : Formula.all
-            casks = args.formula? ? [] : Cask::Cask.all
-            formulae + casks
-          end
-        end
-
+        formulae_and_casks_to_check = packages_to_check
         skipped_autobump = T.let(false, T::Boolean)
         if !args.autobump? && !Homebrew::EnvConfig.livecheck_autobump?
           autobump_lists = {}
@@ -137,6 +110,42 @@ module Homebrew
       sig { returns(String) }
       def watchlist_path
         @watchlist_path ||= T.let(File.expand_path(Homebrew::EnvConfig.livecheck_watchlist), T.nilable(String))
+      end
+
+      sig { returns(T::Array[T.any(Formula, Cask::Cask)]) }
+      def packages_to_check
+        Homebrew::API.with_no_api_env do
+          if (tap_name = args.tap)
+            tap_packages(tap_name)
+          elsif args.installed?
+            formulae = args.cask? ? [] : Formula.installed
+            casks = args.formula? ? [] : Cask::Caskroom.casks
+            formulae + casks
+          elsif args.named.present?
+            args.named.to_formulae_and_casks_with_taps
+          elsif File.exist?(watchlist_path)
+            begin
+              # This removes blank lines, comment lines, and trailing comments
+              names = File.foreach(watchlist_path).filter_map { |line| line.partition("#").first.strip.presence }
+              CLI::NamedArgs.new(*names, parent: args).to_formulae_and_casks(ignore_unavailable: true)
+            rescue Errno::ENOENT => e
+              odie e
+            end
+          else
+            formulae = args.cask? ? [] : Formula.all
+            casks = args.formula? ? [] : Cask::Cask.all
+            formulae + casks
+          end
+        end
+      end
+
+      sig { params(tap_name: String).returns(T::Array[T.any(Formula, Cask::Cask)]) }
+      def tap_packages(tap_name)
+        tap = Tap.fetch(tap_name)
+        formula_files = args.cask? ? [] : tap.formula_files
+        cask_files = args.formula? ? [] : tap.cask_files
+        formula_files.map { |path| Formulary.from_path(path) } +
+          cask_files.map { |path| Cask::CaskLoader.from_path(path) }
       end
     end
   end

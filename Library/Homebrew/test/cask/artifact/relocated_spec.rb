@@ -22,6 +22,14 @@ RSpec.describe Cask::Artifact::Relocated, :cask do
     end
   end
 
+  describe "#to_a" do
+    it "returns the source and any target that was given", :aggregate_failures do
+      expect(artifact.to_a).to eq(["test_file.txt"])
+      expect(described_class.new(cask, "test_file.txt", target: "renamed.txt").to_a)
+        .to eq(["test_file.txt", { target: "renamed.txt" }])
+    end
+  end
+
   describe "#add_altname_metadata" do
     let(:file) { Pathname("/tmp/test_file.txt") }
     let(:altname) { Pathname("alternate_name.txt") }

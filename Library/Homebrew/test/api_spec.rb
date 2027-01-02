@@ -151,6 +151,27 @@ RSpec.describe Homebrew::API do
       end.to raise_error(SystemExit)
     end
 
+    it "queues a JSON download and returns no data when asked to enqueue", :aggregate_failures do
+      download_queue = instance_double(Homebrew::DownloadQueue)
+      queued_targets = []
+      allow(download_queue).to receive(:enqueue) { |download| queued_targets << download.downloader.cached_location }
+      expect(Utils::Curl).not_to receive(:curl_download)
+
+      expect(described_class.fetch_json_api_file("foo.json", target: cache_dir/"foo.json", download_queue:,
+                                                 enqueue: true)).to eq([{}, false])
+      expect(queued_targets).to eq([cache_dir/"foo.json"])
+    end
+
+    it "downloads insecurely and backdates the file when curl cannot verify certificates", :aggregate_failures do
+      allow(DevelopmentTools).to receive(:ca_file_substitution_required?).and_return(true)
+      stub_curl(status: 200)
+
+      expect { described_class.fetch_json_api_file("foo.json", target: cache_dir/"foo.json") }
+        .to output(/Using `--insecure` with curl to download foo\.json/).to_stderr
+      expect(curl_args).to include("--insecure")
+      expect((cache_dir/"foo.json").mtime).to eq(Time.new(1970, 1, 1))
+    end
+
     context "when the download fails" do
       let(:target) { cache_dir/"bar.json" }
 
@@ -276,6 +297,13 @@ RSpec.describe Homebrew::API do
       it "removes the saved ETag when a 200 carries none" do
         etag_path.write 'W/"old"'
         stub_curl(status: 200)
+        fetch
+        expect(etag_path).not_to exist
+      end
+
+      it "removes the saved ETag when no body arrives without a 304" do
+        etag_path.write 'W/"old"'
+        stub_curl(status: 204)
         fetch
         expect(etag_path).not_to exist
       end
@@ -527,6 +555,35 @@ RSpec.describe Homebrew::API do
       expect(described_class.cached_packages_delay_hours).to be_nil
     end
 
+    it "does not measure a packages file that is not cached" do
+      allow(Homebrew::API::Internal).to receive(:cached_packages_json_file_path)
+        .and_return(cache_dir/"internal/missing.jws.json")
+
+      expect(described_class.cached_packages_delay_hours).to be_nil
+    end
+
+    context "when the envelope is signed with another algorithm" do
+      let(:protected_b64) { urlsafe_encode64('{"alg":"RS256","b64":false}') }
+
+      it "rejects the envelope" do
+        expect { fetch_target }.to raise_error(SystemExit)
+          .and output(/Failed to verify the data \(invalid algorithm\)/).to_stderr
+      end
+    end
+
+    it "falls back to the envelope when the cached payload is not JSON" do
+      write_payload_cache("not json")
+
+      expect(fetch_target).to eq("foo" => "bar")
+    end
+
+    it "returns the verified data when the payload cache cannot be written", :aggregate_failures do
+      payload_cache.mkpath
+
+      expect(fetch_target).to eq("foo" => "bar")
+      expect(payload_cache).to be_a_directory
+    end
+
     it "verifies the envelope and writes a payload cache", :aggregate_failures do
       expect(fetch_target).to eq("foo" => "bar")
       expect(payload_cache).to exist
@@ -605,6 +662,45 @@ RSpec.describe Homebrew::API do
       expect(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([{}, false])
       described_class.fetch_api_files!
     end
+
+    context "when this command has not updated the API yet" do
+      let(:queue) { instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil) }
+
+      before do
+        ENV.delete("HOMEBREW_API_UPDATED")
+        allow(Homebrew::DownloadQueue).to receive(:new).and_return(queue)
+        allow(Homebrew::API::Internal).to receive(:cached_packages_json_file_path).and_return(mktmpdir/"packages")
+      end
+
+      def expect_packages_fetch(stale_seconds:)
+        expect(Homebrew::API::Internal).to receive(:fetch_packages_api!)
+          .with(download_queue: queue, stale_seconds:, enqueue: true)
+          .and_return([{}, false])
+      end
+
+      it "never treats cached data as stale when auto-update is disabled" do
+        allow(Homebrew::EnvConfig).to receive(:no_auto_update?).and_return(true)
+        expect_packages_fetch(stale_seconds: nil)
+
+        described_class.fetch_api_files!
+      end
+
+      it "uses the API auto-update interval for commands that auto-update" do
+        allow(Homebrew::EnvConfig).to receive_messages(no_auto_update?: false, api_auto_update_secs: "600")
+        allow(Homebrew).to receive(:auto_update_command?).and_return(true)
+        expect_packages_fetch(stale_seconds: 600)
+
+        described_class.fetch_api_files!
+      end
+
+      it "uses the default staleness for other commands" do
+        allow(Homebrew::EnvConfig).to receive(:no_auto_update?).and_return(false)
+        allow(Homebrew).to receive(:auto_update_command?).and_return(false)
+        expect_packages_fetch(stale_seconds: Homebrew::API::DEFAULT_API_STALE_SECONDS)
+
+        described_class.fetch_api_files!
+      end
+    end
   end
 
   describe "::download_executables_file_from_github_packages!" do
@@ -649,6 +745,17 @@ RSpec.describe Homebrew::API do
       expect(described_class.download_executables_file_from_github_packages!(target)).to be true
       expect(target.read).to eq("foo:foo-bin\n")
     end
+
+    it "removes an empty file and reports failure when the blob download fails", :aggregate_failures do
+      expect(Utils::Curl).to manifest_request
+      allow(Utils::Curl).to receive(:curl_download) do |*_args, **kwargs|
+        FileUtils.touch kwargs[:to]
+        raise ErrorDuringExecution.new(["curl"], status: 22)
+      end
+
+      expect(described_class.download_executables_file_from_github_packages!(target)).to be false
+      expect(target).not_to exist
+    end
   end
 
   describe "::write_executables_file!" do
@@ -682,6 +789,17 @@ RSpec.describe Homebrew::API do
       FileUtils.touch source, mtime: target.mtime + 1
 
       expect([write_executables_file!(regenerate: false), target.read]).to match([be(true), "foo:foo-bin\n"])
+    end
+
+    it "keeps a stale executables database that a sandbox stops it writing" do
+      target.write "stale:stale-bin\n"
+      FileUtils.touch source, mtime: target.mtime + 1
+
+      [Errno::EACCES, Errno::EPERM].each do |error|
+        allow_any_instance_of(Pathname).to receive(:write).and_raise(error)
+
+        expect([write_executables_file!(regenerate: false), target.read]).to match([be(false), "stale:stale-bin\n"])
+      end
     end
 
     it "rewrites the executables database when regenerating" do

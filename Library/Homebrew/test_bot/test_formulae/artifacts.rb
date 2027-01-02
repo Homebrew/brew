@@ -14,12 +14,14 @@ module Homebrew
         return if pull_number.blank?
 
         github_repository = ENV.fetch("GITHUB_REPOSITORY")
-        owner, repo = *github_repository.split("/")
-        raise "github_repository #{github_repository} is invalid" if owner.nil? || repo.nil?
+        parts = github_repository.split("/")
+        raise "github_repository #{github_repository} is invalid" if parts.length < 2
 
+        owner = parts.fetch(0)
+        repo = parts.fetch(1)
         pr_labels = GitHub.pull_request_labels(owner, repo, pull_number)
         # Also disable bottle cache for PRs modifying workflows to avoid cache poisoning.
-        return if pr_labels.include?("CI-no-bottle-cache") || pr_labels.include?("workflows")
+        return if pr_labels.intersect?(%w[CI-no-bottle-cache workflows])
 
         variables = {
           owner:,
@@ -52,23 +54,7 @@ module Homebrew
           return
         end
 
-        cached_event_json&.unlink if File.fnmatch?(wanted_artifacts_pattern, "event_payload", File::FNM_EXTGLOB)
-
-        require "utils/github/artifacts"
-
-        ohai "Downloading artifacts matching pattern #{wanted_artifacts_pattern} from #{sha}"
-        artifact_cache.mkpath
-        artifact_cache.cd do
-          wanted_artifacts.each do |artifact|
-            name = artifact.fetch("name")
-            ohai "Downloading artifact #{name} from #{sha}"
-            (@downloaded_artifacts[sha] ||= []) << name
-
-            download_url = artifact.fetch("archive_download_url")
-            artifact_id = artifact.fetch("id")
-            GitHub.download_artifact(download_url, artifact_id.to_s)
-          end
-        end
+        download_cached_artifacts(sha, wanted_artifacts, wanted_artifacts_pattern)
 
         return if wanted_artifacts_pattern == artifact_pattern
 
@@ -126,6 +112,33 @@ module Homebrew
       sig { returns(String) }
       def previous_run_artifact_specifier
         raise NotImplementedError, "#{self.class} must implement previous_run_artifact_specifier in extend/os."
+      end
+
+      private
+
+      sig {
+        params(sha: String, wanted_artifacts: T::Array[T::Hash[String, T.untyped]],
+               wanted_artifacts_pattern: String)
+          .void
+      }
+      def download_cached_artifacts(sha, wanted_artifacts, wanted_artifacts_pattern)
+        cached_event_json&.unlink if File.fnmatch?(wanted_artifacts_pattern, "event_payload", File::FNM_EXTGLOB)
+
+        require "utils/github/artifacts"
+
+        ohai "Downloading artifacts matching pattern #{wanted_artifacts_pattern} from #{sha}"
+        artifact_cache.mkpath
+        artifact_cache.cd do
+          wanted_artifacts.each do |artifact|
+            name = artifact.fetch("name")
+            ohai "Downloading artifact #{name} from #{sha}"
+            (@downloaded_artifacts[sha] ||= []) << name
+
+            download_url = artifact.fetch("archive_download_url")
+            artifact_id = artifact.fetch("id")
+            GitHub.download_artifact(download_url, artifact_id.to_s)
+          end
+        end
       end
     end
   end

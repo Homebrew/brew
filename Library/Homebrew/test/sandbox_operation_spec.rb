@@ -5,6 +5,7 @@ require "sandbox"
 require "unpack_strategy"
 require "patch"
 require "formula_installer"
+require "test/support/fixtures/testball_bottle"
 
 RSpec.describe Sandbox do
   let!(:directory) { mktmpdir }
@@ -98,7 +99,7 @@ RSpec.describe Sandbox do
       UnpackStrategy::Tar.new(archive).extract_nestedly(to: directory, prioritize_extension: true)
     end
 
-    it "mounts images in the parent and copies their contents in a worker", :needs_macos do
+    it "mounts images in the parent and copies their contents in a worker", :needs_mac_tools, :needs_macos do
       expect((directory/"container/file").read).to eq("contents")
     end
   end
@@ -134,6 +135,16 @@ RSpec.describe Sandbox do
     it "rejects the symlink before granting access" do
       expect { strategy.extract_nestedly(to: mktmpdir) }.to raise_error(/Extraction directory is a symlink/)
     end
+  end
+
+  it "unpacks a bottle in one worker" do
+    bottle = TestballBottle.new.bottle || raise("Missing bottle")
+    bottle.fetch
+    expect(sandbox).to receive(:capture).once.and_call_original
+
+    directory.cd { bottle.stage }
+  ensure
+    bottle&.clear_cache
   end
 
   it "isolates patch validation" do
@@ -258,6 +269,117 @@ RSpec.describe Sandbox do
         expect(link.readlink).to eq(test_formula.prefix/"target")
         installer.finish
         expect(link.readlink.to_s).to eq("../target")
+      end
+    end
+  end
+
+  describe "sandbox_operation.rb", :integration_test do
+    let(:worker_temp) { mktmpdir }
+
+    # Runs the worker as `Sandbox#capture` does, with its own temporary
+    # directory and the inherited descriptor, but without a sandbox around it.
+    def run_operation(action, payload, env: {})
+      stdout, stderr, status = ruby_script(
+        TEST_FIXTURE_DIR/"scripts/sandbox_worker.rb", (HOMEBREW_LIBRARY_PATH/"sandbox_operation.rb").to_s, action,
+        env:   {
+          "HOMEBREW_TEMP"        => worker_temp.to_s,
+          "HOMEBREW_TEST_TMPDIR" => TEST_TMPDIR,
+          # A worker trusts the inherited descriptor only when it cannot write to `brew`.
+          "HOMEBREW_BREW_FILE"   => ENV.fetch("HOMEBREW_BREW_FILE"),
+          **env,
+        },
+        stdin: JSON.generate(payload)
+      )
+      [stdout, stderr, status.success?]
+    end
+
+    def extraction(strategy, path, **payload)
+      { strategy:, path: path.to_s, to: directory.to_s, basename: path.basename.to_s, verbose: false,
+        ref_type: nil, ref: nil, merge_xattrs: false, move: false, **payload }
+    end
+
+    it "extracts archives" do
+      stdout, _, success = run_operation("extract", extraction("UnpackStrategy::Tar", archive))
+
+      expect([stdout, success, (directory/"container").file?]).to eq(["null", true, true])
+    end
+
+    it "opens a private copy of Fossil repositories at the requested ref" do
+      repository = mktmpdir/"repository"
+      repository.write("fossil repository")
+      fossil = mktmpdir/"fossil"
+      fossil.write("#!/bin/sh\necho \"$@\" >arguments\n")
+      fossil.chmod(0755)
+
+      run_operation("extract", extraction("UnpackStrategy::Fossil", repository, ref_type: "tag", ref: "v1"),
+                    env: { "PATH" => "#{fossil.dirname}#{File::PATH_SEPARATOR}#{ENV.fetch("PATH")}" })
+
+      expect([(directory/"arguments").read, (worker_temp/"repository.fossil").read])
+        .to eq(["open #{worker_temp}/repository.fossil v1\n", "fossil repository"])
+    end
+
+    it "moves the contents of directories" do
+      source = mktmpdir
+      (source/"file").write("contents")
+
+      run_operation("extract", extraction("UnpackStrategy::Directory", source, move: true))
+
+      expect([(directory/"file").read, source.children]).to eq(["contents", []])
+    end
+
+    it "rejects unknown operations" do
+      stdout, stderr, success = run_operation("unknown", {})
+
+      expect([stdout, success, stderr]).to match(["", false, /Unknown sandbox operation: unknown \(ArgumentError\)/])
+    end
+
+    context "with a keg" do
+      let(:keg_path) { HOMEBREW_CELLAR/"sandbox-worker/1.0" }
+
+      def link = keg_path/"bin/link"
+
+      before do
+        (keg_path/"bin").mkpath
+        (keg_path/"target").write("@@HOMEBREW_PREFIX@@/bin\n")
+        link.make_symlink(keg_path/"target")
+      end
+
+      def relocation
+        { path: keg_path.to_s, files: ["target"], skip_linkage: true, linkage_files: ["target"], fix_linkage: true }
+      end
+
+      it "relocates placeholders and repairs linkage" do
+        stdout, = run_operation("relocate", relocation)
+
+        expect([JSON.parse(stdout), (keg_path/"target").read, link.readlink.to_s])
+          .to eq([{ "require_relocation" => false, "linkage_error" => nil }, "#{HOMEBREW_PREFIX}/bin\n", "../target"])
+      end
+
+      it "reports a linkage repair failure without failing the relocation" do
+        (keg_path/"bin").chmod(0555)
+        stdout, _, success = run_operation("relocate", relocation)
+
+        expect([JSON.parse(stdout), success, (keg_path/"target").read]).to match(
+          [{ "require_relocation" => false, "linkage_error" => /#{Regexp.escape(link.to_s)}/ }, true,
+           "#{HOMEBREW_PREFIX}/bin\n"],
+        )
+      ensure
+        (keg_path/"bin").chmod(0755)
+      end
+
+      it "repairs linkage on its own" do
+        stdout, = run_operation("fix_linkage", { path: keg_path.to_s })
+
+        expect([stdout, link.readlink.to_s]).to eq(["false", "../target"])
+      end
+
+      it "lists no files as patched when only text files contain the build prefix" do
+        (keg_path/"script").write("#!/bin/sh\necho /build/prefix\n")
+        stdout, = run_operation("relocate_prefix", { path: keg_path.to_s, keg: keg_path.to_s,
+                                                     old_prefix: "/build/prefix", new_prefix: "/new/prefix",
+                                                     files: nil })
+
+        expect([stdout, (keg_path/"script").read]).to eq(["[]", "#!/bin/sh\necho /build/prefix\n"])
       end
     end
   end

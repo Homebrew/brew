@@ -7,6 +7,7 @@ require "time"
 require "attestation/verifier/bundle"
 require "attestation/verifier/certificate"
 require "attestation/verifier/identity"
+require "attestation/verifier/requirements"
 require "attestation/verifier/transparency_log"
 require "attestation/verifier/trusted_root"
 
@@ -17,7 +18,6 @@ module Homebrew
     # cover the log's signed integrated time, including their validity window's end.
     # @api private
     module Verifier
-      MINIMUM_JSON_VERSION = Gem::Version.new("2.19.2").freeze
       BUNDLE_MEDIA_TYPE = "application/vnd.dev.sigstore.bundle.v0.3+json"
       BACKFILL_MEDIA_TYPE = "application/vnd.dev.sigstore.bundle+json;version=0.2"
       PAYLOAD_TYPE = "application/vnd.in-toto+json"
@@ -160,10 +160,16 @@ module Homebrew
 
       sig { params(bundle: String, digest: String, signing_repo: String).returns(Result) }
       def self.verify(bundle, digest, signing_repo)
-        policy = POLICIES.find { |candidate| candidate.repository == signing_repo }
-        unless policy
-          raise InvalidAttestationError, "attestation verification failed: no trust policy for #{signing_repo}"
+        if !HOMEBREW_USING_PORTABLE_RUBY && !supported_json?
+          raise VerificationUnavailableError, <<~EOS.chomp
+            JSON #{JSON::VERSION} does not meet Homebrew's verification requirements.
+            Run `brew vendor-install ruby` and try again.
+          EOS
         end
+
+        # Only its repository is known of a third-party tap, so its policy has no IDs, workflows or refs.
+        policy = POLICIES.find { |candidate| candidate.repository.casecmp?(signing_repo) } ||
+                 Policy.new(repository: signing_repo, repository_id: "", owner_id: "", workflows: [], refs: {})
 
         payload, integrated_time = @verification_mutex.synchronize do
           verified_bundles[[OpenSSL::Digest::SHA256.hexdigest(bundle), signing_repo]] ||= begin

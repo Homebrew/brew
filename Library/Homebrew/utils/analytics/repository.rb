@@ -70,36 +70,6 @@ module Utils
         numbers.uniq
       end
 
-      sig { params(mode: T.nilable(String), path: String).returns(T::Boolean) }
-      def cask_entry?(mode, path)
-        %w[100644 100755].include?(mode) && path.match?(%r{\ACasks?/(?:[^/]+/)*[^/]+\.rb\z})
-      end
-      private :cask_entry?
-
-      sig { params(timestamp: T.nilable(String)).returns(String) }
-      def timestamp_year(timestamp)
-        Time.at(timestamp.to_i).utc.year.to_s
-      end
-      private :timestamp_year
-
-      sig { params(counts: T::Hash[String, Integer], period: String).returns(Integer) }
-      def period_count(counts, period)
-        return counts.values.sum if period == "current"
-
-        counts.fetch(period, 0)
-      end
-      private :period_count
-
-      sig { params(changes: T::Hash[String, T::Hash[String, Integer]], period: String, metric: String).returns(Integer) }
-      def change_count(changes, period, metric)
-        if period == "current"
-          changes.values.sum { |counts| counts.fetch(metric, 0) }
-        else
-          changes.fetch(period, {}).fetch(metric, 0)
-        end
-      end
-      private :change_count
-
       sig { params(args: String).returns(String) }
       def git(*args)
         Utils.safe_popen_read("git", "-C", @path.to_s, args:).strip
@@ -114,26 +84,12 @@ module Utils
         mailmap = git("ls-tree", "HEAD", "--", ".mailmap")
         cask_repository = @name == "Homebrew/homebrew-cask"
         formula_repository = ["Homebrew/homebrew-core", "Homebrew/legacy-homebrew"].include?(@name)
-        release_repository = ["Homebrew/brew", "Homebrew/legacy-homebrew"].include?(@name)
-        tags = if release_repository
-          git("for-each-ref", "--merged=HEAD",
-              "--format=%(refname:strip=2)%09%(*committerdate:unix)%09%(committerdate:unix)", "refs/tags")
-        else
-          ""
-        end
+        tags = release_tags
         cache = HOMEBREW_CACHE/"analytics/git/#{@name}.json"
-        data = cache.exist? ? JSON.parse(cache.read) : {}
         sources = HOMEBREW_LIBRARY_PATH.glob("utils/analytics/repository{.rb,/*.rb}")
         generator = Digest::SHA256.hexdigest(sources.map { |file| Digest::SHA256.file(file).hexdigest }.join)
-        if data["head"] && data.values_at("mailmap", "generator") == [mailmap, generator]
-          begin
-            git("merge-base", "--is-ancestor", data.fetch("head"), "HEAD")
-          rescue ErrorDuringExecution
-            data = {}
-          end
-        else
-          data = {}
-        end
+        data = cache.exist? ? JSON.parse(cache.read) : {}
+        data = {} unless cache_valid?(data, mailmap, generator)
         year = Time.now.utc.year
         if data.values_at("head", "year", "tags") == [head, year, tags]
           @author_identities = data.fetch("authors")
@@ -141,7 +97,7 @@ module Utils
         end
 
         authors = data.fetch("authors", {})
-        range = data["head"] ? "#{data.fetch("head")}..HEAD" : "HEAD"
+        range = [data["head"], "HEAD"].compact.join("..")
         first_years = contributor_start_years(authors, range)
 
         pull_requests = merged_pull_requests(range, data.fetch("pull_requests", {}))
@@ -153,30 +109,18 @@ module Utils
         revisions = data.fetch("year_end_revisions", {})
         fill_year_end_revisions(revisions, year)
 
-        release_years = tags.lines.filter_map do |line|
-          tag, annotated_date, commit_date = line.chomp.split("\t", -1)
-          next unless tag&.match?(/\Av?\d+(?:\.\d+){1,2}\z/)
-
-          timestamp_year(annotated_date.presence || commit_date)
-        end.tally
+        release_years = releases_by_year(tags)
         catalogues = data.fetch("catalogues", {})
         maintainers = data.fetch("maintainers", {})
         rows = ["current", *(2009..year).map(&:to_s).reverse].map do |period|
-          current = period == "current"
-          revision = if current || period == year.to_s
-            head
-          else
-            revisions[period]
+          # `revisions` only covers past years.
+          revision = revisions.fetch(period, head)
+          catalogue = revision_catalogue(catalogues, maintainers, revision, formula_repository:)
+          if cask_repository
+            added = change_count(changes, period, "added")
+            removed = change_count(changes, period, "removed")
           end
-          catalogue = if @name == "Homebrew/brew" || revision.nil?
-            0
-          else
-            catalogues[revision] ||= catalogue_count(revision, formula_repository:)
-          end
-          if @name == "Homebrew/brew" && revision && !maintainers.key?(revision)
-            maintainers[revision] = maintainer_count(revision)
-          end
-          contributors = (current ? authors.values.flatten : authors.fetch(period, [])).uniq.size
+          contributors = period_contributors(authors, period)
           {
             "period"               => period,
             "revision"             => revision,
@@ -184,15 +128,11 @@ module Utils
             "new_contributors"     => period_count(first_years, period),
             "maintainers"          => maintainers[revision],
             "pull_requests_merged" => period_count(merged_years, period),
-            "added"                => if cask_repository
-                                        change_count(changes, period, "added")
-            end,
-            "removed"              => if cask_repository
-                                        change_count(changes, period, "removed")
-            end,
+            "added"                => added,
+            "removed"              => removed,
             "formulae"             => formula_repository ? catalogue : nil,
             "casks"                => cask_repository ? catalogue : nil,
-            "releases"             => (period_count(release_years, period) if release_repository),
+            "releases"             => (period_count(release_years, period) if release_repository?),
           }
         end
         cache.dirname.mkpath
@@ -254,6 +194,94 @@ module Utils
       end
 
       private
+
+      sig {
+        params(catalogues: T::Hash[String, Integer], maintainers: T::Hash[String, T.nilable(Integer)],
+               revision: T.nilable(String), formula_repository: T::Boolean)
+          .returns(Integer)
+      }
+      def revision_catalogue(catalogues, maintainers, revision, formula_repository:)
+        catalogue = 0
+        if @name == "Homebrew/brew"
+          maintainers[revision] = maintainer_count(revision) if revision && !maintainers.key?(revision)
+        elsif revision
+          catalogue = catalogues[revision] ||= catalogue_count(revision, formula_repository:)
+        end
+
+        catalogue
+      end
+
+      sig { params(authors: T::Hash[String, T::Array[String]], period: String).returns(Integer) }
+      def period_contributors(authors, period)
+        return authors.values.flatten.uniq.size if period == "current"
+
+        authors.fetch(period, []).uniq.size
+      end
+
+      sig { returns(T::Boolean) }
+      def release_repository?
+        ["Homebrew/brew", "Homebrew/legacy-homebrew"].include?(@name)
+      end
+
+      sig { returns(String) }
+      def release_tags
+        return "" unless release_repository?
+
+        git("for-each-ref", "--merged=HEAD",
+            "--format=%(refname:strip=2)%09%(*committerdate:unix)%09%(committerdate:unix)", "refs/tags")
+      end
+
+      sig { params(data: T::Hash[String, Object], mailmap: String, generator: String).returns(T::Boolean) }
+      def cache_valid?(data, mailmap, generator)
+        head = data["head"]
+        return false unless head.is_a?(String)
+
+        data.values_at("mailmap", "generator") == [mailmap, generator] && ancestor_of_head?(head)
+      end
+
+      sig { params(tags: String).returns(T::Hash[String, Integer]) }
+      def releases_by_year(tags)
+        tags.lines.filter_map do |line|
+          tag, annotated_date, commit_date = line.chomp.split("\t", -1)
+          next unless tag&.match?(/\Av?\d+(?:\.\d+){1,2}\z/)
+
+          timestamp_year(annotated_date.presence || commit_date)
+        end.tally
+      end
+
+      sig { params(revision: String).returns(T::Boolean) }
+      def ancestor_of_head?(revision)
+        git("merge-base", "--is-ancestor", revision, "HEAD")
+        true
+      rescue ErrorDuringExecution
+        false
+      end
+
+      sig { params(mode: T.nilable(String), path: String).returns(T::Boolean) }
+      def cask_entry?(mode, path)
+        %w[100644 100755].include?(mode) && path.match?(%r{\ACasks?/(?:[^/]+/)*[^/]+\.rb\z})
+      end
+
+      sig { params(timestamp: T.nilable(String)).returns(String) }
+      def timestamp_year(timestamp)
+        Time.at(timestamp.to_i).utc.year.to_s
+      end
+
+      sig { params(counts: T::Hash[String, Integer], period: String).returns(Integer) }
+      def period_count(counts, period)
+        return counts.values.sum if period == "current"
+
+        counts.fetch(period, 0)
+      end
+
+      sig { params(changes: T::Hash[String, T::Hash[String, Integer]], period: String, metric: String).returns(Integer) }
+      def change_count(changes, period, metric)
+        if period == "current"
+          changes.values.sum { |counts| counts.fetch(metric, 0) }
+        else
+          changes.fetch(period, {}).fetch(metric, 0)
+        end
+      end
 
       sig { params(revisions: T::Hash[String, T.nilable(String)], year: Integer).void }
       def fill_year_end_revisions(revisions, year)

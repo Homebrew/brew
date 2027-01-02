@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::Artifact::App, :cask do
+  sig { returns(Cask::Artifact::App) }
   subject(:app) { cask.artifacts.find { |a| a.is_a?(described_class) } }
 
   def install_options = { adopt: false, force: false, auto_updates: false }
@@ -13,6 +14,7 @@ RSpec.describe Cask::Artifact::App, :cask do
   def command = NeverSudoSystemCommand
 
   def source_path = cask.staged_path.join("Caffeine.app")
+  sig { returns(Pathname) }
   def target_path = Pathname(cask.config.appdir).join("Caffeine.app")
 
   before do
@@ -144,7 +146,7 @@ RSpec.describe Cask::Artifact::App, :cask do
 
       let(:install_options) { super().merge(force: true) }
 
-      it "overwrites the existing app", :aggregate_failures do
+      it "overwrites the existing app", :aggregate_failures, :every_os do
         stdout = <<~EOS
           ==> Removing App '#{target_path}'
           ==> Moving App 'Caffeine.app' to '#{target_path}'
@@ -488,6 +490,80 @@ RSpec.describe Cask::Artifact::App, :cask do
         expect(contents_path).to exist
       end
     end
+
+    context "when both apps have bundle versions" do
+      def stub_bundle_versions(source_version, target_version)
+        { source_path => source_version, target_path => target_version }.each do |app_path, version|
+          info_plist = app_path/"Contents/Info.plist"
+          info_plist.dirname.mkpath
+          info_plist.write("plist")
+          bundle_version = Homebrew::BundleVersion.new("1.2.3", version)
+          allow(Homebrew::BundleVersion).to receive(:from_info_plist).with(info_plist).and_return(bundle_version)
+        end
+      end
+
+      it "adopts an existing app with the same versions without comparing its contents", :aggregate_failures do
+        stub_bundle_versions("123", "123")
+        expect(command).not_to receive(:run).with("/usr/bin/diff", any_args)
+
+        install_phase
+
+        expect(source_path).to be_a_symlink
+        expect(target_path.children.map { |child| child.basename.to_s }).to eq(["Contents"])
+      end
+
+      it "refuses to adopt an existing app with a different version" do
+        stub_bundle_versions("123", "122")
+
+        expect { install_phase }
+          .to output(/The bundle version of #{source_path} is 123 but is 122 for #{target_path}!/).to_stderr
+          .and raise_error(Cask::CaskError, "It seems the existing App is different from the one being installed.")
+      end
+    end
+  end
+
+  describe "install_phase when a predecessor left an empty directory and the staged artifact is a file" do
+    before do
+      target_path.mkpath
+      FileUtils.rm_r source_path
+      FileUtils.touch source_path
+    end
+
+    it "replaces the directory with the file", :aggregate_failures do
+      expect(Cask::Utils).not_to receive(:gain_permissions_remove)
+
+      app.install_phase(command:, predecessor: cask)
+
+      expect(target_path).to be_a_file
+      expect(source_path).to be_a_symlink
+    end
+
+    it "removes the directory with elevated permissions if needed when forced", :aggregate_failures do
+      expect(Cask::Utils).to receive(:gain_permissions_remove).with(target_path, command:).and_call_original
+
+      app.install_phase(command:, predecessor: cask, force: true)
+
+      expect(target_path).to be_a_file
+    end
+  end
+
+  describe "install_phase when the target directory is not writable" do
+    before do
+      appdir = target_path.dirname
+      allow(app.target).to receive(:dirname).and_return(appdir)
+      allow(appdir).to receive(:writable?).and_return(false)
+      allow(command).to receive(:run!).and_call_original
+    end
+
+    it "copies the app with elevated permissions if needed and removes the staged copy", :aggregate_failures do
+      expect(command).to receive(:run!).with("/bin/cp", args: ["-pR", source_path, target_path], sudo: nil)
+                                       .and_call_original
+
+      install_phase
+
+      expect(target_path/"Contents/MacOS/Caffeine").to exist
+      expect(source_path).to be_a_symlink
+    end
   end
 
   describe "install_phase with an existing target and the force option" do
@@ -582,6 +658,31 @@ RSpec.describe Cask::Artifact::App, :cask do
       expect(source_path).to be_a_directory
     end
 
+    it "backs up read-only apps without sudo when renaming needs write access", :aggregate_failures do
+      install_phase
+      FileUtils.chmod 0544, target_path
+      # Changing parents needs write access everywhere, like any directory rename before macOS 26.4.
+      allow_any_instance_of(Pathname).to receive(:rename).and_wrap_original do |rename, destination|
+        moved = mktmpdir/"backup"
+        File.rename(rename.receiver, moved)
+        File.rename(moved, destination)
+      end
+      expect(command).not_to receive(:run).with(anything, hash_including(sudo: true))
+
+      uninstall_phase
+
+      expect(source_path.stat.mode & 0777).to eq(0544)
+    end
+
+    it "backs up apps when only sudo can rename them" do
+      install_phase
+      allow_any_instance_of(Pathname).to receive(:rename).and_raise(Errno::EACCES)
+
+      uninstall_phase
+
+      expect(source_path/"Contents/Info.plist").to exist
+    end
+
     it "uses clonefile copy arguments on supported macOS versions", :needs_macos do
       install_phase
 
@@ -610,6 +711,55 @@ RSpec.describe Cask::Artifact::App, :cask do
       allow(source_dir).to receive(:stat).and_return(instance_double(File::Stat, dev: 2))
 
       expect(app.backup_copy_args(target_path, source_path)).to eq(["-pR", "#{target_path}/.", source_path])
+    end
+
+    it "shares data with the original on filesystems that support it on Linux", :needs_linux do
+      install_phase
+
+      expect(app.backup_copy_args(target_path, source_path))
+        .to eq(["--reflink=auto", "-pR", "#{target_path}/.", source_path])
+    end
+
+    context "when something else replaced the Caskroom link" do
+      before do
+        install_phase
+        source_path.unlink
+        (source_path/"Stale").mkpath
+      end
+
+      it "refuses to overwrite it" do
+        expect { uninstall_phase }
+          .to raise_error(Cask::CaskError, "It seems there is already an App at '#{source_path}'.")
+      end
+
+      it "overwrites it with the installed app when forced", :aggregate_failures do
+        expect { app.uninstall_phase(command:, force: true) }
+          .to output(/It seems there is already an App at '#{source_path}'; overwriting\./).to_stderr
+
+        expect(source_path.children.map { |child| child.basename.to_s }).to eq(["Contents"])
+        expect(target_path).not_to exist
+      end
+    end
+
+    it "removes the Caskroom link and fails when the installed app is missing", :aggregate_failures do
+      install_phase
+      FileUtils.rm_r target_path
+
+      expect { uninstall_phase }
+        .to raise_error(Cask::CaskError, "It seems the App source '#{target_path}' is not there.")
+      expect(source_path).not_to be_a_symlink
+    end
+
+    it "keeps an app installed at a protected path", :aggregate_failures, :needs_macos do
+      install_phase
+      allow(MacOS).to receive(:undeletable?).with(target_path).and_return(true)
+
+      expect { uninstall_phase }.to raise_error(
+        Cask::CaskError,
+        "Cannot remove #{target_path}: it is a standard macOS path or its parent directory is not writable.",
+      )
+      expect(source_path.readlink).to eq(target_path)
+      expect(target_path/"Contents/MacOS/Caffeine").to exist
     end
   end
 
@@ -672,9 +822,37 @@ RSpec.describe Cask::Artifact::App, :cask do
       it "restores the installed app and link for a retry", :aggregate_failures do
         expect { app.uninstall_phase(command:, successor: cask) }.to raise_error(Errno::EACCES)
         expect([source_path.readlink, plist.read]).to eq([target_path, original])
+        expect(source_path.dirname.children).to contain_exactly(source_path)
         allow(Cask::Utils).to receive(:gain_permissions_remove).with(plist.dirname, command:).and_call_original
         app.uninstall_phase(command:, successor: cask)
         expect((source_path/"Contents/Info.plist").read).to eq(original)
+      end
+
+      it "warns when it cannot restore the installed app" do
+        allow(command).to receive(:run).with("/bin/cp", hash_including(args: array_including("-n")))
+                                       .and_raise(Errno::ENOSPC)
+
+        expect { app.uninstall_phase(command:, successor: cask) }
+          .to raise_error(Errno::EACCES)
+          .and output(/Could not roll back the backup at .*: No space left on device/).to_stderr
+      end
+
+      test_each_hash({
+        "reports an error"             => "echo error >&2; exit 1",
+        "exits silently with status 2" => "exit 2",
+        "is killed"                    => "kill -KILL $$",
+      }) do |failure, script|
+        it "warns and keeps the backup when cp -n #{failure}" do
+          allow(command).to receive(:run).with("/bin/cp", hash_including(args: array_including("-n"))) do
+            SystemCommand.run("/bin/sh", args: ["-c", script], print_stderr: false)
+          end
+
+          aggregate_failures do
+            expect { app.uninstall_phase(command:, successor: cask) }
+              .to raise_error(Errno::EACCES).and output(/Could not roll back the backup at/).to_stderr
+            expect(source_path.dirname.glob(".homebrew-backup-*/Contents/Info.plist").map(&:read)).to eq([original])
+          end
+        end
       end
     end
 

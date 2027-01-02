@@ -9,6 +9,7 @@ RSpec.describe Formulary do
   before { allow(described_class).to receive(:odeprecated) }
 
   def formula_name = "testball_bottle"
+  sig { returns(Pathname) }
   let(:formula_path) { CoreTap.instance.new_formula_path(formula_name) }
   let(:formula_content) do
     <<~RUBY
@@ -540,6 +541,14 @@ RSpec.describe Formulary do
           .to match([Tap.fetch("user/repo"), have_attributes(built_prefix: "/custom")])
       end
 
+      test_each(%w[any any_skip_relocation]) do |cellar|
+        it "recognises a relocatable local bottle with cellar #{cellar} and a separate receipt" do
+          entry.fetch("bottle")["cellar"] = cellar
+
+          expect(load_bottle_json(formula_name => entry)).to match([nil, have_attributes(bottle_relocatable: true)])
+        end
+      end
+
       it "ignores bottle JSON entries for other formulae" do
         expect(load_bottle_json("user/repo/other" => entry))
           .to match([nil, have_attributes(tap: nil, built_prefix: nil)])
@@ -729,6 +738,15 @@ RSpec.describe Formulary do
       end
     end
 
+    it "raises the deprecation of an environment variable that is read while a tap's formula loads" do
+      tap = Tap.fetch("homebrew", "foo")
+      write_test_file(tap.new_formula_path(formula_name), formula_content)
+      ENV["HOMEBREW_NO_REQUIRE_TAP_TRUST"] = "1"
+
+      expect { described_class.factory("#{tap}/#{formula_name}") }
+        .to raise_error(MethodDeprecatedError, /HOMEBREW_NO_REQUIRE_TAP_TRUST is deprecated/)
+    end
+
     context "when migrating from a Tap" do
       let(:tap) { Tap.fetch("homebrew", "foo") }
       let(:another_tap) { Tap.fetch("homebrew", "bar") }
@@ -800,6 +818,16 @@ RSpec.describe Formulary do
       it "returns a Formula with the correct alias path from a bare or fully qualified Alias name" do
         expect([described_class.factory("bar").alias_path, described_class.factory("#{tap.name}/bar").alias_path])
           .to all(eq(alias_path))
+      end
+
+      it "returns the aliased Formula with the alias path when given the path of an Alias" do
+        expect(described_class.from_path(alias_path)).to have_attributes(path: formula_path, alias_path:)
+      end
+
+      it "returns a Formula that has been migrated to a new name in the same Tap" do
+        (tap.path/"tap_migrations.json").write({ "old-testball" => formula_name }.to_json)
+
+        expect(described_class.factory("#{tap}/old-testball")).to have_attributes(name: formula_name, tap:)
       end
 
       it "raises an error when the Formula cannot be found" do
@@ -950,6 +978,10 @@ RSpec.describe Formulary do
           ruby_source_checksum:      have_attributes(hexdigest: "abcdefghijklmnopqrstuvwxyz"),
           caveats:                   "example caveat string\n#{Dir.home}\n#{HOMEBREW_PREFIX}",
         )
+      end
+
+      it "loads the bottle for a formula without a head spec" do
+        expect(api_formula.bottle_specification.tag?(Utils::Bottles.tag)).to be(true)
       end
 
       it "loads dependencies and build requirements for the current platform", :aggregate_failures do
@@ -1496,6 +1528,68 @@ RSpec.describe Formulary do
       allow(Homebrew::API).to receive(:formula_name?).with(name).and_return(true)
       expect(described_class.core_path(name))
         .to eq(Pathname.new("#{HOMEBREW_LIBRARY}/Taps/homebrew/homebrew-core/Formula/f/#{name}.rb"))
+    end
+  end
+
+  describe "::replace_placeholders" do
+    it "replaces the prefix, Cellar and home directory placeholders" do
+      placeholders = [HOMEBREW_PREFIX_PLACEHOLDER, HOMEBREW_CELLAR_PLACEHOLDER, HOMEBREW_HOME_PLACEHOLDER]
+
+      expect(described_class.replace_placeholders(placeholders.join(":")))
+        .to eq("#{HOMEBREW_PREFIX}:#{HOMEBREW_CELLAR}:#{Dir.home}")
+    end
+  end
+
+  describe "::keg_only?", :no_api do
+    it "is false for a rack whose formula is unavailable" do
+      rack = HOMEBREW_CELLAR/"removed-formula"
+      (rack/"1.0").mkpath
+
+      expect(described_class.keg_only?(rack)).to be(false)
+    end
+  end
+
+  describe "FromBottleLoader.try_new" do
+    it "returns a loader for an existing bottle file" do
+      expect(described_class::FromBottleLoader.try_new(bottle))
+        .to be_a(described_class::FromBottleLoader).and have_attributes(name: formula_name)
+    end
+
+    it "returns nothing for anything that is not an existing bottle file", :aggregate_failures do
+      expect(described_class::FromBottleLoader.try_new(formula_name)).to be_nil
+      expect(described_class::FromBottleLoader.try_new("#{mktmpdir}/missing-0.1.all.bottle.tar.gz")).to be_nil
+    end
+  end
+
+  describe "deprecated loader entry points" do
+    def source_loading_replacement = "Formulary.from_path for internal source loading"
+
+    it "no longer find formulae through `try_new` and name their replacements", :aggregate_failures do
+      {
+        described_class::FromPathLoader => "Formulary.from_path",
+        described_class::NullLoader     => "Formulary::NullLoader.new",
+        described_class::FromURILoader  => source_loading_replacement,
+      }.each do |loader, replacement|
+        expect(described_class).to receive(:odeprecated).with("#{loader}.try_new", replacement)
+
+        expect(loader.try_new(formula_name)).to be_nil
+      end
+    end
+
+    it "no longer load formulae from URLs", :aggregate_failures do
+      expect(described_class).to receive(:odeprecated).with("Formulary::FromURILoader.new",
+                                                            source_loading_replacement)
+
+      expect { described_class::FromURILoader.new("https://brew.sh/#{formula_name}.rb") }
+        .to raise_error(FormulaUnavailableError, %r{https://brew\.sh/#{formula_name}\.rb})
+    end
+
+    it "no longer load formulae from the cache", :aggregate_failures do
+      expect(described_class).to receive(:odeprecated).with("Formulary::FromCacheLoader.new",
+                                                            source_loading_replacement)
+
+      expect { described_class::FromCacheLoader.new(formula_name, formula_path) }
+        .to raise_error(FormulaUnavailableError, /#{formula_name}/)
     end
   end
 

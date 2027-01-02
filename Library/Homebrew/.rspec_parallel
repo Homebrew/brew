@@ -1,8 +1,22 @@
+<%
+  # `brew tests` gives the tests for other operating systems to the first workers, which each simulate one.
+  # This is evaluated before Homebrew is loaded, when it chooses its extensions for an operating system.
+  oses = ENV.fetch("HOMEBREW_TEST_SIMULATED_OSES", "").split(",")
+  if (simulating = oses[[ENV["TEST_ENV_NUMBER"].to_i - 1, 0].max])
+    ENV["HOMEBREW_TEST_SIMULATED_OS"] = simulating
+-%>
+--tag needs_<%= simulating %>
+--tag every_os
+<% else oses.each do |os| -%>
+--tag ~needs_<%= os %>
+<% end end -%>
 --format QuietProgressFormatter
 <% unless ARGV.include?("--dry-run") %>
+<%# Other workers also run some of these files and their times are the ones to balance. -%>
+<% unless simulating -%>
 --format ParallelTests::RSpec::RuntimeLogger
 --out <%= ENV["PARALLEL_RSPEC_LOG_PATH"] %>
+<% end -%>
 --format RspecJunitFormatter
 --out test/junit/rspec<%= ENV["TEST_ENV_NUMBER"] %>.xml
-<%= "--format RSpec::Github::Formatter" if ENV["GITHUB_ACTIONS"] %>
 <% end %>

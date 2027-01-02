@@ -95,8 +95,6 @@ module Cask
 
       new_conflicts = DSL::ConflictsWith.new(**kwargs)
       @conflicts_with = @conflicts_with&.merge!(new_conflicts) || new_conflicts
-    rescue CaskInvalidError
-      raise
     rescue => e
       raise CaskInvalidError.new(cask, "'conflicts_with' stanza failed with: #{e}")
     end

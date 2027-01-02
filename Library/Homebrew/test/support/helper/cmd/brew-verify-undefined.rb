@@ -22,6 +22,7 @@ UNDEFINED_CONSTANTS = %w[
   Homebrew::Settings
   JSONSchemer
   Kramdown
+  LazyObject
   MachO
   Metafiles
   MethodSource
@@ -44,6 +45,7 @@ UNDEFINED_CONSTANTS = %w[
   Tap
   Tapioca
   UnpackStrategy
+  User
   Utils::Analytics
   Utils::Backtrace
   Utils::Bottles
@@ -60,11 +62,14 @@ UNDEFINED_CONSTANTS = %w[
 ].freeze
 
 UNDEFINED_CONSTANTS_AFTER_REQUIRE = T.let({
-  "api"                             => %w[Base64 Concurrent Homebrew::DownloadQueue Plist],
+  "api"                             => %w[
+    AbstractDownloadStrategy Base64 Concurrent Homebrew::DownloadQueue Homebrew::Service Locale Plist
+  ],
   "cask/artifact/pkg"               => %w[Plist],
   "dev-cmd/formula-analytics"       => %w[InfluxDBClient3 PyCall],
   "dev-cmd/generate-cask-ci-matrix" => %w[Cask::Cask Cask::CaskLoader],
-  "downloadable"                    => %w[Concurrent],
+  "download_queue"                  => %w[Concurrent],
+  "downloadable"                    => %w[Concurrent CurlDownloadStrategy::ContentDispositionParser],
   "extend/os/mac/extend/pathname"   => %w[MachO],
   "formula_cellar_checks"           => %w[Plist],
   "keg"                             => %w[MachO],
@@ -98,6 +103,8 @@ end
 parser.parse
 
 UNDEFINED_CONSTANTS.each do |constant_name|
+  next if constant_name.exclude?("::") && Object.autoload?(constant_name)
+
   # The constant name is iterated from the list above.
   # rubocop:disable Sorbet/ConstantsFromStrings
   Object.const_get(constant_name)

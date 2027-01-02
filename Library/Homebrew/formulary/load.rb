@@ -14,7 +14,10 @@ module Formulary
     ).returns(T.class_of(Formula))
   }
   def self.load_formula(name, path, contents, namespace, flags:, ignore_errors:, from_metadata: false)
-    raise "Formula loading disabled by `$HOMEBREW_DISABLE_LOAD_FORMULA`!" if Homebrew::EnvConfig.disable_load_formula?
+    json = %w[.json .jsonc].include?(path.extname)
+    if !json && Homebrew::EnvConfig.disable_load_formula?
+      raise "Formula loading disabled by `$HOMEBREW_DISABLE_LOAD_FORMULA`!"
+    end
 
     Homebrew::Trust.require_trusted_formula!(name, path)
 
@@ -33,13 +36,21 @@ module Formulary
       # access them from within the formula's class scope.
       mod.const_set(:BUILD_FLAGS, flags)
       mod.const_set(:LOADED_FROM_METADATA, true) if from_metadata
-      mod.module_eval(contents, path.to_s)
-    rescue NameError, ArgumentError, ScriptError, MethodDeprecatedError, MacOSVersion::Error => e
+      if json
+        raise ArgumentError, "Expected an installed formula snapshot" unless from_metadata
+
+        require "formulary/installed_json"
+
+        mod.const_set(class_s(name), InstalledJSON.load(Homebrew::PackageJSON.decode(contents, jsonc: false), path:))
+      else
+        mod.module_eval(contents, path.to_s)
+      end
+    rescue NameError, JSON::ParserError, ArgumentError, ScriptError, MethodDeprecatedError, MacOSVersion::Error => e
       remove_const(namespace)
       raise FormulaUnreadableError.new(name, e)
     end
     ENV.clear_sensitive_environment_for_eval! do
-      if ignore_errors
+      if ignore_errors && !json
         require "ignorable"
 
         on_ignorable = lambda do |e|
@@ -70,17 +81,25 @@ module Formulary
     end
     # rubocop:enable Sorbet/ConstantsFromStrings
   ensure
-    if old_stdout && $stdout.respond_to?(:string) && (printed_to_stdout = $stdout.string.strip.presence)
-      warning = <<~WARNING
-        Formula #{name} attempted to print the following while being loaded:
-        #{printed_to_stdout}
-      WARNING
-      if (message = Utils::Output.issue_reporting_message(Tap.from_path(path)))
-        warning += message
-      end
-      opoo warning
+    if old_stdout
+      warn_about_formula_output(name, path)
+      $stdout = old_stdout
     end
-    $stdout = old_stdout if old_stdout
+  end
+
+  sig { params(name: String, path: Pathname).void }
+  private_class_method def self.warn_about_formula_output(name, path)
+    return unless $stdout.respond_to?(:string)
+    return unless (printed_to_stdout = $stdout.string.strip.presence)
+
+    warning = <<~WARNING
+      Formula #{name} attempted to print the following while being loaded:
+      #{printed_to_stdout}
+    WARNING
+    if (message = Utils::Output.issue_reporting_message(Tap.from_path(path)))
+      warning += message
+    end
+    opoo warning
   end
 
   # Replace a formula's namespace so reloading does not retain constants from an older definition.

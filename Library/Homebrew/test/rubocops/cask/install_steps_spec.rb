@@ -517,6 +517,47 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
     RUBY
   end
 
+  it "autocorrects permission work on interpolated paths with literal suffixes" do
+    expect_offense <<~'RUBY'
+      cask "foo" do
+        version :latest
+        sha256 :no_check
+
+        postflight do
+        ^^^^^^^^^^^^^ Use `postflight_steps` for simple file preparation.
+          set_ownership "#{staged_path}/foo-#{arch}.app"
+          set_permissions "/Library/Foo-#{version}/bin", "0755"
+        end
+      end
+    RUBY
+
+    expect_correction <<~'RUBY'
+      cask "foo" do
+        version :latest
+        sha256 :no_check
+
+        postflight_steps do
+          set_ownership "foo-#{arch}.app"
+          set_permissions "/Library/Foo-#{version}/bin", "0755"
+        end
+      end
+    RUBY
+  end
+
+  it "does not autocorrect permission work on an interpolated relative path" do
+    expect_offense <<~'RUBY'
+      cask "foo" do
+        version :latest
+        sha256 :no_check
+
+        postflight do
+        ^^^^^^^^^^^^^ Casks must use `postflight_steps` instead of `postflight`.
+          set_ownership "foo-#{arch}"
+        end
+      end
+    RUBY
+  end
+
   it "does not autocorrect dynamic, unsupported or mixed permission work" do
     expect_offense <<~'RUBY'
       cask "foo" do

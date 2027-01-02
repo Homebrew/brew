@@ -4,14 +4,12 @@
 class Sandbox
   sig { params(path: T.any(String, Pathname), type: Symbol).void }
   def allow_write(path:, type: :literal)
-    add_rule allow: true, operation: "file-write*", filter: path_filter(path, type)
-    add_rule allow: true, operation: "file-write-setugid", filter: path_filter(path, type)
-    add_rule allow: true, operation: "file-write-mode", filter: path_filter(path, type)
+    add_write_rules allow: true, filter: path_filter(path, type)
   end
 
   sig { params(path: T.any(String, Pathname), type: Symbol).void }
   def deny_write(path:, type: :literal)
-    add_rule allow: false, operation: "file-write*", filter: path_filter(path, type)
+    add_write_rules allow: false, filter: path_filter(path, type)
   end
 
   sig { params(path: T.any(String, Pathname)).void }
@@ -46,7 +44,6 @@ class Sandbox
   sig { params(network_access_allowed: T::Boolean).void }
   def add_install_hook_rules(network_access_allowed:)
     allow_write_temp_and_cache
-    deny_write_homebrew_repository
     deny_read_home
     deny_all_network unless network_access_allowed
   end
@@ -69,12 +66,12 @@ class Sandbox
     allow_write_path formula.var
   end
 
-  # Protect locks and the temporary Cellar so sandboxed steps cannot
-  # disrupt other operations or plant kegs that `pour` moves into the Cellar.
-  # Call this after `allow_write_cellar`: both paths are inside the
-  # granted `var` tree and macOS applies the last matching rule.
+  # Call this after granting write access to `bin` and `var` as macOS applies
+  # the last matching rule.
   sig { void }
   def protect_homebrew_state
+    deny_write_homebrew_repository
+    # Prevent sandboxed steps from planting kegs that `pour` moves into the Cellar.
     deny_write_path HOMEBREW_TEMP_CELLAR
     # Landlock cannot exclude locks without preventing new directories under var.
     return unless self.class.full_write_isolation?
@@ -94,7 +91,16 @@ class Sandbox
 
   sig { void }
   def deny_write_homebrew_repository
-    deny_write path: HOMEBREW_BREW_FILE
+    [HOMEBREW_BREW_FILE, HOMEBREW_PREFIX/"bin/brew"].uniq.each do |path|
+      deny_write(path:)
+      next unless path.symlink?
+
+      # `deny_write` follows the symlink. Also cover the directory entry itself.
+      link = expand_realpath(path.dirname)/path.basename
+      add_write_rules allow: false, filter: SandboxPathFilter.new(path: link.to_s, type: :literal)
+    end
+    add_rule allow: false, operation: "file-write-unlink", filter: path_filter(HOMEBREW_PREFIX/"bin", :literal)
+
     if expand_realpath(HOMEBREW_PREFIX).ascend.include?(expand_realpath(HOMEBREW_REPOSITORY))
       deny_write_path HOMEBREW_LIBRARY
       deny_write_path HOMEBREW_REPOSITORY/".git"
@@ -111,5 +117,14 @@ class Sandbox
   sig { void }
   def deny_all_network
     add_rule allow: false, operation: "network*"
+  end
+
+  private
+
+  sig { params(allow: T::Boolean, filter: SandboxPathFilter).void }
+  def add_write_rules(allow:, filter:)
+    %w[file-write* file-write-setugid file-write-mode].each do |operation|
+      add_rule allow:, operation:, filter:
+    end
   end
 end

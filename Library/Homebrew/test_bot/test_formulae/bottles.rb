@@ -45,26 +45,7 @@ module Homebrew
         install_step = steps.fetch(-1)
 
         if !dry_run && !testing_formulae_dependents && install_step.passed?
-          bottle_hash = local_bottle_hash(formula_name, bottle_dir:)
-          bottle_revision = bottle_hash&.dig(formula_name, "formula", "tap_git_revision")
-          bottle_header = "Bottle cache hit"
-          bottle_commit_details = if @fetched_refs&.include?(bottle_revision)
-            Utils.safe_popen_read(git, "-C", repository, "show", "--format=reference", bottle_revision)
-          else
-            bottle_revision
-          end
-          bottle_message = "Bottle for #{formula_name} built at #{bottle_commit_details}".strip
-
-          if GitHub::Actions.env_set?
-            puts GitHub::Actions::Annotation.new(
-              :notice,
-              bottle_message,
-              file:  bottle_hash&.dig(formula_name, "formula", "tap_git_path"),
-              title: bottle_header,
-            )
-          else
-            ohai bottle_header, bottle_message
-          end
+          report_bottle_cache_hit(formula_name, bottle_dir)
         end
         return install_step.passed? if !testing_formulae_dependents || !install_step.passed?
 
@@ -123,6 +104,32 @@ module Homebrew
           color: :red,
         )
         onoe reason
+      end
+
+      private
+
+      sig { params(formula_name: String, bottle_dir: Pathname).void }
+      def report_bottle_cache_hit(formula_name, bottle_dir)
+        bottle_hash = local_bottle_hash(formula_name, bottle_dir:)
+        bottle_revision = bottle_hash&.dig(formula_name, "formula", "tap_git_revision")
+        bottle_header = "Bottle cache hit"
+        bottle_commit_details = if @fetched_refs&.include?(bottle_revision)
+          Utils.safe_popen_read(git, "-C", repository, "show", "--no-patch", "--format=reference", bottle_revision)
+        else
+          bottle_revision
+        end
+        bottle_message = "Bottle for #{formula_name} built at #{bottle_commit_details}".strip
+
+        if GitHub::Actions.env_set?
+          puts GitHub::Actions::Annotation.new(
+            :notice,
+            bottle_message,
+            file:  bottle_hash&.dig(formula_name, "formula", "tap_git_path"),
+            title: bottle_header,
+          )
+        else
+          ohai bottle_header, bottle_message
+        end
       end
     end
   end

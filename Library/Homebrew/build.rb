@@ -133,10 +133,7 @@ class Build
     }
 
     with_env(new_env) do
-      if args.debug? && !Homebrew::EnvConfig.disable_debrew?
-        require "debrew"
-        formula.extend(Debrew::Formula)
-      end
+      configure_debugger
 
       formula.update_head_version
 
@@ -152,6 +149,65 @@ class Build
         build_staged_formula(staging, staged:)
       end
     end
+  end
+
+  # Keep these environment variables in sync with `FormulaInstaller#build`
+  # and `FormulaInstaller#run_fetch`.
+  sig { returns(T.nilable(Pathname)) }
+  def staging_path
+    path = ENV.fetch("HOMEBREW_BUILD_STAGING_PATH", nil)
+    return if path.nil?
+
+    Pathname(path)
+  end
+
+  sig { returns(T::Boolean) }
+  def fetch_phase? = ENV["HOMEBREW_BUILD_FETCH_PHASE"].present?
+
+  sig { returns(T::Array[Symbol]) }
+  def detect_stdlibs
+    keg = Keg.new(formula.prefix)
+
+    # The stdlib recorded in the install receipt is used during dependency
+    # compatibility checks, so we only care about the stdlib that libraries
+    # link against.
+    keg.detect_cxx_stdlibs(skip_executables: true)
+  end
+
+  sig { params(formula: Formula).void }
+  def fixopt(formula)
+    path = if formula.linked_keg.directory? && formula.linked_keg.symlink?
+      Utils::Path.resolved_path(formula.linked_keg)
+    elsif formula.prefix.directory?
+      formula.prefix
+    elsif (children = formula.rack.children.presence) && children.size == 1 &&
+          (first_child = children.first) && first_child.directory?
+      first_child
+    else
+      raise
+    end
+    Keg.new(path).optlink(verbose: args.verbose?)
+  rescue
+    raise <<~EOS.chomp
+      Could not restore #{formula.opt_prefix}.
+      Try `brew reinstall #{formula.full_name}`.
+    EOS
+  end
+
+  sig { params(formula: Formula).void }
+  def normalize_pod2man_outputs!(formula)
+    keg = Keg.new(formula.prefix)
+    keg.normalize_pod2man_outputs!
+  end
+
+  private
+
+  sig { void }
+  def configure_debugger
+    return if !args.debug? || Homebrew::EnvConfig.disable_debrew?
+
+    require "debrew"
+    formula.extend(Debrew::Formula)
   end
 
   sig { params(staging: ResourceStageContext, staged: T::Boolean).void }
@@ -201,7 +257,6 @@ class Build
       end
     end
   end
-  private :build_staged_formula
 
   sig { void }
   def apply_patches
@@ -214,7 +269,6 @@ class Build
       formula.patch
     end
   end
-  private :apply_patches
 
   sig { void }
   def install_formula
@@ -239,53 +293,6 @@ class Build
     end
 
     normalize_pod2man_outputs!(formula)
-  end
-  private :install_formula
-
-  # Keep these environment variables in sync with `FormulaInstaller#build`
-  # and `FormulaInstaller#run_fetch`.
-  sig { returns(T.nilable(Pathname)) }
-  def staging_path
-    path = ENV.fetch("HOMEBREW_BUILD_STAGING_PATH", nil)
-    return if path.nil?
-
-    Pathname(path)
-  end
-
-  sig { returns(T::Boolean) }
-  def fetch_phase? = ENV["HOMEBREW_BUILD_FETCH_PHASE"].present?
-
-  sig { returns(T::Array[Symbol]) }
-  def detect_stdlibs
-    keg = Keg.new(formula.prefix)
-
-    # The stdlib recorded in the install receipt is used during dependency
-    # compatibility checks, so we only care about the stdlib that libraries
-    # link against.
-    keg.detect_cxx_stdlibs(skip_executables: true)
-  end
-
-  sig { params(formula: Formula).void }
-  def fixopt(formula)
-    path = if formula.linked_keg.directory? && formula.linked_keg.symlink?
-      Utils::Path.resolved_path(formula.linked_keg)
-    elsif formula.prefix.directory?
-      formula.prefix
-    elsif (children = formula.rack.children.presence) && children.size == 1 &&
-          (first_child = children.first) && first_child.directory?
-      first_child
-    else
-      raise
-    end
-    Keg.new(path).optlink(verbose: args.verbose?)
-  rescue
-    raise "Homebrew could not restore #{formula.opt_prefix}.\nTry `brew reinstall #{formula.full_name}`."
-  end
-
-  sig { params(formula: Formula).void }
-  def normalize_pod2man_outputs!(formula)
-    keg = Keg.new(formula.prefix)
-    keg.normalize_pod2man_outputs!
   end
 end
 

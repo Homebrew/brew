@@ -38,7 +38,7 @@ class FormulaInfo
   end
 
   sig {
-    params(my_bottle_tag: T.any(Utils::Bottles::Tag, T.nilable(String))).returns(T.nilable(T::Hash[String, String]))
+    params(my_bottle_tag: T.nilable(T.any(Utils::Bottles::Tag, String))).returns(T.nilable(T::Hash[String, String]))
   }
   def bottle_info(my_bottle_tag = Utils::Bottles.tag)
     tag_s = my_bottle_tag.to_s

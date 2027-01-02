@@ -246,14 +246,7 @@ module GitHub
       end
       message = json&.[]("message") || "curl failed! #{errors}"
 
-      meta = {}
-      headers.lines.each do |l|
-        key, _, value = l.delete(":").partition(" ")
-        key = key.downcase.strip
-        next if key.empty?
-
-        meta[key] = value.strip
-      end
+      meta = error_headers(headers)
 
       credentials_error_message(meta, scopes)
 
@@ -289,6 +282,20 @@ module GitHub
       else
         raise Error, message
       end
+    end
+
+    sig { params(headers: String).returns(T::Hash[String, String]) }
+    private_class_method def self.error_headers(headers)
+      meta = {}
+      headers.lines.each do |l|
+        key, _, value = l.delete(":").partition(" ")
+        key = key.downcase.strip
+        next if key.empty?
+
+        meta[key] = value.strip
+      end
+
+      meta
     end
   end
 end

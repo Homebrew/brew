@@ -133,6 +133,11 @@ module RuboCop
           end
 
           # Moving runtime expressions or multiline strings can change their meaning.
+          movable_resource_nodes?(resource)
+        end
+
+        sig { params(resource: RuboCop::AST::BlockNode).returns(T::Boolean) }
+        def movable_resource_nodes?(resource)
           resource.each_descendant.none? do |node|
             next false if node.boolean_type?
 

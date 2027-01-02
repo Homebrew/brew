@@ -35,12 +35,14 @@ Formula, cask and build-error events can include:
 - whether Homebrew uses its default prefix, with every other prefix reported only as `custom-prefix`
 
 Command events include the command and option names after option values have been removed.
+Homebrew reports a random one in ten runs of the most common commands and counts each of them ten times.
 For selected common commands, Homebrew randomly samples one supported configuration variable and records its name and whether the user left it unset, set it to its default or set it to a non-default value; variables Homebrew exports itself (e.g. `HOMEBREW_EDITOR` from `EDITOR`) count as unset.
 It does not record the variable's value.
 
 BrewTestBot can send CI-only test-step results when its analytics setting is enabled.
 Build-error events do not include build logs or exception details.
 
+Event times are accurate to the second; the nanoseconds are random so that InfluxDB does not merge events.
 The analytics payload does not contain a user identifier or an IP-address field.
 Homebrew does not use the payload to build a history for an individual user.
 

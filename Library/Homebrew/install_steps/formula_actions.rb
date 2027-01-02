@@ -4,6 +4,11 @@
 module Homebrew
   module InstallSteps
     class Runner
+      sig { params(lib_cellar: Pathname).void }
+      def make_cpython_venv_activation_scripts_writable(lib_cellar)
+        FileUtils.chmod "u+w", lib_cellar.glob("venv/scripts/**/*").select(&:file?)
+      end
+
       private
 
       sig { params(step: Step).void }
@@ -33,13 +38,7 @@ module Homebrew
       sig { void }
       def run_configure_php
         pear_prefix = context_path("pkgshare")/"pear"
-        channels = [pear_prefix/".channels", pear_prefix/".channels/.alias"]
-        channels.select(&:directory?).each { |directory| FileUtils.chmod 0755, directory }
-        pear_files = %w[.depdblock .filemap .depdb .lock].map { |file| pear_prefix/file }.select(&:file?)
-        pear_files.concat(channels.flat_map do |directory|
-          directory.directory? ? directory.children.select(&:file?) : []
-        end)
-        FileUtils.chmod 0644, pear_files
+        configure_pear_channels(pear_prefix)
 
         pecl_path = HOMEBREW_PREFIX/"lib/php/pecl"
         pecl_path.mkpath
@@ -95,6 +94,17 @@ module Homebrew
             #{zend_extension_line}
           INI
         end
+      end
+
+      sig { params(pear_prefix: Pathname).void }
+      def configure_pear_channels(pear_prefix)
+        channels = [pear_prefix/".channels", pear_prefix/".channels/.alias"]
+        channels.select(&:directory?).each { |directory| FileUtils.chmod 0755, directory }
+        pear_files = %w[.depdblock .filemap .depdb .lock].map { |file| pear_prefix/file }.select(&:file?)
+        pear_files.concat(channels.flat_map do |directory|
+          directory.directory? ? directory.children.select(&:file?) : []
+        end)
+        FileUtils.chmod 0644, pear_files
       end
 
       sig { void }
@@ -332,13 +342,6 @@ module Homebrew
           prefix_links << (context_path("bin")/"pip_pypy3")
         end
         (HOMEBREW_PREFIX/"bin").install_symlink prefix_links
-      end
-
-      public
-
-      sig { params(lib_cellar: Pathname).void }
-      def make_cpython_venv_activation_scripts_writable(lib_cellar)
-        FileUtils.chmod "u+w", lib_cellar.glob("venv/scripts/**/*").select(&:file?)
       end
     end
   end

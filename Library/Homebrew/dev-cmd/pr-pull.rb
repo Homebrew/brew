@@ -38,8 +38,8 @@ module Homebrew
                description: "If the formula specifies a rebuild version, " \
                             "attempt to preserve its value in the generated DSL."
         switch "--autosquash",
-               description: "Automatically reformat and reword commits in the pull request to our " \
-                            "preferred format."
+               description: "Automatically reformat and reword commits in the pull request to " \
+                            "Homebrew's preferred format."
         switch "--branch-okay",
                description: "Do not warn if pulling to a branch besides the repository default (useful for testing)."
         switch "--resolve",
@@ -49,7 +49,8 @@ module Homebrew
                description: "Warn instead of raising an error if the bottle upload fails. " \
                             "Useful for repairing bottle uploads that previously failed."
         switch "--retain-bottle-dir",
-               description: "Does not clean up the tmp directory for the bottle so it can be used later."
+               description: "Does not clean up the tmp directory for the bottle so it can be used later, " \
+                            "if it downloaded any."
         flag   "--committer=",
                description: "Specify a committer name and email in `git`'s standard author format.",
                odisabled:   true

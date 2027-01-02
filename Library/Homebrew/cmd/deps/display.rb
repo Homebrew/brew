@@ -6,60 +6,20 @@ module Homebrew
     class Deps
       sig { params(inputs: T::Array[T.any(Formula, Keg, Cask::Cask)]).void }
       def display_dependencies(inputs)
-        if !args.installed? && !dependents(inputs).all?(&:any_version_installed?)
-          not_using_runtime_dependencies_reason = "`--installed` was not passed"
-          @use_runtime_dependencies = false
-        end
-
-        %w[direct tree graph HEAD skip_recommended missing
-           include_implicit include_build include_test include_optional].each do |arg|
-          next unless args.public_send("#{arg}?")
-
-          not_using_runtime_dependencies_reason = "--#{arg.tr("_", "-")} was passed"
-
-          @use_runtime_dependencies = false
-        end
-
-        %w[os arch].each do |arg|
-          next if args.public_send(arg).nil?
-
-          not_using_runtime_dependencies_reason = "--#{arg.tr("_", "-")} was passed"
-
-          @use_runtime_dependencies = false
-        end
-
-        if !@use_runtime_dependencies && !Homebrew::EnvConfig.no_env_hints?
-          opoo <<~EOS
-            `brew deps` is not the actual runtime dependencies because #{not_using_runtime_dependencies_reason}.
-            This means dependencies may differ from a formula's declared dependencies.
-            Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
-          EOS
-        end
+        configure_runtime_dependencies(inputs)
 
         recursive = !args.direct?
 
         if args.tree? || args.graph?
-          dependents = if inputs.any?
-            sorted_dependents(inputs)
-          elsif args.installed?
-            installed_dependents
-          else
-            raise FormulaUnspecifiedError
-          end
+          dependents = graph_dependents(inputs)
 
           if args.graph?
             display_graph(dependents, recursive:)
-            return
-          end
-
-          check_head_spec(dependents) if args.HEAD?
-          dependents.each do |d|
-            puts d.full_name
-            recursive_deps_tree(d, deps_seen: {}, prefix: "", recursive:)
-            puts
+          else
+            display_tree(dependents, recursive:)
           end
           return
-        elsif args.no_named? && !args.installed? && !args.brewfile
+        elsif all_packages?
           puts_deps(sorted_dependents(Formula.all + Cask::Cask.all), recursive:)
           return
         elsif inputs.any? && args.for_each?
@@ -85,6 +45,57 @@ module Homebrew
       end
 
       private
+
+      sig { params(inputs: T::Array[T.any(Formula, Keg, Cask::Cask)]).returns(T::Array[T.any(Formula, CaskDependent)]) }
+      def graph_dependents(inputs)
+        if inputs.any?
+          sorted_dependents(inputs)
+        elsif args.installed?
+          installed_dependents
+        else
+          raise FormulaUnspecifiedError
+        end
+      end
+
+      sig { returns(T::Boolean) }
+      def all_packages?
+        args.no_named? && !args.installed? && !args.brewfile
+      end
+
+      sig { params(dependents: T::Array[T.any(Formula, CaskDependent)], recursive: T::Boolean).void }
+      def display_tree(dependents, recursive:)
+        check_head_spec(dependents) if args.HEAD?
+        dependents.each do |d|
+          puts d.full_name
+          recursive_deps_tree(d, deps_seen: {}, prefix: "", recursive:)
+          puts
+        end
+      end
+
+      sig { params(inputs: T::Array[T.any(Formula, Keg, Cask::Cask)]).void }
+      def configure_runtime_dependencies(inputs)
+        if !args.installed? && !dependents(inputs).all?(&:any_version_installed?)
+          not_using_runtime_dependencies_reason = "`--installed` was not passed"
+          @use_runtime_dependencies = false
+        end
+
+        switches = %w[direct tree graph HEAD skip_recommended missing
+                      include_implicit include_build include_test include_optional]
+        option = switches.find { |arg| args.public_send("#{arg}?") }
+        option ||= %w[os arch].find { |arg| args.public_send(arg) }
+        if option
+          not_using_runtime_dependencies_reason = "--#{option.tr("_", "-")} was passed"
+          @use_runtime_dependencies = false
+        end
+
+        return if @use_runtime_dependencies || Homebrew::EnvConfig.no_env_hints?
+
+        opoo <<~EOS
+          `brew deps` is not the actual runtime dependencies because #{not_using_runtime_dependencies_reason}.
+          This means dependencies may differ from a formula's declared dependencies.
+          Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+        EOS
+      end
 
       sig { params(dependents: T::Array[T.any(Formula, CaskDependent)], recursive: T::Boolean).void }
       def display_graph(dependents, recursive:)

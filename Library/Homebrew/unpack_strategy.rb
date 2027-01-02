@@ -44,6 +44,10 @@ module UnpackStrategy
 
     sig { abstract.params(path: Path).returns(T::Boolean) }
     def can_extract?(path); end
+
+    # Allow cleanup to identify the extractor without a download or formula lookup.
+    sig { returns(T.nilable(String)) }
+    def formula_dependency = nil
   end
 
   mixes_in_class_methods(ClassMethods)
@@ -70,10 +74,6 @@ module UnpackStrategy
     @merge_xattrs = merge_xattrs
     @temporary_directory = temporary_directory
   end
-
-  sig { abstract.params(unpack_dir: Pathname, basename: Pathname, verbose: T::Boolean).void }
-  def extract_to_dir(unpack_dir, basename:, verbose:); end
-  private :extract_to_dir
 
   sig {
     params(
@@ -122,8 +122,14 @@ module UnpackStrategy
 
   sig { returns(T.any(T::Array[Cask::Cask], T::Array[Formula])) }
   def dependencies
-    []
+    return [] unless (name = self.class.formula_dependency)
+
+    @dependencies ||= T.let([Formula[name]], T.nilable(T::Array[Formula]))
   end
+
+  # The formula to keep for upgrades, even if its command is already on PATH.
+  sig { returns(T.nilable(String)) }
+  def retained_formula_dependency = self.class.formula_dependency
 
   # Helper method for iterating over directory trees.
   sig {
@@ -292,7 +298,18 @@ module UnpackStrategy
     end
     nil
   end
-  private :extract_for_nesting
+
+  private
+
+  # A linked command and its opt path refer to the same executable.
+  sig { params(name: String, executable: T.nilable(Pathname)).returns(T.nilable(String)) }
+  def formula_for_command(name, executable: nil)
+    executable ||= which(name)
+    name if executable.nil? || File.identical?(executable, Utils::Path.formula_opt_bin(name)/executable.basename)
+  end
+
+  sig { abstract.params(unpack_dir: Pathname, basename: Pathname, verbose: T::Boolean).void }
+  def extract_to_dir(unpack_dir, basename:, verbose:); end
 end
 
 require "unpack_strategy/air"

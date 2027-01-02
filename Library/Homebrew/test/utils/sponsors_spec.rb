@@ -127,6 +127,47 @@ RSpec.describe Sponsors do
         expect(described_class.patreon).to eq(expected)
       end
     end
+
+    it "requests the next page of members with the cursor from the previous page" do
+      pages = [{ data: [], meta: { pagination: { cursors: { next: "next-page" } } } }, { data: [] }].map(&:to_json)
+      member_urls = T.let([], T::Array[String])
+      allow(described_class).to receive(:fetch_response)
+        .with(a_string_including("/members?"), token: "test-token") do |url|
+        member_urls << url
+        pages.fetch(member_urls.length - 1)
+      end
+
+      described_class.patreon
+
+      expect(member_urls.map { |url| url.include?("page%5Bcursor%5D=next-page") }).to eq([false, true])
+    end
+  end
+
+  describe ".fetch_response" do
+    sig { returns(String) }
+    def url = "https://www.patreon.com/api/oauth2/v2/campaigns/621883"
+
+    sig { params(success: T::Boolean).returns(RSpec::Mocks::InstanceVerifyingDouble) }
+    def curl_result(success:)
+      status = instance_double(Process::Status, success?: success)
+      instance_double(SystemCommand::Result, stdout: "{}", status:)
+    end
+
+    it "returns the response to a request authorised with the token" do
+      allow(Utils::Curl).to receive(:curl_output).with(
+        url, "--fail", "--header", "Content-Type: application/json", "--header", "Authorization: Bearer secret",
+        secrets: ["secret"]
+      ).and_return(curl_result(success: true))
+
+      expect(described_class.fetch_response(url, token: "secret")).to eq("{}")
+    end
+
+    it "names the host when the request fails" do
+      allow(Utils::Curl).to receive(:curl_output).and_return(curl_result(success: false))
+
+      expect { described_class.fetch_response(url) }
+        .to raise_error("Could not retrieve sponsorships from www.patreon.com.")
+    end
   end
 
   describe ".open_collective" do
@@ -180,6 +221,21 @@ RSpec.describe Sponsors do
         expect(described_class.open_collective.map { |sponsor| sponsor[:monthly_amount] })
           .to eq(within_window ? [250] : [])
       end
+    end
+
+    it "ignores orders with an unknown frequency" do
+      allow(described_class).to receive(:fetch_response).and_return({
+        data: { account: { orders: {
+          totalCount: 1,
+          nodes:      [{
+            status: "ACTIVE", frequency: "WEEKLY", processedAt: Date.today.to_s,
+            amount: { valueInCents: 120_000, currency: "USD" },
+            fromAccount: { name: "Sponsor", slug: "sponsor", type: "ORGANIZATION", isIncognito: false }
+          }],
+        } } },
+      }.to_json)
+
+      expect(described_class.open_collective).to be_empty
     end
 
     it "rejects partial GraphQL responses" do

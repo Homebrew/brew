@@ -18,8 +18,8 @@ module Homebrew
 
     sig { params(plist: T::Hash[String, T.untyped]).returns(T.nilable(T.attached_class)) }
     def self.from_info_plist_content(plist)
-      short_version = plist["CFBundleShortVersionString"].presence
-      version = plist["CFBundleVersion"].presence
+      short_version = plist["CFBundleShortVersionString"].presence&.to_s
+      version = plist["CFBundleVersion"].presence&.to_s
 
       new(short_version, version) if short_version || version
     end
@@ -95,6 +95,16 @@ module Homebrew
       nice_parts.join(",")
     end
 
+    sig { returns(T::Hash[Symbol, String]) }
+    def to_h
+      {
+        short_version:,
+        version:,
+      }.compact
+    end
+
+    private
+
     sig { returns(T::Array[String]) }
     def nice_parts
       short_version = self.short_version
@@ -116,15 +126,6 @@ module Homebrew
       end
 
       [short_version, version].compact
-    end
-    private :nice_parts
-
-    sig { returns(T::Hash[Symbol, String]) }
-    def to_h
-      {
-        short_version:,
-        version:,
-      }.compact
     end
   end
 end

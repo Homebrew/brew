@@ -57,20 +57,26 @@ module Homebrew
           end
           result || StatusOutputSuccessType.new("", false, :launchctl_list, service_name)
         else # System.systemctl?
-          (loaded_service_names + service_names).uniq.each do |name|
-            cmd = ["status", service_file_basename(name)]
-            output = System::Systemctl.popen_read(*cmd).chomp
-            success = ($CHILD_STATUS&.success? || false) && output.present?
-            odebug [System::Systemctl.executable, System::Systemctl.scope, *cmd].join(" "), output
-            candidate = StatusOutputSuccessType.new(output, success, :systemctl, name)
-            result ||= candidate if output.present?
-            if status_pid(candidate)&.positive?
-              result = candidate
-              break
-            end
-          end
-          result || StatusOutputSuccessType.new("", false, :systemctl, service_name)
+          systemctl_status
         end
+      end
+
+      sig { returns(StatusOutputSuccessType) }
+      def systemctl_status
+        result = T.let(nil, T.nilable(StatusOutputSuccessType))
+        (loaded_service_names + service_names).uniq.each do |name|
+          cmd = ["status", service_file_basename(name)]
+          output = System::Systemctl.popen_read(*cmd).chomp
+          success = ($CHILD_STATUS&.success? || false) && output.present?
+          odebug [System::Systemctl.executable, System::Systemctl.scope, *cmd].join(" "), output
+          candidate = StatusOutputSuccessType.new(output, success, :systemctl, name)
+          result ||= candidate if output.present?
+          if status_pid(candidate)&.positive?
+            result = candidate
+            break
+          end
+        end
+        result || StatusOutputSuccessType.new("", false, :systemctl, service_name)
       end
 
       sig { params(result: StatusOutputSuccessType).returns(T.nilable(Integer)) }

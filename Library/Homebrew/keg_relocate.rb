@@ -16,7 +16,8 @@ class Keg
   NULL_BYTE = "\x00"
 
   class Relocation
-    RELOCATABLE_PATH_REGEX_PREFIX = /(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))/
+    # Free Pascal also embeds paths directly after -FD, -Fl, -Fr and -Fu.
+    RELOCATABLE_PATH_REGEX_PREFIX = /(?:(?<=-F|-F[Dlru]|-I|-L|-isystem)|(?<![a-zA-Z0-9]))/
 
     sig { void }
     def initialize
@@ -75,7 +76,7 @@ class Keg
 
   sig { returns(T::Boolean) }
   def formula_preserve_rpath?
-    installed_formula = path/".brew/#{name}.rb"
+    installed_formula = Formulary.keg_formula_path(path, name)
     formula = installed_formula.file? ? Formulary.from_path(installed_formula) : Formula[name]
     formula.preserve_rpath?
   rescue FormulaUnavailableError

@@ -6,6 +6,7 @@ require "extend/os/linux/sandbox/landlock"
 require "install_steps"
 
 RSpec.describe Sandbox::Landlock do
+  sig { returns(Sandbox::Landlock) }
   subject(:landlock) { described_class.new(sandbox.profile) }
 
   let(:sandbox) { Sandbox.new }
@@ -513,6 +514,26 @@ RSpec.describe Sandbox::Landlock do
 
         expect(writable_dir).not_to exist
       end
+    end
+
+    it "keeps a directory that it prepared once the command has written to it" do
+      writable_dir = mktmpdir/"created"
+      sandbox.allow_write_path writable_dir
+      landlock.command(["true"], mktmpdir.to_s)
+      FileUtils.touch writable_dir/"output"
+
+      landlock.cleanup
+
+      expect(writable_dir/"output").to exist
+    end
+
+    it "creates a missing file that only itself may be written, as a rule needs it to exist" do
+      file = mktmpdir/"missing/file"
+      sandbox.allow_write path: file, type: :literal
+
+      landlock.command(["true"], mktmpdir.to_s)
+
+      expect(file).to be_a_file
     end
 
     it "rejects regex path filters" do

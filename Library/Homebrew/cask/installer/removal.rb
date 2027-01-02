@@ -48,7 +48,7 @@ module Cask
     sig { params(dry_run: T::Boolean).void }
     def zap(dry_run: false)
       if dry_run
-        puts "Would uninstall Cask #{@cask}"
+        puts "Would zap Cask #{@cask}"
         return
       end
 

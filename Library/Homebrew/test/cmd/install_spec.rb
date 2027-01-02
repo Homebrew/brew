@@ -144,12 +144,9 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         Homebrew::Install.ask_formulae(installers, dependants, prompt: false)
       end.to output(<<~EOS).to_stdout
         ==> Would install 1 formula:
-        added 1.0
+        added    1.0           (from source)
         ==> Would upgrade 1 formula:
-        changed 1.0_1 -> 2.0
-        ==> 2 homebrew/core formulae that would build from source
-        changed
-        added
+        changed  1.0_1 -> 2.0  (from source)
       EOS
     end
   end
@@ -207,13 +204,32 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         Homebrew::Install.ask_formulae([formula_installer], dependants, action: "upgrade")
       end.to output(<<~EOS).to_stdout
         ==> Would upgrade 1 formula:
-        changed 2.0
+        changed     2.0  (from source)
         ==> Would install 1 dependency for changed:
-        dependency 1.0
-        ==> 2 homebrew/core formulae that would build from source
-        changed
-        dependency
+        dependency  1.0  (from source)
       EOS
+    end
+
+    context "with an outdated dependent" do
+      let(:dependants) do
+        dependent = formula("outdated-dependent", url: "https://brew.sh/outdated-dependent-3.0.tar.gz")
+        Homebrew::Upgrade::Dependents.new(upgradeable: [dependent], pinned: [], skipped: [])
+      end
+
+      it "aligns the dependents with the rest of the plan" do
+        ENV["HOMEBREW_NO_ENV_HINTS"] = "1"
+
+        expect do
+          Homebrew::Install.ask_formulae([formula_installer], dependants, prompt: false)
+        end.to output(<<~EOS).to_stdout
+          ==> Would install 1 formula:
+          changed             2.0  (from source)
+          ==> Would install 1 dependency for changed:
+          dependency          1.0  (from source)
+          ==> Would upgrade 1 dependent of upgraded formula:
+          outdated-dependent  3.0
+        EOS
+      end
     end
   end
 
@@ -240,12 +256,9 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         Homebrew::Install.ask_formulae([formula_installer], dependants)
       end.to output(<<~EOS).to_stdout
         ==> Would install 1 formula:
-        changed 2.0
+        changed     2.0  (from source)
         ==> Would upgrade 1 dependency for changed:
-        dependency 1.0
-        ==> 2 homebrew/core formulae that would build from source
-        changed
-        dependency
+        dependency  1.0  (from source)
       EOS
     end
   end
@@ -452,9 +465,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
 
       expect { described_class.new(["--formula", "--dry-run", "onlyball"]).run }.to output(<<~EOS).to_stdout
         ==> Would install 1 formula:
-        onlyball 1.0
-        ==> 1 homebrew/core formula that would build from source
-        onlyball
+        onlyball 1.0 (from source)
       EOS
     end
   end
@@ -636,6 +647,94 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     expect(Homebrew::Search).not_to receive(:search_names)
 
     cmd.report_missing_package("user/repo/missing", FormulaOrCaskUnavailableError.new("user/repo/missing"))
+  end
+
+  it "explains why a missing formula is unavailable instead of searching for it", :aggregate_failures do
+    cmd = described_class.new(["pip"])
+
+    expect(Homebrew::Search).not_to receive(:search_names)
+    expect { cmd.report_missing_package("pip", FormulaOrCaskUnavailableError.new("pip")) }
+      .to output(/pip is part of the python formula:/).to_stderr
+  end
+
+  it "answers a request to install updog", :aggregate_failures do
+    cmd = described_class.new(["updog"])
+
+    expect { cmd.report_missing_package("updog", FormulaOrCaskUnavailableError.new("updog")) }
+      .to output("Error: What's updog?\n").to_stderr
+    expect(Homebrew).to have_failed
+  end
+
+  it "searches for the token of an unavailable cask", :aggregate_failures do
+    cmd = described_class.new(["--cask", "--dry-run", "missing-cask"])
+    allow(cmd.args.named).to receive(:to_formulae_and_casks).and_raise(Cask::CaskUnavailableError.new("missing-cask"))
+    allow(Homebrew::MissingFormula).to receive(:reason).and_return(nil)
+    allow(Homebrew::Search).to receive(:search_names).and_return([[], []])
+
+    expect { cmd.run }.to raise_error(SystemExit).and output(/No casks found for missing-cask\./).to_stderr
+    expect(Homebrew).to have_failed
+  end
+
+  it "reports a formula that cannot be read without searching for it", :aggregate_failures do
+    cmd = described_class.new(["--dry-run", "testball"])
+    allow(cmd.args.named).to receive(:to_formulae_and_casks)
+      .and_raise(FormulaUnreadableError.new("testball", RuntimeError.new("syntax error")))
+
+    expect(Homebrew::Search).not_to receive(:search_names)
+    expect { cmd.run }.to output(/Error: testball: syntax error/).to_stderr
+    expect(Homebrew).to have_failed
+  end
+
+  it "warns that --ignore-dependencies is unsupported" do
+    cmd = described_class.new(["--ignore-dependencies", "--dry-run", "testball"])
+    allow(cmd.args.named).to receive(:to_formulae_and_casks).and_return([formula_installer.formula])
+    allow(Homebrew::Install).to receive(:install_formula?).and_return(false)
+
+    expect { cmd.run }
+      .to output(/`--ignore-dependencies` is an unsupported Homebrew developer option\./).to_stderr
+  end
+
+  it "no longer supports --env" do
+    expect { described_class.new(["--env=std", "testball"]).run }
+      .to raise_error(MethodDeprecatedError, /`brew install --env`/)
+  end
+
+  it "does not plan upgrades of installed casks with HOMEBREW_NO_INSTALL_UPGRADE", :aggregate_failures do
+    ENV["HOMEBREW_NO_INSTALL_UPGRADE"] = "1"
+    installed_cask = Cask::Cask.new("installed-cask")
+    allow(installed_cask).to receive(:installed?).and_return(true)
+    new_cask = Cask::Cask.new("new-cask")
+
+    expect(Cask::Upgrade).not_to receive(:outdated_casks)
+    expect(described_class.new(["--yes", "local-caffeine"]).plan_cask_installation([installed_cask, new_cask]))
+      .to eq([[installed_cask], [new_cask], [], [new_cask]])
+  end
+
+  it "reports a failed upgrade of an installed cask", :aggregate_failures do
+    ENV.delete("HOMEBREW_NO_INSTALL_UPGRADE")
+    allow(Cask::Upgrade).to receive(:upgrade_casks!).and_raise("upgrade failed")
+    cmd = described_class.new(["--yes", "local-caffeine"])
+
+    expect { cmd.install_casks([], [instance_double(Cask::Cask)], [], [], [], installed_on_request: true) }
+      .to output("Error: upgrade failed\n").to_stderr
+    expect(Homebrew).to have_failed
+  end
+
+  context "when a preinstall check fails" do
+    let(:cmd) { described_class.new(["--yes", "testball"]) }
+    let(:download_queue) { instance_double(Homebrew::DownloadQueue) }
+
+    before do
+      stub_formula_install(cmd, formula_installer.formula, formula_installer)
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+      allow(Homebrew::Install).to receive(:prelude_fetch_formulae).and_return([formula_installer])
+      allow(Homebrew::Install).to receive(:perform_preinstall_checks_once).and_raise("preinstall check failed")
+    end
+
+    it "shuts down the download queue that had started fetching", :aggregate_failures do
+      expect(download_queue).to receive(:shutdown)
+      expect { cmd.run }.to raise_error("preinstall check failed")
+    end
   end
 
   context "with a misspelt name that core packages and ones in an untrusted tap resemble" do
@@ -855,7 +954,8 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
 
     let(:install_request) do
-      receive(:install_formulae).with([formula_installer], dry_run: false, verbose: false, cleanup: false)
+      receive(:install_formulae).with([formula_installer], dry_run: false, verbose: false, cleanup: false,
+                                                           planned_version_changes: [])
                                 .ordered
                                 .and_return([formula_installer.formula])
     end
@@ -867,6 +967,30 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       expect(Homebrew::Install).to install_request
       expect_dependant_upgrade(dependants, dependant_installer, formula_installer.formula, dry_run: false)
       cmd.run
+    end
+  end
+
+  context "with a dependant and --dry-run" do
+    let(:cmd) { described_class.new(["--dry-run", "testball"]) }
+
+    let(:formula_installer) { FormulaInstaller.new(prefetch_formula("testball")) }
+
+    before do
+      dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [dependant_installer.formula], pinned: [],
+                                                     skipped: [])
+      stub_formula_install(cmd, formula_installer.formula, formula_installer)
+      allow(Homebrew::Upgrade).to receive(:dependants).and_return(dependants)
+      allow(formula_installer).to receive(:compute_dependencies).and_return([])
+      ENV["HOMEBREW_NO_ENV_HINTS"] = "1"
+    end
+
+    it "aligns the dependents with the plan" do
+      expect { cmd.run }.to output(<<~EOS).to_stdout
+        ==> Would install 1 formula:
+        testball   0.1  (from source)
+        ==> Would upgrade 1 dependent of upgraded formula:
+        dependant  0.1
+      EOS
     end
   end
 
@@ -895,7 +1019,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
 
     it "installs what did download" do
       expect(Homebrew::Install).to receive(:install_formulae)
-        .with([formula_installer], dry_run: false, verbose: false, cleanup: false)
+        .with([formula_installer], dry_run: false, verbose: false, cleanup: false, planned_version_changes: [])
         .and_return([test_formula])
 
       command.run

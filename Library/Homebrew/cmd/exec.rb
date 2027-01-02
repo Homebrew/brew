@@ -26,7 +26,7 @@ module Homebrew
           Example: `brew exec --formulae=jq,yq -- ./script.sh`
 
           Scripts can also use a shebang on systems with `env -S`:
-          `#!/usr/bin/env -S brew exec --formulae=jq,yq --`
+          `#!/usr/bin/env -S brew exec --formulae=jq,yq -- bash`
         EOS
 
         comma_array "--formulae",

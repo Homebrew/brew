@@ -51,22 +51,28 @@ module RuboCop
         sig { returns(T::Array[Symbol]) }
         def linux_arches
           # A scalar also covers omitted Linux architectures, unless dependencies exclude them.
-          linux_arches = cask_body&.each_node(:send).to_a.filter_map do |node|
-            next if !node.method?(:depends_on) || !node.receiver.nil?
-            next unless (argument = node.first_argument)&.hash_type?
-
-            arch_pair = argument.pairs.find { |pair| pair.key.sym_type? && pair.key.value == :arch }
-            next unless arch_pair
-
-            scope = node.each_ancestor(:block).take_while { |block| !block.cask_block? }
-            next if scope.any? { |block| block.method?(:on_macos) }
-            next :unknown unless scope.all? { |block| block.method?(:on_linux) }
-
-            arch_pair.value.sym_type? ? arch_pair.value.value : :unknown
-          end
+          linux_arches = linux_architectures
           return [:arm64, :intel] if linux_arches.empty? || (linux_arches - [:arm64, :intel, :x86_64]).any?
 
           linux_arches
+        end
+
+        sig { returns(T::Array[Symbol]) }
+        def linux_architectures
+          cask_body&.each_node(:send).to_a.grep(RuboCop::AST::SendNode).filter_map do |node|
+            next if !node.method?(:depends_on) || !node.receiver.nil?
+            next unless (argument = node.first_argument).is_a?(RuboCop::AST::HashNode)
+
+            arch_pair = argument.pairs.find { |pair| pair.key == s(:sym, :arch) }
+            next unless arch_pair
+
+            scope = node.each_ancestor(:block).take_while { |block| !block.cask_block? }.grep(RuboCop::AST::BlockNode)
+            next if scope.any? { |block| block.method?(:on_macos) }
+            next :unknown unless scope.all? { |block| block.method?(:on_linux) }
+
+            arch = arch_pair.value
+            arch.is_a?(RuboCop::AST::SymbolNode) ? arch.value : :unknown
+          end
         end
 
         sig { returns(T.nilable(RuboCop::Cask::AST::CaskBlock)) }

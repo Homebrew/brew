@@ -60,7 +60,7 @@ module Cask
 
     # Loads a cask from a string.
     class FromContentLoader < AbstractContentLoader
-      T::Sig::WithoutRuntime.sig {
+      sig {
         params(_ref: String, warn: T::Boolean).returns(NilClass)
       }
       def self.try_new(_ref, warn: false)
@@ -91,7 +91,7 @@ module Cask
 
     # Loads a cask from a path.
     class FromPathLoader < AbstractContentLoader
-      T::Sig::WithoutRuntime.sig {
+      sig {
         overridable.params(_ref: String, warn: T::Boolean).returns(T.nilable(T.any(T.attached_class, FromAPILoader)))
       }
       def self.try_new(_ref, warn: false)
@@ -341,20 +341,12 @@ module Cask
             api_source["version"] ||= @sourcefile_path.dirname.dirname.dirname.basename.to_s.presence
             installed_tab = CaskLoader.load_installed_tab(token)
             api_source["version"] ||= installed_tab.version.presence
+            api_source["artifacts"] ||= installed_tab.uninstall_artifacts.presence
             api_source["artifacts"] ||= CaskLoader.resolve_installed_artifacts(
-              token, installed_tab.uninstall_artifacts, tap: installed_tab.tap, api_fallback: @api_fallback
+              token, tap: installed_tab.tap, api_fallback: @api_fallback
             )
 
-            if api_source.dig("depends_on", "formula").blank? &&
-               (formula_deps = Hash.try_convert(installed_tab.runtime_dependencies)
-                                   &.transform_keys(&:to_s)
-                                   &.fetch("formula", nil)).is_a?(Array)
-              api_source["depends_on"] = (api_source["depends_on"] || {}).merge(
-                "formula" => formula_deps.filter_map do |dep|
-                  dep["full_name"] if dep.is_a?(Hash) && dep["declared_directly"]
-                end,
-              )
-            end
+            restore_formula_dependencies(api_source, installed_tab)
           end
 
           tap_git_head = api_source["tap_git_head"]
@@ -376,12 +368,12 @@ module Cask
         end
 
         if data.depends_on?
-          args = data.depends_on_args
-          begin
-            dsl.depends_on(**args)
-          rescue MacOSVersion::Error => e
-            odebug "Ignored invalid macOS version dependency in cask '#{token}': #{args.inspect} (#{e.message})"
-            nil
+          data.depends_on_args.each do |key, value|
+            dsl.depends_on(key => value)
+          rescue CaskInvalidError => e
+            raise unless e.cause&.cause.is_a?(MacOSVersion::Error)
+
+            odebug "Ignored invalid macOS version dependency in cask '#{token}': #{value.inspect} (#{e.message})"
           end
         end
 
@@ -412,6 +404,20 @@ module Cask
       end
 
       private
+
+      sig { params(api_source: T::Hash[String, T.untyped], installed_tab: Tab).void }
+      def restore_formula_dependencies(api_source, installed_tab)
+        if api_source.dig("depends_on", "formula").blank? &&
+           (formula_deps = Hash.try_convert(installed_tab.runtime_dependencies)
+                               &.transform_keys(&:to_s)
+                               &.fetch("formula", nil)).is_a?(Array)
+          api_source["depends_on"] = (api_source["depends_on"] || {}).merge(
+            "formula" => formula_deps.filter_map do |dep|
+              dep["full_name"] if dep.is_a?(Hash) && dep["declared_directly"]
+            end,
+          )
+        end
+      end
 
       sig {
         params(
@@ -489,13 +495,7 @@ module Cask
         if (core_cask_tap = CoreCaskTap.instance).installed? && (token_tap_type = CaskLoader.tap_cask_token_type(
           "#{core_cask_tap}/#{token}", warn: false
         ))
-          migrated_token, migrated_tap, type = token_tap_type
-
-          if warn && [:rename, :migration].include?(type) &&
-             !(type == :migration && migrated_tap.core_tap?)
-            new_name = migrated_tap.core_cask_tap? ? migrated_token : "#{migrated_tap}/#{migrated_token}"
-            opoo "Cask #{token} was renamed to #{new_name}."
-          end
+          warn_about_renamed_cask(token, token_tap_type, warn:)
 
           if (core_cask_loader = loader_from_token_tap_type(token_tap_type))&.path&.exist?
             return core_cask_loader
@@ -514,11 +514,22 @@ module Cask
           raise TapCaskAmbiguityError.new(token, loaders)
         end
       end
+
+      sig { params(token: String, token_tap_type: [String, Tap, T.nilable(Symbol)], warn: T::Boolean).void }
+      private_class_method def self.warn_about_renamed_cask(token, token_tap_type, warn:)
+        migrated_token, migrated_tap, type = token_tap_type
+
+        if warn && [:rename, :migration].include?(type) &&
+           !(type == :migration && migrated_tap.core_tap?)
+          new_name = migrated_tap.core_cask_tap? ? migrated_token : "#{migrated_tap}/#{migrated_token}"
+          opoo "Cask #{token} was renamed to #{new_name}."
+        end
+      end
     end
 
     # Loader which loads a cask from the installed cask file.
     class FromInstalledPathLoader < FromPathLoader
-      T::Sig::WithoutRuntime.sig {
+      sig {
         override.params(_ref: String, warn: T::Boolean, api_fallback: T::Boolean).returns(NilClass)
       }
       def self.try_new(_ref, warn: false, api_fallback: true)
@@ -539,7 +550,7 @@ module Cask
 
     # Pseudo-loader which raises an error when trying to load the corresponding cask.
     class NullLoader < FromPathLoader
-      T::Sig::WithoutRuntime.sig { override.params(_ref: String, warn: T::Boolean).returns(NilClass) }
+      sig { override.params(_ref: String, warn: T::Boolean).returns(NilClass) }
       def self.try_new(_ref, warn: false)
         CaskLoader.odeprecated "Cask::CaskLoader::NullLoader.try_new", "Cask::CaskLoader::NullLoader.new"
         nil
@@ -559,13 +570,13 @@ module Cask
 
     # Deprecated entry points. They never discover or evaluate source files.
     class FromURILoader
-      T::Sig::WithoutRuntime.sig { params(_ref: String, warn: T::Boolean).returns(NilClass) }
+      sig { params(_ref: String, warn: T::Boolean).returns(NilClass) }
       def self.try_new(_ref, warn: false)
         CaskLoader.odeprecated "Cask::CaskLoader::FromURILoader.try_new", "Cask::CaskLoader.from_path"
         nil
       end
 
-      T::Sig::WithoutRuntime.sig { params(url: String).void }
+      sig { params(url: String).void }
       def initialize(url)
         CaskLoader.odeprecated "Cask::CaskLoader::FromURILoader.new", "Cask::CaskLoader.from_path"
         raise CaskUnavailableError.new(url, "Loading casks from URLs is unsupported.")
@@ -573,20 +584,20 @@ module Cask
     end
 
     class FromInstanceLoader
-      T::Sig::WithoutRuntime.sig { params(_ref: T.any(String, Cask), warn: T::Boolean).returns(NilClass) }
+      sig { params(_ref: T.any(String, Cask), warn: T::Boolean).returns(NilClass) }
       def self.try_new(_ref, warn: false)
         CaskLoader.odeprecated "Cask::CaskLoader::FromInstanceLoader.try_new", "the existing cask instance"
         nil
       end
 
-      T::Sig::WithoutRuntime.sig { params(cask: Cask).void }
+      sig { params(cask: Cask).void }
       def initialize(cask)
         CaskLoader.odeprecated "Cask::CaskLoader::FromInstanceLoader.new", "the existing cask instance"
         raise CaskUnavailableError.new(cask.token, "Use the existing cask instance directly.")
       end
     end
 
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(ref: String, need_path: T::Boolean,
              warn: T::Boolean).returns(T.any(FromAPILoader, FromTapLoader, NullLoader))
     }
@@ -595,31 +606,27 @@ module Cask
       loader_for(ref, warn:)
     end
 
-    # NOTE: Using `WithoutRuntime` to avoid Sorbet wrapping this method,
-    # which would interfere with RSpec mocking of this class method.
-    T::Sig::WithoutRuntime.sig { params(ref: String).returns(Pathname) }
+    sig { params(ref: String).returns(Pathname) }
     def self.path(ref)
       loader_for(ref).path
     end
 
     # Look up a cask by name, without interpreting paths or Ruby source.
-    T::Sig::WithoutRuntime.sig {
-      params(ref: String, config: T.nilable(Config),
-             warn: T::Boolean, fallback_to_installed: T::Boolean).returns(Cask)
-    }
+    # Its type is a comment so that a name that is not a string is unavailable, not a `TypeError`.
+    #: (String, ?config: Config?, ?warn: bool, ?fallback_to_installed: bool) -> Cask
     def self.load(ref, config: nil, warn: true, fallback_to_installed: false)
       loader_for(ref, warn:).load(config:)
     rescue CaskUnreadableError
       raise
     rescue CaskUnavailableError, TapCaskAmbiguityError
-      raise unless fallback_to_installed
+      raise if !fallback_to_installed || !ref.is_a?(String)
 
       load_prefer_installed(ref, config:, warn:)
     end
 
     # @api private
     # Load a parent-selected source file. Homebrew/brew callers only.
-    T::Sig::WithoutRuntime.sig { params(path: T.any(String, Pathname), config: T.nilable(Config)).returns(Cask) }
+    sig { params(path: T.any(String, Pathname), config: T.nilable(Config)).returns(Cask) }
     def self.from_path(path, config: nil)
       path = Pathname(path)
       raise CaskUnavailableError.new(path.to_s, "Invalid cask source path.") if FromPathLoader.invalid_path?(path)
@@ -629,7 +636,7 @@ module Cask
 
     # @api private
     # Evaluate explicitly supplied source. Homebrew/brew callers only.
-    T::Sig::WithoutRuntime.sig { params(content: String, config: T.nilable(Config), tap: T.nilable(Tap)).returns(Cask) }
+    sig { params(content: String, config: T.nilable(Config), tap: T.nilable(Tap)).returns(Cask) }
     def self.from_content(content, config: nil, tap: nil)
       FromContentLoader.new(content, tap:).load(config:)
     end
@@ -645,9 +652,8 @@ module Cask
     end
 
     # Select only name-based sources: API, qualified tap then unqualified tap lookup.
-    T::Sig::WithoutRuntime.sig {
-      params(ref: String, warn: T::Boolean).returns(T.any(FromAPILoader, FromTapLoader, NullLoader))
-    }
+    # Its type is a comment, as for `load`.
+    #: (String, ?warn: bool) -> (FromAPILoader | FromTapLoader | NullLoader)
     def self.loader_for(ref, warn: true)
       unless ::Utils::Path.valid_package_name?(ref)
         opoo "Loading casks from paths, URLs or Ruby source is not supported; use a cask name." if warn
@@ -664,7 +670,7 @@ module Cask
 
     # @api private
     # Resolve a name using its receipt's tap, with an installed-source fallback.
-    T::Sig::WithoutRuntime.sig { params(ref: String, config: T.nilable(Config), warn: T::Boolean).returns(Cask) }
+    sig { params(ref: String, config: T.nilable(Config), warn: T::Boolean).returns(Cask) }
     def self.load_prefer_installed(ref, config: nil, warn: true)
       unless ::Utils::Path.valid_package_name?(ref)
         raise CaskUnavailableError.new(ref, "Invalid cask name.")
@@ -697,7 +703,7 @@ module Cask
 
     # @api private
     # Load only the recorded installed source file, with optional API artifact recovery.
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(path: Pathname, config: T.nilable(Config), warn: T::Boolean, api_fallback: T::Boolean)
         .returns(Cask)
     }
@@ -747,14 +753,11 @@ module Cask
     sig {
       params(
         token:        String,
-        artifacts:    T.nilable(T::Array[T::Hash[T.any(String, Symbol), T.anything]]),
         tap:          T.nilable(Tap),
         api_fallback: T::Boolean,
-      ).returns(T::Array[T::Hash[T.any(String, Symbol), T.anything]])
+      ).returns(T::Array[T::Hash[Symbol, T.anything]])
     }
-    def self.resolve_installed_artifacts(token, artifacts, tap: nil, api_fallback: true)
-      artifacts = artifacts.presence
-      return artifacts if artifacts
+    def self.resolve_installed_artifacts(token, tap: nil, api_fallback: true)
       return [] unless api_fallback
 
       begin
@@ -793,7 +796,7 @@ module Cask
       # Prefer exact receipt artifacts, then the current cask and finally the current source definition.
       artifacts = tab.uninstall_artifacts.presence
       artifacts ||= fallback_cask.artifacts_list(uninstall_only: true).presence if fallback_cask
-      artifacts ||= resolve_installed_artifacts(token, nil, tap: tab.tap)
+      artifacts ||= resolve_installed_artifacts(token, tap: tab.tap)
 
       # Rebuild the installed version from its metadata directory and retain current source path information.
       api_source = {
@@ -803,10 +806,7 @@ module Cask
       api_source["url_specs"] ||= fallback_cask.to_installed_json_hash["url_specs"] if fallback_cask
 
       # Prefer the installed JSON's source path because it belongs to the installed version.
-      if (source_json = load_installed_json(path))
-        source_url_specs = source_json["url_specs"]
-        api_source["url_specs"] = source_url_specs if source_url_specs.is_a?(Hash)
-      end
+      restore_url_specs(path, api_source)
 
       # Load through the installed-JSON path so reconstructed artifacts have normal installed paths and behaviour.
       recovered_cask = FromAPILoader.new(
@@ -821,9 +821,17 @@ module Cask
       nil
     end
 
+    sig { params(path: Pathname, api_source: T::Hash[String, T.untyped]).void }
+    private_class_method def self.restore_url_specs(path, api_source)
+      if (source_json = load_installed_json(path))
+        source_url_specs = source_json["url_specs"]
+        api_source["url_specs"] = source_url_specs if source_url_specs.is_a?(Hash)
+      end
+    end
+
     # @api private
     # Load a registered tap source file for auditing or CI.
-    T::Sig::WithoutRuntime.sig { params(path: T.any(String, Pathname)).returns(Cask) }
+    sig { params(path: T.any(String, Pathname)).returns(Cask) }
     def self.from_tap_path(path)
       tap_path = ::Utils::Path.tap_package_path(Pathname(path), :cask)
       raise CaskUnavailableError.new(path.to_s, "Not a registered tap source file.") unless tap_path
@@ -848,16 +856,7 @@ module Cask
         new_token = tap.core_cask_tap? ? token : "#{tap}/#{token}"
         type = :rename
       elsif (new_tap_name = tap.tap_migrations[token].presence)
-        new_tap, new_token = Tap.with_cask_token(new_tap_name)
-        unless new_tap
-          if new_tap_name.include?("/")
-            new_tap = Tap.fetch(new_tap_name)
-            new_token = token
-          else
-            new_tap = tap
-            new_token = new_tap_name
-          end
-        end
+        new_tap, new_token = tap.migration_destination(token, new_tap_name, cask: true)
         new_tapped_token = "#{new_tap}/#{new_token}"
 
         if tapped_token != new_tapped_token
@@ -875,14 +874,23 @@ module Cask
         end
       end
 
-      if warn && old_token && new_token
-        destination_exists = find_cask_in_tap(token, tap).exist? ||
-                             (tap.core_cask_tap? && CoreCaskTap.instance.use_api? &&
-                              Homebrew::API.cask_token?(token))
-        opoo "Cask #{old_token} was renamed to #{new_token}." if destination_exists
-      end
+      warn_about_cask_rename(tap, token, new_token, old_token, warn:)
 
       [token, tap, type]
+    end
+
+    sig {
+      params(tap: Tap, token: String, new_token: T.nilable(T.any(String, FalseClass)),
+             old_token: T.nilable(String), warn: T::Boolean)
+        .void
+    }
+    private_class_method def self.warn_about_cask_rename(tap, token, new_token, old_token, warn:)
+      return if !warn || !old_token || !new_token
+
+      destination_exists = find_cask_in_tap(token, tap).exist? ||
+                           (tap.core_cask_tap? && CoreCaskTap.instance.use_api? &&
+                            Homebrew::API.cask_token?(token))
+      opoo "Cask #{old_token} was renamed to #{new_token}." if destination_exists
     end
 
     sig { params(token: T.any(String, Symbol)).returns(Pathname) }

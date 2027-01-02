@@ -13,7 +13,7 @@ class AbstractTab
   extend Cacheable
   extend T::Helpers
 
-  Cache = type_template { { fixed: T::Hash[T.any(Pathname, String), T.untyped] } }
+  Cache = type_template { { fixed: T::Hash[Pathname, T.untyped] } }
 
   FILENAME = "INSTALL_RECEIPT.json"
 
@@ -116,7 +116,7 @@ class AbstractTab
   # NOTE: Results are cached.
   sig { params(path: T.any(Pathname, String)).returns(T.attached_class) }
   def self.from_file(path)
-    cache.fetch(path) do |p|
+    cache.fetch(Pathname(path)) do |p|
       content = File.read(p)
       return empty if content.blank?
 

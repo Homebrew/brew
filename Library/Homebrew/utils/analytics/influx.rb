@@ -13,6 +13,13 @@ module Utils
       CORE_TAP_NAMES = T.let({ formula: "homebrew/core", cask: "homebrew/cask" }.freeze, T::Hash[Symbol, String])
       STANDARD_PREFIXES = %w[/opt/homebrew /usr/local /home/linuxbrew/.linuxbrew].freeze
 
+      ENV_CONFIG_COUNT_KEYS = T.let({
+        "non_default" => :non_default_count,
+        "default"     => :set_default_count,
+        "unset"       => :unset_count,
+      }.freeze, T::Hash[String, Symbol])
+      private_constant :ENV_CONFIG_COUNT_KEYS
+
       class CategoryDimensions < T::Struct
         const :bucket, Symbol
         const :dimension_key, T.any(String, Symbol)
@@ -135,12 +142,12 @@ module Utils
       def each_influx_record(query, &_block)
         require "json"
         require "tempfile"
+        require "uri"
         require "utils/analytics"
         require "utils/popen"
 
         request = {
           host:     URI.parse(Utils::Analytics.influx_host).host,
-          org:      Utils::Analytics::INFLUX_ORG,
           database: Utils::Analytics::INFLUX_BUCKET,
           query:,
         }.to_json
@@ -172,95 +179,61 @@ module Utils
         require "json"
 
         env_config = category == :homebrew_env_config
-        additional_where = all_core_formulae_json ? " AND tap_name ~ '^homebrew/'" : ""
         dimensions = CATEGORY_DIMENSIONS.fetch(category, DEFAULT_CATEGORY_DIMENSIONS)
         dimension_key = dimensions.dimension_key
-        additional_where += dimensions.where if dimensions.where.present?
-        additional_where += " AND on_request = 'true'" if category == :formula_install_on_request
-
         package_renames = self.package_renames(dimension_key)
+        query = category_query(category, dimensions, days_ago:, all_core_formulae_json:)
 
-        sql_groups = dimensions.groups.map { |e| "\"#{e}\"" }.join(",")
-        query = <<~EOS
-          SELECT #{sql_groups}, COUNT(*) AS "count" FROM "#{dimensions.bucket}" WHERE time >= now() - INTERVAL '#{days_ago} day'#{additional_where} GROUP BY #{sql_groups}
-        EOS
-
-        json = {
-          category:,
-          total_items: 0,
-          start_date:  Date.today - days_ago.to_i,
-          end_date:    Date.today,
-          total_count: 0,
-          items:       [],
-        }
-
+        count_keys = [:count]
+        count_keys.concat(ENV_CONFIG_COUNT_KEYS.values) if env_config
+        empty_counts = count_keys.to_h { |key| [key, 0] }
+        items_by_dimension = {}
+        total_count = 0
         each_influx_record(query) do |record|
-          count = record["count"]
-          if env_config
-            state = record["env_config_state"]
-            env_config_name = record["env_config"].to_s
-            # Drop malformed events from non-standard clients and events
-            # for variables Homebrew no longer supports.
-            next if %w[unset default non_default].exclude?(state)
-            next unless Homebrew::EnvConfig::ENVS.key?(env_config_name.to_sym)
-
-            state_counts = { state => count }
-            json[:total_count] += count
-            json[:items] << {
-              number: nil,
-              dimension_key => env_config_name,
-              count:,
-              non_default_count: state_counts.fetch("non_default", 0),
-              set_default_count: state_counts.fetch("default", 0),
-              unset_count:       state_counts.fetch("unset", 0),
-            }
-            next
-          end
-
           dimension = record_dimension(record, category, dimensions, package_renames:, all_core_formulae_json:)
           next unless dimension
 
-          json[:total_count] += count
+          count = record["count"]
+          total_count += count
+          item = items_by_dimension[dimension] ||= { number: nil, dimension_key => dimension, **empty_counts }
+          item[:count] += count
+          next unless env_config
 
-          json[:items] << { number: nil, dimension_key => dimension, count: }
+          item[ENV_CONFIG_COUNT_KEYS.fetch(record["env_config_state"])] += count
         end
 
         # Released clients don't send `cpu_family` yet, so allow an empty report.
-        odie "No data returned" if json[:total_count].zero? && category != :homebrew_os_arch_level_ci
+        odie "No data returned" if total_count.zero? && category != :homebrew_os_arch_level_ci
 
-        # Combine identical values
-        count_keys = [:count]
-        count_keys += [:non_default_count, :set_default_count, :unset_count] if env_config
-        json[:items] = json[:items].group_by { |item| item[dimension_key] }.map do |_, items|
-          items.fetch(0).merge(count_keys.to_h { |key| [key, items.sum { |item| item[key] }] })
+        json = {
+          category:,
+          total_items: items_by_dimension.length,
+          start_date: Date.today - days_ago,
+          end_date: Date.today,
+          total_count:,
+        }
+
+        return json.merge(formulae: core_formula_counts(items_by_dimension)) if all_core_formulae_json
+
+        items = items_by_dimension.values
+        items.each do |item|
+          if env_config
+            item[:percent] = item[:non_default_count].to_f / item[:count]
+            next
+          end
+
+          item[:percent] = item[:count].to_f / total_count
         end
-        json[:total_items] = json[:items].length
 
-        if all_core_formulae_json
-          json[:formulae] = json.delete(:items).group_by { |item| item[dimension_key].split.first }.sort.to_h
-          json[:formulae].reject! { |name, _| name.include?("/") }
-          json[:formulae].each_value do |items|
-            items.sort_by! { |item| -item[:count] }.each do |item|
-              item.delete(:number)
-              item[:count] = Utils::Analytics.format_count(item[:count])
-            end
-          end
-        else
-          json[:items].each do |item|
-            count = env_config ? item[:non_default_count] : item[:count]
-            total = env_config ? item[:count] : json[:total_count]
-            item[:percent] = count.to_f / total
-          end
+        sort_key = env_config ? :percent : :count
+        json[:items] = items
+        items.sort_by! { |item| -item[sort_key] }.each_with_index do |item, index|
+          item[:number] = index + 1
+          item[:percent] = Utils::Analytics.format_percent(item[:percent] * 100).delete_suffix(".00")
+          count_keys.each { |key| item[key] = Utils::Analytics.format_count(item[key]) }
+          next unless env_config
 
-          sort_key = env_config ? :percent : :count
-          json[:items].sort_by! { |item| -item[sort_key] }.each_with_index do |item, index|
-            item[:number] = index + 1
-            item[:percent] = Utils::Analytics.format_percent(item[:percent] * 100).delete_suffix(".00")
-            count_keys.each { |key| item[key] = Utils::Analytics.format_count(item[key]) }
-            next unless env_config
-
-            item[:default_value] = Homebrew::EnvConfig.default_description(item[dimension_key].to_sym)
-          end
+          item[:default_value] = Homebrew::EnvConfig.default_description(item[dimension_key].to_sym)
         end
 
         json
@@ -272,6 +245,10 @@ module Utils
           .returns(T.nilable(String))
       }
       def record_dimension(record, category, dimensions, package_renames:, all_core_formulae_json: false)
+        if category == :homebrew_env_config
+          return env_config_dimension(record["env_config"].to_s, record["env_config_state"])
+        end
+
         dimension_key = dimensions.dimension_key
         platform = [record["os"], record["arch"],
                     Hardware::CPU::X86_64_LEVELS[record["cpu_family"]&.to_s]].compact.join(" ")
@@ -294,33 +271,11 @@ module Utils
           test_bot_dimension(record["command"].to_s, os: record["os"].to_s, arch: record["arch"].to_s,
                                                 passed: record["passed"] == "true")
         else
-          record[dimensions.groups.first.to_s]&.to_s
+          record[dimensions.groups.first.to_s].to_s
         end
         return if dimension.blank?
 
-        if dimension_key.is_a?(Symbol) && (core_tap_name = CORE_TAP_NAMES[dimension_key])
-          dimension = [record["tap_name"].presence, dimension].compact.join("/")
-          seen = Set.new
-          while (new_name = package_renames[dimension]) && seen.add?(dimension)
-            dimension = new_name
-          end
-
-          return if all_core_formulae_json && !dimension.start_with?("#{core_tap_name}/")
-
-          dimension = dimension.delete_prefix("#{core_tap_name}/")
-        end
-
-        if (all_core_formulae_json || category == :build_error) &&
-           (options = record["options"]&.to_s.presence)
-          # homebrew/core formulae don't have non-HEAD options but they ended up in our analytics anyway.
-          options = options.split.include?("--HEAD") ? "--HEAD" : "" if all_core_formulae_json
-          dimension = "#{dimension} #{options}"
-        end
-
-        dimension = dimension.strip
-        return if dimension.match?(/[<>]/)
-
-        dimension
+        package_dimension(dimension, record, category, dimension_key, package_renames, all_core_formulae_json:)
       end
 
       sig { params(command: String, os: String, arch: String, passed: T::Boolean).returns(T.nilable(String)) }
@@ -411,6 +366,91 @@ module Utils
         end
 
         Utils::Analytics.with_wsl_suffix_if_needed(formatted_dimension, wsl:)
+      end
+
+      private
+
+      sig {
+        params(items_by_dimension: T::Hash[String, T::Hash[Symbol, T.untyped]])
+          .returns(T::Hash[String, T::Array[T::Hash[Symbol, T.untyped]]])
+      }
+      def core_formula_counts(items_by_dimension)
+        formulae = {}
+        items_by_dimension.each do |dimension, item|
+          name = dimension.split.fetch(0)
+          next if name.include?("/")
+
+          (formulae[name] ||= []) << item
+        end
+        formulae.each_value do |items|
+          items.sort_by! { |item| -item[:count] }.each do |item|
+            item.delete(:number)
+            item[:count] = Utils::Analytics.format_count(item[:count])
+          end
+        end
+        formulae.sort.to_h
+      end
+
+      sig {
+        params(dimension: String, record: T::Hash[String, T.nilable(T.any(Integer, String))], category: Symbol,
+               dimension_key: T.any(String, Symbol), package_renames: T::Hash[String, String],
+               all_core_formulae_json: T::Boolean)
+          .returns(T.nilable(String))
+      }
+      def package_dimension(dimension, record, category, dimension_key, package_renames, all_core_formulae_json:)
+        if dimension_key.is_a?(Symbol) && (core_tap_name = CORE_TAP_NAMES[dimension_key])
+          dimension = [record["tap_name"].presence, dimension].compact.join("/")
+          seen = Set.new
+          while (new_name = package_renames[dimension]) && seen.add?(dimension)
+            dimension = new_name
+          end
+          return if all_core_formulae_json && !dimension.start_with?("#{core_tap_name}/")
+
+          dimension = dimension.delete_prefix("#{core_tap_name}/")
+        end
+
+        if (all_core_formulae_json || category == :build_error) &&
+           (options = record["options"].to_s.presence)
+          # homebrew/core formulae don't have non-HEAD options but they ended up in our analytics anyway.
+          options = options.split.include?("--HEAD") ? "--HEAD" : "" if all_core_formulae_json
+          dimension = "#{dimension} #{options}"
+        end
+
+        dimension = dimension.strip
+        return if dimension.match?(/[<>]/)
+
+        dimension
+      end
+
+      sig { params(name: String, state: T.nilable(T.any(Integer, String))).returns(T.nilable(String)) }
+      def env_config_dimension(name, state)
+        # Drop malformed events from non-standard clients and events
+        # for variables Homebrew no longer supports.
+        return unless state.is_a?(String)
+        return unless ENV_CONFIG_COUNT_KEYS.key?(state)
+        return unless Homebrew::EnvConfig::ENVS.key?(name.to_sym)
+
+        name
+      end
+
+      sig { params(category: Symbol, dimensions: CategoryDimensions, days_ago: Integer, all_core_formulae_json: T::Boolean).returns(String) }
+      def category_query(category, dimensions, days_ago:, all_core_formulae_json:)
+        additional_where = all_core_formulae_json ? " AND tap_name ~ '^homebrew/'" : ""
+        additional_where += dimensions.where if dimensions.where.present?
+        additional_where += " AND on_request = 'true'" if category == :formula_install_on_request
+
+        count = if dimensions.bucket == :command_run
+          # Anyone can send events so only trust the sample rate `brew` uses.
+          sample_rate = Utils::Analytics::COMMAND_SAMPLE_RATE
+          "SUM(CASE WHEN \"sample_rate\" = '#{sample_rate}' THEN #{sample_rate} ELSE 1 END)"
+        else
+          "COUNT(*)"
+        end
+
+        sql_groups = dimensions.groups.map { |e| "\"#{e}\"" }.join(",")
+        <<~EOS
+          SELECT #{sql_groups}, #{count} AS "count" FROM "#{dimensions.bucket}" WHERE time >= now() - INTERVAL '#{days_ago} day'#{additional_where} GROUP BY #{sql_groups}
+        EOS
       end
     end
   end

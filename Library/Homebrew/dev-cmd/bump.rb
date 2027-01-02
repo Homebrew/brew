@@ -118,19 +118,7 @@ module Homebrew
         end
 
         if args.prepare_prs || args.commit_pr_from || args.sign_pr?
-          autobump_tap = Tap.fetch(args.tap || (args.cask? ? "Homebrew/cask" : "Homebrew/core"))
-          if (file = args.prepare_prs)
-            return Homebrew::Bump.prepare_prs(file, autobump_tap, casks: args.cask?)
-          elsif (file = args.commit_pr_from)
-            raise UsageError, "Specify one prepared formula or cask." if args.named.size != 1
-
-            Utils::GemSetup.install_bundler_gems!(groups: ["ast"])
-            return Homebrew::API.with_no_api_env do
-              Homebrew::Bump.commit_prepared_pr(file, args.named.fetch(0), autobump_tap, casks: args.cask?)
-            end
-          end
-
-          return Homebrew::Bump.sign_pr(autobump_tap)
+          return run_autobump
         end
 
         Utils::GemSetup.install_bundler_gems!(groups: ["livecheck"])
@@ -156,16 +144,40 @@ module Homebrew
 
           formulae_and_casks -= excluded_autobump
 
-          if args.repology? && !Utils::Curl.curl_supports_tls13?
-            begin
-              Formula["curl"].ensure_installed!(reason: "Repology queries") unless HOMEBREW_BREWED_CURL_PATH.exist?
-            rescue FormulaUnavailableError
-              opoo "A newer `curl` is required for Repology queries."
-            end
-          end
+          check_repology_support
 
           handle_formulae_and_casks(formulae_and_casks)
         end
+      end
+
+      private
+
+      sig { void }
+      def check_repology_support
+        return if !args.repology? || Utils::Curl.curl_supports_tls13?
+
+        begin
+          Formula["curl"].ensure_installed!(reason: "Repology queries") unless HOMEBREW_BREWED_CURL_PATH.exist?
+        rescue FormulaUnavailableError
+          opoo "A newer `curl` is required for Repology queries."
+        end
+      end
+
+      sig { void }
+      def run_autobump
+        autobump_tap = Tap.fetch(args.tap || (args.cask? ? "Homebrew/cask" : "Homebrew/core"))
+        if (file = args.prepare_prs)
+          return Homebrew::Bump.prepare_prs(file, autobump_tap, casks: args.cask?)
+        elsif (file = args.commit_pr_from)
+          raise UsageError, "Specify one prepared formula or cask." if args.named.size != 1
+
+          Utils::GemSetup.install_bundler_gems!(groups: ["ast"])
+          return Homebrew::API.with_no_api_env do
+            Homebrew::Bump.commit_prepared_pr(file, args.named.fetch(0), autobump_tap, casks: args.cask?)
+          end
+        end
+
+        Homebrew::Bump.sign_pr(autobump_tap)
       end
     end
 

@@ -77,6 +77,20 @@ RSpec.describe Utils::Svn do
         expect(described_class).not_to be_remote_exists("blah")
       end
 
+      it "retries without verifying the certificate when verification fails", :aggregate_failures do
+        allow(described_class).to receive(:version).and_return("1.14.5")
+        allow(described_class).to receive(:system_command)
+          .with("svn", args: ["ls", "blah", "--depth", "empty"], print_stderr: false)
+          .and_return(svn_result(success: false, stderr: "svn: E230001: Server SSL certificate verification failed"))
+        allow(described_class).to receive(:system_command)
+          .with("svn", args: ["ls", "blah", "--depth", "empty", "--non-interactive", "--trust-server-cert",
+                              "--trust-server-cert-failures=expired,not-yet-valid"], print_stderr: false)
+          .and_return(instance_double(SystemCommand::Result, success?: true))
+
+        expect { expect(described_class).to be_remote_exists("blah") }
+          .to output("Warning: Ignoring Subversion certificate errors.\n").to_stderr
+      end
+
       it "returns true when remote exists", :needs_svnadmin do
         repo = mktmpdir
         SystemCommand.safe_system "svnadmin", "create", repo

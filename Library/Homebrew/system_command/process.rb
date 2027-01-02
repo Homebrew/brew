@@ -23,7 +23,7 @@ class SystemCommand
     err_r, err_w = IO.pipe
     options[:err] = err_w
 
-    exec_env = env.merge({ "COLUMNS" => Tty.width.to_s })
+    exec_env = command_environment(env)
     if (inheritance = @sandbox_inheritance)
       options = options.merge(Sandbox::INHERITANCE_FD => inheritance)
     end
@@ -57,5 +57,13 @@ class SystemCommand
     in_r&.close
     out_w&.close
     err_w&.close
+  end
+
+  sig {
+    params(env: T::Hash[String, T.nilable(T.any(T::Boolean, String, PATH))])
+      .returns(T::Hash[String, T.nilable(String)])
+  }
+  def command_environment(env)
+    env.transform_values { |value| value&.to_s }.merge({ "COLUMNS" => Tty.width.to_s })
   end
 end

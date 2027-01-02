@@ -74,12 +74,6 @@ module SharedEnvExtension
   sig { returns(T::Boolean) }
   def debug_symbols? = build_environment_state.debug_symbols == true
 
-  sig { void }
-  def reset
-    SANITIZED_VARS.each { |k| delete(k) }
-  end
-  private :reset
-
   sig { returns(T::Hash[String, T.nilable(String)]) }
   def remove_cc_etc
     keys = %w[CC CXX OBJC OBJCXX LD CPP CFLAGS CXXFLAGS OBJCFLAGS OBJCXXFLAGS LDFLAGS CPPFLAGS]
@@ -107,6 +101,11 @@ module SharedEnvExtension
   def refurbish_args; end
 
   private
+
+  sig { void }
+  def reset
+    SANITIZED_VARS.each { |k| delete(k) }
+  end
 
   sig { params(writable: T::Boolean).returns(State) }
   def build_environment_state(writable: false)

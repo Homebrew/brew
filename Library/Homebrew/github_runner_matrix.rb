@@ -93,55 +93,21 @@ class GitHubRunnerMatrix
   def generate_runners!
     return if @runners.present?
 
-    if !@all_supported || @linux_self_hosted
-      VALID_ARCHES.each do |arch|
-        linux_runner = case arch
-        when :arm64 then @linux_self_hosted ? "linux-arm64#{ephemeral_suffix}" : OS::LINUX_CI_ARM_RUNNER
-        when :x86_64 then @linux_self_hosted ? "linux-x86_64#{ephemeral_suffix}" : "ubuntu-latest"
-        else raise "Unknown Linux architecture: #{arch}"
-        end
-
-        unless @linux_self_hosted
-          container = {
-            image:   "ghcr.io/homebrew/brew:main",
-            options: "--init --user linuxbrew",
-          }
-          workdir = "/github/home"
-        end
-
-        spec = LinuxRunnerSpec.new(
-          name:      "Linux #{arch}",
-          runner:    linux_runner,
-          container:,
-          workdir:,
-          timeout:   GITHUB_ACTIONS_LONG_TIMEOUT,
-          cleanup:   false,
-        )
-        @runners << create_runner(:linux, arch, spec)
-      end
-    end
+    generate_linux_runners! if !@all_supported || @linux_self_hosted
 
     # Portable Ruby logic
     if @testing_formulae.any? { |tf| tf.name.start_with?("portable-") }
-      x86_64_spec = MacOSRunnerSpec.new(
-        name:         "macOS 11-cross x86_64",
-        runner:       "macos-15-intel",
-        timeout:      GITHUB_ACTIONS_RUNNER_TIMEOUT,
-        cleanup:      true,
-        target_macos: "11.7.10",
-      )
-      x86_64_macos_version = MacOSVersion.new("11")
-      @runners << create_runner(:macos, :x86_64, x86_64_spec, x86_64_macos_version)
-
       # odisabled: remove support for Big Sur September (or later) 2027
-      arm64_spec = MacOSRunnerSpec.new(
-        name:    "macOS 11-cross arm64",
-        runner:  "11-arm64-cross-#{@github_run_id}",
-        timeout: GITHUB_ACTIONS_LONG_TIMEOUT,
-        cleanup: true,
-      )
-      arm64_macos_version = MacOSVersion.new("11")
-      @runners << create_runner(:macos, :arm64, arm64_spec, arm64_macos_version)
+      { x86_64: "macos-15-intel", arm64: "macos-15" }.each do |arch, runner|
+        spec = MacOSRunnerSpec.new(
+          name:         "macOS 11-cross #{arch}",
+          runner:,
+          timeout:      GITHUB_ACTIONS_RUNNER_TIMEOUT,
+          cleanup:      true,
+          target_macos: "11.7.10",
+        )
+        @runners << create_runner(:macos, arch, spec, MacOSVersion.new("11"))
+      end
       return
     end
 
@@ -154,21 +120,7 @@ class GitHubRunnerMatrix
       macos_version = MacOSVersion.new(version)
       next unless runner_enabled?(macos_version)
 
-      github_runner_available = macos_version.between?(OLDEST_GITHUB_ACTIONS_ARM_MACOS_RUNNER,
-                                                       NEWEST_GITHUB_ACTIONS_ARM_MACOS_RUNNER)
-
-      runner, timeout = if use_github_runner && github_runner_available
-        prefix = if macos_version >= "27"
-          "xcode"
-        else
-          "macos"
-        end
-        ["#{prefix}-#{version}", GITHUB_ACTIONS_RUNNER_TIMEOUT]
-      elsif macos_version >= :monterey
-        ["#{version}-arm64#{ephemeral_suffix}", @runner_timeout]
-      else
-        ["#{version}-arm64", @runner_timeout]
-      end
+      runner, timeout = arm_runner_and_timeout(macos_version, version, use_github_runner:)
 
       # Testing recursive dependents takes longer, so give those jobs two hours.
       timeout *= 2 if @dependent_matrix && timeout < GITHUB_ACTIONS_RUNNER_TIMEOUT
@@ -185,6 +137,58 @@ class GitHubRunnerMatrix
   end
 
   private
+
+  sig {
+    params(macos_version: MacOSVersion, version: String, use_github_runner: T::Boolean)
+      .returns([String, Integer])
+  }
+  def arm_runner_and_timeout(macos_version, version, use_github_runner:)
+    github_runner_available = macos_version.between?(OLDEST_GITHUB_ACTIONS_ARM_MACOS_RUNNER,
+                                                     NEWEST_GITHUB_ACTIONS_ARM_MACOS_RUNNER)
+
+    if use_github_runner && github_runner_available
+      prefix = if macos_version >= "27"
+        "xcode"
+      else
+        "macos"
+      end
+      ["#{prefix}-#{version}", GITHUB_ACTIONS_RUNNER_TIMEOUT]
+    elsif macos_version >= :monterey
+      ["#{version}-arm64#{ephemeral_suffix}", @runner_timeout]
+    else
+      ["#{version}-arm64", @runner_timeout]
+    end
+  end
+
+  sig { void }
+  def generate_linux_runners!
+    VALID_ARCHES.each do |arch|
+      linux_runner = case arch
+      when :arm64 then @linux_self_hosted ? "linux-arm64#{ephemeral_suffix}" : OS::LINUX_CI_ARM_RUNNER
+      when :x86_64 then @linux_self_hosted ? "linux-x86_64#{ephemeral_suffix}" : "ubuntu-latest"
+      # Unreachable: the branches above cover all of `VALID_ARCHES`.
+      else raise "Unknown Linux architecture: #{arch}" # simplecov:disable
+      end
+
+      unless @linux_self_hosted
+        container = {
+          image:   "ghcr.io/homebrew/brew:main",
+          options: "--init --user linuxbrew",
+        }
+        workdir = "/github/home"
+      end
+
+      spec = LinuxRunnerSpec.new(
+        name:      "Linux #{arch}",
+        runner:    linux_runner,
+        container:,
+        workdir:,
+        timeout:   GITHUB_ACTIONS_LONG_TIMEOUT,
+        cleanup:   false,
+      )
+      @runners << create_runner(:linux, arch, spec)
+    end
+  end
 
   # ARM macOS timeout, keep this under 1/2 of GitHub's job execution time limit for self-hosted runners.
   # https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners#usage-limits
@@ -288,9 +292,6 @@ class GitHubRunnerMatrix
 
       if dependency.test? && !dependency.build? && testing_names.exclude?(dependency.name) &&
          transition_test_dependency_bottled?(dependency.to_formula)
-        next Dependable::PRUNE
-      end
-      if dependency.is_a?(UsesFromMacOSDependency) && dependency.use_macos_install?
         next Dependable::PRUNE
       end
       next unless dependent.is_a?(Formula)

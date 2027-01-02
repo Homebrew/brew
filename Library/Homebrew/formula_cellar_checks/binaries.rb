@@ -8,22 +8,13 @@ module FormulaCellarChecks
     # https://en.wikipedia.org/wiki/CPUID
     return unless Hardware::CPU.intel?
 
-    dot_brew_formula = formula.prefix/".brew/#{formula.name}.rb"
-    return unless dot_brew_formula.exist?
-
-    return unless dot_brew_formula.read.include? "ENV.runtime_cpu_detection"
+    source = Formulary.keg_formula_path(formula.prefix, formula.name)
+    source = formula.path if source.extname == ".json"
+    return unless source.file?
+    return unless source.read.include?("ENV.runtime_cpu_detection")
     return if formula.tap&.audit_exception(:no_cpuid_allowlist, formula.name)
 
-    # macOS `objdump` is a bit slow, so we prioritise llvm's `llvm-objdump` (~5.7x faster)
-    # or binutils' `objdump` (~1.8x faster) if they are installed.
-    if Utils::Path.formula_any_version_installed?("llvm")
-      objdump = Utils::Path.formula_opt_bin("llvm")/"llvm-objdump"
-    end
-    if Utils::Path.formula_any_version_installed?("binutils")
-      objdump ||= Utils::Path.formula_opt_bin("binutils")/"objdump"
-    end
-    objdump ||= which("objdump")
-    objdump ||= which("objdump", ORIGINAL_PATHS)
+    objdump = preferred_objdump
 
     unless objdump
       return <<~EOS
@@ -37,47 +28,20 @@ module FormulaCellarChecks
       cpuid_instruction?(file, objdump)
     end
 
-    hardlinks = Set.new
-    return if formula.lib.directory? && formula.lib.find.any? do |pn|
-      next false if pn.symlink? || pn.directory? || pn.extname != ".a"
-      next false unless hardlinks.add? [pn.stat.dev, pn.stat.ino]
-
-      cpuid_instruction?(pn, objdump)
-    end
-
-    "No `cpuid` instruction detected. #{formula} should not use `ENV.runtime_cpu_detection`."
+    check_cpuid_in_libraries(formula, objdump)
   end
 
   sig { params(formula: Formula).returns(T.nilable(String)) }
   def check_binary_arches(formula)
     return unless formula.prefix.directory?
 
-    keg = Keg.new(formula.prefix)
-    mismatches = {}
-    keg.binary_executable_or_library_files.each do |file|
-      next if !file.is_a?(MachOShim) && !file.is_a?(ELFShim)
+    compatible_universal_binaries, mismatches = partition_binary_arches(formula)
+    return if compatible_universal_binaries.empty? && mismatches.empty?
 
-      farch = file.arch
-      mismatches[file] = farch if farch != Hardware::CPU.arch
-    end
-    return if mismatches.empty?
+    formula_tap = formula.tap
+    universal_binaries_expected = universal_binaries_expected?(formula, formula_tap)
 
-    compatible_universal_binaries, mismatches = mismatches.partition do |file, arch|
-      arch == :universal && file.archs.include?(Hardware::CPU.arch)
-    end
-    # To prevent transformation into nested arrays
-    compatible_universal_binaries = compatible_universal_binaries.to_h
-    mismatches = mismatches.to_h
-
-    universal_binaries_expected = if (formula_tap = formula.tap).present? && formula_tap.core_tap?
-      # Apply audit exception to versioned formulae too from the unversioned name.
-      formula_name = formula.unversioned_formula_name || formula.name
-      formula_tap.audit_exception(:universal_binary_allowlist, formula_name)
-    else
-      true
-    end
-
-    mismatches_expected = (formula_tap = formula.tap).blank? ||
+    mismatches_expected = formula_tap.nil? ||
                           formula_tap.audit_exception(:mismatched_binary_allowlist, formula.name)
     mismatches_expected = [mismatches_expected] if mismatches_expected.is_a?(String)
     if mismatches_expected.is_a?(Array)
@@ -86,12 +50,7 @@ module FormulaCellarChecks
         mismatches_expected.any? { |pattern| file.fnmatch?("#{formula.prefix.realpath}/#{pattern}", glob_flags) }
       end
       mismatches_expected = false
-      return if mismatches.empty? && compatible_universal_binaries.empty?
     end
-
-    return if mismatches.empty? && universal_binaries_expected
-    return if compatible_universal_binaries.empty? && mismatches_expected
-    return if universal_binaries_expected && mismatches_expected
 
     s = ""
 
@@ -112,10 +71,65 @@ module FormulaCellarChecks
       EOS
     end
 
-    s
+    s.presence
   end
 
   private
+
+  sig { params(formula: Formula, objdump: Pathname).returns(T.nilable(String)) }
+  def check_cpuid_in_libraries(formula, objdump)
+    hardlinks = Set.new
+    return if formula.lib.directory? && formula.lib.find.any? do |pn|
+      next false if pn.symlink? || pn.directory? || pn.extname != ".a"
+      next false unless hardlinks.add? [pn.stat.dev, pn.stat.ino]
+
+      cpuid_instruction?(pn, objdump)
+    end
+
+    "No `cpuid` instruction detected. #{formula} should not use `ENV.runtime_cpu_detection`."
+  end
+
+  sig { params(formula: Formula).returns([T::Hash[Pathname, Symbol], T::Hash[Pathname, Symbol]]) }
+  def partition_binary_arches(formula)
+    keg = Keg.new(formula.prefix)
+    mismatches = {}
+    keg.binary_executable_or_library_files.each do |file|
+      next if !file.is_a?(MachOShim) && !file.is_a?(ELFShim)
+
+      farch = file.arch
+      mismatches[file] = farch if farch != Hardware::CPU.arch
+    end
+
+    compatible_universal_binaries, mismatches = mismatches.partition do |file, arch|
+      arch == :universal && file.archs.include?(Hardware::CPU.arch)
+    end
+    # To prevent transformation into nested arrays
+    compatible_universal_binaries = compatible_universal_binaries.to_h
+    mismatches = mismatches.to_h
+    [compatible_universal_binaries, mismatches]
+  end
+
+  sig { returns(T.nilable(Pathname)) }
+  def preferred_objdump
+    # macOS `objdump` is a bit slow, so we prioritise llvm's `llvm-objdump` (~5.7x faster)
+    # or binutils' `objdump` (~1.8x faster) if they are installed.
+    if Utils::Path.formula_any_version_installed?("llvm")
+      return Utils::Path.formula_opt_bin("llvm")/"llvm-objdump"
+    elsif Utils::Path.formula_any_version_installed?("binutils")
+      return Utils::Path.formula_opt_bin("binutils")/"objdump"
+    end
+
+    which("objdump") || which("objdump", ORIGINAL_PATHS)
+  end
+
+  sig { params(formula: Formula, formula_tap: T.nilable(Tap)).returns(T::Boolean) }
+  def universal_binaries_expected?(formula, formula_tap)
+    return true unless formula_tap&.core_tap?
+
+    # Apply audit exception to versioned formulae too from the unversioned name.
+    formula_name = formula.unversioned_formula_name || formula.name
+    !!formula_tap.audit_exception(:universal_binary_allowlist, formula_name)
+  end
 
   sig { params(file: T.any(Pathname, String), objdump: Pathname).returns(T::Boolean) }
   def cpuid_instruction?(file, objdump)

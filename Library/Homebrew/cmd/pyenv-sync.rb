@@ -39,15 +39,7 @@ module Homebrew
             minor_version = version.minor.to_i
             patch_version = version.patch.to_i
 
-            patch_version_range = if Homebrew::EnvConfig.env_sync_strict?
-              # Only create symlinks for the exact installed patch version.
-              # e.g. 3.11.0 => 3.11.0
-              [patch_version]
-            else
-              # Create folder symlinks for all patch versions to the latest patch version
-              # e.g. 3.11.0 => 3.11.3
-              0..patch_version
-            end
+            patch_version_range = patch_versions(patch_version)
 
             patch_version_range.each do |patch|
               link_path = pyenv_versions/"#{version.major.to_i}.#{minor_version}.#{patch}"
@@ -86,6 +78,21 @@ module Homebrew
                         .each { |path| FileUtils.rm_f path }
         ensure
           pyenv_sync_running.unlink if pyenv_sync_running.exist?
+        end
+      end
+
+      private
+
+      sig { params(patch_version: Integer).returns(T.any(T::Range[Integer], [Integer])) }
+      def patch_versions(patch_version)
+        if Homebrew::EnvConfig.env_sync_strict?
+          # Only create symlinks for the exact installed patch version.
+          # e.g. 3.11.0 => 3.11.0
+          [patch_version]
+        else
+          # Create folder symlinks for all patch versions to the latest patch version
+          # e.g. 3.11.0 => 3.11.3
+          0..patch_version
         end
       end
     end

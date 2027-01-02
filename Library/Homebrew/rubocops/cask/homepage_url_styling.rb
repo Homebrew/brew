@@ -35,7 +35,7 @@ module RuboCop
 
           audit_homepage(:cask, url, desc_call, url_node)
 
-          return unless url.match?(%r{^.+://[^/]+$})
+          return unless url.match?(%r{^[^/]+://[^/]+$})
 
           domain = URI(string_content(url_node, strip_dynamic: true)).host
           return if domain.blank?
@@ -45,7 +45,7 @@ module RuboCop
           corrected_source = url_node.source.to_s.sub("://#{domain}", "://#{domain}/")
 
           add_offense(url_node, message: format(MSG_NO_SLASH, url:)) do |corrector|
-            corrector.replace(url_node, corrected_source)
+            corrector.replace(url_node, corrected_source) if corrected_source != url_node.source
           end
         end
       end

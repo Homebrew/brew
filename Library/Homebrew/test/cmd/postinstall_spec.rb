@@ -42,5 +42,14 @@ RSpec.describe Homebrew::Cmd::Postinstall do
       expect(installer).to receive(:post_install).ordered
       cmd.run
     end
+
+    it "warns instead when the Formula defines none", :aggregate_failures do
+      allow(test_formula).to receive(:post_install_steps_defined?).and_return(false)
+      expect(FormulaInstaller).not_to receive(:new)
+
+      expect { cmd.run }
+        .to output("Warning: foo: no `post_install` method was defined in the formula.\n").to_stderr
+        .and output("==> Postinstalling foo\n").to_stdout
+    end
   end
 end

@@ -13,12 +13,7 @@ module Homebrew
     def self.check_package(formula_or_cask, progress:, full_name: false, ambiguous_cask: false, first: true,
                            check_resources: false, json: false, newer_only: false, extract_plist: false,
                            debug: false, quiet: false, verbose: false)
-      if formula_or_cask.is_a?(Formula)
-        formula = formula_or_cask
-        head_only = formula.head_only?
-        downloader = formula.head&.downloader
-        downloader&.quiet!
-      end
+      downloader = head_downloader(formula_or_cask)
 
       name = package_or_resource_name(formula_or_cask, full_name:)
 
@@ -30,11 +25,7 @@ module Homebrew
       skip_info = package_skip_information(formula_or_cask, referenced_formula_or_cask, name,
                                            full_name:, extract_plist:)
       if skip_info
-        return if newer_only
-        return skip_info if json
-
-        SkipConditions.print_skip_information(skip_info) unless quiet
-        return
+        return report_skip_info(skip_info, newer_only:, json:, quiet:)
       end
 
       # Use the `stable` version for comparison except for installed
@@ -46,10 +37,7 @@ module Homebrew
         return version_error(formula_or_cask, NO_CURRENT_VERSION_MSG, json:, quiet:, full_name:)
       end
 
-      current_str = current.to_s
-      current = LivecheckVersion.create(formula_or_cask, current)
-
-      latest = if head_only && downloader.is_a?(VCSDownloadStrategy)
+      latest = if downloader
         Version.new(downloader.fetch_last_commit)
       else
         version_info = latest_version(formula_or_cask, referenced_formula_or_cask:, livecheck_references:,
@@ -57,8 +45,9 @@ module Homebrew
         version_info&.fetch(:latest, nil)
       end
 
-      if check_resources && formula && formula.resources.present?
-        resource_version_info = resource_versions(formula, latest.to_s, json:, full_name:, debug:, quiet:, verbose:)
+      if check_resources && formula_or_cask.is_a?(Formula)
+        resource_version_info = resource_versions(formula_or_cask, latest.to_s, json:, full_name:, debug:, quiet:,
+                                                  verbose:).presence
       end
 
       if latest.blank?
@@ -66,8 +55,82 @@ module Homebrew
                              version_info:, resources: resource_version_info)
       end
 
+      info = package_version_info(formula_or_cask, name, current, latest, version_info:,
+                                  resource_version_info:, newer_only:)
+      return unless info
+
+      report_package_version(info, resource_version_info, progress, json:, verbose:, debug:, ambiguous_cask:)
+    rescue => e
+      Homebrew.failed = true
+      progress.increment if json
+      report_error(formula_or_cask, e, json:, quiet:, debug:, full_name:, ambiguous_cask:).tap do
+        report_resource_errors(resource_version_info, json:, quiet:, verbose:)
+      end
+    end
+
+    sig {
+      params(resources: T.nilable(T::Array[T::Hash[Symbol, T.anything]]), json: T::Boolean,
+             quiet: T::Boolean, verbose: T::Boolean).void
+    }
+    private_class_method def self.report_resource_errors(resources, json:, quiet:, verbose:)
+      print_resources_info(resources, verbose:) if !json && !quiet && resources
+    end
+
+    sig {
+      params(skip_info: T::Hash[Symbol, T.anything], newer_only: T::Boolean, json: T::Boolean, quiet: T::Boolean)
+        .returns(T.nilable(T::Hash[Symbol, T.anything]))
+    }
+    private_class_method def self.report_skip_info(skip_info, newer_only:, json:, quiet:)
+      return if newer_only
+      return skip_info if json
+
+      SkipConditions.print_skip_information(skip_info) unless quiet
+      nil
+    end
+
+    sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T.nilable(VCSDownloadStrategy)) }
+    private_class_method def self.head_downloader(formula_or_cask)
+      return unless formula_or_cask.is_a?(Formula)
+
+      downloader = formula_or_cask.head&.downloader
+      downloader&.quiet!
+      downloader if formula_or_cask.head_only? && downloader.is_a?(VCSDownloadStrategy)
+    end
+
+    sig {
+      params(info: T::Hash[Symbol, T.anything],
+             resource_version_info: T.nilable(T::Array[T::Hash[Symbol, T.anything]]),
+             progress: Progress, json: T::Boolean, verbose: T::Boolean, debug: T::Boolean, ambiguous_cask: T::Boolean)
+        .returns(T.any(T::Boolean, T::Hash[Symbol, T.anything]))
+    }
+    def self.report_package_version(info, resource_version_info, progress, json:, verbose:, debug:, ambiguous_cask:)
+      if json
+        progress.increment
+        info.delete(:meta) unless verbose
+        return info
+      end
+      puts if debug
+      print_latest_version(info, verbose:, ambiguous_cask:)
+      print_resources_info(resource_version_info, verbose:) if resource_version_info
+      true
+    end
+    private_class_method :report_package_version
+
+    sig {
+      params(formula_or_cask: T.any(Formula, Cask::Cask), name: String, current: Version,
+             latest: Version, version_info: T.nilable(T::Hash[Symbol, T.anything]),
+             resource_version_info: T.nilable(T::Array[T::Hash[Symbol, T.anything]]), newer_only: T::Boolean)
+        .returns(T.nilable(T::Hash[Symbol, T.anything]))
+    }
+    def self.package_version_info(formula_or_cask, name, current, latest, version_info:,
+                                  resource_version_info:, newer_only:)
+      formula = formula_or_cask if formula_or_cask.is_a?(Formula)
+      head_only = formula&.head_only?
+      current_str = current.to_s
+      current = LivecheckVersion.create(formula_or_cask, current)
+
       if (m = latest.to_s.match(/(.*)-release$/)) && !current.to_s.match(/.*-release$/)
-        latest = Version.new(m[1])
+        latest = Version.new(m[1].to_s)
       end
 
       latest_str = latest.to_s
@@ -89,26 +152,12 @@ module Homebrew
         meta:    { livecheck_defined: formula_or_cask.livecheck_defined? },
       }
       info[:meta][:head_only] = true if head_only
-      info[:meta].merge!(version_info[:meta]) if version_info&.key?(:meta)
+      info[:meta].merge!(version_info.to_h.fetch(:meta, {}))
 
       info[:resources] = resource_version_info if resource_version_info
-
-      if json
-        progress.increment
-        info.delete(:meta) unless verbose
-        return info
-      end
-      puts if debug
-      print_latest_version(info, verbose:, ambiguous_cask:)
-      print_resources_info(resource_version_info, verbose:) if resource_version_info
-      true
-    rescue => e
-      Homebrew.failed = true
-      progress.increment if json
-      report_error(formula_or_cask, e, json:, quiet:, debug:, full_name:, ambiguous_cask:).tap do
-        print_resources_info(resource_version_info, verbose:) if !json && !quiet && resource_version_info
-      end
+      info
     end
+    private_class_method :package_version_info
 
     sig {
       params(package: T.any(Formula, Cask::Cask), message: String, json: T::Boolean, quiet: T::Boolean,

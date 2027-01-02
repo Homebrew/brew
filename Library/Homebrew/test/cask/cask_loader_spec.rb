@@ -287,6 +287,16 @@ RSpec.describe Cask::CaskLoader, :cask do
     end
   end
 
+  describe "::load" do
+    it "treats a name that is not a string as unavailable when falling back to an installed cask" do
+      # Sorbet would otherwise reject the wrong type statically.
+      name = T.unsafe(:foo) # rubocop:disable Sorbet/ForbidTUnsafe
+
+      expect { described_class.load(name, warn: false, fallback_to_installed: true) }
+        .to raise_error(Cask::CaskUnavailableError)
+    end
+  end
+
   describe "::load_prefer_installed" do
     let(:foo_tap) { Tap.fetch("user", "foo") }
     let(:bar_tap) { Tap.fetch("user", "bar") }
@@ -704,13 +714,13 @@ RSpec.describe Cask::CaskLoader, :cask do
     it "uses uninstall artifacts from the signed API for an untapped cask" do
       stub_api_loader("api-cask")
 
-      expect(described_class.resolve_installed_artifacts("api-cask", nil)).to eq(api_artifacts)
+      expect(described_class.resolve_installed_artifacts("api-cask")).to eq(api_artifacts)
     end
 
     it "uses uninstall artifacts from the signed API for a core tap cask" do
       stub_api_loader("api-cask")
 
-      expect(described_class.resolve_installed_artifacts("api-cask", nil, tap: CoreCaskTap.instance))
+      expect(described_class.resolve_installed_artifacts("api-cask", tap: CoreCaskTap.instance))
         .to eq(api_artifacts)
     end
 
@@ -720,7 +730,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       allow(described_class).to receive(:load).with("#{tap}/#{token}", warn: false).and_return(api_cask)
       allow(Homebrew::API).to receive(:cask_token?).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
 
-      expect(described_class.resolve_installed_artifacts(token, nil, tap:)).to eq(api_artifacts)
+      expect(described_class.resolve_installed_artifacts(token, tap:)).to eq(api_artifacts)
     end
 
     it "recovers from the local core tap when the API is opted out of", :no_api do
@@ -730,19 +740,19 @@ RSpec.describe Cask::CaskLoader, :cask do
       )
       allow(Homebrew::API).to receive(:cask_token?).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
 
-      expect(described_class.resolve_installed_artifacts(token, nil, tap: CoreCaskTap.instance)).to eq(api_artifacts)
+      expect(described_class.resolve_installed_artifacts(token, tap: CoreCaskTap.instance)).to eq(api_artifacts)
     end
 
     it "returns empty artifacts for a removed cask" do
       allow(Homebrew::API).to receive_messages(cask_token?: false, cask_renames: {})
 
-      expect(described_class.resolve_installed_artifacts("removed-cask", nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts("removed-cask")).to eq([])
     end
 
     it "returns empty artifacts when the membership check fails" do
       allow(Homebrew::API).to receive(:cask_token?).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
 
-      expect(described_class.resolve_installed_artifacts("unavailable-membership", nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts("unavailable-membership")).to eq([])
     end
 
     it "returns empty artifacts when the signed loader fails" do
@@ -751,7 +761,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       allow(loader).to receive(:load).and_raise(Cask::CaskError.new("unreadable"))
       stub_api_loader(token, loader)
 
-      expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts(token)).to eq([])
     end
 
     it "returns empty artifacts when the signed index has no cask payload" do
@@ -760,7 +770,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       allow(loader).to receive(:load).and_raise(KeyError.new("key not found: #{token.inspect}"))
       stub_api_loader(token, loader)
 
-      expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts(token)).to eq([])
     end
 
     it "returns empty artifacts when the API cannot be loaded" do
@@ -769,7 +779,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       allow(loader).to receive(:load).and_raise(SystemExit.new(1))
       stub_api_loader(token, loader)
 
-      expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts(token)).to eq([])
     end
 
     it "returns empty artifacts when tap lookup is ambiguous" do
@@ -779,7 +789,7 @@ RSpec.describe Cask::CaskLoader, :cask do
                                                                   .and_raise(Cask::TapCaskAmbiguityError.new(token,
                                                                                                              []))
 
-      expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
+      expect(described_class.resolve_installed_artifacts(token)).to eq([])
     end
 
     it "returns empty artifacts when the recorded tap is unavailable" do
@@ -788,14 +798,14 @@ RSpec.describe Cask::CaskLoader, :cask do
       allow(described_class).to receive(:load).with("#{tap}/#{token}", warn: false)
                                               .and_raise(Cask::TapCaskUnavailableError.new(tap, token))
 
-      expect(described_class.resolve_installed_artifacts(token, nil, tap:)).to eq([])
+      expect(described_class.resolve_installed_artifacts(token, tap:)).to eq([])
     end
 
     it "returns empty artifacts when the recorded tap is untrusted" do
       tap = Tap.fetch("thirdparty", "untrusted")
       allow(described_class).to receive(:load).with("#{tap}/cask", warn: false).and_raise(Homebrew::UntrustedTapError)
 
-      expect(described_class.resolve_installed_artifacts("cask", nil, tap:)).to eq([])
+      expect(described_class.resolve_installed_artifacts("cask", tap:)).to eq([])
     end
   end
 
@@ -882,6 +892,61 @@ RSpec.describe Cask::CaskLoader, :cask do
 
         expect(described_class.recover_from_installed_caskfile(caskfile)).to be_nil
       end
+    end
+  end
+
+  describe "::tap_cask_token_type when a cask is migrated to another token in the same tap", :no_api do
+    let(:tap) { Tap.fetch("homebrew", "foo") }
+
+    before do
+      tap.cask_dir.mkpath
+      FileUtils.touch tap.cask_dir/"new-cask.rb"
+      (tap.path/"tap_migrations.json").write({ "old-cask" => "new-cask" }.to_json)
+    end
+
+    it "resolves the new token and warns about the rename", :aggregate_failures do
+      resolved = []
+
+      expect { resolved << described_class.tap_cask_token_type("#{tap}/old-cask", warn: true) }
+        .to output(%r{Cask #{tap}/old-cask was renamed to #{tap}/new-cask\.}).to_stderr
+      expect(resolved).to eq([["new-cask", tap, :migration]])
+    end
+  end
+
+  describe "deprecated loader entry points" do
+    before do
+      ENV["HOMEBREW_DEVELOPER"] = nil
+      Homebrew.raise_deprecation_exceptions = false
+    end
+
+    test_each_hash({
+      Cask::CaskLoader::FromPathLoader     => "Cask::CaskLoader.from_path",
+      Cask::CaskLoader::NullLoader         => "Cask::CaskLoader::NullLoader.new",
+      Cask::CaskLoader::FromURILoader      => "Cask::CaskLoader.from_path",
+      Cask::CaskLoader::FromInstanceLoader => "the existing cask instance",
+    }) do |loader_class, replacement|
+      context "with #{loader_class}.try_new" do
+        it "warns to use its replacement and returns no loader" do
+          loaders = []
+
+          aggregate_failures do
+            expect { loaders << loader_class.try_new("local-caffeine") }.to output(
+              /Calling #{loader_class}\.try_new is deprecated\. Use #{Regexp.escape(replacement)} instead\./,
+            ).to_stderr
+            expect(loaders).to eq([nil])
+          end
+        end
+      end
+    end
+
+    it "FromURILoader.new refuses to load a cask from a URL" do
+      expect { Cask::CaskLoader::FromURILoader.new("https://brew.sh/local-caffeine.rb") }
+        .to raise_error(Cask::CaskUnavailableError, /Loading casks from URLs is unsupported\./)
+    end
+
+    it "FromInstanceLoader.new refuses to wrap an existing cask" do
+      expect { Cask::CaskLoader::FromInstanceLoader.new(Cask::Cask.new("local-caffeine")) }
+        .to raise_error(Cask::CaskUnavailableError, /Use the existing cask instance directly\./)
     end
   end
 end

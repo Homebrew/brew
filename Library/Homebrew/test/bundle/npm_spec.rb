@@ -57,6 +57,18 @@ RSpec.describe Homebrew::Bundle::Npm do
       expect { described_class.packages }.to raise_error(RuntimeError, /Invalid npm list inventory/)
     end
 
+    it "rejects successful list JSON whose dependencies are not an object" do
+      npm_result({ "dependencies" => [] }, 0)
+      expect { described_class.packages }
+        .to raise_error(RuntimeError, "Invalid npm list inventory: unexpected JSON structure")
+    end
+
+    it "rejects successful outdated JSON with an invalid record" do
+      npm_result({ "example-tool" => { "wanted" => 1 } }, 0)
+      expect { described_class.outdated_packages }
+        .to raise_error(RuntimeError, "Invalid npm outdated inventory: unexpected JSON structure")
+    end
+
     it "rejects failed empty outdated output" do
       npm.write "#!/bin/sh\nexit 1\n"
       npm.chmod 0755

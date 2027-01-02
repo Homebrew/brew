@@ -4,6 +4,7 @@
 require "utils/analytics/repository"
 
 RSpec.describe Utils::Analytics::Repository do
+  sig { returns(Pathname) }
   let(:repository) { mktmpdir }
   let(:git) do
     ["git", "-C", repository.to_s, "-c", "user.name=Test", "-c", "user.email=tést@example.test",
@@ -237,7 +238,7 @@ RSpec.describe Utils::Analytics::Repository do
       (repository/"Casks").mkpath
       (repository/"Casks/one.rb").write("one")
       commit("2025-03-01T12:00:00Z")
-      (repository/"Casks/one.rb").rename(repository/"Casks/two.rb")
+      (repository/"Casks/one.rb").rename("#{repository}/Casks/two.rb")
       (repository/"Casks/alias.rb").make_symlink("two.rb")
       commit("2025-04-01T12:00:00Z")
       (repository/"Casks/two.rb").unlink
@@ -278,5 +279,24 @@ RSpec.describe Utils::Analytics::Repository do
     commit("2026-01-02T12:01:00Z")
     repo = described_class.new(repository, "Homebrew/homebrew-cask")
     expect(repo.cask_changes("HEAD", {})).to eq({ "2026" => { "added" => 1 } })
+  end
+
+  it "starts again when the checkpoint is no longer part of the Git history" do
+    described_class.new(repository, "Homebrew/brew").rows
+    Utils.safe_popen_read(*git, "reset", "--quiet", "--hard", "HEAD~1")
+
+    expect(described_class.new(repository, "Homebrew/brew").rows)
+      .to include(include("period" => "2026", "contributors" => 0))
+  end
+
+  it "ignores pull requests inherited from before the repository was split" do
+    Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m", "Inherited (#11)")
+    Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m", "Split the repository")
+    stub_const("Utils::Analytics::Repository::SPLIT_COMMITS",
+               { "Homebrew/brew" => Utils.safe_popen_read(*git, "rev-parse", "HEAD").strip })
+    Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m", "Own (#22)")
+
+    expect(described_class.new(repository, "Homebrew/brew").merged_pull_requests("HEAD", {}))
+      .to eq({ "22" => "2026" })
   end
 end

@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 class Tab < AbstractTab
-  Cache = type_template { { fixed: T::Hash[T.any(Pathname, String), T.untyped] } }
+  Cache = type_template { { fixed: T::Hash[Pathname, T.untyped] } }
 
   # Check whether the formula was poured from a bottle.
   #
@@ -18,6 +18,10 @@ class Tab < AbstractTab
 
   sig { returns(T.nilable(T::Boolean)) }
   attr_accessor :padded_prefix
+
+  # The formula in a local bottle has no bottle stanza to identify a relocatable cellar.
+  sig { returns(T.nilable(T::Boolean)) }
+  attr_accessor :bottle_relocatable
 
   sig { returns(T.nilable(T.any(String, Symbol))) }
   attr_accessor :stdlib
@@ -62,6 +66,7 @@ class Tab < AbstractTab
       built_as_bottle:          T.nilable(T::Boolean),
       built_prefix:             T.nilable(String),
       padded_prefix:            T.nilable(T::Boolean),
+      bottle_relocatable:       T.nilable(T::Boolean),
       changed_files:            T.nilable(T::Array[T.any(Pathname, String)]),
       linkage_files:            T.nilable(T::Array[T.any(Pathname, String)]),
       binary_relocation_files:  T.nilable(T::Array[T.any(Pathname, String)]),
@@ -88,7 +93,7 @@ class Tab < AbstractTab
     ).void
   }
   def initialize(poured_from_bottle: nil, built_as_bottle: nil, built_prefix: nil, padded_prefix: nil,
-                 changed_files: nil,
+                 bottle_relocatable: nil, changed_files: nil,
                  linkage_files: nil, binary_relocation_files: nil, relocated_build_prefix: nil,
                  relocated_files: nil, stdlib: nil, aliases: nil, used_options: nil, unused_options: nil,
                  compiler: nil, source_modified_time: nil, tapped_from: nil, homebrew_version: nil, tabfile: nil,
@@ -98,6 +103,7 @@ class Tab < AbstractTab
     @built_as_bottle = built_as_bottle
     @built_prefix = built_prefix
     @padded_prefix = padded_prefix
+    @bottle_relocatable = bottle_relocatable
     @changed_files = T.let(file_paths(changed_files), T.nilable(T::Array[Pathname]))
     @linkage_files = T.let(file_paths(linkage_files), T.nilable(T::Array[Pathname]))
     @binary_relocation_files = T.let(file_paths(binary_relocation_files), T.nilable(T::Array[Pathname]))

@@ -62,10 +62,59 @@ RSpec.describe OS::Mac::CLTSDKLocator do
       expect(sdk.source).to eq(:clt)
     end
 
+    it "finds a versioned SDK in the Command Line Tools and ignores an unversioned one that matches it" do
+      stub_const("OS::Mac::CLT::PKG_PATH", mktmpdir.to_s)
+      sdks = Pathname(OS::Mac::CLT::PKG_PATH)/"SDKs"
+      ["MacOSX.sdk", "MacOSX15.sdk"].each do |name|
+        write_test_file(sdks/name/"SDKSettings.json", { "Version" => "15.2" }.to_json)
+      end
+
+      expect(locator.all_sdks.map(&:path)).to eq([sdks/"MacOSX15.sdk"])
+    end
+
     it "rejects malformed sdks" do
       allow(locator).to receive(:sdk_prefix).and_return(malformed_sdk_prefix.to_s)
 
       expect(locator.all_sdks).to be_empty
+    end
+  end
+
+  describe OS::Mac::XcodeSDKLocator do
+    let(:xcode_prefix) { mktmpdir }
+
+    sig { params(sdks: Pathname, version: String).returns(Pathname) }
+    def write_sdk(sdks, version)
+      sdk = sdks/"MacOSX.sdk"
+      sdk.mkpath
+      (sdk/"SDKSettings.json").write({ "Version" => version }.to_json)
+      sdk
+    end
+
+    before { allow(OS::Mac::Xcode).to receive(:prefix).and_return(xcode_prefix) }
+
+    describe "#all_sdks" do
+      it "finds the SDKs inside the Xcode prefix" do
+        sdk = write_sdk(xcode_prefix/"Platforms/MacOSX.platform/Developer/SDKs", "15.2")
+
+        expect(locator.all_sdks)
+          .to contain_exactly(have_attributes(version: MacOSVersion.new("15"), path: sdk, source: :xcode))
+      end
+
+      it "asks xcrun for the SDK platform when the Xcode prefix has no SDKs" do
+        platform = mktmpdir
+        sdk = write_sdk(platform/"Developer/SDKs", "15.2")
+        xcrun = Pathname("/usr/bin/xcrun")
+        allow(DevelopmentTools).to receive(:locate).with("xcrun").and_return(xcrun)
+        allow(Utils).to receive(:popen_read).with(xcrun, "--show-sdk-platform-path").and_return("#{platform}\n")
+
+        expect(locator.all_sdks).to contain_exactly(have_attributes(path: sdk, source: :xcode))
+      end
+
+      it "ignores an SDK with an unsupported version" do
+        write_sdk(xcode_prefix/"Platforms/MacOSX.platform/Developer/SDKs", "9.0")
+
+        expect(locator.all_sdks).to be_empty
+      end
     end
   end
 end

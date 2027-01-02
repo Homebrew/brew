@@ -46,6 +46,17 @@ module Homebrew
           normalized_options(name, with: with || [], source:)
         end
 
+        sig { override.params(package: Object).returns(String) }
+        def dump_entry(package)
+          line = super
+          source = dump_source(package)
+          line = "#{line}, source: #{quote(source)}" if source.present?
+
+          line
+        end
+
+        private
+
         sig { params(name: String, with: T::Array[String], source: T.nilable(String)).returns(Tool) }
         def normalized_options(name, with:, source: nil)
           {
@@ -54,13 +65,11 @@ module Homebrew
             source: normalize_source(source),
           }
         end
-        private :normalized_options
 
         sig { params(package: ToolEntry).returns(String) }
         def package_name(package)
           package[:name]
         end
-        private :package_name
 
         sig { params(package: ToolEntry).returns(T.nilable(T::Array[String])) }
         def package_with(package)
@@ -70,7 +79,6 @@ module Homebrew
             package[:options].fetch(:with, [])
           end
         end
-        private :package_with
 
         sig { params(package: ToolEntry).returns(T.nilable(String)) }
         def package_source(package)
@@ -78,16 +86,6 @@ module Homebrew
 
           source = package[:options].fetch(:source, nil)
           T.cast(source, T.nilable(String))
-        end
-        private :package_source
-
-        sig { override.params(package: Object).returns(String) }
-        def dump_entry(package)
-          line = super
-          source = dump_source(package)
-          line = "#{line}, source: #{quote(source)}" if source.present?
-
-          line
         end
       end
     end

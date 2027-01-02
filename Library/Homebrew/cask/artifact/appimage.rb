@@ -27,40 +27,10 @@ module Cask
       }
       def install_phase(adopt: false, auto_updates: false, force: false, verbose: false, predecessor: nil,
                         successor: nil, reinstall: false, command: SystemCommand)
-        # Some apps self-integrate their entries, which can be prevented by setting this var.
-        # Ref: https://github.com/AppImage/AppImageSpec/blob/master/draft.md#desktop-integration
-        environment = { "DESKTOPINTEGRATION" => "1" }
-
         # Read the desktop entries from the staged AppImage
         # so a conflicting entry fails the install before anything is moved.
         make_executable(source, command:) if source.file?
-        desktop_entries = Dir.mktmpdir("appimage-", HOMEBREW_TEMP) do |tmpdir|
-          extract_root = Pathname(tmpdir)/"squashfs-root"
-          extract_from_appimage("*.desktop", extract_root:, command:)
-            .each_with_object({}) do |embedded_desktop_file, entries|
-            # Filter out large non-text binaries named `*.desktop` (e.g. cask opencode-desktop)
-            next if !embedded_desktop_file.file? || embedded_desktop_file.size > DESKTOP_ENTRY_MAX_BYTES
-
-            desktop_file = DesktopFileParser.new(embedded_desktop_file.read)
-            unless desktop_file.desktop_entry?
-              odebug "Skipping '#{embedded_desktop_file.basename}' as it is not a desktop entry"
-              next
-            end
-
-            begin
-              desktop_file.replace_program(target.to_s, environment:)
-            rescue ArgumentError
-              odebug "Skipping '#{embedded_desktop_file.basename}' due to malformed `Exec`"
-              next
-            end
-            install_icon(desktop_file, embedded_desktop_file, extract_root, command:)
-
-            entries[embedded_desktop_file.basename.to_s] = desktop_file
-          end
-        rescue SystemCallError => e
-          odebug "Failed to extract the desktop entries from #{source}: #{e}"
-          {}
-        end
+        desktop_entries = extract_desktop_entries(command:)
 
         desktop_entry_dir = Pathname(ENV.fetch("HOMEBREW_XDG_DATA_HOME", "~/.local/share")).expand_path/"applications"
         desktop_entries.each_key do |desktop_entry_name|
@@ -82,14 +52,7 @@ module Cask
           desktop_entry_dir.mkpath
           desktop_entry = desktop_entry_dir/desktop_entry_name
           ohai "Creating desktop entry '#{desktop_entry}'"
-          if desktop_entry.exist? || desktop_entry.symlink?
-            # Take over the entry from any other cask that links to it,
-            # so uninstalling that cask doesn't remove this one's entry.
-            Caskroom.path.glob("*/*/*.desktop").each do |desktop_entry_link|
-              desktop_entry_link.unlink if desktop_entry_link.symlink? && desktop_entry_link.readlink == desktop_entry
-            end
-            desktop_entry.unlink
-          end
+          remove_existing_desktop_entry(desktop_entry)
           desktop_entry.write(desktop_file.to_s)
           FileUtils.ln_sf desktop_entry, cask.staged_path/desktop_entry_name
         end
@@ -159,6 +122,53 @@ module Cask
       end
 
       private
+
+      sig { params(desktop_entry: Pathname).void }
+      def remove_existing_desktop_entry(desktop_entry)
+        return if !desktop_entry.exist? && !desktop_entry.symlink?
+
+        # Take over the entry from any other cask that links to it,
+        # so uninstalling that cask doesn't remove this one's entry.
+        Caskroom.path.glob("*/*/*.desktop").each do |desktop_entry_link|
+          desktop_entry_link.unlink if desktop_entry_link.symlink? && desktop_entry_link.readlink == desktop_entry
+        end
+        desktop_entry.unlink
+      end
+
+      sig { params(command: T.class_of(SystemCommand)).returns(T::Hash[String, DesktopFileParser]) }
+      def extract_desktop_entries(command:)
+        # Some apps self-integrate their entries, which can be prevented by setting this var.
+        # Ref: https://github.com/AppImage/AppImageSpec/blob/master/draft.md#desktop-integration
+        environment = { "DESKTOPINTEGRATION" => "1" }
+
+        Dir.mktmpdir("appimage-", HOMEBREW_TEMP) do |tmpdir|
+          extract_root = Pathname(tmpdir)/"squashfs-root"
+          extract_from_appimage("*.desktop", extract_root:, command:)
+            .each_with_object({}) do |embedded_desktop_file, entries|
+            # Filter out large non-text binaries named `*.desktop` (e.g. cask opencode-desktop)
+            next if !embedded_desktop_file.file? || embedded_desktop_file.size > DESKTOP_ENTRY_MAX_BYTES
+
+            desktop_file = DesktopFileParser.new(embedded_desktop_file.read)
+            unless desktop_file.desktop_entry?
+              odebug "Skipping '#{embedded_desktop_file.basename}' as it is not a desktop entry"
+              next
+            end
+
+            begin
+              desktop_file.replace_program(target.to_s, environment:)
+            rescue ArgumentError
+              odebug "Skipping '#{embedded_desktop_file.basename}' due to malformed `Exec`"
+              next
+            end
+            install_icon(desktop_file, embedded_desktop_file, extract_root, command:)
+
+            entries[embedded_desktop_file.basename.to_s] = desktop_file
+          end
+        rescue SystemCallError => e
+          odebug "Failed to extract the desktop entries from #{source}: #{e}"
+          {}
+        end
+      end
 
       sig {
         params(desktop_file: DesktopFileParser, embedded_desktop_file: Pathname, extract_root: Pathname,

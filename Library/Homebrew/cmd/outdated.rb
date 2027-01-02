@@ -124,24 +124,7 @@ module Homebrew
 
       sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).void }
       def print_outdated(formula_or_cask)
-        unless formula_or_cask.is_a?(Formula)
-          c = formula_or_cask
-
-          if minimum_version.present?
-            if verbose?
-              pinned_version = " [pinned at #{c.pinned_version}]" if c.pinned?
-
-              puts "#{c.token} (#{c.installed_version}) < #{minimum_version}#{pinned_version}"
-            else
-              puts c.token
-            end
-          else
-            puts c.outdated_info(upgrade_greedy_cask?(args.greedy?, formula_or_cask), verbose?,
-                                 false, args.greedy_latest?, args.greedy_auto_updates?)
-          end
-
-          return
-        end
+        return print_outdated_cask(formula_or_cask) if formula_or_cask.is_a?(Cask::Cask)
 
         f = formula_or_cask
 
@@ -165,18 +148,39 @@ module Homebrew
             latest_formula.pkg_version.to_s
           end
 
-          outdated_versions = outdated_kegs.group_by { |keg| Formulary.current_from_keg(keg).full_name }
-                                           .sort_by { |full_name, _kegs| full_name }
-                                           .map do |full_name, kegs|
-            versions = kegs.map(&:version).join(", ")
-            "#{full_name} (#{versions})"
-          end.join(", ")
+          outdated_versions = format_outdated_kegs(outdated_kegs)
 
           pinned_version = " [pinned at #{f.pinned_version}]" if f.pinned?
 
           puts "#{outdated_versions} < #{current_version}#{pinned_version}"
         else
           puts f.full_installed_specified_name
+        end
+      end
+
+      sig { params(outdated_kegs: T::Array[Keg]).returns(String) }
+      def format_outdated_kegs(outdated_kegs)
+        outdated_kegs.group_by { |keg| Formulary.current_from_keg(keg).full_name }
+                     .sort_by { |full_name, _kegs| full_name }
+                     .map do |full_name, kegs|
+          versions = kegs.map(&:version).join(", ")
+          "#{full_name} (#{versions})"
+        end.join(", ")
+      end
+
+      sig { params(cask: Cask::Cask).void }
+      def print_outdated_cask(cask)
+        if minimum_version.present?
+          if verbose?
+            pinned_version = " [pinned at #{cask.pinned_version}]" if cask.pinned?
+
+            puts "#{cask.token} (#{cask.installed_version}) < #{minimum_version}#{pinned_version}"
+          else
+            puts cask.token
+          end
+        else
+          puts cask.outdated_info(upgrade_greedy_cask?(args.greedy?, cask), verbose?,
+                                  false, args.greedy_latest?, args.greedy_auto_updates?)
         end
       end
 

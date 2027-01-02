@@ -9,7 +9,7 @@ module Utils
       _processed_source, root_node = Utils::AST.process_source(contents)
       return blocks if root_node.nil?
 
-      root_node.each_node(:block) do |node|
+      root_node.each_node(:block).grep(BlockNode).each do |node|
         next unless Utils::AST.call_node_match?(node, name: :resource, type: :block_call)
 
         send_node = node.send_node
@@ -94,39 +94,19 @@ module Utils
         resource_section = resource_section.gsub(/^(?!$)/, "  ") unless resource_section.match?(/\A\n* +/)
 
         if replace_existing
-          test_node = stanza(:test, type: :block_call)
-          resource_nodes = stanzas(:resource, type: :block_call).filter_map do |node|
-            node = T.cast(node, BlockNode)
-            next if test_node.present? && node_range(node).begin_pos > node_range(test_node).begin_pos
+          resource_nodes = replaceable_resources(preserve_livecheck:)
 
-            next if preserve_livecheck &&
-                    matching_stanzas(body_children(node.body), :livecheck, type: :block_call).present?
-
-            node
-          end
-
-          groups = T.let([], T::Array[T::Array[BlockNode]])
-          resource_nodes.each do |resource_node|
-            previous_group = groups.last
-            if previous_group
-              previous_end = whole_line_range(node_range(previous_group.fetch(-1))).end_pos
-              current_start = whole_line_range(node_range(resource_node)).begin_pos
-              contiguous = formula_contents[previous_end...current_start].to_s.lines.all? do |line|
-                line.strip.empty? || line.strip.start_with?("# RESOURCE-ERROR:")
-              end
-            end
-
-            if previous_group && contiguous
-              previous_group << resource_node
-            else
-              groups << [resource_node]
+          resource_nodes.each_cons(2) do |pair|
+            previous_end = whole_line_range(node_range(pair.fetch(0))).end_pos
+            current_start = whole_line_range(node_range(pair.fetch(1))).begin_pos
+            return :multiple_groups unless formula_contents[previous_end...current_start].to_s.lines.all? do |line|
+              line.strip.empty? || line.strip.start_with?("# RESOURCE-ERROR:")
             end
           end
-          return :multiple_groups if groups.length > 1
 
-          if (group = groups.first)
+          if resource_nodes.any?
             # Include any `# RESOURCE-ERROR:` comments directly above the first resource.
-            first_range = node_range(group.fetch(0))
+            first_range = node_range(resource_nodes.fetch(0))
             loop do
               line_start = first_range.begin_pos - first_range.column
               previous_comments = processed_source.comments.select do |comment|
@@ -141,9 +121,9 @@ module Utils
                 line.strip.empty?
               end
 
-              first_range = T.cast(first_range.with(begin_pos: comment_range.begin_pos), Parser::Source::Range)
+              first_range = first_range.with(begin_pos: comment_range.begin_pos)
             end
-            last_range = whole_line_range(node_range(group.fetch(-1)), include_following_blank_lines: true)
+            last_range = whole_line_range(node_range(resource_nodes.fetch(-1)), include_following_blank_lines: true)
             group_range = first_range.with(
               begin_pos: first_range.begin_pos - first_range.column,
               end_pos:   last_range.end_pos,
@@ -153,6 +133,13 @@ module Utils
           end
         end
 
+        insert_resources_before_install(resource_section)
+      end
+
+      private
+
+      sig { params(resource_section: String).returns(T.nilable(Symbol)) }
+      def insert_resources_before_install(resource_section)
         install_node = children.find { |child| child.def_type? && T.cast(child, DefNode).method_name == :install }
         install_node = T.cast(install_node, T.nilable(DefNode))
         raise "Could not find 'install' method!" if install_node.blank?
@@ -161,7 +148,18 @@ module Utils
         nil
       end
 
-      private
+      sig { params(preserve_livecheck: T::Boolean).returns(T::Array[BlockNode]) }
+      def replaceable_resources(preserve_livecheck:)
+        test_node = stanza(:test, type: :block_call)
+        stanzas(:resource, type: :block_call).grep(BlockNode).filter_map do |node|
+          next if test_node.present? && node_range(node).begin_pos > node_range(test_node).begin_pos
+
+          next if preserve_livecheck &&
+                  matching_stanzas(body_children(node.body), :livecheck, type: :block_call).present?
+
+          node
+        end
+      end
 
       sig {
         params(

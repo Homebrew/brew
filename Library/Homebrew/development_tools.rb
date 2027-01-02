@@ -20,7 +20,7 @@ class DevelopmentTools
     # Don't call tools (cc, make, strip, etc.) directly!
     # Give the name of the binary you look for as a string to this method
     # in order to get the full path back as a Pathname.
-    (@locate ||= T.let({}, T.nilable(T::Hash[T.any(String, Symbol), T.untyped]))).fetch(tool) do |key|
+    (@locate ||= T.let({}, T.nilable(T::Hash[String, T.untyped]))).fetch(tool.to_s) do |key|
       @locate[key] = if File.executable?(path = "/usr/bin/#{tool}")
         Pathname.new path
       # Homebrew GCCs most frequently; much faster to check this before xcrun
@@ -48,9 +48,11 @@ class DevelopmentTools
   sig { params(resource: String).returns(String) }
   def self.insecure_download_warning(resource)
     package = curl_handles_most_https_certificates? ? "ca-certificates" : "curl"
-    "Using `--insecure` with curl to download #{resource} because we need it to run " \
-      "`brew install #{package}` in order to download securely from now on. " \
-      "Checksums will still be verified."
+    <<~EOS.chomp
+      Using `--insecure` with curl to download #{resource}.
+      `brew install #{package}` needs this file to enable secure downloads.
+      Checksums will still be verified.
+    EOS
   end
 
   sig { returns(T::Boolean) }

@@ -12,6 +12,12 @@ RSpec.describe LinuxRequirement do
     end
   end
 
+  describe "#message" do
+    it "explains that Linux is required" do
+      expect(requirement.message).to eq("Linux is required for this software.")
+    end
+  end
+
   describe "#platform_supported?" do
     test_each([[:x86_64_linux, true], [:sonoma, false]]) do |(tag, supported)|
       it "is #{supported} on #{tag}" do

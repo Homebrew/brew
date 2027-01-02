@@ -87,15 +87,7 @@ class Keg
       end
     end
     make_relative_symlink(linked_keg_record, path, verbose:, dry_run:, overwrite:) unless dry_run
-    @overwritten_cask_symlinks.group_by { |_, (cask_token, _)| cask_token }.each do |cask_token, symlinks|
-      symlink_paths = symlinks.map(&:first).join("\n  ")
-      opoo <<~EOS
-        Overwrote symlinks from the #{cask_token} cask:
-          #{symlink_paths}
-        To restore them, run:
-          brew unlink --formula #{name} && brew link --cask #{cask_token}
-      EOS
-    end
+    warn_about_overwritten_casks
   rescue => e
     raise if dry_run || e.is_a?(AlreadyLinkedError)
 
@@ -110,5 +102,20 @@ class Keg
   ensure
     @overwritten_cask_symlinks.clear
     @cask_symlink_tokens = nil
+  end
+
+  private
+
+  sig { void }
+  def warn_about_overwritten_casks
+    @overwritten_cask_symlinks.group_by { |_, (cask_token, _)| cask_token }.each do |cask_token, symlinks|
+      symlink_paths = symlinks.map(&:first).join("\n  ")
+      opoo <<~EOS
+        Overwrote symlinks from the #{cask_token} cask:
+          #{symlink_paths}
+        To restore them, run:
+          brew unlink --formula #{name} && brew link --cask #{cask_token}
+      EOS
+    end
   end
 end

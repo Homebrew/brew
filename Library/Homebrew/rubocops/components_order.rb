@@ -79,28 +79,7 @@ module RuboCop
             end
           end
 
-          message = T.let(nil, T.nilable(String))
-          allowed_methods = [
-            [:url, :sha256],
-            [:url, :mirror, :sha256],
-            [:url, :version, :sha256],
-            [:url, :mirror, :version, :sha256],
-          ]
-          minimum_methods = ::Utils::Text.to_sentence(allowed_methods.first.map { |m| "`#{m}`" })
-          maximum_methods = ::Utils::Text.to_sentence(allowed_methods.last.map { |m| "`#{m}`" })
-
-          on_system_bodies.each do |on_system_block, on_system_body|
-            method_name = on_system_block.method_name
-            child_nodes = body_children(on_system_body)
-            if child_nodes.all? { |n| n.type?(:send, :block, :lvasgn) }
-              method_names = child_nodes.filter_map { |node| format_component(node) } - [:patch, *on_system_methods]
-              next if method_names.empty? || allowed_methods.include?(method_names)
-            end
-            offending_node(on_system_block)
-            message = "`#{method_name}` blocks within `resource` blocks must contain at least " \
-                      "#{minimum_methods} and at most #{maximum_methods} (in order)."
-            break
-          end
+          message = check_allowed_methods(on_system_bodies)
 
           if message
             problem message
@@ -194,8 +173,9 @@ module RuboCop
             corrector.insert_after(node2, "#{line_breaks}#{indentation}#{node1.source}")
           else
             indentation = " " * (start_column(node2) - line_start_column(node2))
-            # No line breaks up to version_scheme, order_idx == 8
-            line_breaks = if order_idx > 8
+            # No line breaks up to `version_scheme`.
+            version_scheme = [{ name: :version_scheme, type: :method_call }]
+            line_breaks = if FORMULA_COMPONENT_PRECEDENCE_LIST.take(order_idx).include?(version_scheme)
               "\n\n"
             else
               "\n"
@@ -268,6 +248,36 @@ module RuboCop
           {(if _ (send nil? :depends_on ...) nil?)
            (send nil? :depends_on ...)}
         EOS
+
+        private
+
+        sig {
+          params(on_system_bodies: T::Array[[RuboCop::AST::BlockNode, RuboCop::AST::Node]])
+            .returns(T.nilable(String))
+        }
+        def check_allowed_methods(on_system_bodies)
+          allowed_methods = [
+            [:url, :sha256],
+            [:url, :mirror, :sha256],
+            [:url, :version, :sha256],
+            [:url, :mirror, :version, :sha256],
+          ]
+          minimum_methods = ::Utils::Text.to_sentence(allowed_methods.first.map { |m| "`#{m}`" })
+          maximum_methods = ::Utils::Text.to_sentence(allowed_methods.last.map { |m| "`#{m}`" })
+
+          on_system_bodies.each do |on_system_block, on_system_body|
+            child_nodes = body_children(on_system_body)
+            if child_nodes.all? { |n| n.type?(:send, :block, :lvasgn) }
+              method_names = child_nodes.filter_map { |node| format_component(node) } - [:patch, *on_system_methods]
+              next if method_names.empty? || allowed_methods.include?(method_names)
+            end
+            offending_node(on_system_block)
+            return "`#{on_system_block.method_name}` blocks within `resource` blocks must contain at least " \
+                   "#{minimum_methods} and at most #{maximum_methods} (in order)."
+          end
+
+          nil
+        end
       end
     end
   end

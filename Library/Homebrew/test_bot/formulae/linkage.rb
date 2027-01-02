@@ -20,12 +20,12 @@ module Homebrew
         if steps.fetch(-1).passed?
           # Check for opportunistic linkage. Ignore failures because
           # they can be unavoidable but we still want to know about them.
-          test "brew", "linkage", "--cached", "--test", "--strict",
+          test "brew", "linkage", "--test", "--strict",
                named_args:      formula_name,
                ignore_failures: !args.test_default_formula?
         end
 
-        test "brew", "linkage", "--cached", formula_name
+        test "brew", "linkage", formula_name
         @linkage_output_path.write(Formatter.headline(steps.fetch(-1).command_trimmed, color: :blue), mode: "a")
         @linkage_output_path.write("\n", mode: "a")
         @linkage_output_path.write(steps.fetch(-1).output, mode: "a")

@@ -7,6 +7,7 @@ require "utils"
 require "cask/info"
 
 RSpec.describe Cask::Info, :cask do
+  sig { returns(Homebrew::Cmd::Info::Args) }
   let(:args) { Homebrew::Cmd::Info.new([]).args }
 
   include Utils::Output::Mixin
@@ -98,6 +99,16 @@ RSpec.describe Cask::Info, :cask do
       #{ohai_title "Apps"}
       Caffeine.app
     EOS
+  end
+
+  describe ".repo_url" do
+    it "uses the remote of a tap with a custom remote" do
+      tap = Tap.fetch("third-party", "tap")
+      allow(tap).to receive_messages(custom_remote?: true, remote: "https://example.com/third-party/tap.git")
+
+      expect(described_class.repo_url(Cask::Cask.new("example", tap:)))
+        .to eq("https://example.com/third-party/tap.git")
+    end
   end
 
   describe ".info" do

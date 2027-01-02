@@ -206,7 +206,7 @@ RSpec.describe Patch do
       end
     end
 
-    it "rejects an Index header that escapes via `..`", :needs_macos do
+    it "rejects an Index header that escapes via `..`", :needs_mac_tools, :needs_macos do
       skip "Requires BSD `patch`." if MacOS.version < :ventura
 
       mktmpdir do |base|
@@ -308,7 +308,7 @@ RSpec.describe Patch do
       end
     end
 
-    it "rejects an escaping target that `patch` only names as a reject file", :needs_macos do
+    it "rejects an escaping target that `patch` only names as a reject file", :needs_mac_tools, :needs_macos do
       skip "Requires BSD `patch`." if MacOS.version < :ventura
 
       base = mktmpdir
@@ -346,7 +346,7 @@ RSpec.describe Patch do
         FileUtils.ln_s(outside.to_s, (base/"src/lnk").to_s)
       end
 
-      it "rejects a target reaching outside through a symlinked directory", :needs_macos do
+      it "rejects a target reaching outside through a symlinked directory", :needs_mac_tools, :needs_macos do
         expect { described_class.ensure_targets_within!(patch, strip: :p1, base:) }
           .to raise_error(/escapes the staged source tree/)
       end
@@ -487,6 +487,33 @@ RSpec.describe Patch do
       end
 
       it(:cached_download) { expect(patch.cached_download).to eq("/tmp/foo.tar.gz") }
+    end
+  end
+
+  describe DATAPatch do
+    subject(:patch) { described_class.new(:p1) }
+
+    it(:inspect) { expect(patch.inspect).to eq("#<DATAPatch: :p1>") }
+
+    describe "#contents" do
+      def formula_file = mktmpdir/"foo.rb"
+
+      it "reads everything after the `__END__` marker" do
+        patch.path = write_test_file(formula_file, "class Foo < Formula\nend\n__END__\n--- a/foo\n+++ b/foo\n")
+
+        expect(patch.contents).to eq("--- a/foo\n+++ b/foo\n")
+      end
+
+      it "is empty for a formula without an `__END__` marker" do
+        patch.path = write_test_file(formula_file, "class Foo < Formula\nend\n")
+
+        expect(patch.contents).to eq("")
+      end
+
+      it "fails before the path of the formula is set" do
+        expect { patch.contents }
+          .to raise_error(ArgumentError, "DATAPatch#contents called before path was set!")
+      end
     end
   end
 

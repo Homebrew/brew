@@ -49,13 +49,7 @@ module Homebrew
 
         tap = Tap.fetch(repository)
 
-        if !args.syntax_only? && !args.testing_casks && !args.casks? && !args.url?
-          raise UsageError, "Specify `--testing-casks`, `--cask` or `--url`."
-        end
-        if (args.casks? || args.url?) && args.named.empty?
-          raise UsageError, "Please provide a `--cask` or `--url` argument."
-        end
-        raise UsageError, "Only one `--url` can be specified." if pr_url&.count&.> 1
+        validate_cask_arguments
 
         labels = Cask::CI::RunnerMatrix.labels(pr_url&.first)
         cask_jobs = if args.syntax_only? || labels.include?("ci-syntax-only")
@@ -106,6 +100,19 @@ module Homebrew
           f.puts "runners=#{JSON.generate(cask_jobs)}"
           f.puts "matrix=#{JSON.generate(matrix)}"
         end
+      end
+
+      private
+
+      sig { void }
+      def validate_cask_arguments
+        if !args.syntax_only? && !args.testing_casks && !args.casks? && !args.url?
+          raise UsageError, "Specify `--testing-casks`, `--cask` or `--url`."
+        end
+        if (args.casks? || args.url?) && args.named.empty?
+          raise UsageError, "Please provide a `--cask` or `--url` argument."
+        end
+        raise UsageError, "Only one `--url` can be specified." if args.url? && args.named.size > 1
       end
     end
   end

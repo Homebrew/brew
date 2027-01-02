@@ -5,6 +5,7 @@ require "download_queue"
 require "download_strategy"
 
 RSpec.describe CurlDownloadStrategy do
+  sig { returns(CurlDownloadStrategy) }
   subject(:strategy) { described_class.new(url, name, version, **specs) }
 
   def name = "foo"
@@ -29,6 +30,21 @@ RSpec.describe CurlDownloadStrategy do
 
   it "parses the opts and sets the corresponding args" do
     expect(strategy._curl_args).to eq(["--user", "download:123456"])
+  end
+
+  test_each([
+    ["attachment; filename=plain.zip; filename*=UTF-8''dir%2Ffoo+bar.zip", "foo+bar.zip"],
+    ["attachment; filename=plain.zip; filename*=UTF-8''bad%00.zip", "plain.zip"],
+    ["attachment; filename=plain.zip; filename*=UTF-8''bad%FF.zip", "plain.zip"],
+    ["attachment; filename=plain.zip; filename*=UTF-8''bad%ZZ.zip", "plain.zip"],
+    ["attachment; filename=plain.zip; creation-date=invalid", "plain.zip"],
+    ['attachment; filename="../a;b.zip";', "a;b.zip"],
+    ['attachment; filename=".."', "foo.tar.gz"],
+  ]) do |header, expected|
+    it "resolves a safe basename for #{header}" do
+      headers["content-disposition"] = header
+      expect(strategy.basename.to_s).to eq(expected)
+    end
   end
 
   context "with header and headers set" do
@@ -557,6 +573,28 @@ RSpec.describe CurlDownloadStrategy do
     end
   end
 
+  describe "#fetch with a custom strategy that cannot resolve the URL" do
+    subject(:strategy) do
+      Class.new(described_class) do
+        T.bind(self, T.class_of(CurlDownloadStrategy))
+
+        private
+
+        def resolve_url_basename_time_file_size(url, timeout: nil)
+          raise ErrorDuringExecution.new(["curl", url], status: 22)
+        end
+      end.new(url, name, version, **specs)
+    end
+
+    it "keeps the cached download" do
+      cached_download = HOMEBREW_CACHE/"downloads/#{Digest::SHA256.hexdigest(url)}--foo.tar.gz"
+      cached_download.dirname.mkpath
+      cached_download.write("cached")
+
+      expect { strategy.fetch }.to output(/Already downloaded: #{Regexp.escape(cached_download.to_s)}/).to_stdout
+    end
+  end
+
   describe "#fetch with artifact_domain set" do
     before { prepare_partial_download }
 
@@ -712,7 +750,60 @@ RSpec.describe CurlDownloadStrategy do
     end
   end
 
+  describe "#fetched_size" do
+    let(:specs) { {} }
+    let(:download_prefix) { strategy.cache_prefix.to_s }
+
+    before { strategy.cache_prefix.dirname.mkpath }
+
+    it "is nil before the download starts" do
+      expect(strategy.fetched_size).to be_nil
+    end
+
+    it "is the size of an incomplete download whose file name is not yet known" do
+      File.write("#{download_prefix}.incomplete", "partial")
+
+      expect(strategy.fetched_size).to eq(7)
+    end
+
+    it "is the size of an incomplete download named by an earlier version of brew" do
+      File.write("#{download_prefix}--foo.tar.gz.incomplete", "partial")
+
+      expect(strategy.fetched_size).to eq(7)
+    end
+
+    it "is the size of a completed download" do
+      File.write("#{download_prefix}--foo.tar.gz", "complete")
+
+      expect(strategy.fetched_size).to eq(8)
+    end
+  end
+
+  describe "#total_size" do
+    before do
+      prepare_partial_download
+      allow(strategy).to receive(:curl)
+      strategy.quiet!
+    end
+
+    it "is the Content-Length of a fetched download", :aggregate_failures do
+      expect(strategy.total_size).to be_nil
+
+      strategy.fetch
+
+      expect(strategy.total_size).to eq(37_182)
+    end
+  end
+
   describe "#resolved_time_file_size" do
+    context "when the last-modified header is not a date" do
+      let(:headers) { { "content-length" => "1024", "last-modified" => "not a date" } }
+
+      it "returns no modification time" do
+        expect(strategy.resolved_time_file_size).to eq([nil, 1024])
+      end
+    end
+
     context "when content-length header is present" do
       let(:headers) do
         {
@@ -879,6 +970,24 @@ RSpec.describe CurlDownloadStrategy do
         expect(cached_location).to eq(
           HOMEBREW_CACHE/"downloads/1ab61269ba52c83994510b1e28dd04167a2f2e8393a35a9c50c1f7d33fd8f619--foo.tar.gz",
         )
+      end
+    end
+
+    context "with an encoded file name in the Content-Disposition header" do
+      let(:headers) { { "content-disposition" => "attachment; filename*=UTF-8''release%2D1.0.tar.gz" } }
+
+      it "decodes the file name" do
+        expect(cached_location.basename.to_s).to end_with("--release-1.0.tar.gz")
+      end
+    end
+
+    context "with an encoded file name wrongly wrapped in quotes" do
+      let(:headers) do
+        { "content-disposition" => %q(attachment; filename="myapp-1.2.3.pkg"; filename*=UTF-8''"myapp-1.2.3.pkg") }
+      end
+
+      it "falls back to the plain file name" do
+        expect(cached_location.basename.to_s).to end_with("--myapp-1.2.3.pkg")
       end
     end
 

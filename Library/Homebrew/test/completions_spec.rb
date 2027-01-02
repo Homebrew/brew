@@ -217,6 +217,29 @@ RSpec.describe Homebrew::Completions do
         .and_return([:service])
     end
 
+    def stub_literal_subcommand_command(command)
+      allow(Commands).to receive(:command_description).with(command, short: true).and_return("Test literals.")
+      allow(Commands).to receive(:command_options).with(command, subcommand: nil)
+                                                  .and_return([["--formula", ""], ["--verbose", "Be verbose."]])
+      allow(Commands).to receive(:command_subcommands).with(command).and_return([])
+      allow(Commands).to receive(:named_args_type).with(command).and_return([:formula, "state", "link"])
+    end
+
+    describe ".update_shell_completions!" do
+      it "writes a completion file for each shell", :aggregate_failures do
+        allow(Commands).to receive_messages(
+          internal_commands_paths:           [HOMEBREW_LIBRARY_PATH/"cmd/missing.rb"],
+          internal_developer_commands_paths: [],
+        )
+
+        expect { described_class.update_shell_completions! }
+          .to output("Writing completions to #{completions_dir}\n").to_stdout
+        expect((completions_dir/"bash/brew").read).to match(/^_brew_missing\(\) {$/)
+        expect((completions_dir/"zsh/_brew").read).to match(/^_brew_missing\(\) {$/)
+        expect((completions_dir/"fish/brew.fish").read).to match(/^__fish_brew_complete_cmd 'missing' /)
+      end
+    end
+
     describe ".format_description" do
       it "escapes single quotes" do
         expect(described_class.format_description("Homebrew's")).to eq "Homebrew'\\''s"
@@ -547,6 +570,25 @@ RSpec.describe Homebrew::Completions do
       end
     end
 
+    describe ".generate_zsh_subcommand_completion with literal subcommands" do
+      it "completes the literal subcommands and an undescribed option named after an argument type" do
+        stub_literal_subcommand_command("literal-test")
+
+        expect(described_class.generate_zsh_subcommand_completion("literal-test")).to eq <<~COMPLETION
+          # brew literal-test
+          _brew_literal_test() {
+            _arguments \\
+              '--verbose[Be verbose]' \\
+              - formula \\
+              '--formula' \\
+              '*:formula:__brew_formulae' \\
+              - subcommand \\
+              '*:subcommand:(state link)'
+          }
+        COMPLETION
+      end
+    end
+
     describe ".generate_zsh_subcommand_completion with nested subcommands" do
       let(:completion) do
         stub_nested_completion_command(nested_completion_command, nested_completion_subcommands)
@@ -565,6 +607,14 @@ RSpec.describe Homebrew::Completions do
           "*:service:__brew_services",
         ]
         expect(completion).to include(*expected)
+      end
+
+      it "lists a subcommand without a description by its names only" do
+        subcommands = [Homebrew::CLI::Parser::Subcommand.new(name: "plain", aliases: ["p"])]
+        stub_nested_completion_command(nested_completion_command, subcommands)
+
+        expect(described_class.generate_zsh_subcommand_completion(nested_completion_command))
+          .to include("  subcommands=(\n    'plain'\n    'p'\n  )\n")
       end
     end
 
@@ -656,6 +706,58 @@ RSpec.describe Homebrew::Completions do
         prefix = "__fish_brew_complete_arg 'upgrade; and not __fish_seen_argument"
         expect(completion).to match(/#{prefix} -l cask -l casks' -a '\(__fish_brew_suggest_formulae_installed\)'/)
         expect(completion).to match(/#{prefix} -l formula -l formulae' -a '\(__fish_brew_suggest_casks_installed\)'/)
+      end
+    end
+
+    describe ".generate_fish_subcommand_completion with an internal command alias" do
+      it "only completes the arguments", :aggregate_failures do
+        completion = described_class.generate_fish_subcommand_completion("up")
+
+        expect(completion).to start_with("__fish_brew_complete_arg 'up' -l auto-update ")
+        expect(completion).not_to include("__fish_brew_complete_cmd")
+      end
+
+      it "only completes the subcommands and arguments of a command with nested subcommands" do
+        stub_nested_completion_command("up", nested_completion_subcommands)
+
+        expect(described_class.generate_fish_subcommand_completion("up"))
+          .to start_with("__fish_brew_complete_sub_cmd 'up' 'list' 'List test services'\n")
+      end
+    end
+
+    describe ".generate_fish_subcommand_completion with literal subcommands" do
+      it "completes the literal subcommands before the options and typed arguments" do
+        stub_literal_subcommand_command("literal-test")
+
+        expect(described_class.generate_fish_subcommand_completion("literal-test")).to eq <<~COMPLETION
+          __fish_brew_complete_cmd 'literal-test' 'Test literals'
+          __fish_brew_complete_sub_cmd 'literal-test' 'state'
+          __fish_brew_complete_sub_cmd 'literal-test' 'link'
+          __fish_brew_complete_arg 'literal-test' -l formula
+          __fish_brew_complete_arg 'literal-test' -l verbose -d 'Be verbose'
+          __fish_brew_complete_arg 'literal-test' -a '(__fish_brew_suggest_formulae_all)'
+        COMPLETION
+      end
+    end
+
+    describe ".generate_fish_named_args" do
+      it "completes literal subcommands before typed arguments" do
+        stub_literal_subcommand_command("literal-test")
+
+        expect(described_class.generate_fish_named_args("literal-test", [:formula, "state", "link"])).to eq([
+          "__fish_brew_complete_sub_cmd 'literal-test' 'state'",
+          "__fish_brew_complete_sub_cmd 'literal-test' 'link'",
+          "__fish_brew_complete_arg 'literal-test' -a '(__fish_brew_suggest_formulae_all)'",
+        ])
+      end
+
+      it "stops completing a package type once the other type's option is given" do
+        prefix = "__fish_brew_complete_arg 'upgrade; and not __fish_seen_argument"
+
+        expect(described_class.generate_fish_named_args("upgrade", [:installed_formula, :installed_cask])).to eq([
+          "#{prefix} -l cask -l casks' -a '(__fish_brew_suggest_formulae_installed)'",
+          "#{prefix} -l formula -l formulae' -a '(__fish_brew_suggest_casks_installed)'",
+        ])
       end
     end
 

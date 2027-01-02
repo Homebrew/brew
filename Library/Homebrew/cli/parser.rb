@@ -5,7 +5,7 @@ require "utils/ruby"
 
 require "abstract_command"
 require "env_config"
-require "cask/config"
+require "cask/autoload"
 require "cli/args"
 require "cli/error"
 require "commands"
@@ -14,6 +14,8 @@ require "optparse"
 require "utils/tty"
 require "utils/formatter"
 require "utils/output"
+
+autoload :Formula, "formula"
 
 module Homebrew
   module CLI

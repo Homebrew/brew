@@ -72,6 +72,14 @@ RSpec.describe Tty do
     end
   end
 
+  describe "::erase_line" do
+    it "returns the erase in line sequence when $stdout is a TTY" do
+      allow($stdout).to receive(:tty?).and_return(true)
+
+      expect(described_class.erase_line).to eq("\033[K")
+    end
+  end
+
   describe "::size" do
     sig { returns(Queue) }
     let(:probe_started) { Queue.new }

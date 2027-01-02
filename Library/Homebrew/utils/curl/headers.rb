@@ -3,8 +3,6 @@
 
 module Utils
   module Curl
-    module_function
-
     sig {
       overridable.params(
         args:              String,
@@ -26,7 +24,7 @@ module Utils
         user_agent:        T.nilable(T.any(String, Symbol)),
       ).returns(SystemCommand::Result)
     }
-    def curl(
+    module_function def curl(
       *args, secrets: [], print_stdout: true, print_stderr: false, debug: nil, verbose: nil, timeout: nil,
       use_homebrew_curl: false, connect_timeout: nil, max_time: nil, retries: Homebrew::EnvConfig.curl_retries.to_i,
       retry_max_time: nil, show_error: true, cookies: nil, header: nil, referer: nil, user_agent: nil
@@ -41,7 +39,7 @@ module Utils
 
     # Run after `Tty.collapse_carriage_returns`; a bar-only line becomes empty.
     sig { params(string: String).returns(String) }
-    def strip_progress_bar(string)
+    module_function def strip_progress_bar(string)
       string.split("\n", -1).map { |line| line.sub(PROGRESS_BAR_REGEX, "") }.join("\n")
     end
 
@@ -66,7 +64,7 @@ module Utils
         user_agent:        T.nilable(T.any(String, Symbol)),
       ).returns(SystemCommand::Result)
     }
-    def curl_output(
+    module_function def curl_output(
       *args,
       secrets: [], print_stdout: false, print_stderr: false, debug: nil, verbose: nil, timeout: nil,
       use_homebrew_curl: false, connect_timeout: nil, max_time: nil, retries: Homebrew::EnvConfig.curl_retries.to_i,
@@ -104,7 +102,7 @@ module Utils
         user_agent:        T.nilable(T.any(String, Symbol)),
       ).returns(T::Hash[Symbol, T.untyped])
     }
-    def curl_headers(
+    module_function def curl_headers(
       *args, wanted_headers: [], timeout: nil, deadline: nil, secrets: [], print_stdout: false, print_stderr: false,
       debug: nil, verbose: nil, use_homebrew_curl: false, connect_timeout: nil, max_time: nil,
       retries: Homebrew::EnvConfig.curl_retries.to_i, retry_max_time: nil, show_error: true, cookies: nil,
@@ -112,12 +110,7 @@ module Utils
     )
       base_args = ["--fail", "--location", "--silent"]
       get_retry_args = []
-      if (is_post_request = args.include?("POST"))
-        base_args << "--dump-header" << "-"
-      else
-        base_args << "--head"
-        get_retry_args << "--request" << "GET"
-      end
+      is_post_request = configure_header_request(args, base_args, get_retry_args)
 
       # This is a workaround for https://github.com/Homebrew/brew/issues/18213
       get_retry_args << "--http1.1" if curl_version >= Version.new("8.7") && curl_version < Version.new("8.10")
@@ -155,7 +148,26 @@ module Utils
         result.assert_success!
       end
 
+      # Unreachable: the last request above always returns or raises.
+      # simplecov:disable
       {}
+      # simplecov:enable
     end
+
+    sig {
+      params(args: T::Array[String], base_args: T::Array[String], get_retry_args: T::Array[String])
+        .returns(T::Boolean)
+    }
+    module_function def configure_header_request(args, base_args, get_retry_args)
+      if (is_post_request = args.include?("POST"))
+        base_args << "--dump-header" << "-"
+      else
+        base_args << "--head"
+        get_retry_args << "--request" << "GET"
+      end
+
+      is_post_request
+    end
+    private_class_method :configure_header_request
   end
 end

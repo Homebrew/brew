@@ -49,4 +49,10 @@ RSpec.describe CompilerFailure do
       expect(failure).not_to fail_with(gcc("gcc-7", "7.2"))
     end
   end
+
+  describe "#inspect" do
+    it "shows the compiler type and version" do
+      expect(described_class.create(gcc: "7") { version "7.1" }.inspect).to eq("#<CompilerFailure: gcc 7.1>")
+    end
+  end
 end

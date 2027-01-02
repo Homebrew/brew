@@ -42,9 +42,9 @@ module Homebrew
         namespace = "#{command.name}::"
         # Qualified so this behaves the same whether called on `AbstractSubcommand`
         # itself or (as `command` does below) on one of its subclasses.
-        Homebrew::AbstractSubcommand.subclasses.select do |subcommand|
-          subcommand.name&.start_with?(namespace)
-        end
+        subcommands = Homebrew::AbstractSubcommand.subclasses.select { it.name&.start_with?(namespace) }
+        # Sort as the order of `subclasses` differs between Ruby versions.
+        subcommands.sort_by(&:subcommand_name).reverse
       end
 
       sig { returns(T.class_of(Homebrew::AbstractCommand)) }

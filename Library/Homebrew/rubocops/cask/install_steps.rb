@@ -120,6 +120,11 @@ module RuboCop
 
           return if body_node.nil? || !body_node.block_type?
 
+          certificate_step_lines(body_node)
+        end
+
+        sig { params(body_node: RuboCop::AST::Node).returns(T.nilable(T::Array[String])) }
+        def certificate_step_lines(body_node)
           block_node = T.cast(body_node, RuboCop::AST::BlockNode)
           send_node = block_node.send_node
           names_node = send_node.receiver
@@ -187,22 +192,31 @@ module RuboCop
           assignment = node.child_nodes.fetch(0)
           command_node = node.child_nodes.fetch(1)
           return if normalised_install_step_source(assignment) != "stdout, *"
-          return unless command_node.send_type?
+          return unless command_node.is_a?(RuboCop::AST::SendNode)
+          return if command_node.receiver || !command_node.method?(:system_command)
+          return if command_node.arguments.length != 2
 
-          command = T.cast(command_node, RuboCop::AST::SendNode)
-          return if command.receiver || !command.method?(:system_command) || command.arguments.length != 2
-          return unless command.arguments.fetch(0).str_type?
-          return if T.cast(command.arguments.fetch(0), RuboCop::AST::StrNode).str_content != "/usr/bin/security"
+          executable, options = command_node.arguments
+          return unless executable.is_a?(RuboCop::AST::StrNode)
+          return if executable.str_content != "/usr/bin/security"
 
-          options = command.arguments.fetch(1)
-          return unless options.hash_type?
+          certificate_name_from_options(options)
+        end
 
-          pairs = T.cast(options, RuboCop::AST::HashNode).pairs
+        sig { params(options: T.nilable(RuboCop::AST::Node)).returns(T.nilable(RuboCop::AST::Node)) }
+        def certificate_name_from_options(options)
+          return unless options.is_a?(RuboCop::AST::HashNode)
+
+          pairs = options.pairs
           return if pairs.length != 2 || pairs.any? { |pair| !pair.key.sym_type? }
           return if pairs.map { |pair| symbol_key(pair) } != [:args, :sudo]
           return unless pairs.fetch(1).value.true_type?
 
-          arguments = pairs.fetch(0).value
+          certificate_name_argument(pairs.fetch(0).value)
+        end
+
+        sig { params(arguments: RuboCop::AST::Node).returns(T.nilable(RuboCop::AST::Node)) }
+        def certificate_name_argument(arguments)
           return unless arguments.array_type?
 
           values = arguments.child_nodes

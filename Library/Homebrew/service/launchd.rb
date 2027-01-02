@@ -13,33 +13,22 @@ module Homebrew
         RunAtLoad:        @run_at_load == true,
       }
 
-      base[:LaunchOnlyOnce] = @launch_only_once if @launch_only_once == true
-      base[:LegacyTimers] = @macos_legacy_timers if @macos_legacy_timers == true
-      base[:ExitTimeOut] = @stop_timeout if @stop_timeout.present?
-      base[:TimeOut] = @restart_delay if @restart_delay.present?
-      base[:ThrottleInterval] = @throttle_interval if @throttle_interval.present?
-      base[:ProcessType] = @process_type.to_s.capitalize if @process_type.present?
-      base[:Nice] = @nice if @nice.present?
-      base[:StartInterval] = @interval if @interval.present? && @run_type == RUN_TYPE_INTERVAL
-      base[:WorkingDirectory] = File.expand_path(@working_dir) if @working_dir.present?
-      base[:RootDirectory] = File.expand_path(@root_dir) if @root_dir.present?
-      base[:StandardInPath] = File.expand_path(@input_path) if @input_path.present?
-      base[:StandardOutPath] = File.expand_path(@log_path) if @log_path.present?
-      base[:StandardErrorPath] = File.expand_path(@error_log_path) if @error_log_path.present?
+      add_launch_options(base)
+      {
+        WorkingDirectory:  @working_dir,
+        RootDirectory:     @root_dir,
+        StandardInPath:    @input_path,
+        StandardOutPath:   @log_path,
+        StandardErrorPath: @error_log_path,
+      }.each do |key, path|
+        base[key] = File.expand_path(path) if path.present?
+      end
       if (env_vars = effective_environment_variables).present?
         base[:EnvironmentVariables] = env_vars
       end
 
-      if keep_alive?
-        if (always = @keep_alive[:always].presence)
-          base[:KeepAlive] = always
-        elsif @keep_alive.key?(:successful_exit)
-          base[:KeepAlive] = { SuccessfulExit: @keep_alive[:successful_exit] }
-        elsif @keep_alive.key?(:crashed)
-          base[:KeepAlive] = { Crashed: @keep_alive[:crashed] }
-        elsif @keep_alive.key?(:path) && @keep_alive[:path].present?
-          base[:KeepAlive] = { PathState: @keep_alive[:path].to_s }
-        end
+      if (keep_alive = launchd_keep_alive)
+        base[:KeepAlive] = keep_alive
       end
 
       unless @sockets.empty?
@@ -67,6 +56,35 @@ module Homebrew
 
       require "plist"
       base.to_plist
+    end
+
+    private
+
+    sig { params(base: T::Hash[Symbol, Object]).void }
+    def add_launch_options(base)
+      base[:LaunchOnlyOnce] = @launch_only_once if @launch_only_once == true
+      base[:LegacyTimers] = @macos_legacy_timers if @macos_legacy_timers == true
+      base[:ExitTimeOut] = @stop_timeout if @stop_timeout.present?
+      base[:TimeOut] = @restart_delay if @restart_delay.present?
+      base[:ThrottleInterval] = @throttle_interval if @throttle_interval.present?
+      base[:ProcessType] = @process_type.to_s.capitalize if @process_type.present?
+      base[:Nice] = @nice if @nice.present?
+      base[:StartInterval] = @interval if @interval.present? && @run_type == RUN_TYPE_INTERVAL
+    end
+
+    sig { returns(T.nilable(T.any(T::Boolean, T::Hash[Symbol, Object]))) }
+    def launchd_keep_alive
+      return unless keep_alive?
+
+      if (always = @keep_alive[:always].presence)
+        always
+      elsif @keep_alive.key?(:successful_exit)
+        { SuccessfulExit: @keep_alive[:successful_exit] }
+      elsif @keep_alive.key?(:crashed)
+        { Crashed: @keep_alive[:crashed] }
+      elsif @keep_alive.key?(:path) && @keep_alive[:path].present?
+        { PathState: @keep_alive[:path].to_s }
+      end
     end
   end
 end

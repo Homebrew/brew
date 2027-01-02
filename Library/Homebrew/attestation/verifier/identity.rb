@@ -6,20 +6,22 @@ module Homebrew
     module Verifier
       sig { params(leaf_certificate: OpenSSL::X509::Certificate, policy: Policy, integrated_time: Time).void }
       def self.verify_identity(leaf_certificate, policy, integrated_time)
-        issuers = leaf_certificate.extensions.filter_map do |extension|
-          case extension.oid
-          when OIDC_ISSUER_EXTENSION then extension.value_der
-          when OIDC_ISSUER_V2_EXTENSION
-            issuer_name = OpenSSL::ASN1.decode(extension.value_der)
-            issuer_name.value if issuer_name.is_a?(OpenSSL::ASN1::UTF8String)
-          end
-        end
-        check(issuers.any?(GITHUB_ACTIONS_ISSUER), "OIDC issuer does not match")
+        verify_oidc_issuer(leaf_certificate)
         # DER is canonical, so a claim must be the expected encoding, exactly once.
         claims = leaf_certificate.extensions.group_by(&:oid).transform_values do |extensions|
           extensions.map(&:value_der)
         end
         repository_url = "https://github.com/#{policy.repository}"
+        if policy.workflows.empty?
+          # Homebrew names a tap in lower case, whatever case GitHub does.
+          source_repositories = claims.fetch(SOURCE_REPOSITORY_EXTENSION, []).map do |source_repository|
+            OpenSSL::ASN1.decode(source_repository).value.to_s
+          end
+          check(source_repositories.one? && repository_url.casecmp?(source_repositories.fetch(0)),
+                "source repository does not match")
+          return
+        end
+
         {
           "runner environment"         => [RUNNER_ENVIRONMENT_EXTENSION, HOSTED_RUNNER_ENVIRONMENT],
           "source repository"          => [SOURCE_REPOSITORY_EXTENSION, repository_url],
@@ -35,6 +37,14 @@ module Homebrew
 
         signing_cutoff = policy.refs[ref]
         check(!signing_cutoff || integrated_time <= signing_cutoff, "signed after the #{ref} cutoff")
+        verify_workflow_identity(leaf_certificate, policy, repository_url, ref)
+      end
+
+      sig {
+        params(leaf_certificate: OpenSSL::X509::Certificate, policy: Policy, repository_url: String, ref: String)
+          .void
+      }
+      private_class_method def self.verify_workflow_identity(leaf_certificate, policy, repository_url, ref)
         alternative_names = leaf_certificate.extensions.find do |extension|
           extension.oid == SUBJECT_ALTERNATIVE_NAME_EXTENSION
         end
@@ -45,6 +55,19 @@ module Homebrew
         check(names.is_a?(OpenSSL::ASN1::Sequence) && names.value.any? do |name|
           name.tag_class == :CONTEXT_SPECIFIC && name.tag == URI_GENERAL_NAME_TAG && workflows.include?(name.value)
         end, "SANs do not match")
+      end
+
+      sig { params(leaf_certificate: OpenSSL::X509::Certificate).void }
+      private_class_method def self.verify_oidc_issuer(leaf_certificate)
+        issuers = leaf_certificate.extensions.filter_map do |extension|
+          case extension.oid
+          when OIDC_ISSUER_EXTENSION then extension.value_der
+          when OIDC_ISSUER_V2_EXTENSION
+            issuer_name = OpenSSL::ASN1.decode(extension.value_der)
+            issuer_name.value if issuer_name.is_a?(OpenSSL::ASN1::UTF8String)
+          end
+        end
+        check(issuers.any?(GITHUB_ACTIONS_ISSUER), "OIDC issuer does not match")
       end
     end
   end

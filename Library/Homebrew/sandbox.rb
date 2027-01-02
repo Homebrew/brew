@@ -143,29 +143,10 @@ class Sandbox
   sig { void }
   def initialize
     @profile = T.let(SandboxProfile.new, SandboxProfile)
-    @failed = T.let(false, T::Boolean)
-    @logfile = T.let(nil, T.nilable(T.any(String, Pathname)))
-    @start = T.let(nil, T.nilable(Time))
-  end
-
-  sig { params(file: T.any(String, Pathname)).void }
-  def record_log(file)
-    @logfile = file
   end
 
   sig { returns(SandboxProfile) }
   attr_reader :profile
-
-  private
-
-  sig { returns(T::Boolean) }
-  attr_reader :failed
-
-  sig { returns(T.nilable(T.any(String, Pathname))) }
-  attr_reader :logfile
-
-  sig { returns(T.nilable(Time)) }
-  attr_reader :start
 end
 
 require_relative "sandbox/operations"

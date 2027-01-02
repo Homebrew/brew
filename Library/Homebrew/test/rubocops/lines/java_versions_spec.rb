@@ -84,6 +84,18 @@ RSpec.describe RuboCop::Cop::FormulaAudit::JavaVersions, :config do
       RUBY
     end
 
+    it "reports no offenses when the write_jar_script version argument is computed at runtime" do
+      expect_no_offenses(<<~RUBY, "/homebrew-core/")
+        class Foo < Formula
+          depends_on "openjdk@25"
+
+          def install
+            bin.write_jar_script libexec/"test.jar", "test", java_version: Formula["openjdk@21"].version.major.to_s
+          end
+        end
+      RUBY
+    end
+
     it "reports and corrects mismatched java_home version arguments for versioned OpenJDK dependency" do
       expect_offense(<<~RUBY, "/homebrew-core/")
         class Foo < Formula

@@ -38,7 +38,7 @@ module Formulary
 
   # @api private
   # Resolve the installed spec of a parent-selected source file.
-  T::Sig::WithoutRuntime.sig {
+  sig {
     params(path: T.any(String, Pathname), spec: T.nilable(Symbol), flags: T::Array[String]).returns(Formula)
   }
   def self.resolve_from_path(path, spec: nil, flags: [])
@@ -141,7 +141,7 @@ module Formulary
     rescue FormulaUnavailableError
       raise if from_cache
 
-      from_path(keg/".brew/#{keg.name}.rb", spec, alias_path:, force_bottle:, flags:)
+      from_path(Formulary.keg_formula_path(keg, keg.name), spec, alias_path:, force_bottle:, flags:)
     end
     with_keg_options(f, keg)
   end

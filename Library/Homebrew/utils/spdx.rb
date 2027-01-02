@@ -52,39 +52,37 @@ module SPDX
     @latest_tag ||= GitHub::API.open_rest(API_URL)["tag_name"]
   end
 
-  module_function
-
   sig { params(to: Pathname).void }
-  def download_latest_license_data!(to: DATA_PATH)
+  def self.download_latest_license_data!(to: DATA_PATH)
     data_url = "https://raw.githubusercontent.com/spdx/license-list-data/refs/tags/#{SPDX.latest_tag}/json/"
     Utils::Curl.curl_download("#{data_url}licenses.json", to: to/"spdx_licenses.json")
     Utils::Curl.curl_download("#{data_url}exceptions.json", to: to/"spdx_exceptions.json")
   end
 
   sig { params(license: T.any(String, Symbol)).returns(T::Boolean) }
-  def valid_license?(license)
+  def self.valid_license?(license)
     return ALLOWED_LICENSE_SYMBOLS.include? license if license.is_a? Symbol
 
     SPDX.license_index.key?(license.delete_suffix("+").downcase)
   end
 
   sig { params(license: T.any(String, Symbol)).returns(T::Boolean) }
-  def deprecated_license?(license)
+  def self.deprecated_license?(license)
     return false if license.is_a? Symbol
 
     SPDX.license_index.fetch(license.delete_suffix("+").downcase, false)
   end
 
   sig { params(exception: String).returns(T::Boolean) }
-  def valid_license_exception?(exception)
+  def self.valid_license_exception?(exception)
     SPDX.exception_index.key?(exception.downcase)
   end
 
   sig {
-    params(license_expression: T.nilable(T.any(String, Symbol, T::Hash[T.any(Symbol, String), T.untyped])),
-           forbidden_licenses: T::Hash[T.any(Symbol, String), T.untyped]).returns(T::Boolean)
+    params(license_expression: T.nilable(LicenseExpression), forbidden_licenses: ForbiddenLicenses)
+      .returns(T::Boolean)
   }
-  def licenses_forbid_installation?(license_expression, forbidden_licenses)
+  def self.licenses_forbid_installation?(license_expression, forbidden_licenses)
     case license_expression
     when String, Symbol
       forbidden_licenses_include? license_expression, forbidden_licenses
@@ -108,10 +106,10 @@ module SPDX
   sig {
     params(
       license:            T.any(Symbol, String),
-      forbidden_licenses: T::Hash[T.any(Symbol, String), T.untyped],
+      forbidden_licenses: ForbiddenLicenses,
     ).returns(T::Boolean)
   }
-  def forbidden_licenses_include?(license, forbidden_licenses)
+  def self.forbidden_licenses_include?(license, forbidden_licenses)
     return true if forbidden_licenses.key? license
 
     name, version, = license_version_info license
@@ -129,16 +127,14 @@ module SPDX
 
   sig {
     params(
-      license_expression: T.nilable(
-        T.any(String, Symbol, T::Hash[T.any(Symbol, String), T.untyped], T::Array[String]),
-      ),
+      license_expression: T.nilable(T.any(LicenseExpression, T::Array[LicenseExpression])),
     ).returns(
       [
         T::Array[T.any(String, Symbol)], T::Array[String]
       ],
     )
   }
-  def parse_license_expression(license_expression)
+  def self.parse_license_expression(license_expression)
     licenses = T.let([], T::Array[T.any(String, Symbol)])
     exceptions = T.let([], T::Array[String])
 
@@ -147,13 +143,13 @@ module SPDX
       licenses.push license_expression
     when Hash, Array
       if license_expression.is_a? Hash
-        license_expression = license_expression.filter_map do |key, value|
+        license_expression = license_expression.keys.filter_map do |key|
           if key.is_a? String
             licenses.push key
-            exceptions.push value[:with]
+            exceptions.push license_expression[key][:with]
             next
           end
-          value
+          license_expression[key]
         end
       end
 
@@ -169,12 +165,12 @@ module SPDX
 
   sig {
     params(
-      license_expression: T.nilable(T.any(String, Symbol, T::Hash[T.nilable(T.any(Symbol, String)), T.untyped])),
+      license_expression: T.nilable(LicenseExpression),
       bracket:            T::Boolean,
       hash_type:          T.nilable(T.any(String, Symbol)),
     ).returns(T.nilable(String))
   }
-  def license_expression_to_string(license_expression, bracket: false, hash_type: nil)
+  def self.license_expression_to_string(license_expression, bracket: false, hash_type: nil)
     case license_expression
     when String
       license_expression
@@ -184,7 +180,7 @@ module SPDX
       expressions = []
 
       if license_expression.keys.length == 1
-        hash_type = license_expression.keys.first
+        hash_type = license_expression.keys.fetch(0)
         if hash_type.is_a? String
           exception = license_expression[hash_type][:with]
           expressions.push "#{hash_type} WITH #{exception}"
@@ -214,27 +210,31 @@ module SPDX
     end
   end
 
+  # String keys are SPDX IDs and symbol keys are `ALLOWED_LICENSE_SYMBOLS`, as in a formula's `license`.
+  ForbiddenLicenses = T.type_alias { T::Hash[T.any(String, Symbol), T.untyped] } # rubocop:disable Homebrew/NoUnionHashKeys
+
   LicenseExpression = T.type_alias do
     T.any(
       String,
       Symbol,
-      T::Hash[T.any(String, Symbol), T.anything],
+      # String keys are SPDX IDs, e.g. `"MIT" => { with: "..." }`, and symbol keys are operators, e.g. `any_of:`.
+      T::Hash[T.any(String, Symbol), T.anything], # rubocop:disable Homebrew/NoUnionHashKeys
     )
   end
 
   sig { params(string: T.nilable(String)).returns(T.nilable(LicenseExpression)) }
-  def string_to_license_expression(string)
+  def self.string_to_license_expression(string)
     return if string.blank?
 
     result = string
     result_type = nil
 
-    and_parts = string.split(/ and (?![^(]*\))/i)
+    and_parts = split_outside_brackets(string, "and")
     if and_parts.length > 1
       result = and_parts
       result_type = :all_of
     else
-      or_parts = string.split(/ or (?![^(]*\))/i)
+      or_parts = split_outside_brackets(string, "or")
       if or_parts.length > 1
         result = or_parts
         result_type = :any_of
@@ -260,6 +260,14 @@ module SPDX
     end
   end
 
+  sig { params(string: String, operator: String).returns(T::Array[String]) }
+  private_class_method def self.split_outside_brackets(string, operator)
+    # Match whole bracketed groups first so that any operators within them are skipped.
+    string.gsub(/(?<group>\((?:[^()]|\g<group>)*\))| #{operator} /i) do |match|
+      match.start_with?("(") ? match : "\0"
+    end.split("\0")
+  end
+
   # The `org.opencontainers.image.licenses` OCI annotation only accepts a limited
   # length (`limit`). GHCR rejects 256-character values on OCI child manifests, so
   # the default is 255. Shorten an over-long licence to a valid prefix rather than
@@ -267,7 +275,7 @@ module SPDX
   # a prefix of "A AND B AND ..." still holds, whereas dropping `OR` alternatives
   # would change the licence, so those fall back to `:cannot_represent`.
   sig { params(license: String, limit: Integer).returns(String) }
-  def truncate_license(license, limit: 255)
+  def self.truncate_license(license, limit: 255)
     return license if license.length <= limit
 
     fallback = license_expression_to_string(:cannot_represent) || license
@@ -308,7 +316,7 @@ module SPDX
       ),
     )
   }
-  def license_version_info(license)
+  def self.license_version_info(license)
     return [license] if ALLOWED_LICENSE_SYMBOLS.include? license
 
     match = license.match(/-(?<version>[0-9.]+)(?:-.*?)??(?<or_later>\+|-only|-or-later)?$/)

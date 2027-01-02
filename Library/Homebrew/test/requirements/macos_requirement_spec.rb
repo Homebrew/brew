@@ -20,10 +20,59 @@ RSpec.describe MacOSRequirement do
       .to raise_error(MethodDeprecatedError, /`depends_on macos: :catalina`.*disabled/)
   end
 
+  it "deprecates a string comparison with a version number when parsed from the DSL" do
+    expect { described_class.parse([">= 12"], comparator: ">=") }
+      .to raise_error(MethodDeprecatedError, /string comparison format for `depends_on macos:` is deprecated/)
+  end
+
   it "tracks every retired macOS release" do
     expect(MacOSVersion::RELEASES.keys - MacOSVersion::SYMBOLS.keys).to match_array(
       MacOSRequirement::DISABLED_MACOS_VERSIONS + MacOSRequirement::DEPRECATED_MACOS_VERSIONS,
     )
+  end
+
+  it "keeps its other tags after dropping a deprecated version from a list" do
+    Homebrew.raise_deprecation_exceptions = false
+    stub_const("MacOSRequirement::DEPRECATED_MACOS_VERSIONS", [:yosemite])
+
+    expect(described_class.new([[:yosemite, :tahoe], :build], comparator: "==").tags).to eq([:build])
+  end
+
+  context "with a deprecated macOS version" do
+    before do
+      Homebrew.raise_deprecation_exceptions = false
+      stub_const("MacOSRequirement::DEPRECATED_MACOS_VERSIONS", [:yosemite])
+    end
+
+    it "falls back to the oldest allowed version for a minimum requirement", :aggregate_failures do
+      expect { expect(described_class.new([:yosemite]).minimum_version).to eq(macos_oldest_allowed) }
+        .to output(/`depends_on macos: :yosemite` is deprecated/).to_stderr
+    end
+
+    it "drops the deprecated version from a list of exact versions", :aggregate_failures do
+      expect do
+        expect(described_class.new([[:yosemite, :tahoe]], comparator: "==").minimum_version).to eq(tahoe_major)
+      end.to output(/`depends_on macos: :yosemite` is deprecated/).to_stderr
+    end
+  end
+
+  describe "::parse" do
+    before { Homebrew.raise_deprecation_exceptions = false }
+
+    it "deprecates a string comparison with a version symbol but still parses it", :aggregate_failures do
+      expect do
+        expect(described_class.parse(["<= :tahoe"], comparator: ">="))
+          .to eq(described_class.new([:tahoe], comparator: "<="))
+      end.to output(/string comparison format .* is deprecated.*`depends_on maximum_macos: :tahoe`/m).to_stderr
+    end
+
+    it "deprecates a string comparison with a version number and rejects the version", :aggregate_failures do
+      expect do
+        # The signature rejects the version first when runtime type checks are on.
+        expect { described_class.parse([">= 12"], comparator: ">=") }
+          .to raise_error { |error| expect([TypeError, MacOSVersion::Error]).to include(error.class) }
+      end.to output(/string comparison format for `depends_on macos:` is deprecated/).to_stderr
+    end
   end
 
   describe "#satisfied?" do

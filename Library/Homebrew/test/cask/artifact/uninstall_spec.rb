@@ -180,6 +180,88 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       artifact.uninstall_phase(command: fake_system_command)
     end
 
+    context "with launchctl plists on disk" do
+      let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-launchctl")) }
+      let(:fake_system_command) { class_double(SystemCommand) }
+      let(:removal_options) { { must_succeed: false, sudo: false, sudo_as_root: false } }
+
+      before do
+        ENV["HOME"] = mktmpdir.to_s
+        ENV["HOMEBREW_NO_SUDO"] = "1"
+        allow(Homebrew::Services::System).to receive(:launchctl_find_service).and_return(["", false, :launchctl_list])
+      end
+
+      it "deletes the plist of a user service" do
+        plist = Pathname("#{Dir.home}/Library/LaunchAgents/my.fancy.package.service.plist")
+        plist.dirname.mkpath
+        FileUtils.touch plist
+
+        expect(fake_system_command).to receive(:run).with("/bin/rm", args: ["-f", "--", plist], **removal_options)
+
+        artifact.uninstall_phase(command: fake_system_command)
+      end
+
+      it "unloads and deletes a service given as a plist path", :aggregate_failures do
+        plist = (mktmpdir/"my.fancy.package.service.plist").tap { |path| FileUtils.touch path }.to_s
+        artifact = described_class.new(cask, launchctl: plist)
+        allow(artifact).to receive(:sleep)
+
+        expect(fake_system_command).to receive(:run)
+          .with("/bin/launchctl", args: ["unload", "-w", "--", plist], **removal_options)
+          .ordered
+        expect(fake_system_command).to receive(:run)
+          .with("/bin/rm", args: ["-f", "--", plist], **removal_options)
+          .ordered
+
+        artifact.uninstall_phase(command: fake_system_command)
+      end
+    end
+
+    context "when removing login items" do
+      subject(:artifact) { described_class.new(cask, login_item: "Fancy") }
+
+      let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-launchctl")) }
+
+      def login_item_removal(type, id)
+        script = %Q(tell application "System Events" to delete every login item whose #{type} is "#{id}")
+        ["osascript", hash_including(args: ["-e", script])]
+      end
+
+      before { allow(artifact).to receive(:sleep) }
+
+      it "removes the login items of the cask's apps by path before the named ones", :aggregate_failures do
+        removed = instance_double(SystemCommand::Result, success?: true)
+
+        expect(SystemCommand).to receive(:run)
+          .with(*login_item_removal("path", Pathname(cask.config.appdir)/"Fancy.app"))
+          .ordered
+          .and_return(removed)
+        expect(SystemCommand).to receive(:run)
+          .with(*login_item_removal("name", "Fancy"))
+          .ordered
+          .and_return(removed)
+
+        artifact.uninstall_phase(command: fake_system_command)
+      end
+
+      it "explains how to grant Automation access when removal fails" do
+        allow(SystemCommand).to receive(:run)
+          .with("osascript", anything)
+          .and_return(instance_double(SystemCommand::Result, success?: false))
+
+        expect { artifact.uninstall_phase(command: fake_system_command) }
+          .to output(/Removal of login item Fancy failed\. Enable Automation access/).to_stderr
+      end
+    end
+
+    it "rejects a script directive without an executable" do
+      artifact = described_class.new(Cask::CaskLoader.from_path(cask_path("with-uninstall-script")),
+                                     script: { args: ["--please"] })
+
+      expect { artifact.uninstall_phase(command: fake_system_command) }
+        .to raise_error(Cask::CaskInvalidError, /uninstall :script without :executable\./)
+    end
+
     def dispatch_directive(directive)
       have_received(:dispatch_uninstall_directive).with(directive, hash_including(command: fake_system_command))
     end
@@ -335,6 +417,60 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
     end
   end
 
+  describe "quitting applications with osascript" do
+    subject(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+
+    let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-quit")) }
+    let(:bundle_id) { "my.fancy.package.app" }
+
+    def osascript(script_fragment, *bundle_ids, **options)
+      script = a_string_including(script_fragment)
+      ["osascript", hash_including(args: ["-l", "JavaScript", "-e", script, *bundle_ids], **options)]
+    end
+
+    def running_result(running)
+      instance_double(SystemCommand::Result, status: instance_double(Process::Status, success?: running))
+    end
+
+    before { allow(User.current).to receive(:gui?).and_return(true) }
+
+    it "quits a running application and waits until it has stopped", :aggregate_failures do
+      allow(SystemCommand).to receive(:run)
+        .with(*osascript("app.running()", bundle_id, print_stderr: true))
+        .and_return(running_result(true), running_result(false))
+      expect(SystemCommand).to receive(:run)
+        .with(*osascript("app.quit()", bundle_id, print_stderr: false))
+        .once
+        .and_return(instance_double(SystemCommand::Result))
+
+      expect { artifact.uninstall_quit(bundle_id) }
+        .to output(/Application 'my.fancy.package.app' quit successfully\./).to_stdout
+    end
+
+    it "does not ask an application that is not running to quit" do
+      allow(SystemCommand).to receive(:run)
+        .with(*osascript("app.running()", bundle_id, print_stderr: true))
+        .and_return(running_result(false))
+
+      expect { artifact.uninstall_quit(bundle_id) }.not_to output(/Quitting application/).to_stdout
+    end
+
+    it "expands a wildcard to the running applications that osascript lists", :aggregate_failures do
+      running_bundle_ids = "com.example.app\n com.example.app.helper \n\ncom.other.app\n"
+      allow(SystemCommand).to receive(:run)
+        .with(*osascript("runningApplications"))
+        .and_return(instance_double(SystemCommand::Result, stdout: running_bundle_ids))
+
+      %w[com.example.app com.example.app.helper].each do |matching_bundle_id|
+        expect(SystemCommand).to receive(:run)
+          .with(*osascript("app.running()", matching_bundle_id, print_stderr: true))
+          .and_return(running_result(false))
+      end
+
+      artifact.uninstall_quit("com.example.app*")
+    end
+  end
+
   describe "#uninstall_signal" do
     subject(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
 
@@ -402,6 +538,55 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       expect(artifact).not_to receive(:running_processes)
 
       artifact.uninstall_phase(command: fake_system_command)
+    end
+
+    context "when finding processes with launchctl" do
+      subject(:artifact) { described_class.new(cask, signal: ["TERM", "my.fancy.package.app"]) }
+
+      before do
+        launchctl_list = <<~EOS
+          PID\tStatus\tLabel
+          123\t0\tmy.fancy.package.app
+          456\t0\tapplication.my.fancy.package.app.12.34
+          -\t0\tmy.fancy.package.app.56
+          789\t0\tmy.fancy.package.application
+        EOS
+        allow(SystemCommand).to receive(:run)
+          .with("/bin/launchctl", hash_including(args: ["list"], must_succeed: true))
+          .and_return(instance_double(SystemCommand::Result, stdout: launchctl_list))
+      end
+
+      it "signals only the running jobs of the application" do
+        expect(Process).to receive(:kill).with("TERM", 123, 456)
+
+        artifact.uninstall_phase(command: fake_system_command)
+      end
+
+      it "warns when it is not permitted to signal the processes" do
+        allow(Process).to receive(:kill).with("TERM", 123, 456).and_raise(Errno::EPERM)
+
+        expect { artifact.uninstall_phase(command: fake_system_command) }
+          .to output(/Failed to kill my\.fancy\.package\.app PIDs 123, 456 with signal TERM: Operation not permitted/)
+          .to_stderr
+      end
+    end
+  end
+
+  describe "#to_h" do
+    it "returns the directives with signals grouped into pairs" do
+      artifact = described_class.new(Cask::CaskLoader.from_path(cask_path("with-uninstall-quit")),
+                                     quit: "my.fancy.package.app", signal: ["TERM", "my.fancy.package.app"])
+
+      expect(artifact.to_h).to eq(quit: "my.fancy.package.app", signal: [["TERM", "my.fancy.package.app"]])
+    end
+  end
+
+  describe "#summarize" do
+    it "lists every value of each directive" do
+      artifact = described_class.new(Cask::CaskLoader.from_path(cask_path("with-uninstall-quit")),
+                                     quit: "my.fancy.package.app", delete: ["/first", "/second"])
+
+      expect(artifact.summarize).to eq(':quit => "my.fancy.package.app", :delete => "/first", :delete => "/second"')
     end
   end
 

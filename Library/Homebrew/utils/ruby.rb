@@ -3,14 +3,12 @@
 
 module Utils
   module Ruby
-    module_function
-
     # Replace expressions at their Prism locations. A nil replacement removes the whole statement.
     sig {
       params(source: String, root: Prism::Node, edits: T::Hash[Prism::Location, T.nilable(String)],
              remove_blank_line: T::Boolean).returns(String)
     }
-    def replace_statements(source, root, edits, remove_blank_line: false)
+    def self.replace_statements(source, root, edits, remove_blank_line: false)
       result = source.dup
       if edits.any? && source.include?("<<")
         edits = edits.dup
@@ -21,11 +19,7 @@ module Utils
         edits.to_a.each do |location, replacement|
           next unless (line_heredocs = heredocs[location.start_line])
 
-          body_end = line_heredocs.filter_map do |heredoc|
-            next if heredoc.start_offset >= location.start_offset || heredoc.end_offset > location.end_offset
-
-            heredoc.end_offset
-          end.max
+          body_end = last_heredoc_offset(location, line_heredocs)
           next unless body_end
 
           edits.delete(location)
@@ -47,11 +41,20 @@ module Utils
       result
     end
 
+    sig { params(location: Prism::Location, line_heredocs: T::Array[Prism::Location]).returns(T.nilable(Integer)) }
+    private_class_method def self.last_heredoc_offset(location, line_heredocs)
+      line_heredocs.filter_map do |heredoc|
+        next if heredoc.start_offset >= location.start_offset || heredoc.end_offset > location.end_offset
+
+        heredoc.end_offset
+      end.max
+    end
+
     sig {
       params(node: Prism::Node, edits: T::Hash[Prism::Location, T.nilable(String)],
              heredocs: T::Hash[Integer, T::Array[Prism::Location]], removal: T.nilable(Prism::Location)).void
     }
-    def record_heredocs(node, edits, heredocs, removal = nil)
+    def self.record_heredocs(node, edits, heredocs, removal = nil)
       removal = node.location if edits.key?(node.location)
       case node
       when Prism::StringNode, Prism::XStringNode, Prism::InterpolatedStringNode, Prism::InterpolatedXStringNode
@@ -77,7 +80,7 @@ module Utils
     # Remove a Ruby statement in place, preserving other statements on its line.
     # Apply edits from the end of the source so Prism's byte offsets stay valid.
     sig { params(source: String, location: Prism::Location, remove_blank_line: T::Boolean).void }
-    def remove_statement!(source, location, remove_blank_line: false)
+    def self.remove_statement!(source, location, remove_blank_line: false)
       first = location.start_offset
       last = location.end_offset
       before = location.start_line_slice
@@ -101,7 +104,7 @@ module Utils
     end
 
     sig { params(path: T.nilable(T.any(String, Pathname))).returns(T::Boolean) }
-    def require?(path)
+    def self.require?(path)
       return false if path.nil?
 
       if defined?(Warnings)

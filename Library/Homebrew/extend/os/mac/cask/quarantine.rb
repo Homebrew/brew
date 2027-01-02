@@ -13,9 +13,9 @@ module OS
 
         module ClassMethods
           extend T::Helpers
-          include Kernel
           include ::Utils::Output::Mixin
 
+          requires_ancestor { Kernel }
           requires_ancestor { ::Cask::Quarantine }
 
           sig { returns([Symbol, T.nilable(String)]) }
@@ -99,21 +99,6 @@ module OS
             end
           end
 
-          sig {
-            params(pool: MacOS::FFI::CoreFoundation::ReleasePool, path: ::Pathname, value: String, field: String)
-              .returns(Fiddle::Pointer)
-          }
-          def quarantine_string(pool, path, value, field = "quarantine properties")
-            string = pool.track(MacOS::FFI::CoreFoundation.string_create(value))
-            if string.null?
-              Kernel.raise ::Cask::CaskQuarantineError.new(path,
-                                                           "Failed to create CFString for #{field}")
-            end
-
-            string
-          end
-          private :quarantine_string
-
           sig { params(from: ::Pathname, to: ::Pathname, command: T.class_of(::SystemCommand)).void }
           def copy_xattrs(from, to, command:)
             return unless ::Cask::Quarantine.available?
@@ -133,6 +118,22 @@ module OS
               ],
               sudo: nil,
             )
+          end
+
+          private
+
+          sig {
+            params(pool: MacOS::FFI::CoreFoundation::ReleasePool, path: ::Pathname, value: String, field: String)
+              .returns(Fiddle::Pointer)
+          }
+          def quarantine_string(pool, path, value, field = "quarantine properties")
+            string = pool.track(MacOS::FFI::CoreFoundation.string_create(value))
+            if string.null?
+              Kernel.raise ::Cask::CaskQuarantineError.new(path,
+                                                           "Failed to create CFString for #{field}")
+            end
+
+            string
           end
         end
       end

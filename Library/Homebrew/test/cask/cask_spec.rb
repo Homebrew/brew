@@ -239,7 +239,58 @@ RSpec.describe Cask::Cask, :cask do
     end
   end
 
+  describe "#timestamped_versions" do
+    it "lists the versions with metadata ordered by timestamp" do
+      caskroom_path = mktmpdir
+      (caskroom_path/".metadata/2.0/20240101000000.000").mkpath
+      (caskroom_path/".metadata/1.0/20250101000000.000").mkpath
+
+      expect(cask.timestamped_versions(caskroom_path:))
+        .to eq([["2.0", "20240101000000.000"], ["1.0", "20250101000000.000"]])
+    end
+  end
+
+  describe "#font?" do
+    it "is true only when every artifact is a font", :aggregate_failures do
+      font_and_app = described_class.new("font-and-app") do
+        font "Font.ttf"
+        app "App.app"
+      end
+
+      expect(described_class.new("font-only") { font "Font.ttf" }.font?).to be true
+      expect(font_and_app.font?).to be false
+    end
+  end
+
+  describe "#reloadable_ref" do
+    it "is the full name for a cask loaded from the API" do
+      expect(described_class.new("api-cask", loaded_from_api: true).reloadable_ref).to eq("api-cask")
+    end
+
+    it "is the source file for a cask loaded from a file" do
+      path = cask_path("local-caffeine")
+
+      expect(Cask::CaskLoader.from_path(path).reloadable_ref).to eq(path)
+    end
+
+    it "raises when the cask has no source file" do
+      expect { cask.reloadable_ref }.to raise_error(RuntimeError, "unexpected nil cask sourcefile_path")
+    end
+  end
+
+  context "when loaded from the internal API" do
+    it "cannot be serialised with variations" do
+      expect { described_class.new("internal", loaded_from_internal_api: true).to_hash_with_variations }
+        .to raise_error(UsageError, /Cannot call #to_hash_with_variations on casks loaded from the internal API/)
+    end
+  end
+
   describe "metadata" do
+    it "rejects an unknown timestamp symbol" do
+      expect { cask.metadata_timestamped_path(timestamp: :yesterday) }
+        .to raise_error(Cask::CaskError, "Invalid timestamp symbol :yesterday. Valid symbols are :latest and :now.")
+    end
+
     it "proposes a versioned metadata directory name for each instance" do
       cask_token = "local-caffeine"
       c = Cask::CaskLoader.load(cask_token)
@@ -264,7 +315,9 @@ RSpec.describe Cask::Cask, :cask do
 
   describe "outdated auto-updating versioned casks with bundle metadata" do
     let(:dir) { Pathname(mktmpdir) }
+    sig { returns(Pathname) }
     let(:cask_file) { dir/"auto-updates-bundle-check.rb" }
+    sig { returns(T::Array[String]) }
     let(:artifacts) { ['app "MyFancyApp.app"'] }
 
     before do
@@ -292,6 +345,15 @@ RSpec.describe Cask::Cask, :cask do
 
         expect(cask.outdated_version).to be_nil
       end
+    end
+
+    it "is not outdated when the bundle version of the installed app cannot be read" do
+      cask = write_auto_updates_cask(cask_file, version: "2.61", artifacts:)
+      write_test_file(cask.config.appdir/"MyFancyApp.app/Contents/Info.plist", "")
+      allow(Homebrew::BundleVersion).to receive(:from_info_plist)
+        .and_raise(ErrorDuringExecution.new(["plutil"], status: 1))
+
+      expect(cask.outdated_version).to be_nil
     end
 
     it "is outdated when the short version matches but the installed build is older" do

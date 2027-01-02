@@ -40,7 +40,7 @@ class LazyObject < Delegator
     # see https://sorbet.org/docs/faq#how-can-i-fix-type-errors-that-arise-from-super
     T.bind(self, T.untyped)
 
-    __getobj__.is_a?(klass) || super
+    super || __getobj__.is_a?(klass)
   end
 
   sig { returns(T::Class[T.anything]) }

@@ -36,7 +36,7 @@ module Homebrew
 
       roff, warnings = Converter::Kramdown.convert(root)
       $stderr.puts(warnings)
-      File.write(TARGET_DOC_PATH/"Manpage.md", roff)
+      File.write(TARGET_DOC_PATH/"Manpage.md", "---\n---\n#{roff}")
 
       roff, warnings = Converter::Roff.convert(root)
       $stderr.puts(warnings)

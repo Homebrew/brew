@@ -59,11 +59,7 @@ module Homebrew
         original_database = source_path.read if source_path.exist?
         db = ExecutablesDB.new source
 
-        removed_formulae = if removed_formulae_file.blank? || !File.file?(removed_formulae_file)
-          []
-        else
-          File.foreach(removed_formulae_file, chomp: true).filter_map { |line| line.strip.presence }
-        end
+        removed_formulae = removed_formula_names(removed_formulae_file)
 
         if pull_request
           repository = repository.presence || ENV["GITHUB_REPOSITORY"].presence
@@ -108,6 +104,17 @@ module Homebrew
         end
 
         updated
+      end
+
+      private
+
+      sig { params(removed_formulae_file: T.nilable(String)).returns(T::Array[String]) }
+      def removed_formula_names(removed_formulae_file)
+        if removed_formulae_file.blank? || !File.file?(removed_formulae_file)
+          []
+        else
+          File.foreach(removed_formulae_file, chomp: true).filter_map { |line| line.strip.presence }
+        end
       end
     end
   end

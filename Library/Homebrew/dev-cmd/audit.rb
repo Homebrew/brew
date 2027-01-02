@@ -33,18 +33,12 @@ module Homebrew
           all locally available formulae and casks and skip style checks. Will exit with a
           non-zero status if any errors are found.
         EOS
-        flag   "--os=",
-               description: "Audit the given operating system. (Pass `all` to audit all operating systems.)"
-        flag   "--arch=",
-               description: "Audit the given CPU architecture. (Pass `all` to audit all architectures.)"
-        switch "--strict",
-               description: "Run additional, stricter style checks."
-        switch "--git",
-               description: "Run additional, slower style checks that navigate the Git repository."
-        switch "--online",
-               description: "Run additional, slower style checks that require a network connection."
-        switch "--installed",
-               description: "Only check formulae and casks that are currently installed."
+        flag   "--os=", description: "Audit the given operating system. (Pass `all` to audit all operating systems.)"
+        flag   "--arch=", description: "Audit the given CPU architecture. (Pass `all` to audit all architectures.)"
+        switch "--strict", description: "Run additional, stricter style checks."
+        switch "--git", description: "Run additional, slower style checks that navigate the Git repository."
+        switch "--online", description: "Run additional, slower style checks that require a network connection."
+        switch "--installed", description: "Only check formulae and casks that are currently installed."
         switch "--eval-all",
                description: "Evaluate all available formulae and casks, whether installed or not, to audit them.",
                env:         :eval_all,
@@ -57,14 +51,13 @@ module Homebrew
         switch "--[no-]signing",
                description: "Audit for app signatures, which are required by macOS on ARM.",
                odisabled:   true
-        switch "--changed",
-               description: "Check files that were changed from the `main` branch."
-        flag   "--tap=",
-               description: "Check formulae and casks within the given tap, specified as <user>`/`<repo>."
+        switch "--changed", description: "Check files that were changed from the `main` branch."
+        flag   "--tap=", description: "Check formulae and casks within the given tap, specified as <user>`/`<repo>."
         switch "--fix",
                description: "Fix style violations automatically using RuboCop's auto-correct feature. " \
                             "When passed with `--online` for casks, also correct the `depends_on macos:` " \
                             "stanza and the case of artifact stanzas."
+        # odeprecated: remove in a future release.
         switch "--display-cop-names",
                description: "Include the RuboCop cop name for each violation in the output. This is the default.",
                hidden:      true
@@ -74,8 +67,7 @@ module Homebrew
         switch "--skip-style",
                description: "Skip running non-RuboCop style checks. Useful if you plan on running " \
                             "`brew style` separately. Enabled by default unless a formula is specified by name."
-        switch "-D", "--audit-debug",
-               description: "Enable debugging and profiling of audit methods."
+        switch "-D", "--audit-debug", description: "Enable debugging and profiling of audit methods."
         comma_array "--only",
                     description: "Specify a comma-separated <method> list to only run the methods named " \
                                  "`audit_`<method>."
@@ -88,10 +80,8 @@ module Homebrew
         comma_array "--except-cops",
                     description: "Specify a comma-separated <cops> list to skip checking for violations of the " \
                                  "listed RuboCop cops."
-        switch "--formula", "--formulae",
-               description: "Treat all named arguments as formulae."
-        switch "--cask", "--casks",
-               description: "Treat all named arguments as casks."
+        switch "--formula", "--formulae", description: "Treat all named arguments as formulae."
+        switch "--cask", "--casks", description: "Treat all named arguments as casks."
 
         conflicts "--installed", "--eval-all", "--changed", "--tap"
         conflicts "--only", "--except"
@@ -114,12 +104,10 @@ module Homebrew
 
         errors_summary += " detected"
 
-        if corrected.positive?
-          corrected_problems = Utils.pluralize("problem", corrected, include_count: true)
-          errors_summary += ", #{corrected_problems} corrected"
-        end
+        return errors_summary unless corrected.positive?
 
-        errors_summary
+        corrected_problems = Utils.pluralize("problem", corrected, include_count: true)
+        "#{errors_summary}, #{corrected_problems} corrected"
       end
 
       sig { override.void }
@@ -132,36 +120,19 @@ module Homebrew
         Utils::Profiling.inject_stats!(FormulaAuditor, /^audit_/) if args.audit_debug?
 
         new_formula = args.new?
-        tap_name = args.tap
         strict = new_formula || args.strict?
         online = new_formula || args.online?
-        tap_audit = tap_name.present?
-        skip_style = skip_style?(tap_audit:)
-        no_named_args = args.changed? || ((args.installed? || args.no_named?) && !tap_audit)
-
-        gem_groups = ["audit", "ast"]
-        gem_groups << "style" unless skip_style
-        Utils::GemSetup.install_bundler_gems!(groups: gem_groups)
-        require "utils/ast"
-
-        ENV.activate_extensions!
-        ENV.setup_build_environment
+        tap_audit, skip_style, no_named_args = setup_audit_environment
 
         audit_formulae, audit_casks = audit_targets
 
         return ofail "No matching formulae or casks to audit!" if
-          audit_formulae.empty? && audit_casks.empty? && !tap_name
-
-        style_files = args.named.to_paths unless skip_style
+          [audit_formulae, audit_casks, args.tap].all?(&:blank?)
 
         # Run tap audits first
-        named_packages = [*audit_formulae, *audit_casks] if !tap_name && !no_named_args
-        tap_problems = taps_to_audit(named_packages).each_with_object({}) do |tap, problems|
-          errors = TapAuditor.new(tap, strict: args.strict?).tap(&:audit).problems
-          problems[[tap.name, tap.path]] = errors if errors.any?
-        end
+        tap_problems = audit_taps(audit_formulae, audit_casks, no_named_args:)
 
-        style_offenses = check_style(style_files, new_formula:, strict:)
+        style_offenses = check_style(new_formula:, strict:) unless skip_style
 
         # load licenses
         spdx_license_data = SPDX.license_data
@@ -179,16 +150,12 @@ module Homebrew
               fa = Homebrew::API.with_api_env(allow_api: !f.core_formula?) do
                 FormulaAuditor.new(
                   Formulary.from_path(path),
-                  new_formula:,
-                  strict:,
-                  online:,
+                  new_formula:, strict:, online:,
                   git:                 args.git?,
                   only:                args.only_cops ? ["style"] : args.only,
                   except:              args.except,
                   style_offenses:      style_offenses&.for_path(path),
-                  tap_audit:,
-                  spdx_license_data:,
-                  spdx_exception_data:,
+                  tap_audit:, spdx_license_data:, spdx_exception_data:
                 ).tap(&:audit)
               end
 
@@ -207,41 +174,7 @@ module Homebrew
           problems[[cask.full_name, cask.sourcefile_path]] = errors if errors.any?
         end
 
-        [tap_problems, formula_problems, cask_problems].each { |problems| print_problems(problems) }
-        problem_groups = { formula: formula_problems, cask: cask_problems, tap: tap_problems }
-
-        corrected_count = (formula_problems.values + cask_problems.values)
-                          .sum { |problems| problems.count { |problem| problem.fetch(:corrected) } }
-
-        total_problems_count = problem_groups.values.sum { |problems| problems.values.sum(&:length) }
-        return if total_problems_count.zero?
-
-        errors_summary = format_problem_summary(total_problems_count, corrected_count,
-                                                problem_groups.transform_values(&:length))
-
-        # Succeed when everything was corrected, as `brew style --fix` does.
-        if total_problems_count == corrected_count
-          opoo "#{errors_summary}."
-        else
-          ofail "#{errors_summary}."
-        end
-
-        return unless GitHub::Actions.env_set?
-
-        formula_problems.merge(cask_problems).each do |(_, path), problems|
-          problems.each do |problem|
-            next if problem[:corrected]
-
-            annotation = GitHub::Actions::Annotation.new(
-              :error,
-              problem[:message],
-              file:   path,
-              line:   problem[:location]&.line,
-              column: problem[:location]&.column,
-            )
-            puts annotation if annotation.relevant?
-          end
-        end
+        report_problems(tap_problems, formula_problems, cask_problems)
       end
 
       # Only audit the taps containing the requested packages for a named audit.
@@ -314,15 +247,14 @@ module Homebrew
 
             Cask::Auditor.audit(
               reload_cask(cask),
-              # For switches, we add `|| nil` so that `nil` will be passed
+              # For switches, we use `presence` so that `nil` will be passed
               # instead of `false` if they aren't set.
               # This way, we can distinguish between "not set" and "set to false".
-              audit_online:   args.online? || nil,
-              audit_strict:   args.strict? || nil,
-
+              audit_online:   args.online?.presence,
+              audit_strict:   args.strict?.presence,
               audit_signing:  nil,
-              audit_new_cask: args.new? || nil,
-              audit_fix:      args.fix? || nil,
+              audit_new_cask: args.new?.presence,
+              audit_fix:      args.fix?.presence,
               any_named_args: !no_named_args,
               only:           args.only || [],
               except:         args.except || [],
@@ -332,6 +264,20 @@ module Homebrew
       end
 
       private
+
+      sig { returns([T::Boolean, T::Boolean, T::Boolean]) }
+      def setup_audit_environment
+        tap_audit = args.tap.present?
+        skip_style = skip_style?(tap_audit:)
+        no_named_args = args.changed? || ((args.installed? || args.no_named?) && !tap_audit)
+
+        Utils::GemSetup.install_bundler_gems!(groups: skip_style ? %w[audit ast] : %w[audit ast style])
+        require "utils/ast"
+
+        ENV.activate_extensions!
+        ENV.setup_build_environment
+        [tap_audit, skip_style, no_named_args]
+      end
 
       sig { params(tap_audit: T::Boolean).returns(T::Boolean) }
       def skip_style?(tap_audit:)
@@ -343,18 +289,16 @@ module Homebrew
 
       # Check style in a single batch run up front for performance.
       sig {
-        params(style_files: T.nilable(T::Array[Pathname]), new_formula: T::Boolean, strict: T::Boolean)
+        params(new_formula: T::Boolean, strict: T::Boolean)
           .returns(T.nilable(Style::Offenses))
       }
-      def check_style(style_files, new_formula:, strict:)
-        return if style_files.nil?
-
+      def check_style(new_formula:, strict:)
         only_cops = args.only_cops
         except_cops = if !only_cops && !new_formula
           args.except_cops || (%w[FormulaAuditStrict] unless strict)
         end
 
-        Style.check_style_json(style_files, fix: args.fix?, except_cops:, only_cops:, debug: args.debug?,
+        Style.check_style_json(args.named.to_paths, fix: args.fix?, except_cops:, only_cops:, debug: args.debug?,
                                verbose: args.verbose?)
       end
 
@@ -423,35 +367,84 @@ module Homebrew
         SimulateSystem.with(os: cask_audit_os, arch: cask_audit_arch) { Cask::CaskLoader.from_path(path) }
       end
 
-      sig {
-        params(
-          results: T::Hash[
-            T::Array[T.any(String, Pathname)],
-            T::Array[T::Hash[Symbol, T.untyped]],
-          ],
-        ).void
-      }
-      def print_problems(results)
-        results.each do |(name, path), problems|
-          problem_lines = problems.map do |problem|
-            status = " #{Formatter.success("[corrected]")}" if problem.fetch(:corrected)
-            location = problem.fetch(:location)
-            if location
-              line_label = location.line&.to_s&.prepend("line ")
-              column_label = location.column&.to_s&.prepend(", col ")
-              location = "#{line_label}#{column_label}: "
-            end
-            message = problem.fetch(:message)
-            indented_message = message.chomp.gsub("\n", "\n    ")
-            "* #{location}#{indented_message}#{status}"
-          end
+      Problem = T.type_alias { T::Hash[Symbol, T.nilable(T.any(String, SourceLocation, T::Boolean))] }
+      Problems = T.type_alias { T::Hash[[String, T.nilable(Pathname)], T::Array[Problem]] }
+      private_constant :Problem, :Problems
 
-          if args.display_filename?
-            problem_lines.each do |l|
-              puts "#{path}: #{l}"
+      sig {
+        params(formulae: T::Array[Formula], casks: T::Array[Cask::Cask], no_named_args: T::Boolean).returns(Problems)
+      }
+      def audit_taps(formulae, casks, no_named_args:)
+        named_packages = [*formulae, *casks] if !args.tap && !no_named_args
+        taps_to_audit(named_packages).each_with_object({}) do |tap, problems|
+          errors = TapAuditor.new(tap, strict: args.strict?).tap(&:audit).problems
+          problems[[tap.name, tap.path]] = errors if errors.any?
+        end
+      end
+
+      sig { params(problem: Problem).returns([String, T.nilable(SourceLocation)]) }
+      def problem_details(problem)
+        message, location = problem.fetch_values(:message, :location)
+        message = "No audit message provided" unless message.is_a?(String)
+        location = nil unless location.is_a?(SourceLocation)
+        [message, location]
+      end
+
+      sig { params(tap_problems: Problems, formula_problems: Problems, cask_problems: Problems).void }
+      def report_problems(tap_problems, formula_problems, cask_problems)
+        [tap_problems, formula_problems, cask_problems].each do |results|
+          results.each do |(name, path), problems|
+            puts name unless args.display_filename?
+            problems.each do |problem|
+              line = format_problem(problem)
+              puts args.display_filename? ? "#{path}: #{line}" : "  #{line}"
             end
-          else
-            puts name, problem_lines.map { |l| l.dup.prepend("  ") }
+          end
+        end
+
+        problem_groups = { formula: formula_problems, cask: cask_problems, tap: tap_problems }
+
+        corrected_count = (formula_problems.values + cask_problems.values)
+                          .sum { |problems| problems.count { |problem| problem.fetch(:corrected) == true } }
+
+        total_problems_count = problem_groups.values.sum { |problems| problems.values.sum(&:length) }
+        return if total_problems_count.zero?
+
+        errors_summary = format_problem_summary(total_problems_count, corrected_count,
+                                                problem_groups.transform_values(&:length))
+
+        # Succeed when everything was corrected, as `brew style --fix` does.
+        return opoo "#{errors_summary}." if total_problems_count == corrected_count
+
+        ofail "#{errors_summary}."
+
+        return unless GitHub::Actions.env_set?
+
+        annotate_problems(formula_problems, cask_problems)
+      end
+
+      sig { params(problem: Problem).returns(String) }
+      def format_problem(problem)
+        message, location = problem_details(problem)
+        status = " #{Formatter.success("[corrected]")}" if problem.fetch(:corrected) == true
+        location_label = if location
+          column_label = location.column&.to_s&.prepend(", col ")
+          "line #{location.line}#{column_label}: "
+        end
+        indented_message = message.chomp.gsub("\n", "\n    ")
+        "* #{location_label}#{indented_message}#{status}"
+      end
+
+      sig { params(formula_problems: Problems, cask_problems: Problems).void }
+      def annotate_problems(formula_problems, cask_problems)
+        formula_problems.merge(cask_problems).each do |(_, path), problems|
+          problems.each do |problem|
+            next if problem.fetch(:corrected) == true
+
+            message, location = problem_details(problem)
+            annotation = GitHub::Actions::Annotation.new(:error, message, file: path,
+                                                         line: location&.line, column: location&.column)
+            puts annotation if annotation.relevant?
           end
         end
       end

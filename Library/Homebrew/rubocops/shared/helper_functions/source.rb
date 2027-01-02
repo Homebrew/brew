@@ -69,9 +69,9 @@ module RuboCop
           content = ""
           node.each_child_node(:str, :begin) do |child|
             content += if child.begin_type?
-              strip_dynamic ? "" : child.source
+              strip_dynamic ? "" : child.source.to_s
             else
-              child.str_content
+              child.str_content.to_s
             end
           end
           content

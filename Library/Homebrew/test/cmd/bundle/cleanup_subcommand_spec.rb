@@ -351,6 +351,57 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       end
     end
 
+    it "keeps unpack dependencies only for casks that stay installed" do
+      kept = Cask::Cask.new("123")
+      removed = Cask::Cask.new("456") { url "https://example.org/removed.7z" }
+      allow(kept).to receive(:tab).and_return(Cask::Tab.new(unpack_dependencies: ["unzip"]))
+      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([kept, removed])
+      formulae = %w[unzip p7zip].map do |name|
+        stub_formula_loader formula(name, url: "#{name}-1.0"), name
+        { name:, full_name: name }
+      end
+      allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return(formulae)
+
+      expect(described_class.formulae_to_uninstall).to eq(["p7zip"])
+    end
+
+    context "when a cask depends on a formula outside the Brewfile" do
+      before do
+        allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([
+          Cask::Cask.new("123"), Cask::Cask.new("456") { depends_on formula: "caskdependency" }
+        ])
+        allow(Homebrew::Bundle::Brew).to receive(:formulae)
+          .and_return([{ name: "caskdependency", full_name: "caskdependency" }])
+        stub_formula_loader formula("caskdependency") {
+          T.bind(self, T.class_of(Formula))
+          url "caskdependency-1.0"
+        }, "caskdependency"
+      end
+
+      it "uninstalls the formula along with the cask" do
+        expect(described_class.formulae_to_uninstall).to eql(%w[caskdependency])
+      end
+
+      it "keeps the formula when casks are not cleaned up" do
+        allow(described_class).to receive(:system_output_no_stderr).and_return("")
+        expect(Kernel).not_to receive(:system)
+        extension_types = Homebrew::Bundle.extensions.to_h { |extension| [extension.type, false] }
+        described_class.cleanup(force: true, casks: false, taps: false, extension_types:)
+      end
+
+      it "keeps the formula of a Brewfile cask that is not installed" do
+        allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([])
+        allow(Cask::CaskLoader).to receive(:load).with("123")
+                                                 .and_return(Cask::Cask.new("123") {
+                                                               depends_on formula: "caskdependency"
+                                                             })
+        allow(described_class).to receive(:system_output_no_stderr).and_return("")
+        expect(Kernel).not_to receive(:system)
+        extension_types = Homebrew::Bundle.extensions.to_h { |extension| [extension.type, false] }
+        described_class.cleanup(force: true, casks: false, taps: false, extension_types:)
+      end
+    end
+
     context "with a formula installed from HEAD" do
       before do
         allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([

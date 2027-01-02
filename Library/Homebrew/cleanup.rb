@@ -146,27 +146,34 @@ module Homebrew
         cleanup_portable_ruby
       else
         args.each do |arg|
-          formula = begin
-            Formulary.resolve(arg)
-          rescue FormulaUnavailableError, TapFormulaAmbiguityError
-            nil
-          end
-
-          cask = begin
-            Cask::CaskLoader.load(arg)
-          rescue Cask::CaskError
-            nil
-          end
-
-          if formula && Cleanup.skip_clean_formula?(formula)
-            onoe "Refusing to clean #{formula} because it is listed in " \
-                 "#{Tty.bold}HOMEBREW_NO_CLEANUP_FORMULAE#{Tty.reset}!"
-          elsif formula
-            cleanup_formula(formula)
-          end
-          cleanup_cask(cask) if cask
+          cleanup_named_package(arg)
         end
       end
+    end
+
+    private
+
+    sig { params(arg: String).void }
+    def cleanup_named_package(arg)
+      formula = begin
+        Formulary.resolve(arg)
+      rescue FormulaUnavailableError, TapFormulaAmbiguityError
+        nil
+      end
+
+      cask = begin
+        Cask::CaskLoader.load(arg)
+      rescue Cask::CaskError
+        nil
+      end
+
+      if formula && Cleanup.skip_clean_formula?(formula)
+        onoe "Refusing to clean #{formula} because it is listed in " \
+             "#{Tty.bold}HOMEBREW_NO_CLEANUP_FORMULAE#{Tty.reset}!"
+      elsif formula
+        cleanup_formula(formula)
+      end
+      cleanup_cask(cask) if cask
     end
   end
 

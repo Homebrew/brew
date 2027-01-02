@@ -6,6 +6,12 @@ require "description_cache_store"
 require "utils/output"
 
 module Homebrew
+  module Cmd
+    autoload :Desc, "cmd/desc"
+    autoload :InstallCmd, "cmd/install"
+    autoload :SearchCmd, "cmd/search"
+  end
+
   # Helper module for searching formulae or casks.
   module Search
     extend Utils::Output::Mixin
@@ -50,11 +56,10 @@ module Homebrew
     sig { params(_cask: Cask::Cask).returns(T::Boolean) }
     def self.ignore_cask?(_cask) = false
 
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(
         string_or_regex: T.any(Regexp, String),
         # These must define `cask?`, and `formula?` methods.
-        # Since only one command is typically loaded at a time, this alias is not expected to be available at runtime.
         args:            T.any(Homebrew::Cmd::Desc::Args, Homebrew::Cmd::InstallCmd::Args, Homebrew::Cmd::SearchCmd::Args),
         loadable_only:   T::Boolean,
       ).returns([T::Array[String], T::Array[String]])
@@ -64,10 +69,8 @@ module Homebrew
         [search_formulae(string_or_regex, loadable_only:), search_casks(string_or_regex, loadable_only:)]
       elsif args.formula?
         [search_formulae(string_or_regex, loadable_only:), []]
-      elsif args.cask?
-        [[], search_casks(string_or_regex, loadable_only:)]
       else
-        [[], []]
+        [[], search_casks(string_or_regex, loadable_only:)]
       end
     end
 
@@ -116,11 +119,10 @@ module Homebrew
     ].freeze
     private_constant :UNLOADABLE_PACKAGE_ERRORS
 
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(
         string_or_regex: T.any(Regexp, String),
         # These must define `cask?` and `formula?` methods.
-        # Since only one command is typically loaded at a time, this alias is not expected to be available at runtime.
         args:            T.any(Homebrew::Cmd::Desc::Args, Homebrew::Cmd::SearchCmd::Args),
         search_type:     T.nilable(Descriptions::SearchField),
         show_missing:    T::Boolean,

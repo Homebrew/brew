@@ -4,8 +4,6 @@
 # Helper module for handling `disable!` and `deprecate!`.
 # @api internal
 module DeprecateDisable
-  module_function
-
   FORMULA_DEPRECATE_DISABLE_REASONS = T.let({
     does_not_build:      "does not build",
     no_license:          "has no license",
@@ -19,7 +17,7 @@ module DeprecateDisable
     checksum_mismatch:   "was built with an initially released source file that had " \
                          "a different checksum than the current one. " \
                          "Upstream's repository might have been compromised. " \
-                         "We can re-package this once upstream has confirmed that they retagged their release",
+                         "Homebrew can repackage this once upstream confirms they retagged the release",
   }.freeze, T::Hash[Symbol, String])
 
   CASK_DEPRECATE_DISABLE_REASONS = T.let({
@@ -41,7 +39,7 @@ module DeprecateDisable
 
   # Whether a formula or cask is disabled on every OS/architecture combination.
   sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T::Boolean) }
-  def disabled_on_all_platforms?(formula_or_cask)
+  def self.disabled_on_all_platforms?(formula_or_cask)
     return false unless formula_or_cask.disabled?
     return true unless formula_or_cask.on_system_blocks_exist?
 
@@ -51,19 +49,14 @@ module DeprecateDisable
   end
 
   sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T.nilable(Symbol)) }
-  def type(formula_or_cask)
+  def self.type(formula_or_cask)
     return :disabled if formula_or_cask.disabled?
 
     :deprecated if formula_or_cask.deprecated?
   end
 
-  sig {
-    params(
-      formula: T.nilable(String),
-      cask:    T.nilable(String),
-    ).returns(T.nilable(String))
-  }
-  def replacement_with_type(formula, cask)
+  sig { params(formula: T.nilable(String), cask: T.nilable(String)).returns(T.nilable(String)) }
+  def self.replacement_with_type(formula, cask)
     if formula && formula == cask
       formula
     elsif formula
@@ -74,7 +67,7 @@ module DeprecateDisable
   end
 
   sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T.nilable(String)) }
-  def message(formula_or_cask)
+  def self.message(formula_or_cask)
     status = type(formula_or_cask)
     return if status.nil?
 
@@ -126,8 +119,8 @@ module DeprecateDisable
     message
   end
 
-  sig { params(string: T.nilable(String), type: Symbol).returns(T.nilable(T.any(String, Symbol))) }
-  def to_reason_string_or_symbol(string, type:)
+  sig { params(string: T.nilable(T.any(String, Symbol)), type: Symbol).returns(T.nilable(T.any(String, Symbol))) }
+  def self.to_reason_string_or_symbol(string, type:)
     return if string.nil?
 
     if (type == :formula && FORMULA_DEPRECATE_DISABLE_REASONS.key?(string.to_sym)) ||

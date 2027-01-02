@@ -279,6 +279,27 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder, :config do
       RUBY
     end
 
+    it "reports and corrects incorrectly ordered conditional dependencies with tags" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          homepage "https://brew.sh"
+          url "https://brew.sh/foo-1.0.tgz"
+          depends_on "foo" => :build if build.with? "qux"
+          depends_on "bar" => :build if build.with? "qux"
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `dependency "bar"` (line 5) should be put before `dependency "foo"` (line 4)
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        class Foo < Formula
+          homepage "https://brew.sh"
+          url "https://brew.sh/foo-1.0.tgz"
+          depends_on "bar" => :build if build.with? "qux"
+          depends_on "foo" => :build if build.with? "qux"
+        end
+      RUBY
+    end
+
     it "handles dynamic strings in depends_on" do
       expect_offense(<<~'RUBY')
         class Foo < Formula

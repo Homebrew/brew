@@ -81,17 +81,10 @@ module RuboCop
 
           livecheck_url = string_content(livecheck_url)
 
-          head = find_every_method_call_by_name(body_node, :head).first
-          head_url = find_strings(head).first
+          head_url = head_url_for(body_node)
 
-          if head.present? && head_url.blank?
-            head = find_every_method_call_by_name(head, :url).first
-            head_url = find_strings(head).first
-          end
-
-          head_url = string_content(head_url) if head_url.present?
-
-          stable = find_every_method_call_by_name(body_node, :url).first
+          # `equal?` because a stable `url` node with the same URL is `==` to the `livecheck` one.
+          stable = find_every_method_call_by_name(body_node, :url).find { |url| !url.equal?(livecheck_url_node) }
           stable_url = find_strings(stable).first
 
           if stable_url.blank?
@@ -116,6 +109,21 @@ module RuboCop
             end
             break
           end
+        end
+
+        private
+
+        sig { params(body_node: T.nilable(RuboCop::AST::Node)).returns(T.nilable(String)) }
+        def head_url_for(body_node)
+          head = find_every_method_call_by_name(body_node, :head).first
+          head_url = find_strings(head).first
+
+          if head.present? && head_url.blank?
+            head = find_every_method_call_by_name(head.block_node, :url).first
+            head_url = find_strings(head).first
+          end
+
+          string_content(head_url) if head_url.present?
         end
       end
 

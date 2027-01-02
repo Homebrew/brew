@@ -6,6 +6,7 @@ require "bottle_transition"
 require "test/support/fixtures/testball"
 
 RSpec.describe GitHubRunnerMatrix, :no_api do
+  sig { returns(TestRunnerFormula) }
   let(:testball) { setup_test_runner_formula("testball") }
   let(:testball_depender) { setup_test_runner_formula("testball-depender", ["testball"]) }
 
@@ -116,7 +117,7 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
                                                                                       dependent_matrix: false)
                                .active_runner_specs_hash
       intel_runner = runners.find { |runner| runner[:runner] == "macos-15-intel" }
-      arm_runner = runners.find { |runner| runner[:name] == "macOS 11-cross arm64" }
+      arm_runner = runners.find { |runner| runner[:runner] == "macos-15" }
 
       expect(intel_runner).to include(
         name:         "macOS 11-cross x86_64",
@@ -125,9 +126,8 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
       )
       expect(arm_runner).to include(
         name:         "macOS 11-cross arm64",
-        timeout:      2160,
-        target_macos: nil,
-        runner:       start_with("11-arm64-cross-"),
+        timeout:      360,
+        target_macos: "11.7.10",
       )
     end
   end
@@ -306,6 +306,20 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
     it "activates all runners" do
       expect(described_class.new([], [], all_supported: true, dependent_matrix: false).runners.all?(&:active))
         .to be(true)
+    end
+
+    it "rejects testing formulae" do
+      expect { described_class.new([testball], [], all_supported: true, dependent_matrix: false) }
+        .to raise_error(ArgumentError, "all_supported is mutually exclusive to other arguments")
+    end
+
+    it "only uses ephemeral runners from macOS Monterey onwards" do
+      stub_const("GitHubRunnerMatrix::OLDEST_HOMEBREW_CORE_MACOS_RUNNER", :big_sur)
+      ENV["GITHUB_RUN_ID"] = "12345"
+      runners = described_class.new([], [], all_supported: true, dependent_matrix: false).active_runner_specs_hash
+
+      expect(runners).to include(include(name: "macOS 12-arm64", runner: "12-arm64-12345", cleanup: false),
+                                 include(name: "macOS 11-arm64", runner: "11-arm64", cleanup: true))
     end
   end
 

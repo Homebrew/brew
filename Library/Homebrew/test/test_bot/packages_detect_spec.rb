@@ -119,6 +119,15 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
       expect(described_class.changed_packages(tap, "HEAD~..HEAD")).to include(cask: [[], [], [/foo,bar\z/]])
     end
 
+    it "ignores Ruby files that are neither formulae nor casks" do
+      write_test_file(path/"Formula/foo.rb", "# formula")
+      write_test_file(path/"cmd/brew-foo.rb", "# command")
+      commit_tap(tap, "Add a formula and a command")
+
+      expect(described_class.changed_packages(tap, "HEAD~..HEAD"))
+        .to eq({ formula: [["thirdparty/names/foo"], [], []], cask: [[], [], []] })
+    end
+
     it "escapes misplaced file names in annotations" do
       write_test_file(path/"app,other.rb", "# misplaced")
       commit_tap(tap, "Add a misplaced cask")
@@ -201,5 +210,170 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     detect = described_class.new("HEAD", tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false)
     allow(detect).to receive(:current_sha1).and_return("abc")
     expect(detect.revision_range).to eq([nil, "origin/HEAD", "abc", "abc"])
+  end
+
+  it "explains which GitHub Actions variables are missing" do
+    ENV["GITHUB_ACTIONS"] = "true"
+    %w[GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF].each { |key| ENV.delete(key) }
+    detect = described_class.new("HEAD", tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false)
+
+    expect { detect.revision_range }.to raise_error(SystemExit).and output(
+      a_string_including("variables: GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_REF\n",
+                         "docker run --env GITHUB_REPOSITORY --env GITHUB_SHA --env GITHUB_REF\n"),
+    ).to_stderr
+  end
+
+  context "with a push to a branch of a third-party tap" do
+    sig { returns(Tap) }
+    let(:tap) { Tap.fetch("thirdparty/pushed") }
+
+    before do
+      tap.path.mkpath
+      commit_tap(tap, "Initial tap", initial: true, empty: true)
+      github_event(tap, "push", "refs/heads/main")
+    end
+
+    after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
+
+    it "fetches the branch and uses the pushed commit for both endpoints", :aggregate_failures do
+      detect = described_class.new("HEAD", tap:, git: "git", dry_run: true, fail_fast: false, verbose: false)
+      pushed_sha = ENV.fetch("GITHUB_SHA")
+
+      expect(detect.revision_range).to eq([nil, "origin/main", pushed_sha, pushed_sha])
+      expect(detect.steps.map(&:command))
+        .to eq([["git", "-C", tap.path.to_s, "fetch", "origin", "+refs/heads/main"]])
+    end
+  end
+
+  context "with an explicit core formula" do
+    sig { params(options: String).returns(T::Array[String]) }
+    def testing_formulae(*options)
+      detect = described_class.new("testball", tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false)
+      detect.run!(args: Homebrew::Cmd::TestBotCmd.new(options).args)
+      detect.testing_formulae
+    end
+
+    before do
+      ENV.delete("GITHUB_ACTIONS")
+      allow(CoreTap.instance).to receive(:ensure_installed!)
+      write_test_file(CoreTap.instance.path/"Formula/testball.rb", <<~RUBY)
+        class Testball < Formula
+          url "https://brew.sh/testball-1.0.tar.gz"
+        end
+      RUBY
+    end
+
+    it "tests that formula from an installed core tap", :aggregate_failures do
+      expect(CoreTap.instance).to receive(:ensure_installed!)
+      expect(testing_formulae("--only-formulae")).to eq(["testball"])
+    end
+
+    it "also tests the default formulae when requested" do
+      expect(testing_formulae("--test-default-formula")).to eq(%w[testball termbox bats-core])
+    end
+  end
+
+  context "with a core tap checkout that tracks an origin" do
+    sig { returns(Homebrew::TestBot::PackagesDetect) }
+    subject(:detect) do
+      described_class.new("HEAD", tap: CoreTap.instance, git: "git", dry_run: true, fail_fast: false, verbose: false)
+    end
+
+    sig { returns(T::Array[String]) }
+    def git = ["git", "-C", CoreTap.instance.path.to_s]
+
+    sig { params(name: String, version: String, desc: String).void }
+    def write_formula(name, version: "1.0", desc: "Test formula")
+      write_test_file(CoreTap.instance.path/"Formula/#{name}.rb", <<~RUBY)
+        class #{Formulary.class_s(name)} < Formula
+          desc "#{desc}"
+          url "https://brew.sh/#{name}-#{version}.tar.gz"
+        end
+      RUBY
+    end
+
+    # Commits the modified formulae to `origin/HEAD`, then changes them and adds the added formulae.
+    sig { params(added: T::Array[String], modified: T::Array[String]).void }
+    def change_formulae(added: [], modified: [])
+      modified.each { |name| write_formula(name) }
+      commit_tap(CoreTap.instance, "Initial tap", initial: true, empty: true)
+      Utils.safe_popen_read(*git, "update-ref", "refs/remotes/origin/main", "HEAD")
+      Utils.safe_popen_read(*git, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+      return if added.empty? && modified.empty?
+
+      added.each { |name| write_formula(name) }
+      modified.each { |name| write_formula(name, version: "2.0") }
+      commit_tap(CoreTap.instance, "Change formulae")
+    end
+
+    sig { params(options: String).returns(T::Array[String]) }
+    def testing_formulae(*options)
+      detect.run!(args: Homebrew::Cmd::TestBotCmd.new(options).args)
+      detect.testing_formulae
+    end
+
+    before do
+      %w[CI GITHUB_ACTIONS GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF GITHUB_EVENT_NAME].each { |key| ENV.delete(key) }
+    end
+
+    it "compares the checkout with origin/HEAD" do
+      change_formulae(added: ["foo"])
+      origin_sha, head_sha = %w[origin/HEAD HEAD].map { |ref| Utils.safe_popen_read(*git, "rev-parse", ref).chomp }
+
+      expect(detect.revision_range).to eq([nil, "origin/HEAD", origin_sha, head_sha])
+    end
+
+    it "prints the origin revision on a dry run" do
+      change_formulae(added: ["foo"])
+
+      expect { detect.run!(args: Homebrew::Cmd::TestBotCmd.new(["--dry-run"]).args) }
+        .to output(%r{^ +tap origin/HEAD \h+ \(Initial tap\)$}).to_stdout
+    end
+
+    it "replaces Portable Ruby formulae with the default formulae when testing those" do
+      change_formulae(added: %w[portable-ruby foo], modified: %w[portable-zlib bar])
+
+      expect(testing_formulae("--test-default-formula")).to eq(%w[foo bar termbox bats-core])
+    end
+
+    it "tests added Portable Ruby formulae as portable-ruby" do
+      change_formulae(added: %w[portable-ruby portable-zlib])
+
+      expect(testing_formulae).to eq(["portable-ruby"])
+    end
+
+    it "tests modified Portable Ruby formulae as portable-ruby" do
+      change_formulae(modified: %w[portable-ruby portable-zlib])
+
+      expect(testing_formulae).to eq(["portable-ruby"])
+    end
+
+    it "refuses to test Portable Ruby formulae together with other modified formulae" do
+      change_formulae(modified: %w[portable-ruby foo])
+
+      expect { testing_formulae }.to raise_error(SystemExit)
+        .and output(/Portable Ruby \(and related formulae\) cannot be tested in the same job/).to_stderr
+    end
+
+    it "fails when there are no formulae or commits to test" do
+      change_formulae
+
+      expect { testing_formulae }.to raise_error(UsageError, /Did not find any formulae or commits to test!/)
+    end
+
+    it "only fetches formulae whose version or bottles changed in a merge group" do
+      write_formula("steadyball")
+      change_formulae(added: ["newball"], modified: ["bumpedball"])
+      write_formula("steadyball", desc: "Changed description")
+      commit_tap(CoreTap.instance, "Describe steadyball")
+      github_event(CoreTap.instance, "merge_group", "refs/heads/gh-readonly-queue/main/pr-1")
+      github_output = mktmpdir/"output"
+      ENV.update("GITHUB_ACTIONS" => "true", "GITHUB_OUTPUT" => github_output.to_s,
+                 "HOMEBREW_NO_INSTALL_FROM_API" => "1")
+
+      detect.run!(args:)
+
+      expect(github_output.readlines(chomp: true)).to include("formulae_to_fetch=newball,bumpedball")
+    end
   end
 end

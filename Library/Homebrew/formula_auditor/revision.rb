@@ -30,59 +30,8 @@ module Homebrew
       tap = formula.tap
       return if tap.nil?
       return unless tap.git?
-      return unless (stable = formula.stable)
 
-      current_version = stable.version
-      current_revision = formula.revision
-
-      previous_version_info, base_ref_version_info = committed_version_info
-
-      previous_version = previous_version_info[:version]
-      previous_revision = previous_version_info[:revision]
-      base_ref_version = base_ref_version_info[:version]
-      base_ref_revision = base_ref_version_info[:revision]
-
-      if (previous_version != base_ref_version || current_version != base_ref_version) &&
-         !current_revision.zero? && current_revision == base_ref_revision && current_revision == previous_revision
-        problem "`revision #{current_revision}` should be removed"
-      elsif current_version == previous_version && previous_revision && current_revision < previous_revision
-        problem "`revision` should not decrease (from #{previous_revision} to #{current_revision})"
-      elsif base_ref_revision && current_revision > (base_ref_revision + 1)
-        problem "`revision` should only increment by 1"
-      end
-
-      revision_increment = current_revision - previous_revision.to_i
-      return if revision_increment != 1
-
-      dependency_names = formula.runtime_dependencies(read_from_tab: false, undeclared: false).map(&:name)
-      return if dependency_names.empty?
-
-      changed_dependency_paths = changed_formulae_paths(tap, only_names: dependency_names)
-      return if changed_dependency_paths.empty?
-
-      missing_compatibility_bumps = changed_dependency_paths.filter_map do |path|
-        changed_formula = Formulary.from_tap_path(path)
-        # Each changed dependency that updates its version must raise its compatibility_version by exactly one.
-        _, base_ref_dependency_version_info = committed_version_info(formula: changed_formula)
-        previous_dependency_version = base_ref_dependency_version_info[:version]
-        current_dependency_version = changed_formula.stable&.version
-        if previous_dependency_version.present? && current_dependency_version.present? &&
-           current_dependency_version == previous_dependency_version
-          next
-        end
-
-        previous_compatibility_version = base_ref_dependency_version_info[:compatibility_version] || 0
-        current_compatibility_version = changed_formula.compatibility_version || 0
-        next if current_compatibility_version == previous_compatibility_version + 1
-
-        expected_compatibility_version = previous_compatibility_version + 1
-        "#{changed_formula.name} (#{previous_compatibility_version} to #{expected_compatibility_version})"
-      end
-      return if missing_compatibility_bumps.empty? || !formula.core_formula?
-
-      problem "`revision` increased but changed recursive dependencies must increase `compatibility_version` by 1 " \
-              "in the same PR: #{missing_compatibility_bumps.join(", ")}. " \
-              "See #{Formatter.url("https://docs.brew.sh/Formula-Cookbook#compatibility_version")}."
+      check_revision_changes(tap)
     end
 
     sig { void }
@@ -121,6 +70,70 @@ module Homebrew
           "circumstances and to find out why the file changed.",
         )
       end
+    end
+
+    private
+
+    sig { params(tap: Tap).void }
+    def check_revision_changes(tap)
+      return unless (stable = formula.stable)
+
+      current_version = stable.version
+      current_revision = formula.revision
+
+      previous_version_info, base_ref_version_info = committed_version_info
+
+      previous_version = previous_version_info[:version]
+      previous_revision = previous_version_info[:revision]
+      base_ref_version = base_ref_version_info[:version]
+      base_ref_revision = base_ref_version_info[:revision]
+
+      if (previous_version != base_ref_version || current_version != base_ref_version) &&
+         !current_revision.zero? && current_revision == base_ref_revision && current_revision == previous_revision
+        problem "`revision #{current_revision}` should be removed"
+      elsif current_version == previous_version && previous_revision && current_revision < previous_revision
+        problem "`revision` should not decrease (from #{previous_revision} to #{current_revision})"
+      elsif base_ref_revision && current_revision > (base_ref_revision + 1)
+        problem "`revision` should only increment by 1"
+      end
+
+      revision_increment = current_revision - previous_revision.to_i
+      return if revision_increment != 1
+
+      check_compatibility_bumps(tap)
+    end
+
+    sig { params(tap: Tap).void }
+    def check_compatibility_bumps(tap)
+      dependency_names = formula.runtime_dependencies(read_from_tab: false, undeclared: false).map(&:name)
+      return if dependency_names.empty?
+
+      changed_dependency_paths = changed_formulae_paths(tap, only_names: dependency_names)
+      return if changed_dependency_paths.empty?
+
+      missing_compatibility_bumps = changed_dependency_paths.filter_map do |path|
+        changed_formula = Formulary.from_tap_path(path)
+        # Each changed dependency that updates its version must raise its compatibility_version by exactly one.
+        _, base_ref_dependency_version_info = committed_version_info(formula: changed_formula)
+        previous_dependency_version = base_ref_dependency_version_info[:version]
+        current_dependency_version = changed_formula.stable&.version
+        if previous_dependency_version.present? && current_dependency_version.present? &&
+           current_dependency_version == previous_dependency_version
+          next
+        end
+
+        previous_compatibility_version = base_ref_dependency_version_info[:compatibility_version] || 0
+        current_compatibility_version = changed_formula.compatibility_version || 0
+        next if current_compatibility_version == previous_compatibility_version + 1
+
+        expected_compatibility_version = previous_compatibility_version + 1
+        "#{changed_formula.name} (#{previous_compatibility_version} to #{expected_compatibility_version})"
+      end
+      return if missing_compatibility_bumps.empty? || !formula.core_formula?
+
+      problem "`revision` increased but changed recursive dependencies must increase `compatibility_version` by 1 " \
+              "in the same PR: #{missing_compatibility_bumps.join(", ")}. " \
+              "See #{Formatter.url("https://docs.brew.sh/Formula-Cookbook#compatibility_version")}."
     end
   end
 end

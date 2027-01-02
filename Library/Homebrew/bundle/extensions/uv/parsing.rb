@@ -5,6 +5,8 @@ module Homebrew
   module Bundle
     class Uv
       class << self
+        private
+
         sig { params(output: String).returns(T::Array[Tool]) }
         def parse_tool_list(output)
           entries = T.let([], T::Array[Tool])
@@ -34,7 +36,6 @@ module Homebrew
 
           entries.sort_by { |entry| entry[:name].to_s }
         end
-        private :parse_tool_list
 
         sig { params(required_raw: T.nilable(String)).returns(T.nilable(String)) }
         def parse_source(required_raw)
@@ -45,7 +46,6 @@ module Homebrew
 
           nil
         end
-        private :parse_source
 
         sig { params(name: String, extras_raw: T.nilable(String)).returns(String) }
         def name_with_extras(name, extras_raw)
@@ -56,7 +56,6 @@ module Homebrew
 
           "#{name}[#{extras.join(",")}]"
         end
-        private :name_with_extras
 
         sig { params(with_raw: T.nilable(String)).returns(T::Array[String]) }
         def parse_with_requirements(with_raw)
@@ -77,31 +76,26 @@ module Homebrew
 
           entries.uniq.sort
         end
-        private :parse_with_requirements
 
         sig { params(requirement: String).returns(T::Boolean) }
         def continuation_constraint?(requirement)
           requirement.match?(/\A(?:<=|>=|!=|==|~=|<|>)\s*\S/)
         end
-        private :continuation_constraint?
 
         sig { params(requirement: String).returns(String) }
         def normalize_constraint(requirement)
           requirement.strip.sub(/\A(<=|>=|!=|==|~=|<|>)\s+/, "\\1")
         end
-        private :normalize_constraint
 
         sig { params(with: T::Array[String]).returns(T::Array[String]) }
         def normalize_with(with)
           with.map(&:strip).reject(&:empty?).uniq.sort
         end
-        private :normalize_with
 
         sig { params(source: T.nilable(String)).returns(T.nilable(String)) }
         def normalize_source(source)
           source.presence&.strip
         end
-        private :normalize_source
 
         sig { params(name: String).returns(String) }
         def normalize_name(name)
@@ -119,7 +113,6 @@ module Homebrew
 
           "#{base.strip}[#{extras.join(",")}]"
         end
-        private :normalize_name
       end
     end
   end

@@ -34,8 +34,7 @@ class GitHubPackages
                       &_already_uploaded)
     formula_name = bottle_hash["formula"]["name"]
 
-    _, org, repo, = *bottle_hash["bottle"]["root_url"].match(URL_REGEX)
-    repo = "homebrew-#{repo}" unless repo.start_with?("homebrew-")
+    org, repo = image_owner_and_repository(bottle_hash)
 
     version = Version.new(bottle_hash["formula"]["pkg_version"])
     rebuild = bottle_hash["bottle"]["rebuild"].to_i
@@ -57,7 +56,7 @@ class GitHubPackages
       base_index = inspect_result.stdout if inspect_result.status.success?
 
       # Order here is important.
-      if !inspect_result.status.success? && !inspect_result.stderr.match?(/(name|manifest) unknown/)
+      if inspection_failed?(inspect_result)
         # We got an error and it was not about the tag or package being unknown.
         if warn_on_error
           opoo "#{image_uri} inspection returned an error, skipping upload.\n#{inspect_result.stderr}"
@@ -70,14 +69,8 @@ class GitHubPackages
         if warn_on_error
           opoo "#{image_uri} already exists, skipping upload."
           # A bottle block can only pin an image index that lists every bottle in it.
-          listed = JSON.parse(inspect_result.stdout).fetch("manifests", []).map do |descriptor|
-            descriptor.fetch("annotations", {}).values_at("org.opencontainers.image.ref.name",
-                                                          "sh.brew.bottle.digest")
-          end
-          bottles = bottle_hash["bottle"]["tags"].map do |bottle_tag, tag_hash|
-            [GitHubPackages.version_rebuild(version, rebuild, bottle_tag), tag_hash["sha256"]]
-          end
-          yield Digest::SHA256.hexdigest(base_index) if block_given? && (bottles - listed).empty?
+          all_listed = index_lists_bottles?(inspect_result, bottle_hash, version, rebuild)
+          yield Digest::SHA256.hexdigest(base_index) if block_given? && all_listed
           return
         else
           odie "#{image_uri} already exists!"
@@ -86,5 +79,33 @@ class GitHubPackages
     end
 
     [formula_name, org, repo, version, rebuild, version_rebuild, image_name, image_uri, base_index]
+  end
+
+  sig {
+    params(inspect_result: SystemCommand::Result, bottle_hash: T::Hash[String, T.untyped], version: Version,
+           rebuild: Integer)
+      .returns(T::Boolean)
+  }
+  def index_lists_bottles?(inspect_result, bottle_hash, version, rebuild)
+    listed = JSON.parse(inspect_result.stdout).fetch("manifests", []).map do |descriptor|
+      descriptor.fetch("annotations", {}).values_at("org.opencontainers.image.ref.name",
+                                                    "sh.brew.bottle.digest")
+    end
+    bottles = bottle_hash["bottle"]["tags"].map do |bottle_tag, tag_hash|
+      [GitHubPackages.version_rebuild(version, rebuild, bottle_tag), tag_hash["sha256"]]
+    end
+    (bottles - listed).empty?
+  end
+
+  sig { params(inspect_result: SystemCommand::Result).returns(T::Boolean) }
+  def inspection_failed?(inspect_result)
+    !inspect_result.status.success? && !inspect_result.stderr.match?(/(name|manifest) unknown/)
+  end
+
+  sig { params(bottle_hash: T::Hash[String, T.untyped]).returns([String, String]) }
+  def image_owner_and_repository(bottle_hash)
+    _, org, repo, = *bottle_hash["bottle"]["root_url"].match(URL_REGEX)
+    repo = "homebrew-#{repo}" unless repo.start_with?("homebrew-")
+    [org, repo]
   end
 end

@@ -2,6 +2,32 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::Pkg, :cask do
+  describe "::all_matching" do
+    it "returns a pkg for every receipt that pkgutil lists" do
+      command = class_double(SystemCommand)
+      allow(command).to receive(:run)
+        .with("/usr/sbin/pkgutil", args: ["--pkgs=my\\.fancy\\..*"])
+        .and_return(instance_double(SystemCommand::Result, stdout: "my.fancy.main\nmy.fancy.agent\n"))
+
+      expect(described_class.all_matching("my\\.fancy\\..*", command).map(&:package_id))
+        .to eq(%w[my.fancy.main my.fancy.agent])
+    end
+  end
+
+  describe "#pkgutil_bom_all" do
+    it "lists the installed paths under the install location, except undeletable ones" do
+      command = class_double(SystemCommand)
+      allow(command).to receive(:run!)
+        .with("/usr/sbin/pkgutil", args: ["--pkg-info-plist", "my.fake.pkg"])
+        .and_return(instance_double(SystemCommand::Result, plist: { "volume" => "/", "install-location" => "" }))
+      allow(command).to receive(:run!)
+        .with("/usr/sbin/pkgutil", args: ["--files", "my.fake.pkg"])
+        .and_return(instance_double(SystemCommand::Result, stdout: "Library/Fonts\nopt/fancy/bin/fancy\n"))
+
+      expect(described_class.new("my.fake.pkg", command).pkgutil_bom_all).to eq([Pathname("/opt/fancy/bin/fancy")])
+    end
+  end
+
   describe "#uninstall" do
     subject(:fake_system_command) { NeverSudoSystemCommand }
 

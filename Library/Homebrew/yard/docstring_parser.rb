@@ -23,50 +23,27 @@ module Homebrew
 
       sig { params(content: T.nilable(String)).returns(String) }
       def parse_content(content)
-        # Convert plain text to tags.
-        content = content&.gsub(/^\s*(?:TODO|FIXME):\s*/i, "@todo ")
-        content = content&.gsub(/^\s*NOTE:\s*/i, "@note ")
+        if content
+          # Convert plain text to tags.
+          content = content.gsub(/^\s*(?:TODO|FIXME):\s*/i, "@todo ")
+          content = content.gsub(/^\s*NOTE:\s*/i, "@note ")
 
-        # Ignore non-documentation comments.
-        content = content&.sub(/\A(?:typed|.*rubocop):.*/m, "")
+          # Ignore non-documentation comments.
+          content = content.sub(/\A(?:typed|.*rubocop):.*/m, "")
+          content = content.gsub(/^@requires_ancestor: .*\n?/, "")
+        end
 
         content = super
 
-        source = handler&.statement&.source
-
-        # Only match `odeprecated`/`odisabled` for this method.
-        if object&.type == :method &&
-           (match = source&.match(/\so(deprecated|disabled)\s+"((?:\\"|[^"])*)"(?:\s*,\s*"((?:\\"|[^"])*))?"/m)) &&
-           (method = match[2].sub(/\#{self(?:\.class)?}/, object.namespace.to_s)) &&
-           method.match?(/(.|#|`)#{Regexp.escape(object.name.to_s)}`/)
-          type = match[1]
-          replacement = match[3]
-          replacement = replacement.sub(/\#{self(?:\.class)?}/, object.namespace.to_s)
-
-          if (method_name = method[/\A`([^`]*)`\Z/, 1]) && (
-            (method_name.count(".") + method_name.count("#")) <= 1
-          )
-            method_name = method_name.delete_prefix(object.namespace.to_s)
-            method = ("{#{method_name}}" if method_name.delete_prefix(".") != object.name(true).to_s)
-          end
-
-          if replacement &&
-             (replacement_method_name = replacement[/\A`([^`]*)`\Z/, 1]) && (
-               (replacement_method_name.count(".") + replacement_method_name.count("#")) <= 1
-             )
-            replacement_method_name = replacement_method_name.delete_prefix(object.namespace.to_s)
-            replacement = "{#{replacement_method_name}}"
-          end
-
-          tags << create_tag("deprecated", deprecation_description(type, method, replacement))
-        end
+        add_deprecation_tag
 
         api = tags.find { |tag| tag.tag_name == "api" }&.text
         is_private = tags.any? { |tag| tag.tag_name == "private" }
         visibility = directives.find { |d| d.tag.tag_name == "visibility" }&.tag&.text
+        method_name = object&.name
 
         # Hide `#hash`, `#inspect` and `#to_s`.
-        if visibility.nil? && OVERRIDABLE_METHODS.include?(object&.name)
+        if visibility.nil? && OVERRIDABLE_METHODS.include?(method_name)
           create_directive("visibility", "private")
           visibility = "private"
         end
@@ -77,13 +54,7 @@ module Homebrew
           api = "private"
         end
 
-        # Warn about undocumented non-private APIs.
-        if handler && api && api != "private" && visibility != "private" &&
-           content.chomp.empty? && SELF_EXPLANATORY_METHODS.none?(object&.name)
-          stmt = handler.statement
-          log.warn "#{api.capitalize} API should be documented:\n  " \
-                   "in `#{handler.parser.file}`:#{stmt.line}:\n\n#{stmt.show}\n"
-        end
+        warn_if_undocumented(content, api, visibility, method_name)
 
         content
       end
@@ -91,12 +62,47 @@ module Homebrew
       private
 
       sig {
-        params(type: T.nilable(String), method: T.nilable(String), replacement: T.nilable(String))
-          .returns(String)
+        params(content: String, api: T.nilable(String), visibility: T.nilable(String),
+               method_name: T.nilable(Symbol))
+          .void
       }
-      def deprecation_description(type, method, replacement)
+      def warn_if_undocumented(content, api, visibility, method_name)
+        # Warn about undocumented non-private APIs.
+        if handler && api && api != "private" && visibility != "private" &&
+           content.chomp.empty? && SELF_EXPLANATORY_METHODS.none?(method_name)
+          stmt = handler.statement
+          log.warn "#{api.capitalize} API should be documented:\n  " \
+                   "in `#{handler.parser.file}`:#{stmt.line}:\n\n#{stmt.show}\n"
+        end
+      end
+
+      sig { void }
+      def add_deprecation_tag
+        source = handler&.statement&.source
+        return if object&.type != :method
+
+        namespace = object.namespace.to_s
+
+        # Only match `odeprecated`/`odisabled` for this method.
+        match = source&.match(/\so(deprecated|disabled)\s+"((?:\\"|[^"])*)"(?:\s*,\s*"((?:\\"|[^"])*))?"/m)
+        return unless match
+
+        method = match[2].sub(/\#{self(?:\.class)?}/, namespace)
+        return unless method.match?(/(.|#|`)#{Regexp.escape(object.name.to_s)}`/)
+
+        type = match[1]
+        replacement = match[3].sub(/\#{self(?:\.class)?}/, namespace)
+
+        method, replacement = deprecation_links(method, replacement, namespace)
+
         method = nil if method&.include?('#{')
         replacement = nil if replacement&.include?('#{')
+        text = deprecation_text(method, replacement, type)
+        tags << create_tag("deprecated", text)
+      end
+
+      sig { params(method: T.nilable(String), replacement: T.nilable(String), type: String).returns(String) }
+      def deprecation_text(method, replacement, type)
         if method
           description = "Calling #{method} is #{type}"
           description += ", use #{replacement} instead" if replacement
@@ -106,6 +112,25 @@ module Homebrew
         else
           ""
         end
+      end
+
+      sig {
+        params(method: String, replacement: T.nilable(String), namespace: String)
+          .returns([T.nilable(String), T.nilable(String)])
+      }
+      def deprecation_links(method, replacement, namespace)
+        if (method_name = method[/\A`([^`]*)`\Z/, 1]) && method_name.count(".#") <= 1
+          method_name = method_name.delete_prefix(namespace)
+          method = ("{#{method_name}}" if method_name.delete_prefix(".") != object.name(true).to_s)
+        end
+
+        if replacement &&
+           (replacement_method_name = replacement[/\A`([^`]*)`\Z/, 1]) &&
+           replacement_method_name.count(".#") <= 1
+          replacement_method_name = replacement_method_name.delete_prefix(namespace)
+          replacement = "{#{replacement_method_name}}"
+        end
+        [method, replacement]
       end
     end
   end

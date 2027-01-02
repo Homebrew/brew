@@ -5,6 +5,11 @@ require "attestation"
 require "github_packages"
 
 RSpec.describe GitHubPackages do
+  def skopeo_result(success: true, stdout: "", stderr: "")
+    status = instance_double(Process::Status, success?: success, exitstatus: success ? 0 : 1)
+    SystemCommand::Result.new(["skopeo"], [[:stdout, stdout], [:stderr, stderr]], status, secrets: [])
+  end
+
   describe ".image_version_rebuild" do
     it "rejects a version containing a line feed" do
       expect { described_class.image_version_rebuild("marker\n1.0") }.to raise_error(ArgumentError)
@@ -50,6 +55,12 @@ RSpec.describe GitHubPackages do
       expect(Utils::Curl).to receive(:curl_output).once
 
       described_class.downloads("wget")
+    end
+
+    it "replaces a cached snapshot that cannot be parsed" do
+      write_test_file(HOMEBREW_CACHE/"github-packages-downloads/wget.json", "not JSON")
+
+      expect(described_class.downloads("wget")&.all_time).to eq(22_776_486)
     end
 
     it "does not interpret missing chart data as zero downloads" do
@@ -239,6 +250,42 @@ RSpec.describe GitHubPackages do
     end
   end
 
+  describe "#copy_image" do
+    def copy_image
+      described_class.new.copy_image("brewtest", "ghp_test", Pathname("skopeo"), "oci:foo", "docker://ghcr.io/foo",
+                                     multi_arch: "all", dry_run: false)
+    end
+
+    def upload_failure = ErrorDuringExecution.new(["skopeo"], status: 1)
+
+    before { allow(Utils).to receive(:exponential_backoff_sleep) }
+
+    it "gives `skopeo` the token as the destination credentials", :aggregate_failures do
+      args = ["copy", "--retry-times=3", "--format=oci", "--multi-arch=all", "--preserve-digests", "oci:foo",
+              "docker://ghcr.io/foo", "--dest-creds=brewtest:ghp_test"]
+      expect(SystemCommand).to receive(:run).with(Pathname("skopeo"), hash_including(args:, must_succeed: true))
+                                            .and_return(skopeo_result)
+
+      expect { copy_image }.to output("\n").to_stdout
+    end
+
+    it "retries a failed upload after backing off", :aggregate_failures do
+      failure = ->(*, **) { raise upload_failure }
+      allow(SystemCommand).to receive(:run).and_invoke(failure, failure, ->(*, **) { skopeo_result })
+      expect(Utils).to receive(:exponential_backoff_sleep).with(1).ordered
+      expect(Utils).to receive(:exponential_backoff_sleep).with(2).ordered
+
+      expect { copy_image }.to output("\n").to_stdout
+    end
+
+    it "gives up after ten failed uploads", :aggregate_failures do
+      expect(SystemCommand).to receive(:run).exactly(10).times.and_raise(upload_failure)
+
+      expect { copy_image }.to raise_error(SystemExit)
+        .and output(/Cannot perform an upload to registry after retrying multiple times!/).to_stderr
+    end
+  end
+
   it "rejects an unknown bottle architecture before building a manifest" do
     tag = Utils::Bottles::Tag.from_symbol(:arm64_linux)
 
@@ -267,6 +314,63 @@ RSpec.describe GitHubPackages do
         })
 
         expect(image&.root).to eq(Pathname("user/tap/testball--1.0"))
+      end
+    end
+
+    it "documents a formula in another tap with the GitHub remote of its tap", :aggregate_failures do
+      mktmpdir.cd do
+        image = T.let(nil, T.nilable(GitHubPackages::Image))
+        expect do
+          image = build_test_image("user/tap/testball", {
+            "formula" => { "name" => "testball", "pkg_version" => "1.0",
+                           "tap_git_remote" => "https://github.com/user/homebrew-tap" },
+            "bottle"  => { "root_url" => "https://ghcr.io/v2/user/tap", "tags" => {} },
+          })
+        end.to output.to_stdout
+
+        index = JSON.parse((Pathname("user/tap/testball--1.0/blobs/sha256")/image&.index_sha256.to_s).read)
+        expect(index.dig("annotations", "org.opencontainers.image.documentation"))
+          .to eq("https://github.com/user/homebrew-tap")
+      end
+    end
+
+    context "when inspecting the published image" do
+      def build_published_image(warn_on_error:)
+        described_class.new.build_image(
+          "brewtest", "ghp_test", Pathname("skopeo"), "testball",
+          { "formula" => { "name" => "testball", "pkg_version" => "1.0" },
+            "bottle"  => { "root_url" => "https://ghcr.io/v2/homebrew/core", "tags" => {} } },
+          keep_old: false, dry_run: false, warn_on_error:, attestation_bundles: nil
+        )
+      end
+
+      def image_uri = "docker://ghcr.io/homebrew/core/testball:1.0"
+
+      it "skips an image that cannot be inspected when only warning about errors", :aggregate_failures do
+        args = ["inspect", "--raw", image_uri, "--creds=brewtest:ghp_test"]
+        expect(SystemCommand).to receive(:run)
+          .with(Pathname("skopeo"), hash_including(args:))
+          .and_return(skopeo_result(success: false, stderr: "unauthorized"))
+
+        expect { expect(build_published_image(warn_on_error: true)).to be_nil }
+          .to output("\n").to_stdout
+          .and output(/#{image_uri} inspection returned an error, skipping upload\.\nunauthorized/).to_stderr
+      end
+
+      it "fails for an image that cannot be inspected" do
+        allow(SystemCommand).to receive(:run).and_return(skopeo_result(success: false, stderr: "unauthorized"))
+
+        expect { build_published_image(warn_on_error: false) }.to raise_error(SystemExit)
+          .and output("\n").to_stdout
+          .and output(/#{image_uri} inspection returned an error!\nunauthorized/).to_stderr
+      end
+
+      it "fails for an image that already exists" do
+        allow(SystemCommand).to receive(:run).and_return(skopeo_result(stdout: "{}"))
+
+        expect { build_published_image(warn_on_error: false) }.to raise_error(SystemExit)
+          .and output("\n").to_stdout
+          .and output(/#{image_uri} already exists!/).to_stderr
       end
     end
 
@@ -405,17 +509,19 @@ RSpec.describe GitHubPackages do
 
       # The image index and the manifests it lists, by name.
       sig {
-        params(bundles: T.nilable(T::Array[String]), tag: String, formula_full_name: String, keep_old: T::Boolean)
+        params(bundles: T.nilable(T::Array[String]), tag: String, formula_full_name: String, keep_old: T::Boolean,
+               tap_git_remote: T.nilable(String))
           .returns([T::Hash[String, T.untyped], T::Hash[String, T::Hash[String, T.untyped]]])
       }
-      def build_image(bundles, tag: "arm64_linux", formula_full_name: "gmp", keep_old: false)
+      def build_image(bundles, tag: "arm64_linux", formula_full_name: "gmp", keep_old: false, tap_git_remote: nil)
         local_filename = "gmp--6.3.0.#{tag}.bottle.1.tar.gz"
         tap = formula_full_name[%r{.+(?=/)}] || "homebrew/core"
         directory.cd do
           Zlib::GzipWriter.open(local_filename) { |gz| gz.write(tag) }
           image = github_packages.build_image(
             "brewtest", "ghp_test", Pathname("skopeo"), formula_full_name,
-            { "formula" => { "name" => "gmp", "pkg_version" => "6.3.0", "tap_git_revision" => "abcdef" },
+            { "formula" => { "name" => "gmp", "pkg_version" => "6.3.0", "tap_git_revision" => "abcdef",
+                             "tap_git_remote" => tap_git_remote },
               "bottle"  => { "root_url" => "https://ghcr.io/v2/#{tap}",
                              "rebuild"  => 1,
                              "date"     => "2026-05-10T00:00:00Z",
@@ -488,9 +594,25 @@ RSpec.describe GitHubPackages do
         expect { build_image([]) }.to raise_error(SystemExit).and output(/no attestation bundle/).to_stderr
       end
 
-      it "refuses bundles for a tap with no trust policy" do
+      it "publishes a third-party tap's bundle that the repository its remote names signed" do
+        _, manifests = build_image([bundle], formula_full_name: "user/tap/gmp",
+                                             tap_git_remote:    "https://github.com/Homebrew/homebrew-core.git")
+
+        expect(manifests.fetch("6.3.0.arm64_linux.1").fetch("annotations").fetch("sh.brew.attestation"))
+          .to eq(bundle)
+      end
+
+      it "publishes a bundle that the repository named by a tap's `ssh://` remote signed" do
+        _, manifests = build_image([bundle], formula_full_name: "user/tap/gmp",
+                                             tap_git_remote:    "ssh://git@github.com/Homebrew/homebrew-core.git")
+
+        expect(manifests.fetch("6.3.0.arm64_linux.1").fetch("annotations").fetch("sh.brew.attestation"))
+          .to eq(bundle)
+      end
+
+      it "refuses bundles that another repository than a third-party tap's signed" do
         expect { build_image([bundle], formula_full_name: "user/tap/gmp") }
-          .to raise_error(SystemExit).and output(%r{no trust policy for user/homebrew-tap}).to_stderr
+          .to raise_error(SystemExit).and output(/source repository does not match/).to_stderr
       end
 
       it "refuses a manifest too large for GitHub Packages" do
@@ -516,6 +638,25 @@ RSpec.describe GitHubPackages do
       it "generates manifests the OCI schemas accept" do
         expect { build_image([bundle]) }.not_to raise_error
       end
+
+      def build_image_described_as(description)
+        directory.cd do
+          github_packages.build_image(
+            "brewtest", "ghp_test", Pathname("skopeo"), "gmp",
+            { "formula" => { "name" => "gmp", "pkg_version" => "6.3.0", "desc" => description },
+              "bottle"  => { "root_url" => "https://ghcr.io/v2/homebrew/core", "tags" => {} } },
+            keep_old: false, dry_run: true, warn_on_error: false, attestation_bundles: nil
+          )
+        end
+      end
+
+      it "reports an image index the OCI schemas reject" do
+        not_a_string = 1
+
+        expect { build_image_described_as(not_a_string) }.to raise_error(SystemExit)
+          .and output(%r{schema/image/index JSON schema validation failed!}).to_stderr
+          .and output(/==> Errors\n.+==> JSON\n.+"org.opencontainers.image.description" => 1/m).to_stdout
+      end
     end
 
     context "with attestation bundles and a published image" do
@@ -528,6 +669,41 @@ RSpec.describe GitHubPackages do
           instance_double(SystemCommand::Result, stdout: JSON.pretty_generate(index), stderr: "",
                           status: instance_double(Process::Status, success?: true)),
         )
+      end
+
+      # Adds a bottle to the published image without running `skopeo` or downloading the OCI schemas.
+      def upload_keeping_old
+        ENV["HOMEBREW_GITHUB_PACKAGES_USER"] = "brewtest"
+        ENV["HOMEBREW_GITHUB_PACKAGES_TOKEN"] = "ghp_test"
+        allow(Utils::Executable).to receive(:ensure!).with("skopeo", reason: "upload").and_return(Pathname("skopeo"))
+        allow(Utils::Curl).to receive(:curl_output) do |*, url|
+          instance_double(SystemCommand::Result, success?: true, stdout: fixture("oci/#{File.basename(url)}").read)
+        end
+        local_filename = "gmp--6.3.0.arm64_linux.bottle.1.tar.gz"
+        directory.cd do
+          Zlib::GzipWriter.open(local_filename) { |gz| gz.write("arm64_linux") }
+          tags = { "arm64_linux" => { "local_filename" => local_filename, "tab" => { "arch" => "arm64" } } }
+          github_packages.upload_bottles(
+            { "gmp" => { "formula" => { "name" => "gmp", "pkg_version" => "6.3.0" },
+                         "bottle"  => { "root_url" => "https://ghcr.io/v2/homebrew/core", "rebuild" => 1,
+                                        "date" => "2026-05-10T00:00:00Z", "tags" => tags } } },
+            keep_old: true, dry_run: true, warn_on_error: false,
+          )
+        end
+      end
+
+      it "publishes the new manifests by digest before replacing the image index" do
+        image = "docker://ghcr.io/homebrew/core/gmp"
+        new_manifest = /--multi-arch=all \S+ oci:gmp--6\.3\.0-1:@1 #{image}@sha256:\h{64} /
+        image_index = /--multi-arch=index-only \S+ oci:gmp--6\.3\.0-1:@0 #{image}:6\.3\.0-1 /
+
+        expect { upload_keeping_old }.to output(/#{new_manifest}.+#{image_index}/m).to_stdout
+      end
+
+      it "refuses a bottle that the published image index already lists" do
+        expect { build_image(nil, tag: "arm64_tahoe", keep_old: true) }.to raise_error(SystemExit)
+          .and output(/A bottle JSON for arm64_tahoe is present, but it is already in the image index!/).to_stderr
+          .and output.to_stdout
       end
 
       it "retains the descriptor without copying the old image" do

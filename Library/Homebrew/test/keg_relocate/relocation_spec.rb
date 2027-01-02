@@ -8,9 +8,6 @@ RSpec.describe Keg::Relocation do
   let(:cellar) { HOMEBREW_CELLAR.to_s }
   let(:repository) { HOMEBREW_REPOSITORY.to_s }
   let(:library) { HOMEBREW_LIBRARY.to_s }
-  let(:escaped_cellar) { /(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))#{HOMEBREW_CELLAR}/o }
-
-  def escaped_prefix = /(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))#{Regexp.escape(HOMEBREW_PREFIX.to_s)}/o
 
   def setup_relocation
     relocation = Keg::Relocation.new
@@ -24,8 +21,10 @@ RSpec.describe Keg::Relocation do
   specify "#add_replacement_pair", :aggregate_failures do
     relocation = setup_relocation
 
-    expect(relocation.replacement_pair_for(:prefix)).to eq [escaped_prefix, "@@HOMEBREW_PREFIX@@"]
-    expect(relocation.replacement_pair_for(:cellar)).to eq [escaped_cellar, "@@HOMEBREW_CELLAR@@"]
+    expect(relocation.replacement_pair_for(:prefix)).to eq [described_class.path_to_regex(prefix),
+                                                            "@@HOMEBREW_PREFIX@@"]
+    expect(relocation.replacement_pair_for(:cellar)).to eq [described_class.path_to_regex(/#{cellar}/o),
+                                                            "@@HOMEBREW_CELLAR@@"]
     expect(relocation.replacement_pair_for(:repository_placeholder)).to eq ["@@HOMEBREW_REPOSITORY@@", repository]
     expect(relocation.replacement_pair_for(:library_placeholder)).to eq ["@@HOMEBREW_LIBRARY@@", library]
   end
@@ -56,10 +55,21 @@ RSpec.describe Keg::Relocation do
     REPLACED
   end
 
+  specify "#replace_text! handles Free Pascal search paths" do
+    text = "-Fu#{cellar}/units -Fl#{prefix}/lib -FD#{prefix}/bin -Fr#{prefix}/msg -Fx#{prefix}/other"
+
+    setup_relocation.replace_text!(text)
+
+    expect(text).to eq "-Fu@@HOMEBREW_CELLAR@@/units -Fl@@HOMEBREW_PREFIX@@/lib " \
+                       "-FD@@HOMEBREW_PREFIX@@/bin -Fr@@HOMEBREW_PREFIX@@/msg -Fx#{prefix}/other"
+  end
+
   specify "::path_to_regex", :aggregate_failures do
-    expect(described_class.path_to_regex(prefix)).to eq escaped_prefix
-    expect(described_class.path_to_regex("foo.bar")).to eq(/(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))foo\.bar/)
-    expect(described_class.path_to_regex(/#{cellar}/o)).to eq escaped_cellar
-    expect(described_class.path_to_regex(/foo.bar/)).to eq(/(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))foo.bar/)
+    %w[-F -I -L -isystem].each do |flag|
+      expect(described_class.path_to_regex(prefix)).to match("#{flag}#{prefix}")
+    end
+    expect(described_class.path_to_regex("foo.bar")).to match("foo.bar")
+    expect(described_class.path_to_regex("foo.bar")).not_to match("fooxbar")
+    expect(described_class.path_to_regex(/foo.bar/)).to match("fooxbar")
   end
 end

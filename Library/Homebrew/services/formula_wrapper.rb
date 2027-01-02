@@ -114,8 +114,6 @@ module Homebrew
         load_service.path_dirs
       end
 
-      private
-
       sig { returns(Regexp) }
       private_class_method def self.path_or_label_regex
         /((?:homebrew(?>\.mxcl)?|sh\.brew)\.(#{HOMEBREW_PACKAGE_NAME_REGEX.source}))\z/o

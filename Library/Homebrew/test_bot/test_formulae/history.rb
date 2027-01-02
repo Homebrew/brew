@@ -4,6 +4,36 @@
 module Homebrew
   module TestBot
     class TestFormulae
+      GRAPHQL_QUERY = <<~GRAPHQL
+        query ($owner: String!, $repo: String!, $commit: GitObjectID!) {
+          repository(owner: $owner, name: $repo) {
+            object(oid: $commit) {
+              ... on Commit {
+                checkSuites(last: 100) {
+                  nodes {
+                    status
+                    updatedAt
+                    workflowRun {
+                      databaseId
+                      event
+                      workflow {
+                        name
+                      }
+                    }
+                    checkRuns(last: 100) {
+                      nodes {
+                        name
+                        status
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      GRAPHQL
+
       protected
 
       sig { returns(T.nilable(Pathname)) }
@@ -39,36 +69,6 @@ module Homebrew
 
         event_payload.fetch("before", nil)
       end
-
-      GRAPHQL_QUERY = <<~GRAPHQL
-        query ($owner: String!, $repo: String!, $commit: GitObjectID!) {
-          repository(owner: $owner, name: $repo) {
-            object(oid: $commit) {
-              ... on Commit {
-                checkSuites(last: 100) {
-                  nodes {
-                    status
-                    updatedAt
-                    workflowRun {
-                      databaseId
-                      event
-                      workflow {
-                        name
-                      }
-                    }
-                    checkRuns(last: 100) {
-                      nodes {
-                        name
-                        status
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      GRAPHQL
 
       sig { params(formula: Formula, git_ref: String).returns(T::Boolean) }
       def no_diff?(formula, git_ref)

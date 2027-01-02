@@ -6,6 +6,7 @@ require "downloadable"
 RSpec.describe Downloadable::VerificationCache do
   subject(:cache) { described_class.new }
 
+  sig { returns(Pathname) }
   let(:file) { HOMEBREW_CACHE/"downloads/digest-cache-test.tar.gz" }
   let(:checksum) { Checksum.new(Digest::SHA256.hexdigest("contents")) }
 
@@ -31,11 +32,11 @@ RSpec.describe Downloadable::VerificationCache do
 
   it "hashes a replacement file again despite an identical size and restored modification time" do
     modification_time = Time.utc(2026, 1, 1)
-    File.utime(modification_time, modification_time, file)
+    file.utime(modification_time, modification_time)
     cache.sha256(file)
     replacement = file.dirname/"replacement.tar.gz"
     replacement.write("CONTENTS")
-    File.utime(modification_time, modification_time, replacement)
+    replacement.utime(modification_time, modification_time)
     FileUtils.mv(replacement, file)
 
     expect(cache.sha256(file)).to eq(Digest::SHA256.hexdigest("CONTENTS"))
@@ -67,6 +68,14 @@ RSpec.describe Downloadable::VerificationCache do
 
     cache.sha256(file)
     cache.invalidate!(file)
+    expect(cache.sha256(file)).to eq(checksum.hexdigest)
+  end
+
+  it "hashes a file whose path cannot be resolved each time", :aggregate_failures do
+    allow(file).to receive(:realpath).and_raise(Errno::ENOENT)
+    expect(Digest::SHA256).to receive(:file).twice.and_call_original
+
+    cache.sha256(file)
     expect(cache.sha256(file)).to eq(checksum.hexdigest)
   end
 

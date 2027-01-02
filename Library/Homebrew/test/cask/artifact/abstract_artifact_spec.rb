@@ -156,5 +156,27 @@ RSpec.describe Cask::Artifact::AbstractArtifact, :cask do
 
       expect(arguments).to eq(clone)
     end
+
+    it "names the arguments that are overridden" do
+      arguments = { executable: "something", print_stdout: false }
+
+      expect { described_class.read_script_arguments(arguments, stanza, {}, { print_stdout: true }) }
+        .to output("Error: Some arguments to installer will be ignored -- [:print_stdout] (overridden).\n").to_stderr
+    end
+
+    it "rejects arguments that are neither a string nor a hash" do
+      expect { described_class.read_script_arguments(["something"], stanza) }
+        .to raise_error(SystemExit)
+        .and output(/Unsupported arguments type Array/).to_stderr
+    end
+
+    it "lets override arguments replace the given ones with a warning", :aggregate_failures do
+      arguments = { executable: "something", print_stdout: false }
+
+      expect do
+        expect(described_class.read_script_arguments(arguments, stanza, {}, { print_stdout: true }))
+          .to eq(["something", { print_stdout: true }])
+      end.to output(/Some arguments to installer will be ignored/).to_stderr
+    end
   end
 end

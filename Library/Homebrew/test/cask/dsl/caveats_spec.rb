@@ -4,6 +4,7 @@
 require "test/cask/dsl/shared_examples/base"
 
 RSpec.describe Cask::DSL::Caveats, :cask do
+  sig { returns(Cask::DSL::Caveats) }
   subject(:caveats) { described_class.new(cask) }
 
   let(:cask) { Cask::CaskLoader.from_path(cask_path("with-caveats-everything")) }

@@ -52,6 +52,16 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Desc, :config do
         end
       RUBY
     end
+
+    it "reports an offense when a concatenated `desc` is too long" do
+      expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
+        class Foo < Formula
+          url 'https://brew.sh/foo-1.0.tgz'
+          desc 'Bar#{"bar" * 9}' + '#{"foo" * 21}'
+          #{"^" * 105} Description is too long. It should be less than 80 characters. The current length is 93.
+        end
+      RUBY
+    end
   end
 
   context "when auditing formula description texts" do

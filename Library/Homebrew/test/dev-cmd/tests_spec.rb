@@ -36,8 +36,8 @@ RSpec.describe Homebrew::DevCmd::Tests do
   describe "#run" do
     include_context "with the test command environment"
 
-    context "when changed tests only run on another OS" do
-      let(:args) { ["--changed"] }
+    context "when changed tests only run on another OS that is not simulated" do
+      let(:args) { ["--changed", "--generic"] }
       let(:changed_file) do
         if OS.linux?
           "Library/Homebrew/os/mac/xcode.rb"
@@ -57,10 +57,10 @@ RSpec.describe Homebrew::DevCmd::Tests do
       end
     end
 
-    context "when every selected test requires another OS" do
+    context "when every selected test requires another OS that is not simulated" do
       let(:args) do
         native_spec = OS.linux? ? "os/mac" : "os/linux"
-        ["--only=#{native_spec},#{native_spec}:9"]
+        ["--generic", "--only=#{native_spec},#{native_spec}:9"]
       end
 
       it "fails instead of reporting success without running the test", :aggregate_failures do
@@ -125,7 +125,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
         end
       end
 
-      it "runs only the selected shard", :aggregate_failures do
+      it "runs only the selected shard", :aggregate_failures, :every_os do
         expect(ParallelTests::RSpec::Runner).to receive(:tests_in_groups)
           .with(specs, 2, runtime_log: "tests/parallel_runtime_rspec.log")
           .and_return([
@@ -177,12 +177,13 @@ RSpec.describe Homebrew::DevCmd::Tests do
       expect(invoked_arguments).to array_including_cons("--runtime-log", "tests/parallel_runtime_rspec.log")
     end
 
-    context "with tests for each operating system" do
+    context "with tests for each operating system on CI, which does not simulate any" do
       let(:native_specs) do
         [("test/os/mac/xcode_spec.rb" if OS.mac?), ("test/os/linux/ld_spec.rb" if OS.linux?)].compact
       end
 
       before do
+        ENV["CI"] = "1"
         allow(Dir).to receive(:glob).with("test/**/*_spec.rb")
                                     .and_return(%w[test/cask/cask_spec.rb test/cask_spec.rb
                                                    test/os/mac/xcode_spec.rb test/os/linux/ld_spec.rb])
@@ -340,7 +341,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
     it "allows incompatible OS and network requirements on an offline Linux runner" do
       expect(described_class.unexpected_ci_skips([
         example_with(nil, needs_macos: true), example_with(nil, needs_network: true),
-        example_with(:passed), example_with(:failed)
+        example_with(nil, needs_generic_os: true), example_with(:passed), example_with(:failed)
       ])).to be_empty
     end
 
@@ -428,6 +429,13 @@ RSpec.describe Homebrew::DevCmd::Tests do
       require "api"
 
       allow(Homebrew::API).to receive(:fetch_api_files!)
+      allow(Homebrew::API::Internal).to receive(:fetch_packages_api!)
+    end
+
+    it "prepares the package index for generic tests" do
+      expect(Homebrew::API::Internal).to receive(:fetch_packages_api!)
+
+      described_class.new(["--generic"]).setup_environment!
     end
 
     it "keeps generic cache files out of the sandboxed test home", :aggregate_failures do
@@ -496,7 +504,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
       "dev-cmd/bump_cask_pr/version"       => "dev-cmd/bump-cask-pr",
       "cmd/update_report/reporter/changes" => "cmd/update-report",
       "tab/tab/lookup"                     => "tab",
-      "utils/github/commits"               => "utils/github",
+      "utils/github/workflows"             => "utils/github",
       "extend/os/mac/diagnostic/xcode"     => "os/mac/diagnostic",
     }) do |file, parent|
       it "falls back to the parent spec for #{file}" do

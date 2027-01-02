@@ -26,18 +26,7 @@ module Homebrew
             next unless rows.is_a?(Array)
             next if rows.empty?
 
-            evidence = rows.filter_map do |row|
-              next unless row.is_a?(Hash)
-              next if row["strategy"] != "registry"
-              next unless fields.all? do |field|
-                row[field].is_a?(String) && row[field].present?
-              end
-
-              Homebrew::Vulns::Match::Evidence.new(
-                strategy: :registry, ecosystem: row.fetch("ecosystem"), name: row.fetch("name"),
-                resource: row.fetch("resource"), subject_version: row.fetch("subject_version"), key: row.fetch("key")
-              ).freeze
-            end
+            evidence = resource_evidence(fields, rows)
             next if evidence.length != rows.length
 
             Homebrew::Vulns::Match::ResourceRecord.new(id: record.fetch("id"), upstream:, evidence: evidence.uniq)
@@ -54,10 +43,6 @@ module Homebrew
           end
 
           paths = alias_target_paths(id)
-          unless paths.one?
-            skip_reconciliation(id, [:ambiguous_alias_paths])
-            return
-          end
           return unless File.file?(paths.fetch(0))
 
           path = paths.fetch(0)
@@ -104,6 +89,27 @@ module Homebrew
         def skip_reconciliation(record_id, reasons)
           reasons.each { |reason| @reconciliation_skips[reason] = @reconciliation_skips.fetch(reason, 0) + 1 }
           Utils::Output.opoo "#{record_id}: #{reasons.join(", ")}; leaving it unchanged" if @verbose
+        end
+
+        private
+
+        sig {
+          params(fields: T::Array[String], rows: T::Array[Object])
+            .returns(T::Array[Homebrew::Vulns::Match::Evidence])
+        }
+        def resource_evidence(fields, rows)
+          rows.filter_map do |row|
+            next unless row.is_a?(Hash)
+            next if row["strategy"] != "registry"
+            next unless fields.all? do |field|
+              row[field].is_a?(String) && row[field].present?
+            end
+
+            Homebrew::Vulns::Match::Evidence.new(
+              strategy: :registry, ecosystem: row.fetch("ecosystem"), name: row.fetch("name"),
+              resource: row.fetch("resource"), subject_version: row.fetch("subject_version"), key: row.fetch("key")
+            ).freeze
+          end
         end
       end
     end

@@ -7,11 +7,12 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Outdated do
   it_behaves_like "parseable arguments"
 
-  def install_formula_version(name, version, linked: false)
+  def install_formula_version(name, version, linked: false, source: {})
     keg_path = HOMEBREW_CELLAR/name/version
     keg_path.mkpath
     tab = Tab.empty
     tab.tabfile = keg_path/AbstractTab::FILENAME
+    tab.source.merge!(source)
     tab.write
     return unless linked
 
@@ -29,6 +30,15 @@ RSpec.describe Homebrew::Cmd::Outdated do
       RUBY
       CoreTap.instance.clear_cache
     end
+  end
+
+  def install_head_formula(commit)
+    write_formula "head-formula", <<~RUBY
+      url "https://brew.sh/head-formula-1.1"
+      head "https://brew.sh/head-formula.git", using: :git
+    RUBY
+    install_formula_version "head-formula", "HEAD-#{commit}",
+                            source: { "spec" => "head", "versions" => { "stable" => "1.0", "head" => "HEAD" } }
   end
 
   it "lists only vulnerable outdated formulae in JSON" do
@@ -293,5 +303,112 @@ RSpec.describe Homebrew::Cmd::Outdated do
     expect { described_class.new(["--cask", "local-caffeine", "--minimum-version=1.2.3", "--json=v2"]).run }
       .to output("#{expected_json}\n").to_stdout
     expect(Homebrew).to have_failed
+  end
+
+  it "rejects --json=v1" do
+    expect { described_class.new(["--json=v1"]).run }
+      .to output(/`brew outdated --json=v1` is no longer supported/).to_stderr
+      .and raise_error(SystemExit)
+  end
+
+  it "lists only outdated formulae with --formula", :cask do
+    write_formula "outdated-formula", <<~RUBY
+      url "https://brew.sh/outdated-formula-1.2.3"
+    RUBY
+    install_formula_version "outdated-formula", "1.2.2"
+    InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
+
+    expect { described_class.new(["--formula"]).run }.to output("outdated-formula\n").to_stdout
+  end
+
+  context "when verbose" do
+    before { allow(Context).to receive(:current).and_return(Context::ContextStruct.new(verbose: true)) }
+
+    it "prints the installed and current versions of an outdated formula" do
+      write_formula "outdated-formula", <<~RUBY
+        url "https://brew.sh/outdated-formula-1.2.3"
+      RUBY
+      install_formula_version "outdated-formula", "1.2.1"
+      install_formula_version "outdated-formula", "1.2.2"
+
+      expect { described_class.new(["--formula"]).run }
+        .to output("outdated-formula (1.2.1, 1.2.2) < 1.2.3\n").to_stdout
+    end
+
+    it "prints the version an outdated formula is pinned at" do
+      write_formula "outdated-formula", <<~RUBY
+        url "https://brew.sh/outdated-formula-1.2.3"
+      RUBY
+      install_formula_version "outdated-formula", "1.2.2"
+      Formula["outdated-formula"].pin
+
+      expect { described_class.new(["--formula"]).run }
+        .to output("outdated-formula (1.2.2) < 1.2.3 [pinned at 1.2.2]\n").to_stdout
+    end
+
+    it "prints the minimum version a formula is installed below" do
+      write_formula "minimum-version-formula", <<~RUBY
+        url "https://brew.sh/minimum-version-formula-2.0.0"
+      RUBY
+      install_formula_version "minimum-version-formula", "1.2.2"
+
+      expect { described_class.new(["minimum-version-formula", "--minimum-version=1.2.3"]).run }
+        .to output("minimum-version-formula (1.2.2) < 1.2.3\n").to_stdout
+    end
+
+    it "prints the formula that the alias used for installation now points to", :no_api do
+      write_formula "old-formula", <<~RUBY
+        url "https://brew.sh/old-formula-1.0"
+      RUBY
+      new_formula_path = write_formula "new-formula", <<~RUBY
+        url "https://brew.sh/new-formula-2.0"
+      RUBY
+      alias_path = CoreTap.instance.alias_dir/"aliased-formula"
+      alias_path.dirname.mkpath
+      FileUtils.ln_s new_formula_path, alias_path
+      CoreTap.instance.clear_cache
+      install_formula_version "old-formula", "1.0", source: { "path" => alias_path.to_s }
+
+      expect { described_class.new(["--formula"]).run }
+        .to output("old-formula (1.0) < new-formula (2.0)\n").to_stdout
+    end
+
+    it "prints the latest commit of an outdated HEAD formula" do
+      install_head_formula "1234567"
+      allow_any_instance_of(GitDownloadStrategy).to receive(:last_commit).and_return("7654321")
+
+      expect { described_class.new(["--formula"]).run }
+        .to output("head-formula (HEAD-1234567) < HEAD-7654321\n").to_stdout
+    end
+
+    it "prints `latest HEAD` for an outdated HEAD formula whose commit is unchanged" do
+      install_head_formula "1234567"
+      allow_any_instance_of(GitDownloadStrategy).to receive(:last_commit).and_return("1234567")
+
+      expect { described_class.new(["--formula"]).run }
+        .to output("head-formula (HEAD-1234567) < latest HEAD\n").to_stdout
+    end
+
+    it "prints the installed and current versions of an outdated cask", :cask do
+      InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
+
+      expect { described_class.new(["--cask"]).run }.to output("local-caffeine (1.2.2) != 1.2.3\n").to_stdout
+    end
+
+    it "prints the minimum version a pinned cask is installed below", :cask do
+      cask = Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))
+      InstallHelper.stub_cask_installation(cask)
+      cask.pin
+
+      expect { described_class.new(["--cask", "local-caffeine", "--minimum-version=1.2.3"]).run }
+        .to output("local-caffeine (1.2.2) < 1.2.3 [pinned at 1.2.2]\n").to_stdout
+    end
+  end
+
+  it "outputs `HEAD` as the current version of a HEAD formula named with its tap in JSON" do
+    install_head_formula "1234567"
+
+    expect { described_class.new(["homebrew/core/head-formula", "--json=v2"]).run }
+      .to output(/"installed_versions": \[\s*"HEAD-1234567"\s*\],\s*"current_version": "HEAD",/).to_stdout
   end
 end

@@ -110,33 +110,11 @@ module Homebrew
             print_sizes(formulae: packages.grep(Formula), casks: packages.grep(Cask::Cask))
           end
         elsif args.analytics?
-          if args.days.present? && VALID_DAYS.exclude?(args.days)
-            raise UsageError, "`--days` must be one of #{VALID_DAYS.join(", ")}."
-          end
-
-          if args.category.present?
-            if args.named.present? && VALID_FORMULA_CATEGORIES.exclude?(args.category)
-              raise UsageError,
-                    "`--category` must be one of #{VALID_FORMULA_CATEGORIES.join(", ")} when querying formulae."
-            end
-
-            unless VALID_CATEGORIES.include?(args.category)
-              raise UsageError, "`--category` must be one of #{VALID_CATEGORIES.join(", ")}."
-            end
-          end
-
           print_analytics
         elsif (json = args.json)
           print_json(json, args.no_named? && !args.installed?)
         elsif args.installed?
-          [
-            *(args.cask? ? [] : Formula.installed.sort),
-            *(args.formula? ? [] : Cask::Caskroom.casks.sort_by(&:full_name)),
-          ].each_with_index do |formula_or_cask, i|
-            puts unless i.zero?
-
-            info_formula_or_cask(formula_or_cask, quiet: !args.verbose?)
-          end
+          print_installed_packages
         elsif args.github?
           raise FormulaOrCaskUnspecifiedError if args.no_named?
 
@@ -145,6 +123,20 @@ module Homebrew
           print_statistics
         else
           print_info(quiet: args.quiet?)
+        end
+      end
+
+      private
+
+      sig { void }
+      def print_installed_packages
+        [
+          *(args.cask? ? [] : Formula.installed.sort),
+          *(args.formula? ? [] : Cask::Caskroom.casks.sort_by(&:full_name)),
+        ].each_with_index do |formula_or_cask, i|
+          puts unless i.zero?
+
+          info_formula_or_cask(formula_or_cask, quiet: !args.verbose?)
         end
       end
     end

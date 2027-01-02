@@ -35,33 +35,21 @@ module Homebrew
       }
       def process_option(names, description, type:, hidden: false, subcommands: nil)
         option, = @parser.make_switch([*names, description])
-        @processed_options.reject! { |existing| existing.second == option.long.first } if option.long.first.present?
-        if option.long.first.present?
-          @processed_option_summaries.reject! do |existing,|
-            existing.long.first == option.long.first
-          end
-        end
-        @processed_options << [option.short.first, option.long.first, option.desc.first, hidden]
-        @processed_option_summaries << [option, hidden]
-
         display_subcommands = effective_subcommands(subcommands)
-        subcommand_names = T.let([], T::Array[T.nilable(String)])
-        if display_subcommands.blank?
-          subcommand_names << nil
-        else
-          subcommand_names.concat(display_subcommands)
+        option_lists = [[@processed_options, @processed_option_summaries]]
+        (display_subcommands.presence || [nil]).each do |subcommand_name|
+          processed_options = @processed_options_by_subcommand[subcommand_name] ||= []
+          summaries = @processed_option_summaries_by_subcommand[subcommand_name] ||= []
+          option_lists << [processed_options, summaries]
         end
 
-        subcommand_names.each do |subcommand_name|
-          processed_options = @processed_options_by_subcommand[subcommand_name] ||= []
-          processed_options.reject! { |existing| existing.second == option.long.first } if option.long.first.present?
-          processed_options << [option.short.first, option.long.first, option.desc.first, hidden]
-
-          processed_option_summaries = @processed_option_summaries_by_subcommand[subcommand_name] ||= []
+        option_lists.each do |processed_options, summaries|
           if option.long.first.present?
-            processed_option_summaries.reject! { |existing,| existing.long.first == option.long.first }
+            processed_options.reject! { |existing| existing.second == option.long.first }
+            summaries.reject! { |existing,| existing.long.first == option.long.first }
           end
-          processed_option_summaries << [option, hidden]
+          processed_options << [option.short.first, option.long.first, option.desc.first, hidden]
+          summaries << [option, hidden]
         end
 
         names.each do |name|
@@ -69,17 +57,22 @@ module Homebrew
           @option_types[option_name] = type
           # Global options are accepted everywhere, so a subcommand block
           # re-declaring one (e.g. for a custom description) must not constrain it.
-          global_option = self.class.global_options.any? do |short, long, _desc|
-            option_to_name(short) == option_name || option_to_name(long) == option_name
-          end
-          next if global_option
+          next if global_option?(option_name)
 
-          effective_subcommands = effective_subcommands(subcommands)
-          next if effective_subcommands.blank?
+          next if display_subcommands.blank?
 
-          @option_subcommands[option_name] = (@option_subcommands[option_name] || []) |
-                                             effective_subcommands
+          @option_subcommands[option_name] = @option_subcommands.fetch(option_name, []) | display_subcommands
         end
+        initialise_option(names, type)
+
+        return if hidden
+        return if self.class.global_options.include? [option.short.first, option.long.first, option.desc.first]
+
+        @non_global_processed_options << [option.long.first || option.short.first, type]
+      end
+
+      sig { params(names: T::Array[String], type: Symbol).void }
+      def initialise_option(names, type)
         if type == :switch
           disable_switch(names)
         else
@@ -87,11 +80,13 @@ module Homebrew
             set_args_method(option_to_name(name).to_sym, nil)
           end
         end
+      end
 
-        return if hidden
-        return if self.class.global_options.include? [option.short.first, option.long.first, option.desc.first]
-
-        @non_global_processed_options << [option.long.first || option.short.first, type]
+      sig { params(name: String).returns(T::Boolean) }
+      def global_option?(name)
+        self.class.global_options.any? do |short, long, _desc|
+          option_to_name(short) == name || option_to_name(long) == name
+        end
       end
 
       sig { params(argv: T::Array[String]).returns([T::Array[String], T::Array[String]]) }

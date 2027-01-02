@@ -25,19 +25,24 @@ module Homebrew
           # Only kegs built from source need their build dependencies again.
           next if build && keg.tab.poured_from_bottle
 
-          dependency_names = if build
-            keg.to_formula.deps.select(&:build?).map(&:name)
-          elsif (tab_dependencies = keg.runtime_dependencies)
-            # Loading every installed formula is slow, so read the receipt's list.
-            tab_dependencies.filter_map { it["full_name"] }
-          else
-            keg.to_formula.runtime_dependencies(keg:).map(&:name)
-          end
+          dependency_names = keg_dependency_names(keg, build:)
           keg.name if dependency_names.any? { names.include?(Utils.name_from_full_name(it)) }
         rescue FormulaUnavailableError, TapFormulaAmbiguityError, Homebrew::UntrustedTapError,
                JSON::ParserError
           nil
         end.sort.uniq
+      end
+
+      sig { params(keg: Keg, build: T::Boolean).returns(T::Array[String]) }
+      private_class_method def self.keg_dependency_names(keg, build:)
+        if build
+          keg.to_formula.deps.select(&:build?).map(&:name)
+        elsif (tab_dependencies = keg.runtime_dependencies)
+          # Loading every installed formula is slow, so read the receipt's list.
+          tab_dependencies.filter_map { it["full_name"] }
+        else
+          keg.to_formula.runtime_dependencies(keg:).map(&:name)
+        end
       end
 
       sig { params(quiet: T::Boolean).void }
@@ -89,16 +94,11 @@ module Homebrew
           return formula.path.to_s unless formula.path.to_s.start_with?("#{tap.path}/")
 
           relative_path = formula.path.relative_path_from(tap.path)
-          unless formula.loaded_from_api?
-            @tracked_files ||= T.let({}, T.nilable(T::Hash[Tap, T::Set[String]]))
-            @tracked_files[tap] ||= Utils.popen_read(Utils::Git.git, "-C", tap.path, "ls-files",
-                                                     "-z").split("\0").to_set
-            if @tracked_files.fetch(tap).exclude?(relative_path.to_s)
-              installed_path = formula.opt_prefix/".brew/#{formula.name}.rb"
-              return installed_path.to_s if installed_path.file? && Tab.for_keg(formula.opt_prefix).tap == tap
+          if !formula.loaded_from_api? && tracked_files(tap).exclude?(relative_path.to_s)
+            installed_path = Formulary.keg_formula_path(formula.opt_prefix, formula.name)
+            return installed_path.to_s if installed_path.file? && Tab.for_keg(formula.opt_prefix).tap == tap
 
-              return formula.path.to_s
-            end
+            return formula.path.to_s
           end
 
           relative_path
@@ -121,6 +121,15 @@ module Homebrew
         raise "unexpected nil tap.remote" unless remote
 
         github_remote_path(remote, path.to_s)
+      end
+
+      private
+
+      sig { params(tap: Tap).returns(T::Set[String]) }
+      def tracked_files(tap)
+        @tracked_files ||= T.let({}, T.nilable(T::Hash[Tap, T::Set[String]]))
+        @tracked_files[tap] ||= Utils.popen_read(Utils::Git.git, "-C", tap.path, "ls-files",
+                                                 "-z").split("\0").to_set
       end
     end
   end

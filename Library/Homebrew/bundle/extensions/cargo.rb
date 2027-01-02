@@ -171,15 +171,7 @@ module Homebrew
             return false if source.nil? && installed[:origin].present?
 
             if source
-              revisions = SystemCommand.run!("git", args: ["ls-remote", "--exit-code", url, *case key
-              when "branch" then ["refs/heads/#{ref}"]
-              when "tag" then ["refs/tags/#{ref}", "refs/tags/#{ref}^{}"]
-              when "rev" then [ref, "refs/heads/#{ref}", "refs/tags/#{ref}", "refs/tags/#{ref}^{}"]
-              else ["HEAD"]
-              end], env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false).stdout.lines
-              revision = (revisions.find do |line|
-                line.split.last&.end_with?("^{}")
-              end || revisions.first).to_s.split.first
+              revision = remote_revision(url, key, ref)
               installed_revision = installed[:origin].to_s.partition("#").last
               if revision.blank? || installed_revision.blank?
                 raise "Missing Cargo Git revision for #{name}"
@@ -216,18 +208,6 @@ module Homebrew
           latest
         end
 
-        sig { returns(String) }
-        def package_list
-          command_output(package_manager_executable!, args: ["install", "--list"], print_stderr: true)
-        end
-        private :package_list
-
-        sig { params(name: String, source: T.nilable(String)).returns(Crate) }
-        def crate_record(name, source: nil)
-          { name: name.strip, source: normalize_source(source) }
-        end
-        private :crate_record
-
         sig {
           override.params(
             name:   String,
@@ -237,6 +217,31 @@ module Homebrew
         }
         def package_installed?(name, with: nil, source: nil)
           installed_packages.include?(package_record(name, with:, source:))
+        end
+
+        private
+
+        sig { params(url: String, key: String, ref: String).returns(T.nilable(String)) }
+        def remote_revision(url, key, ref)
+          revisions = SystemCommand.run!("git", args: ["ls-remote", "--exit-code", url, *case key
+          when "branch" then ["refs/heads/#{ref}"]
+          when "tag" then ["refs/tags/#{ref}", "refs/tags/#{ref}^{}"]
+          when "rev" then [ref, "refs/heads/#{ref}", "refs/tags/#{ref}", "refs/tags/#{ref}^{}"]
+          else ["HEAD"]
+          end], env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false).stdout.lines
+          (revisions.find do |line|
+            line.split.last&.end_with?("^{}")
+          end || revisions.first).to_s.split.first
+        end
+
+        sig { returns(String) }
+        def package_list
+          command_output(package_manager_executable!, args: ["install", "--list"], print_stderr: true)
+        end
+
+        sig { params(name: String, source: T.nilable(String)).returns(Crate) }
+        def crate_record(name, source: nil)
+          { name: name.strip, source: normalize_source(source) }
         end
 
         sig { params(output: String).returns(T::Array[Crate]) }
@@ -251,7 +256,6 @@ module Homebrew
             { name:, source: normalize_source(match[:origin]) }
           end.uniq
         end
-        private :parse_package_list
       end
 
       class << self
@@ -353,6 +357,8 @@ module Homebrew
           true
         end
 
+        private
+
         # A branch, tag or revision selected at install time is reported by
         # `cargo install --list` as a URL query, and never more than one of them,
         # but `--git` rejects a query: it has to be passed as the matching flag.
@@ -368,7 +374,6 @@ module Homebrew
 
           args
         end
-        private :source_args
 
         # The resolved revision that `cargo install --list` appends to a git origin
         # is deliberately dropped: a dumped Brewfile has to compare equal to a
@@ -383,7 +388,6 @@ module Homebrew
 
           nil
         end
-        private :normalize_source
 
         sig { params(cargo: Pathname).returns(T::Hash[String, String]) }
         def cargo_env(cargo)
@@ -394,7 +398,6 @@ module Homebrew
             "RUSTUP_HOME"        => ENV.fetch("HOMEBREW_RUSTUP_HOME", nil),
           }.compact
         end
-        private :cargo_env
       end
     end
   end

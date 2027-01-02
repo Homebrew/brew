@@ -14,36 +14,7 @@ module Homebrew
           dependency.build? || dependency.optional? || dependency.test?
         end
 
-        new_line = T.let(nil, T.nilable(Integer))
-        line = Utils.safe_popen_read(
-          git, "-C", repository, "diff", "--no-ext-diff", "--unified=0", "origin/HEAD", "HEAD", "--",
-          formula.path.relative_path_from(repository).to_s
-        ).each_line.lazy.filter_map do |diff_line|
-          if (match = diff_line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/))
-            new_line = match[1]&.to_i
-            next
-          end
-
-          number = new_line
-          next if number.nil?
-
-          if diff_line.start_with?("+") && !diff_line.start_with?("+++")
-            dependency_name = diff_line[/^\+\s*depends_on\s+["']([^"']+)["']/, 1]
-            new_line = number + 1
-          elsif !diff_line.start_with?("-") || diff_line.start_with?("---")
-            new_line = number + 1
-            next
-          else
-            next
-          end
-          next if dependency_name.blank?
-
-          next unless direct_runtime_dependencies.any? do |runtime_dependency|
-            dependency_name_match?(runtime_dependency, dependency_name)
-          end
-
-          number
-        end.first
+        line = added_dependency_line(git, formula, direct_runtime_dependencies)
         return unless line
 
         formula_tap = formula.tap!
@@ -64,6 +35,25 @@ module Homebrew
         removed_dependency_names = (previous_dependency_names - current_dependency_names).sort
         return if added_dependency_names.empty? && removed_dependency_names.empty?
 
+        message = dependency_change_message(added_dependency_names, removed_dependency_names)
+        puts GitHub::Actions::Annotation.new(
+          :warning,
+          message,
+          file:  formula.path.to_s.delete_prefix("#{repository}/"),
+          line:,
+          title: "#{formula}: dependency impact",
+        )
+      rescue => e
+        opoo "Failed to determine dependency impact for #{formula.full_name}: #{e}"
+      end
+
+      private
+
+      sig {
+        params(added_dependency_names: T::Array[String], removed_dependency_names: T::Array[String])
+          .returns(String)
+      }
+      def dependency_change_message(added_dependency_names, removed_dependency_names)
         size_changes = (added_dependency_names + removed_dependency_names).map do |formula_name|
           size = dependency_installed_size(formula_name)
           next if size.nil?
@@ -92,15 +82,7 @@ module Homebrew
         message << "."
         message << " Added: `#{added_dependency_names.join("`, `")}`." if added_dependency_names.present?
         message << " Removed: `#{removed_dependency_names.join("`, `")}`." if removed_dependency_names.present?
-        puts GitHub::Actions::Annotation.new(
-          :warning,
-          message,
-          file:  formula.path.to_s.delete_prefix("#{repository}/"),
-          line:,
-          title: "#{formula}: dependency impact",
-        )
-      rescue => e
-        opoo "Failed to determine dependency impact for #{formula.full_name}: #{e}"
+        message
       end
 
       sig { params(formula_name: String).returns(T.nilable(Integer)) }
@@ -116,7 +98,40 @@ module Homebrew
         end
         installed_sizes[formula_name]
       end
-      private :dependency_installed_size
+
+      sig { params(git: String, formula: Formula, dependencies: T::Array[Dependency]).returns(T.nilable(Integer)) }
+      def added_dependency_line(git, formula, dependencies)
+        new_line = T.let(nil, T.nilable(Integer))
+        Utils.safe_popen_read(
+          git, "-C", repository, "diff", "--no-ext-diff", "--unified=0", "origin/HEAD", "HEAD", "--",
+          formula.path.relative_path_from(repository).to_s
+        ).each_line.lazy.filter_map do |diff_line|
+          if (match = diff_line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/))
+            new_line = match[1]&.to_i
+            next
+          end
+
+          number = new_line
+          next if number.nil?
+
+          if diff_line.start_with?("+") && !diff_line.start_with?("+++")
+            dependency_name = diff_line[/^\+\s*depends_on\s+["']([^"']+)["']/, 1]
+            new_line = number + 1
+          elsif !diff_line.start_with?("-", "\\ No newline at end of file")
+            new_line = number + 1
+            next
+          else
+            next
+          end
+          next if dependency_name.blank?
+
+          next unless dependencies.any? do |runtime_dependency|
+            dependency_name_match?(runtime_dependency, dependency_name)
+          end
+
+          number
+        end.first
+      end
     end
   end
 end

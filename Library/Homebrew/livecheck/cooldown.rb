@@ -31,6 +31,19 @@ module Homebrew
 
         latest = Version.new(latest)
 
+        apply_version_cooldown(formula_or_cask, current, referenced_formula_or_cask, version_info, latest)
+      end
+
+      private
+
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask),
+               current: T.nilable(T.any(Version, Cask::DSL::Version)),
+               referenced_formula_or_cask: T.nilable(T.any(Formula, Cask::Cask)),
+               version_info: T::Hash[Symbol, T.untyped], latest: Version)
+          .returns(T.nilable([T.nilable(Version), T.nilable(Version)]))
+      }
+      def apply_version_cooldown(formula_or_cask, current, referenced_formula_or_cask, version_info, latest)
         livecheck = formula_or_cask.livecheck
         # Only a patch throttle set on the package itself bypasses cooldown.
         return [latest, nil] if !current || livecheck.throttle
@@ -48,45 +61,22 @@ module Homebrew
         # in the same format as the latest response.
         releases = case strategy
         when "Crate"
-          current_is_prerelease = Semver.prerelease?(current_str)
-          version_info[:releases].to_a.filter_map do |raw, date, match|
-            next if !current_is_prerelease && Semver.prerelease?(raw)
-
-            [match, date]
-          end
+          crate_release_history(version_info[:releases].to_a, current_str)
         when "Npm"
           npm_releases(url, current: current_str, custom_block: !block.nil?)
         when "Pypi"
-          suffix = original_url.to_s[Strategy::Pypi::URL_MATCH_REGEX, :suffix]
-          return [latest, nil] unless suffix
-          return [latest, nil] if (content = cooldown_content(url, version_info[:content])).blank?
-
-          history, registry_latest = pypi_releases(content, suffix, current: current_str, latest: latest_str,
-                                                   custom_block: !block.nil?, regex:)
+          history, registry_latest = pypi_release_history(original_url, url, version_info[:content],
+                                                          current: current_str, latest: latest_str,
+                                                          custom_block: !block.nil?, regex:)
           block ||= Strategy::Pypi::DEFAULT_BLOCK if regex
           history
         when "RubyGems"
-          match = Strategy::RubyGems::URL_MATCH_REGEX.match(original_url.to_s)
-          return [latest, nil] unless match
-          return [latest, nil] if (content = cooldown_content(url&.sub(%r{/latest\.json\z}, ".json"))).blank?
-
-          rubygems_releases(content, match[:platform] || "ruby", current: current_str, custom_block: !block.nil?)
+          rubygems_release_history(original_url, url, current_str, custom_block: !block.nil?)
         end
         return [latest, nil] unless releases
 
-        cutoff = DateTime.now - Homebrew::RELEASE_COOLDOWN_DAYS
-        # Check the already-matched release before running blocks on older metadata.
-        releases.select! { |_, date, _| date && DateTime.parse(date) < cutoff }
-        return [latest, nil] if releases.any? { |raw,| raw == registry_latest }
-
-        versions = releases.flat_map do |raw, _, data|
-          next [raw] unless data
-
-          matches = Strategy::Json.versions_from_content(data, regex, &block)
-          return [latest, nil] if matches.include?(latest_str)
-
-          matches
-        end
+        versions = release_versions(releases, registry_latest, latest_str, regex, block)
+        return [latest, nil] unless versions
 
         cooldown_version = eligible_version(formula_or_cask, versions, strategy, latest: latest_str,
                                             current: current_str, throttle_rate: version_info.dig(:meta, :throttle),
@@ -97,7 +87,66 @@ module Homebrew
         [Version.new(cooldown_version), skipped]
       end
 
-      private
+      sig {
+        params(releases: T::Array[Release], registry_latest: T.nilable(String), latest: String,
+               regex: T.nilable(Regexp), block: T.nilable(Proc)).returns(T.nilable(T::Array[String]))
+      }
+      def release_versions(releases, registry_latest, latest, regex, block)
+        cutoff = DateTime.now - Homebrew::RELEASE_COOLDOWN_DAYS
+        # Check the already-matched release before running blocks on older metadata.
+        releases.select! { |_, date, _| date && DateTime.parse(date) < cutoff }
+        return if releases.assoc(registry_latest)
+
+        releases.flat_map do |raw, _, data|
+          next [raw] unless data
+
+          matches = Strategy::Json.versions_from_content(data, regex, &block)
+          return nil if matches.include?(latest)
+
+          matches
+        end
+      end
+
+      sig {
+        params(original_url: T.nilable(String), url: T.nilable(String), content: T.nilable(String),
+               current: String, latest: String, custom_block: T::Boolean, regex: T.nilable(Regexp))
+          .returns([T.nilable(T::Array[Release]), T.nilable(String)])
+      }
+      def pypi_release_history(original_url, url, content, current:, latest:, custom_block:, regex:)
+        suffix = original_url.to_s[Strategy::Pypi::URL_MATCH_REGEX, :suffix]
+        return [nil, nil] unless suffix
+
+        content = cooldown_content(url, content)
+        return [nil, nil] if content.blank?
+
+        pypi_releases(content, suffix, current:, latest:, custom_block:, regex:)
+      end
+
+      sig {
+        params(original_url: T.nilable(String), url: T.nilable(String), current_str: String,
+               custom_block: T::Boolean)
+          .returns(T.nilable(T::Array[Release]))
+      }
+      def rubygems_release_history(original_url, url, current_str, custom_block:)
+        match = Strategy::RubyGems::URL_MATCH_REGEX.match(original_url.to_s)
+        return unless match
+        return if (content = cooldown_content(url&.sub(%r{/latest\.json\z}, ".json"))).blank?
+
+        rubygems_releases(content, match[:platform] || "ruby", current: current_str, custom_block:)
+      end
+
+      sig {
+        params(releases: T::Array[[String, T.nilable(String), String]], current_str: String)
+          .returns(T::Array[Release])
+      }
+      def crate_release_history(releases, current_str)
+        current_is_prerelease = Semver.prerelease?(current_str)
+        releases.filter_map do |raw, date, match|
+          next if !current_is_prerelease && Semver.prerelease?(raw)
+
+          [match, date, nil]
+        end
+      end
 
       sig {
         params(formula_or_cask: T.any(Formula, Cask::Cask), versions: T::Array[String], strategy: T.nilable(String),

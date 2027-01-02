@@ -52,6 +52,56 @@ RSpec.describe Homebrew::Service do
     end
   end
 
+  describe "#f" do
+    it "returns the formula the service belongs to" do
+      f = service_formula { run opt_bin/"beanstalkd" }
+
+      expect(f.service.f).to be(f)
+    end
+  end
+
+  describe "settings read back without arguments" do
+    it "returns the configured paths" do
+      f = service_formula do
+        run opt_bin/"beanstalkd"
+        root_dir "/var/jail"
+        input_path "/dev/zero"
+        log_path "/var/log/out.log"
+        error_log_path "/var/log/err.log"
+      end
+
+      expect(f.service).to have_attributes(root_dir: "/var/jail", input_path: "/dev/zero",
+                                           log_path: "/var/log/out.log", error_log_path: "/var/log/err.log")
+    end
+
+    it "returns the configured lifecycle" do
+      f = service_formula do
+        run opt_bin/"beanstalkd"
+        keep_alive crashed: true
+        require_root true
+        run_at_load false
+        launch_only_once true
+      end
+
+      expect(f.service).to have_attributes(keep_alive: { crashed: true }, require_root: true,
+                                           run_at_load: false, launch_only_once: true)
+    end
+
+    it "returns the configured schedule" do
+      f = service_formula do
+        run opt_bin/"beanstalkd"
+        process_type :background
+        interval 300
+        cron "@hourly"
+        macos_legacy_timers true
+      end
+      schedule = { process_type: :background, interval: 300, macos_legacy_timers: true,
+                   cron: { Month: "*", Day: "*", Weekday: "*", Hour: "*", Minute: 0 } }
+
+      expect(f.service).to have_attributes(schedule)
+    end
+  end
+
   describe "#process_type" do
     it "throws for unexpected type" do
       f = service_formula do
@@ -1135,6 +1185,7 @@ RSpec.describe Homebrew::Service do
 
           [Install]
           WantedBy=timers.target
+          Also=sh.brew.formula_name.service
 
           [Timer]
           Unit=sh.brew.formula_name.service
@@ -1193,6 +1244,7 @@ RSpec.describe Homebrew::Service do
       "@yearly":   "*-1-1 00:00:00",
       "@annually": "*-1-1 00:00:00",
       "5 5 5 5 5": "Fri *-5-5 05:05:00",
+      "* 2 * * *": "*-*-* 02:*:00",
     }) do |cron, calendar|
       context "with the #{cron} cron schedule" do
         let(:timer) do
@@ -1433,6 +1485,14 @@ RSpec.describe Homebrew::Service do
     end
   end
 
+  describe "#to_hash with several sockets" do
+    it "serialises the sockets as a hash" do
+      f = stub_formula_with_service_sockets({ http: "tcp://0.0.0.0:80", https: "tcp://0.0.0.0:443" })
+
+      expect(f.service.to_hash[:sockets]).to eq({ http: "tcp://0.0.0.0:80", https: "tcp://0.0.0.0:443" })
+    end
+  end
+
   describe ".from_hash" do
     let(:serialized_hash) do
       {
@@ -1510,6 +1570,16 @@ RSpec.describe Homebrew::Service do
           stop_timeout: 30,
         })
       end
+
+      it "raises for an unexpected run command" do
+        expect { described_class.from_hash({ "run" => 42 }) }
+          .to raise_error(ArgumentError, "Unexpected run command: 42")
+      end
+    end
+
+    it "keeps a socket string as it is" do
+      expect(described_class.from_hash({ "run" => "beanstalkd", "sockets" => "tcp://0.0.0.0:80" }))
+        .to eq({ run: "beanstalkd", sockets: "tcp://0.0.0.0:80" })
     end
   end
 
@@ -1757,6 +1827,30 @@ RSpec.describe Homebrew::Service do
       it "follows the symlink" do
         vars = f.service.effective_environment_variables
         expect(vars).to eq({ FOO: "BAR", OLLAMA_HOST: "0.0.0.0" })
+      end
+    end
+
+    context "with a safe env file for a root service" do
+      let!(:f) do
+        service_formula do
+          run opt_bin/"beanstalkd"
+          environment_variables FOO: "BAR"
+        end
+      end
+      let(:env_file) { mktmpdir/"services/formula_name.env" }
+
+      before do
+        ENV["HOMEBREW_USER_CONFIG_HOME"] = env_file.dirname.dirname.to_s
+        env_file.dirname.mkpath
+        env_file.write "OLLAMA_HOST=0.0.0.0"
+        File.chmod 0644, env_file.to_s
+        allow(Process).to receive(:euid).and_return(0)
+      end
+
+      it "skips the file", :aggregate_failures do
+        expect { expect(f.service.effective_environment_variables).to eq({ FOO: "BAR" }) }
+          .to output("Warning: Skipping #{env_file}: user env overrides are not supported for root services.\n")
+          .to_stderr
       end
     end
   end

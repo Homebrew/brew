@@ -9,6 +9,22 @@ RSpec.describe UnpackStrategy::Tar do
   include_examples "UnpackStrategy::detect"
   include_examples "#extract", children: ["container"]
 
+  it "only retains xz when tar needs an external decompressor", :every_os do
+    ENV["PATH"] = mktmpdir.to_s
+    strategy = described_class.new(TEST_FIXTURE_DIR/"cask/container.xz")
+
+    expect(strategy.retained_formula_dependency).to eq(OS.mac? ? nil : "xz")
+  end
+
+  it "retains Homebrew's xz when tar falls back to it for LZMA", :every_os do
+    bin = Utils::Path.formula_opt_bin("xz")
+    write_test_file(bin/"xz", "").chmod 0755
+    ENV["PATH"] = bin.to_s
+
+    expect(described_class.new(TEST_FIXTURE_DIR/"cask/container.lzma").retained_formula_dependency)
+      .to eq(OS.mac? ? nil : "xz")
+  end
+
   describe "#extract failures" do
     subject(:strategy) { described_class.new(path) }
 
@@ -66,6 +82,39 @@ RSpec.describe UnpackStrategy::Tar do
       expect(strategy).to receive(:system_command!).with("tar", hash_including(env: { "LC_ALL" => "en_US.UTF-8" }))
 
       strategy.extract(to: unpack_dir)
+    end
+  end
+
+  context "when tar cannot decompress the archive itself" do
+    let(:unpack_dir) { mktmpdir }
+    let(:commands) { [] }
+
+    before do
+      allow(SystemCommand).to receive(:run) do |executable, args:, **|
+        commands << [executable, *args.map { |arg| File.basename(arg) }]
+        instance_double(SystemCommand::Result)
+      end
+    end
+
+    it "decompresses an xz archive with unxz before extracting it" do
+      allow(DependencyCollector).to receive(:tar_needs_xz_dependency?).and_return(true)
+
+      described_class.new(TEST_FIXTURE_DIR/"cask/container.xz").extract(to: unpack_dir)
+
+      expect(commands).to eq([
+        ["unxz", "-q", "-T0", "--", "container.xz"],
+        ["tar", "--extract", "--no-same-owner", "--file", "container.xz", "--directory", unpack_dir.basename.to_s],
+      ])
+    end
+
+    it "decompresses a zstd archive with unzstd before extracting it" do
+      described_class.new(TEST_FIXTURE_DIR/"cask/container.tar.zst").extract(to: unpack_dir)
+
+      expect(commands).to eq([
+        ["unzstd", "-q", "-T0", "--rm", "--", "container.tar.zst"],
+        ["tar", "--extract", "--no-same-owner", "--file", "container.tar.zst", "--directory",
+         unpack_dir.basename.to_s],
+      ])
     end
   end
 

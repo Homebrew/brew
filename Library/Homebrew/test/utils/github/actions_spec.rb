@@ -20,8 +20,33 @@ RSpec.describe GitHub::Actions do
     end
   end
 
+  describe "::puts_annotation_if_env_set!" do
+    it "prints notices to standard output on GitHub Actions outside tests" do
+      ENV.delete("HOMEBREW_TESTS")
+      ENV["GITHUB_ACTIONS"] = "true"
+
+      expect { described_class.puts_annotation_if_env_set!(:notice, "lorem ipsum") }
+        .to output("::notice::lorem ipsum\n").to_stdout
+    end
+  end
+
   describe GitHub::Actions::Annotation do
     let(:message) { "lorem ipsum" }
+
+    describe "#relevant?" do
+      it "is relevant without a file" do
+        expect(described_class.new(:warning, message).relevant?).to be(true)
+      end
+
+      it "is only relevant for a file inside the workspace" do
+        workspace = mktmpdir
+        ENV["GITHUB_WORKSPACE"] = workspace.to_s
+        inside_and_outside = [workspace/"file.txt", mktmpdir/"file.txt"].each { |file| FileUtils.touch file }
+
+        expect(inside_and_outside.map { |file| described_class.new(:warning, message, file:).relevant? })
+          .to eq([true, false])
+      end
+    end
 
     describe "#new" do
       it "fails when the type is wrong" do

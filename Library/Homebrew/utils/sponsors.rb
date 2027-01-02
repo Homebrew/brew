@@ -66,7 +66,7 @@ module Sponsors
               .values
               .flat_map do |events|
       # A refund invalidates earlier gifts at this tier until another gift is made.
-      refunded_at = events.filter_map { |event| event["timestamp"] if event["action"] == "REFUND" }.max
+      refunded_at = latest_refund(events)
       events.filter_map do |activity|
         next if activity["action"] != "NEW_SPONSORSHIP" || activity["currentPrivacyLevel"] != "PUBLIC"
         next if activity["timestamp"].blank? || (Date.parse(activity["timestamp"]) >> BENEFIT_MONTHS) <= Date.today
@@ -74,7 +74,7 @@ module Sponsors
 
         tier = activity["sponsorsTier"]
         sponsor = activity["sponsor"]
-        next if !tier || !tier["isOneTime"] || !sponsor
+        next if !tier&.[]("isOneTime") || !sponsor
 
         amount = tier.fetch("monthlyPriceInDollars")
         {
@@ -88,15 +88,17 @@ module Sponsors
     end
   end
 
+  sig { params(events: T::Array[T::Hash[String, Object]]).returns(T.nilable(String)) }
+  private_class_method def self.latest_refund(events)
+    events.filter_map { |event| event["timestamp"]&.to_s if event["action"] == "REFUND" }.max
+  end
+
   sig { returns(T::Array[Record]) }
   def self.patreon
     token = ENV.fetch("HOMEBREW_PATREON_API_TOKEN", "")
     raise "HOMEBREW_PATREON_API_TOKEN must contain a Patreon creator access token." if token.blank?
 
-    campaign_url = "https://www.patreon.com/api/oauth2/v2/campaigns/621883"
-    campaign = JSON.parse(fetch_response("#{campaign_url}?fields%5Bcampaign%5D=currency", token:))
-    raise "Expected the Homebrew Patreon campaign currency to be USD." if
-      campaign.fetch("data").fetch("attributes").fetch("currency") != "USD"
+    campaign_url = patreon_campaign_url(token)
 
     parameters = {
       "include"        => "currently_entitled_tiers,user",
@@ -143,6 +145,16 @@ module Sponsors
     sponsors
   end
 
+  sig { params(token: String).returns(String) }
+  private_class_method def self.patreon_campaign_url(token)
+    campaign_url = "https://www.patreon.com/api/oauth2/v2/campaigns/621883"
+    campaign = JSON.parse(fetch_response("#{campaign_url}?fields%5Bcampaign%5D=currency", token:))
+    raise "Expected the Homebrew Patreon campaign currency to be USD." if
+      campaign.fetch("data").fetch("attributes").fetch("currency") != "USD"
+
+    campaign_url
+  end
+
   sig { params(url: String, token: T.nilable(String)).returns(String) }
   def self.fetch_response(url, token: nil)
     headers = ["--header", "Content-Type: application/json"]
@@ -161,25 +173,7 @@ module Sponsors
     sponsors = []
     offset = 0
     loop do
-      query = <<~GRAPHQL
-        query {
-          account(slug: "homebrew") {
-            orders(limit: 100, offset: #{offset}) {
-              totalCount
-              nodes {
-                status frequency createdAt processedAt lastChargedAt
-                amount { valueInCents currency }
-                fromAccount { name slug type isIncognito imageUrl(height: 64) }
-                tier { description longDescription }
-              }
-            }
-          }
-        }
-      GRAPHQL
-      result = JSON.parse(fetch_response("https://api.opencollective.com/graphql/v2?#{URI.encode_www_form(query:)}"))
-      raise "Could not retrieve Open Collective sponsorships: #{result.fetch("errors")}" if result["errors"].present?
-
-      orders = result.fetch("data").fetch("account").fetch("orders")
+      orders = open_collective_orders(offset)
       sponsors.concat(orders.fetch("nodes").filter_map do |order|
         frequency = order.fetch("frequency")
         next unless eligible_order?(frequency, order["status"], order["lastChargedAt"] || order["processedAt"])
@@ -216,6 +210,29 @@ module Sponsors
       raise "Open Collective returned an incomplete sponsorship list." if orders.fetch("nodes").empty?
     end
     sponsors
+  end
+
+  sig { params(offset: Integer).returns(T::Hash[String, T.untyped]) }
+  private_class_method def self.open_collective_orders(offset)
+    query = <<~GRAPHQL
+      query {
+        account(slug: "homebrew") {
+          orders(limit: 100, offset: #{offset}) {
+            totalCount
+            nodes {
+              status frequency createdAt processedAt lastChargedAt
+              amount { valueInCents currency }
+              fromAccount { name slug type isIncognito imageUrl(height: 64) }
+              tier { description longDescription }
+            }
+          }
+        }
+      }
+    GRAPHQL
+    result = JSON.parse(fetch_response("https://api.opencollective.com/graphql/v2?#{URI.encode_www_form(query:)}"))
+    raise "Could not retrieve Open Collective sponsorships: #{result.fetch("errors")}" if result["errors"].present?
+
+    result.fetch("data").fetch("account").fetch("orders")
   end
 
   sig { params(frequency: String, status: T.nilable(String), paid_at: T.nilable(String)).returns(T::Boolean) }

@@ -25,8 +25,6 @@ require "test-prof"
 
 require "rubocop"
 
-require "rspec/github"
-require "rspec/sorbet"
 require "rubocop/rspec/support"
 require "find"
 require "timeout"
@@ -35,7 +33,15 @@ $LOAD_PATH.unshift(File.expand_path("#{ENV.fetch("HOMEBREW_LIBRARY")}/Homebrew/t
 
 require_relative "support/extend/cacheable"
 
+case ENV.fetch("HOMEBREW_TEST_SIMULATED_OS", nil)
+when "generic_os" then ENV["HOMEBREW_TEST_GENERIC_OS"] = "1"
+# `brew.sh` only sets this on macOS.
+when "macos" then ENV["HOMEBREW_MACOS_VERSION"] ||= ENV.fetch("HOMEBREW_MACOS_NEWEST_SUPPORTED")
+end
+
 require_relative "../global"
+require "test/support/helper/simulated_linux" if ENV["HOMEBREW_TEST_SIMULATED_OS"] == "linux"
+require "test/support/helper/simulated_macos" if ENV["HOMEBREW_TEST_SIMULATED_OS"] == "macos"
 
 require "messages"
 require "system_command"
@@ -94,7 +100,7 @@ module Test
       end
 
       # Returns diagnostics for pending or filtered examples assigned to this CI worker.
-      # Only unmet :needs_macos, :needs_linux or :needs_network requirements
+      # Only unmet :needs_macos, :needs_linux, :needs_generic_os or :needs_network requirements
       # and prerequisites missing under `brew test-bot` permit a skip.
       def self.unexpected_ci_skips(examples)
         examples.filter_map do |example|
@@ -104,21 +110,27 @@ module Test
           next if metadata[:missing_test_dependency]
 
           next if metadata[:needs_network] && !ENV["HOMEBREW_TEST_ONLINE"]
-          # An example requiring both operating systems can never run.
-          next if metadata[:needs_macos] && !metadata[:needs_linux] && !OS.mac?
-          next if metadata[:needs_linux] && !metadata[:needs_macos] && !OS.linux?
+          next if unsupported_os?(metadata)
 
           reason = result.pending_message || "filtered out"
           "#{example.location} #{example.full_description} (#{reason})"
         end
       end
+
+      sig { params(metadata: T::Hash[Symbol, Object]).returns(T::Boolean) }
+      private_class_method def self.unsupported_os?(metadata)
+        # An example requiring both operating systems can never run.
+        return true if metadata[:needs_macos] && !metadata[:needs_linux] && !OS.mac?
+        return true if metadata[:needs_linux] && !metadata[:needs_macos] && !OS.linux?
+        return true if metadata[:needs_generic_os] && (OS.mac? || OS.linux?)
+
+        false
+      end
     end
   end
 end
 
-# Make `instance_double` and `class_double`
-# work when type-checking is active.
-RSpec::Sorbet.allow_doubles!
+require "test/support/sorbet_doubles" if ENV["HOMEBREW_SORBET_RUNTIME"]
 
 # Keep suite-wide configuration and lifecycle hooks together so their ordering remains visible.
 RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
@@ -131,11 +143,12 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
 
   config.filter_run_when_matching :focus unless ENV["CI"]
 
-  if ENV["CI"]
-    # Include the file's implicit OS requirement so CI detects conflicting example tags.
-    config.define_derived_metadata(file_path: Test::Helper::Files::MACOS_SPEC) { |m| m[:needs_macos] = true }
-    config.define_derived_metadata(file_path: Test::Helper::Files::LINUX_SPEC) { |m| m[:needs_linux] = true }
+  # Include the file's implicit OS requirement so CI detects conflicting example tags
+  # and a simulated operating system can select its examples by tag.
+  config.define_derived_metadata(file_path: Test::Helper::Files::MACOS_SPEC) { |m| m[:needs_macos] = true }
+  config.define_derived_metadata(file_path: Test::Helper::Files::LINUX_SPEC) { |m| m[:needs_linux] = true }
 
+  if ENV["CI"]
     # Resolve line selectors after all declarations have loaded and before RSpec
     # clears its example groups if every example on this worker is filtered out.
     def config.load_spec_files
@@ -219,6 +232,17 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
 
   config.before(:each, :needs_macos) do
     skip "Not running on macOS." unless OS.mac?
+  end
+
+  config.before(:each, :needs_generic_os) do
+    skip "Not running on a generic OS." if OS.mac? || OS.linux?
+  end
+
+  if (simulated_os = ENV.fetch("HOMEBREW_TEST_SIMULATED_OS", nil))
+    # RSpec ignores a tag filter for an example selected by line.
+    config.before do |example|
+      skip "Not a test for #{simulated_os}." if example.metadata.values_at(:"needs_#{simulated_os}", :every_os).none?
+    end
   end
 
   config.before(:each, :needs_ci) do
@@ -415,6 +439,8 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
       ENV.replace(env)
       Homebrew::SimulateSystem.clear
       Context.current = Context::ContextStruct.new
+      # `with_context` leaves the context it restored in the thread, where it would override the line above.
+      Thread.current[:context] = nil
       # Shut down and drop any memoized download queue so an example that
       # stubbed `DownloadQueue.new` cannot leak a double into later examples
       # or the `at_exit` shutdown hook.
@@ -457,18 +483,24 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
     target_api_internal_cache = HOMEBREW_CACHE/"api/internal"
     # The real cache can hold package API files for multiple OS tags. Fan out
     # from one source so generated test-cache aliases do not collide.
-    package_paths = source_api_internal_cache.glob("packages.*.jws.json")
-    package_path = package_paths.find do |path|
-      path.basename.to_s == "packages.#{Homebrew::SimulateSystem.current_tag}.jws.json"
-    end || package_paths.first
+    package_name = "packages.#{Homebrew::SimulateSystem.current_tag}.jws.json"
+    package_path = source_api_internal_cache/package_name
+    package_path = source_api_internal_cache.glob("packages.*.jws.json").first unless package_path.exist?
 
     if package_path
-      if OS.mac?
+      # Only the `cp` of a real Mac can clone.
+      if OS.mac? && !ENV.key?("HOMEBREW_TEST_SIMULATED_OS")
         # Clone the signed envelope and its verified cache together. The index
         # checks the envelope's mtime, and tests may touch their own copy.
         sidecars = source_api_internal_cache.glob("#{package_path.basename}.payload{,.index}")
         Kernel.system("/bin/cp", "-cnp", package_path, *sidecars, target_api_internal_cache, exception: true)
         package_path = target_api_internal_cache/package_path.basename
+      else
+        # Generic tests use the host's package data under the generic tag.
+        %w[.payload .payload.index].each do |suffix|
+          source = "#{package_path}#{suffix}"
+          File.link(source, target_api_internal_cache/"#{package_name}#{suffix}") if File.exist?(source)
+        end
       end
 
       [:generic, :linux, :macos, *MacOSVersion::SYMBOLS.keys].product([:arm, :intel]).each do |system, arch|

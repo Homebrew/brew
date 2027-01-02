@@ -57,6 +57,21 @@ RSpec.describe RuboCop::Cop::FormulaAuditStrict::MakeCheck, :config do
     RUBY
   end
 
+  it "ignores an allowlist that is not valid JSON" do
+    (path/"style_exceptions/make_check_allowlist.json").write "[ \"bar\""
+
+    expect_offense(<<~RUBY, "#{path}/Formula/bar.rb")
+      class Bar < Formula
+        desc "bar"
+        url "https://brew.sh/bar-1.0.tgz"
+        def install
+          system "gmake", "checks"
+          ^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core (except e.g. cryptography, libraries) should not run build-time checks
+        end
+      end
+    RUBY
+  end
+
   it "reuses style exceptions across formulae in the same tap" do
     allow(Pathname).to receive(:glob).and_call_original
     expect(Pathname).to receive(:glob).with("#{path}/style_exceptions/*.json").once.and_call_original

@@ -6,9 +6,6 @@ module Homebrew
     module Verifier
       sig { params(json: String, symbolize_names: T::Boolean).returns(T.anything) }
       def self.parse_json(json, symbolize_names: false)
-        # Require patched duplicate-key error handling before parsing (CVE-2026-33210).
-        # TODO: Remove this check and MINIMUM_JSON_VERSION once Homebrew pins portable Ruby with JSON >= 2.19.2.
-        check(Gem::Version.new(JSON::VERSION) >= MINIMUM_JSON_VERSION, "requires JSON >= #{MINIMUM_JSON_VERSION}")
         JSON.parse(json, allow_duplicate_key: false, symbolize_names:)
       end
 

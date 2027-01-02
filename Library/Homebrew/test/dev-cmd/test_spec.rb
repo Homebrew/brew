@@ -16,11 +16,12 @@ RSpec.describe Homebrew::DevCmd::Test do
 
   it_behaves_like "parseable arguments"
 
-  sig { params(with_resource: T::Boolean).returns(Formula) }
-  def test_formula(with_resource: false)
+  sig { params(with_resource: T::Boolean, offline: T::Boolean).returns(Formula) }
+  def test_formula(with_resource: false, offline: false)
     formula("foo") do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/foo-1.0.tar.gz"
+      deny_network_access! :test if offline
       if with_resource
         resource "fixture", :test do
           url "https://brew.sh/fixture-1.0.tar.gz"
@@ -51,13 +52,16 @@ RSpec.describe Homebrew::DevCmd::Test do
       end
 
       it "tests #{name} with an aliased dependency" do
-        source = write_test_file(HOMEBREW_CELLAR/"foo/1.0/.brew/foo.rb", <<~RUBY)
+        write_test_file(HOMEBREW_CELLAR/"foo/1.0/.brew/foo.rb", 'raise "unexpected keg source"')
+        source = write_test_file(mktmpdir/"foo.rb", <<~RUBY)
           class Foo < Formula
             url "https://brew.sh/foo-1.0.tgz"
             depends_on "bar-alias" => :test
             test { assert_predicate prefix, :directory? }
           end
         RUBY
+        allow(Homebrew::API::Formula).to receive(:source_download_formula).with(have_attributes(name: "foo"))
+                                                                          .and_return(Formulary.from_path(source))
         allow(Utils::GemSetup).to receive(:install_bundler_gems!)
         expect(Sandbox).to receive(:run_or_fork).with(any_args, source, "--force",
                                                       hash_including(step: "testing foo"))
@@ -67,11 +71,127 @@ RSpec.describe Homebrew::DevCmd::Test do
     end
   end
 
+  context "with a core namesake and a HEAD install from another tap", :no_api, :trust_store do
+    after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"alice" }
+
+    it "tests the current recipe from the installed tap and HEAD spec" do
+      tap = Tap.fetch("alice", "tools")
+      source = <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          head "https://brew.sh/foo.git", branch: "main"
+        end
+      RUBY
+      write_test_file(CoreTap.instance.new_formula_path("foo"), source)
+      write_test_file(tap.path/"Formula/foo.rb", source)
+      Homebrew::Trust.trust!(:tap, tap)
+      write_test_file(HOMEBREW_CELLAR/"foo/HEAD-abcdef0"/AbstractTab::FILENAME,
+                      { source: { tap: tap.name, spec: "head" } }.to_json)
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      expect(cmd).to receive(:test_formula).with(have_attributes(tap:, active_spec_sym: :head))
+
+      cmd.run
+    end
+  end
+
   it "refuses to test an uninstalled formula" do
     foo = test_formula
     allow(foo).to receive(:latest_version_installed?).and_return(false)
 
     expect { cmd.test_formula(foo) }.to output(/Testing requires the latest version of foo/).to_stderr
+  end
+
+  it "refuses to test a formula that defines no test" do
+    foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
+    allow(foo).to receive(:latest_version_installed?).and_return(true)
+
+    expect { cmd.test_formula(foo) }.to output(/foo defines no test/).to_stderr
+  end
+
+  it "refuses to test an unlinked formula" do
+    foo = test_formula
+    allow(foo).to receive_messages(latest_version_installed?: true, linked?: false)
+
+    expect { cmd.test_formula(foo) }.to output(/foo is not linked/).to_stderr
+  end
+
+  context "with an installed and linked formula" do
+    sig { returns(Sandbox) }
+    let(:sandbox) { instance_double(Sandbox).as_null_object }
+
+    sig { params(offline: T::Boolean).returns(Formula) }
+    def installed_formula(offline: false)
+      foo = test_formula(offline:)
+      allow(foo).to receive_messages(latest_version_installed?: true, linked?: true, recursive_dependencies: [])
+      foo
+    end
+
+    before do
+      ENV.delete("HOMEBREW_FORMULA_TEST_NETWORK")
+      ENV.delete("RUST_BACKTRACE")
+      download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+      allow(Sandbox).to receive(:run_or_fork).and_yield(sandbox)
+    end
+
+    it "retries a failed source download before continuing to the next formula", :aggregate_failures do
+      retry_cmd = described_class.new(["--retry", "foo", "bar"])
+      foo = installed_formula
+      allow(foo).to receive(:loaded_from_api?).and_return(true)
+      allow(bar).to receive_messages(latest_version_installed?: true, linked?: true, test_defined?: true)
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(retry_cmd.args.named).to receive(:to_resolved_formulae).and_return([foo, bar])
+      expect(Homebrew::API::Formula).to receive(:source_download_formula).with(foo).twice.and_raise("bad checksum")
+
+      expect { retry_cmd.run }.to output(/Testing bar/).to_stdout.and output(/bad checksum/).to_stderr
+      expect(Homebrew).to have_failed
+    end
+
+    it "denies the test read access to the home directory" do
+      expect(sandbox).to receive(:deny_read_home)
+
+      cmd.test_formula(installed_formula)
+    end
+
+    it "allows the test to use sockets under its test path", :aggregate_failures do
+      expect(sandbox).to receive(:allow_network) do |path:, type:|
+        expect([path.to_s, type]).to eq([ENV.fetch("HOMEBREW_TEST_PATH"), :subpath])
+      end
+
+      cmd.test_formula(installed_formula)
+    end
+
+    it "does not deny network access by default" do
+      expect(sandbox).not_to receive(:deny_all_network)
+
+      cmd.test_formula(installed_formula)
+    end
+
+    it "denies network access to a formula that denies it for tests" do
+      expect(sandbox).to receive(:deny_all_network)
+
+      cmd.test_formula(installed_formula(offline: true))
+    end
+
+    it "retains the test directory of a failed test when debugging" do
+      allow(Sandbox).to receive(:run_or_fork).and_raise("test failed")
+
+      expect { described_class.new(["--debug", "foo"]).test_formula(installed_formula) }
+        .to output(%r{Temporary files retained at:\n.*/foo-test-}).to_stdout
+    end
+
+    it "retries a failed test once with full Rust backtraces when passed --retry", :aggregate_failures do
+      rust_backtraces = T.let([], T::Array[String])
+      allow(Sandbox).to receive(:run_or_fork) do
+        rust_backtraces << ENV.fetch("RUST_BACKTRACE", "unset")
+        raise "test failed" if rust_backtraces == ["unset"]
+      end
+
+      expect { described_class.new(["--retry", "foo"]).test_formula(installed_formula) }
+        .to output(/Testing foo \(again\)/).to_stdout
+      expect(rust_backtraces).to eq(["unset", "full"])
+      expect(Homebrew).not_to have_failed
+    end
   end
 
   context "with a test resource" do
@@ -101,6 +221,16 @@ RSpec.describe Homebrew::DevCmd::Test do
         end
       end
     end
+  end
+
+  it "does not load build-only dependencies to test an installed formula" do
+    foo = test_formula
+    dependency = Dependency.new("cmake", [:build])
+    allow(foo).to receive_messages(latest_version_installed?: true, linked?: true, deps: [dependency])
+    allow(Sandbox).to receive(:run_or_fork)
+    expect(dependency).not_to receive(:installed?)
+
+    cmd.test_formula(foo)
   end
 
   context "with outdated test dependencies" do

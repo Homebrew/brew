@@ -125,6 +125,19 @@ RSpec.describe Homebrew::API::PackagesIndex do
     it "does not name entries" do
       expect(load_index.names_including("formulae", ["0.4.0\""])).to be_nil
     end
+
+    it "raises on lookup" do
+      expect { load_index.formula_hash("bar") }
+        .to raise_error(Homebrew::API::PackagesIndex::Invalid, "index slice for bar does not parse")
+    end
+  end
+
+  it "skips writing an index when the cache directory is missing", :aggregate_failures do
+    missing_target = cache_dir/"missing/packages.arm64_test.jws.json"
+    target.write("{}")
+
+    expect { described_class.write!(missing_target, payload:, parsed:, source_stat: target.stat) }.not_to raise_error
+    expect(described_class.path_for(missing_target)).not_to exist
   end
 
   context "when recorded offsets do not match the payload" do

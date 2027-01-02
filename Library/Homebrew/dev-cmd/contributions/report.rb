@@ -11,8 +11,7 @@ module Homebrew
         if args.maintainer_exempt && !maintainer_report_csv
           odie "`--maintainer-exempt` requires `--maintainer-report-csv`."
         end
-        requested_users = args.user || []
-        odie "`--user` must not contain empty values." if requested_users.compact.length != requested_users.length
+        requested_users = self.requested_users
 
         odie "Cannot get contributions as `$HOMEBREW_NO_GITHUB_API` is set!" if Homebrew::EnvConfig.no_github_api?
         Utils::GemSetup.install_bundler_gems!(groups: ["contributions"]) if args.csv? || maintainer_report_csv
@@ -20,50 +19,10 @@ module Homebrew
         from, to = report_dates
         require "utils/github"
 
-        organisation = T.let(nil, T.nilable(String))
-        users = if maintainer_report_csv
-          []
-        elsif (team = args.team.presence)
-          team_sections = team.split("/")
-          organisation = team_sections.first.presence
-          team_name = team_sections.last.presence
-          if team_sections.length != 2 || organisation.nil? || team_name.nil?
-            odie "Team must be in the format `organisation/team`!"
-          end
-
-          puts "Getting members for #{organisation}/#{team_name}..." if args.verbose?
-          GitHub.members_by_team(organisation, team_name).keys
-        elsif requested_users.present?
-          requested_users
-        else
-          puts "Getting members for Homebrew/maintainers..." if args.verbose?
-          GitHub.members_by_team("Homebrew", "maintainers").keys
-        end
+        organisation, users = report_users(requested_users)
         user_names = users.to_h { |user| [user, user] }
 
-        repositories = if maintainer_report_csv
-          organisation = "Homebrew"
-          PRIMARY_REPOS
-        elsif (org = organisation.presence) || (org = args.organisation.presence)
-          organisation = org
-          puts "Getting repositories for #{organisation}..." if args.verbose?
-          GitHub.organisation_repositories(organisation, from, to, args.verbose?)
-        elsif (repos = args.repositories.presence) && repos.length == 1 && (first_repository = repos.first)
-          case first_repository
-          when "primary"
-            PRIMARY_REPOS
-          else
-            Array(first_repository)
-          end
-        elsif (repos = args.repositories.presence)
-          organisations = repos.map { |repository| repository.split("/").first }.uniq
-          odie "All repositories must be under the same user or organisation!" if organisations.length > 1
-
-          repos
-        else
-          PRIMARY_REPOS
-        end
-        organisation ||= repositories.fetch(0).split("/").fetch(0)
+        organisation, repositories = report_repositories(organisation, from, to)
         repository_refs = prepare_contribution_repositories(repositories, required: maintainer_report_csv.present?)
 
         lead_maintainers = T.let({}, T::Hash[String, T::Boolean])
@@ -102,6 +61,60 @@ module Homebrew
 
         $stderr.puts
         puts generate_csv(grand_totals)
+      end
+
+      private
+
+      sig { params(organisation: T.nilable(String), from: String, to: String).returns([String, T::Array[String]]) }
+      def report_repositories(organisation, from, to)
+        repositories = if args.maintainer_report_csv
+          organisation = "Homebrew"
+          PRIMARY_REPOS
+        elsif (org = organisation.presence) || (org = args.organisation.presence)
+          organisation = org
+          puts "Getting repositories for #{organisation}..." if args.verbose?
+          GitHub.organisation_repositories(organisation, from, to, args.verbose?)
+        elsif (repos = args.repositories.presence) && repos != ["primary"]
+          organisations = repos.map { |repository| repository.split("/").first }.uniq
+          odie "All repositories must be under the same user or organisation!" if organisations.length > 1
+
+          repos
+        else
+          PRIMARY_REPOS
+        end
+        organisation ||= repositories.fetch(0).split("/").fetch(0)
+        [organisation, repositories]
+      end
+
+      sig { returns(T::Array[String]) }
+      def requested_users
+        requested_users = args.user || []
+        odie "`--user` must not contain empty values." if requested_users.compact.length != requested_users.length
+        requested_users
+      end
+
+      sig { params(requested_users: T::Array[String]).returns([T.nilable(String), T::Array[String]]) }
+      def report_users(requested_users)
+        organisation = T.let(nil, T.nilable(String))
+        users = if args.maintainer_report_csv
+          []
+        elsif (team = args.team.presence)
+          team_sections = team.split("/")
+          organisation = team_sections.first.presence
+          team_name = team_sections.last.presence
+          if team_sections.length != 2 || organisation.nil? || team_name.nil?
+            odie "Team must be in the format `organisation/team`!"
+          end
+
+          puts "Getting members for #{organisation}/#{team_name}..." if args.verbose?
+          GitHub.members_by_team(organisation, team_name).keys
+        elsif requested_users.present?
+          requested_users
+        else
+          puts "Getting members for Homebrew/maintainers..." if args.verbose?
+          GitHub.members_by_team("Homebrew", "maintainers").keys
+        end
+        [organisation, users]
       end
     end
   end

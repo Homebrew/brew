@@ -1,6 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
+require "cask/ci/runner_matrix"
 require "dev-cmd/determine-test-runners"
 require "cmd/shared_examples/args_parse"
 
@@ -68,6 +69,50 @@ RSpec.describe Homebrew::DevCmd::DetermineTestRunners do
     described_class.new(["--cask", "--url=#{url}", "local-caffeine"]).run
 
     expect(File.readlines(github_output, chomp: true)).to eq(%w[runners=[] runners_present=false])
+  end
+
+  context "when not on GitHub Actions" do
+    before { %w[GITHUB_ACTIONS GITHUB_OUTPUT GITHUB_REPOSITORY GITHUB_RUN_ID].each { |name| ENV.delete(name) } }
+
+    it "prints the runners without a run ID" do
+      expect { described_class.new(["--all-supported"]).run }
+        .to output(/"runner": "\d+-arm64-"/).to_stdout
+    end
+
+    it "uses the cask tap when it is not run from a tap" do
+      allow(Cask::CI::RunnerMatrix).to receive(:generate).with(CoreCaskTap.instance, ["foo"], any_args).and_return([])
+
+      mktmpdir.cd do
+        expect { described_class.new(["--cask", "foo"]).run }.to output("==> Runners\n[]\n").to_stdout
+      end
+    end
+  end
+
+  it "requires `GITHUB_OUTPUT` on GitHub Actions" do
+    ENV["GITHUB_ACTIONS"] = "true"
+    ENV.delete("GITHUB_OUTPUT")
+    url = "https://api.github.com/repos/Homebrew/homebrew-cask/pulls/1"
+    allow(GitHub::API).to receive(:open_rest).with(url).and_return("labels" => [{ "name" => "ci-syntax-only" }])
+
+    expect { described_class.new(["--cask", "--url=#{url}", "local-caffeine"]).run }
+      .to raise_error(KeyError, /GITHUB_OUTPUT/).and output("==> Runners\n[]\n").to_stdout
+  end
+
+  it "requires a formula unless `--all-supported` is passed" do
+    expect { described_class.new([]).run }
+      .to raise_error(Homebrew::CLI::MinNamedArgumentsError, /requires at least 1 named argument/)
+  end
+
+  it "rejects formulae together with `--all-supported`" do
+    expect { described_class.new(["--all-supported", "testball"]).run }
+      .to raise_error(UsageError, /`--all-supported` is mutually exclusive to other arguments\./)
+  end
+
+  it "rejects a `--dependent-shards` value that is not a positive integer" do
+    stub_formula_loader formula("testball", url: "https://brew.sh/testball-1.0.tgz")
+
+    expect { described_class.new(["--dependents", "--dependent-shards=0", "testball"]).run }
+      .to raise_error(UsageError, /`--dependent-shards` must be a positive integer\./)
   end
 
   context "for a removed bottle block" do

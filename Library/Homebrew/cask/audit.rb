@@ -189,21 +189,7 @@ module Cask
       return unless online?
       return if download.nil? || @download_failed
 
-      # `filter_map` rather than `select` so that Sorbet narrows the artifact types.
-      artifacts = cask.artifacts.filter_map do |artifact|
-        case artifact
-        when Artifact::Pkg, Artifact::App, Artifact::Binary
-          artifact
-        when Artifact::Installer
-          artifact if include_all_signable_artifacts ||
-                      (include_manual_installers &&
-                        artifact.manual_install &&
-                        [".app", ".pkg"].include?(artifact.path.extname.downcase))
-        when Artifact::Moved
-          artifact if include_all_signable_artifacts &&
-                      [Artifact::Suite, Artifact::Artifact, *GATEKEEPER_BUNDLE_ARTIFACTS].any? { artifact.is_a?(it) }
-        end
-      end
+      artifacts = auditable_artifacts(include_manual_installers:, include_all_signable_artifacts:)
 
       if @artifacts_extracted && @tmpdir
         yield artifacts, @tmpdir if block_given?
@@ -227,34 +213,7 @@ module Cask
       primary_container = UnpackStrategy.detect(downloaded_path, type: @cask.container&.type, merge_xattrs: true)
       return if primary_container.nil?
 
-      # If the container has any dependencies we need to install them or unpacking will fail.
-      if primary_container.dependencies.any?
-
-        install_options = {
-          show_header:          true,
-          installed_on_request: false,
-          verbose:              false,
-        }.compact
-
-        Homebrew::Install.perform_preinstall_checks_once
-        formula_installers = primary_container.dependencies.filter_map do |dep|
-          next unless dep.is_a?(Formula)
-          next if dep.linked?
-
-          FormulaInstaller.new(
-            dep,
-            **install_options,
-          )
-        end
-        valid_formula_installers = Homebrew::Install.fetch_formulae(formula_installers)
-
-        formula_installers.each do |fi|
-          next unless valid_formula_installers.include?(fi)
-
-          fi.install
-          fi.finish
-        end
-      end
+      install_container_dependencies(primary_container)
 
       # Extract the container to the temporary directory.
       primary_container.extract_nestedly(to: @tmpdir, basename: downloaded_path.basename, verbose: false)
@@ -658,23 +617,11 @@ module Cask
       end
 
       odebug "Auditing signing"
-      is_in_skiplist = cask.tap&.audit_exception(:signing_audit_skiplist, cask.token,
-                                                 Homebrew::SimulateSystem.current_arch.to_s) ||
-                       cask.tap&.audit_exception(:signing_audit_skiplist, cask.token, "all")
+      is_in_skiplist = signing_audit_exception
 
       extract_artifacts(include_all_signable_artifacts: true) do |artifacts, tmpdir|
-        is_container = artifacts.any? do |artifact|
-          artifact.is_a?(Artifact::App) || artifact.is_a?(Artifact::Pkg) ||
-            (artifact.is_a?(Artifact::Installer) && [".app", ".pkg"].include?(artifact.path.extname.downcase))
-        end
-
-        any_signing_failure = artifacts.any? do |artifact|
-          next false if artifact.is_a?(Artifact::Binary) && is_container
-
-          signing_failure?(artifact, tmpdir, expected: gatekeeper_failure_expected || !!is_in_skiplist)
-        end
-
-        return if any_signing_failure
+        expected = gatekeeper_failure_expected || !!is_in_skiplist
+        return if any_signing_failure?(artifacts, tmpdir, expected:)
 
         add_error "Cask is in the signing audit skiplist, but does not need to be skipped!" if is_in_skiplist
 
@@ -686,17 +633,6 @@ module Cask
         EOS
       end
     end
-
-    sig { params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)).returns(Pathname) }
-    def artifact_source(artifact)
-      case artifact
-      when Artifact::Pkg, Artifact::Installer
-        artifact.path
-      else
-        artifact.source
-      end
-    end
-    private :artifact_source
 
     sig {
       params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated), tmpdir: Pathname,
@@ -730,24 +666,10 @@ module Cask
 
         notarization_check(path)
       when Artifact::Suite, Artifact::Artifact
-        bundle_extnames = %w[
-          .app .bundle .colorpicker .component .mdimporter .plugin .prefpane .saver .service .vst .vst3
-        ]
-        # `gktool scan` fails any plain folder, so check the bundles and executables inside instead.
-        failed_path, failed_result = path.find do |found|
-          next if found.symlink?
+        failure = first_signing_failure(path)
+        return false unless failure
 
-          bundle = signable_bundle?(found, bundle_extnames)
-          found_result = if bundle
-            gatekeeper_scan(found)
-          elsif found.file? && found.executable? && BinaryPathname.wrap(found).binary_executable?
-            notarization_check(found)
-          end
-          break found, found_result if found_result&.success? == false
-
-          Find.prune if bundle
-        end
-        path = failed_path if failed_path
+        path, failed_result = failure
         failed_result
       when *GATEKEEPER_BUNDLE_ARTIFACTS
         gatekeeper_scan(path)
@@ -759,44 +681,10 @@ module Cask
       return false if result.nil? || result.success?
       return true if expected
 
-      signing_output = result.merged_output.gsub(%r{\r?Progress: \d+/\d+\n?}, "")
-      signing_failure_message = <<~EOS
-        Signature verification failed for #{path.relative_path_from(tmpdir)}:
-        #{signing_output}
-      EOS
-
-      if cask.tap&.official?
-        signing_failure_message += <<~EOS
-          The homebrew/cask tap requires all casks to be signed and notarized by Apple.
-          Please contact the upstream developer and ask them to sign and notarize their software.
-        EOS
-      end
-
-      add_error signing_failure_message
+      report_signing_failure(path, tmpdir, result)
 
       true
     end
-
-    sig { params(found: Pathname, bundle_extnames: T::Array[String]).returns(T::Boolean) }
-    def signable_bundle?(found, bundle_extnames)
-      return false unless found.directory?
-
-      extension = found.extname.downcase
-      return false unless bundle_extnames.include?(extension)
-      return true if extension != ".bundle"
-      return true if (found/"Contents/Info.plist").file? || (found/"Info.plist").file?
-
-      # Gatekeeper can reject quarantined resource-only bundles, so traverse them as plain folders.
-      found.find.any? do |child|
-        # The outer traversal assesses nested bundles separately.
-        Find.prune if child != found && child.directory? && bundle_extnames.include?(child.extname.downcase)
-        next false unless child.file?
-
-        binary = BinaryPathname.wrap(child)
-        binary.binary_executable? || binary.dylib? || binary.mach_o_bundle?
-      end
-    end
-    private :signable_bundle?
 
     sig { void }
     def audit_artifact_case
@@ -846,10 +734,6 @@ module Cask
       extract_artifacts do |artifacts, tmpdir|
         is_container = artifacts.any? { |a| a.is_a?(Artifact::App) || a.is_a?(Artifact::Pkg) }
 
-        mentions_rosetta = cask.caveats_object.invoked?(:requires_rosetta) ||
-                           cask.caveats.to_s.include?("requires Rosetta 2")
-        requires_intel = cask.depends_on.arch&.any? { |arch| arch[:type] == :intel }
-
         artifacts_to_test = artifacts.grep(Artifact::App)
         artifacts_to_test = artifacts.grep(Artifact::Binary) unless is_container
         next if artifacts_to_test.empty?
@@ -861,17 +745,7 @@ module Cask
           requires_rosetta
         end
 
-        if any_requires_rosetta
-          if new_cask?
-            add_error "New casks must not require Rosetta 2!", location: url.location
-          elsif !mentions_rosetta && !requires_intel
-            add_error "At least one artifact requires Rosetta 2 but this is not indicated by the caveats!",
-                      location: url.location
-          end
-        elsif mentions_rosetta && !unknown_architecture
-          add_error "No artifacts require Rosetta 2 but the caveats say otherwise!",
-                    location: url.location
-        end
+        check_rosetta_caveats(url, any_requires_rosetta:, unknown_architecture:)
       end
     end
 
@@ -925,23 +799,15 @@ module Cask
       sparkle_min_os = cask_sparkle_min_os
 
       app_min_os = [bundle_min_os, sparkle_min_os].compact.max
+      return unless app_min_os
+
       debug_messages = []
       debug_messages << "from artifact: #{bundle_min_os.to_sym}" if bundle_min_os
       debug_messages << "from upstream: #{sparkle_min_os.to_sym}" if sparkle_min_os
-      odebug "Detected minimum macOS: #{app_min_os.to_sym} (#{debug_messages.join(" | ")})" if app_min_os
-      return if app_min_os.nil? || app_min_os <= HOMEBREW_MACOS_OLDEST_ALLOWED
+      odebug "Detected minimum macOS: #{app_min_os.to_sym} (#{debug_messages.join(" | ")})"
+      return if app_min_os <= HOMEBREW_MACOS_OLDEST_ALLOWED
 
-      on_system_block_min_os = cask.on_system_block_min_os
-      depends_on_min_os = cask.depends_on.macos&.minimum_version
-
-      cask_min_os = [on_system_block_min_os, depends_on_min_os].compact.max
-      debug_messages = []
-      debug_messages << "from on_system block: #{on_system_block_min_os.to_sym}" if on_system_block_min_os
-      if depends_on_min_os && depends_on_min_os > HOMEBREW_MACOS_OLDEST_ALLOWED
-        debug_messages << "from depends_on stanza: #{depends_on_min_os.to_sym}"
-      end
-      minimum_os_source = debug_messages.join(" | ").presence || "default"
-      odebug "Declared minimum macOS: #{cask_min_os&.to_sym} (#{minimum_os_source})"
+      cask_min_os, min_os_definition = declared_min_os
       return if cask_min_os&.to_sym == app_min_os.to_sym
       # ignore declared minimum OS < 11.x when auditing as ARM a cask with arch-specific artifacts
       return if OnSystem.arch_condition_met?(:arm) &&
@@ -950,16 +816,6 @@ module Cask
                 app_min_os < MacOSVersion.new("11") &&
                 app_min_os < cask_min_os
 
-      min_os_definition = if cask_min_os && cask_min_os > HOMEBREW_MACOS_OLDEST_ALLOWED
-        definition = if on_system_block_min_os.to_s > depends_on_min_os.to_s
-          "an on_system block"
-        else
-          "a depends_on stanza"
-        end
-        "#{definition} with a minimum macOS version of #{cask_min_os.to_sym.inspect}"
-      else
-        "no minimum macOS version"
-      end
       source = if bundle_min_os.to_s > sparkle_min_os.to_s
         "Artifact"
       else
@@ -968,18 +824,7 @@ module Cask
       message = "#{source} defined #{app_min_os.to_sym.inspect} as the minimum macOS version " \
                 "but the cask declared #{min_os_definition}"
 
-      # A cask with `on_system` blocks may have a different minimum per OS or
-      # arch, so a top-level `depends_on macos:` stanza would be wrong.
-      maximum_macos = cask.depends_on.maximum_macos&.maximum_version
-      unsatisfiable_minimum = maximum_macos.present? && app_min_os > maximum_macos
-      if !cask.on_system_blocks_exist? && !unsatisfiable_minimum
-        fixed = correct_error("#{message}; set `depends_on macos:` to #{app_min_os.to_sym.inspect}") do |cask_ast|
-          cask_ast.update_depends_on_macos_minimum!(app_min_os.to_sym)
-        end
-        return if fixed
-      end
-
-      add_error message
+      report_min_os_mismatch(message, app_min_os)
     end
 
     sig { void }
@@ -1271,6 +1116,204 @@ module Cask
 
     private
 
+    sig { returns(T.nilable(T.any(T::Boolean, String))) }
+    def signing_audit_exception
+      cask.tap&.audit_exception(:signing_audit_skiplist, cask.token,
+                                Homebrew::SimulateSystem.current_arch.to_s) ||
+        cask.tap&.audit_exception(:signing_audit_skiplist, cask.token, "all")
+    end
+
+    sig { params(path: Pathname, tmpdir: Pathname, result: SystemCommand::Result).void }
+    def report_signing_failure(path, tmpdir, result)
+      signing_output = result.merged_output.gsub(%r{\r?Progress: \d+/\d+\n?}, "")
+      signing_failure_message = <<~EOS
+        Signature verification failed for #{path.relative_path_from(tmpdir)}:
+        #{signing_output}
+      EOS
+
+      if cask.tap&.official?
+        signing_failure_message += <<~EOS
+          The homebrew/cask tap requires all casks to be signed and notarized by Apple.
+          Please contact the upstream developer and ask them to sign and notarize their software.
+        EOS
+      end
+
+      add_error signing_failure_message
+    end
+
+    sig { params(container: UnpackStrategy).void }
+    def install_container_dependencies(container)
+      return if container.dependencies.empty?
+
+      Homebrew::Install.perform_preinstall_checks_once
+      formula_installers = container.dependencies.grep(Formula).filter_map do |dep|
+        next if dep.linked?
+
+        FormulaInstaller.new(dep, show_header: true, installed_on_request: false, verbose: false)
+      end
+      valid_formula_installers = Homebrew::Install.fetch_formulae(formula_installers)
+      formula_installers.each do |fi|
+        next unless valid_formula_installers.include?(fi)
+
+        fi.install
+        fi.finish
+      end
+    end
+
+    sig { params(url: URL, any_requires_rosetta: T::Boolean, unknown_architecture: T::Boolean).void }
+    def check_rosetta_caveats(url, any_requires_rosetta:, unknown_architecture:)
+      mentions_rosetta = cask.caveats_object.invoked?(:requires_rosetta) ||
+                         cask.caveats.to_s.include?("requires Rosetta 2")
+      requires_intel = cask.depends_on.arch&.any? { |arch| arch[:type] == :intel }
+
+      if any_requires_rosetta
+        if new_cask?
+          add_error "New casks must not require Rosetta 2!", location: url.location
+        elsif !mentions_rosetta && !requires_intel
+          add_error "At least one artifact requires Rosetta 2 but this is not indicated by the caveats!",
+                    location: url.location
+        end
+      elsif mentions_rosetta && !unknown_architecture
+        add_error "No artifacts require Rosetta 2 but the caveats say otherwise!",
+                  location: url.location
+      end
+    end
+
+    sig {
+      params(artifacts: T::Array[T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)], tmpdir: Pathname,
+             expected: T::Boolean).returns(T::Boolean)
+    }
+    def any_signing_failure?(artifacts, tmpdir, expected:)
+      is_container = artifacts.any? do |artifact|
+        artifact.is_a?(Artifact::App) || artifact.is_a?(Artifact::Pkg) ||
+          (artifact.is_a?(Artifact::Installer) && [".app", ".pkg"].include?(artifact.path.extname.downcase))
+      end
+
+      artifacts.any? do |artifact|
+        next false if artifact.is_a?(Artifact::Binary) && is_container
+
+        signing_failure?(artifact, tmpdir, expected:)
+      end
+    end
+
+    sig { params(path: Pathname).returns(T.nilable([Pathname, SystemCommand::Result])) }
+    def first_signing_failure(path)
+      bundle_extnames = %w[
+        .app .bundle .colorpicker .component .mdimporter .plugin .prefpane .saver .service .vst .vst3
+      ]
+      # `gktool scan` fails any plain folder, so check the bundles and executables inside instead.
+      path.find do |found|
+        next if found.symlink?
+
+        bundle = signable_bundle?(found, bundle_extnames)
+        found_result = if bundle
+          gatekeeper_scan(found)
+        elsif found.file? && found.executable? && BinaryPathname.wrap(found).binary_executable?
+          notarization_check(found)
+        end
+        return [found, found_result] if found_result && !found_result.success?
+
+        Find.prune if bundle
+      end
+      nil
+    end
+
+    sig { returns([T.nilable(MacOSVersion), String]) }
+    def declared_min_os
+      on_system_block_min_os = cask.on_system_block_min_os
+      depends_on_min_os = cask.depends_on.macos&.minimum_version
+
+      cask_min_os = [on_system_block_min_os, depends_on_min_os].compact.max
+      declared_version = cask_min_os&.to_sym
+      debug_messages = []
+      debug_messages << "from on_system block: #{on_system_block_min_os.to_sym}" if on_system_block_min_os
+      if depends_on_min_os && depends_on_min_os > HOMEBREW_MACOS_OLDEST_ALLOWED
+        debug_messages << "from depends_on stanza: #{depends_on_min_os.to_sym}"
+      end
+      minimum_os_source = debug_messages.join(" | ").presence || "default"
+      odebug "Declared minimum macOS: #{declared_version} (#{minimum_os_source})"
+
+      min_os_definition = if cask_min_os && cask_min_os > HOMEBREW_MACOS_OLDEST_ALLOWED
+        definition = if on_system_block_min_os.to_s > depends_on_min_os.to_s
+          "an on_system block"
+        else
+          "a depends_on stanza"
+        end
+        "#{definition} with a minimum macOS version of #{declared_version.inspect}"
+      else
+        "no minimum macOS version"
+      end
+      [cask_min_os, min_os_definition]
+    end
+
+    sig { params(message: String, app_min_os: MacOSVersion).void }
+    def report_min_os_mismatch(message, app_min_os)
+      # A cask with `on_system` blocks may have a different minimum per OS or
+      # arch, so a top-level `depends_on macos:` stanza would be wrong.
+      maximum_macos = cask.depends_on.maximum_macos&.maximum_version
+      unsatisfiable_minimum = maximum_macos.present? && app_min_os > maximum_macos
+      if !cask.on_system_blocks_exist? && !unsatisfiable_minimum
+        fixed = correct_error("#{message}; set `depends_on macos:` to #{app_min_os.to_sym.inspect}") do |cask_ast|
+          cask_ast.update_depends_on_macos_minimum!(app_min_os.to_sym)
+        end
+        return if fixed
+      end
+
+      add_error message
+    end
+
+    sig {
+      params(include_manual_installers: T::Boolean, include_all_signable_artifacts: T::Boolean)
+        .returns(T::Array[T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)])
+    }
+    def auditable_artifacts(include_manual_installers:, include_all_signable_artifacts:)
+      # `filter_map` rather than `select` so that Sorbet narrows the artifact types.
+      cask.artifacts.filter_map do |artifact|
+        case artifact
+        when Artifact::Pkg, Artifact::App, Artifact::Binary
+          artifact
+        when Artifact::Installer
+          artifact if include_all_signable_artifacts ||
+                      (include_manual_installers &&
+                        artifact.manual_install &&
+                        [".app", ".pkg"].include?(artifact.path.extname.downcase))
+        when Artifact::Moved
+          artifact if include_all_signable_artifacts &&
+                      [Artifact::Suite, Artifact::Artifact, *GATEKEEPER_BUNDLE_ARTIFACTS].any? { artifact.is_a?(it) }
+        end
+      end
+    end
+
+    sig { params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)).returns(Pathname) }
+    def artifact_source(artifact)
+      case artifact
+      when Artifact::Pkg, Artifact::Installer
+        artifact.path
+      else
+        artifact.source
+      end
+    end
+
+    sig { params(found: Pathname, bundle_extnames: T::Array[String]).returns(T::Boolean) }
+    def signable_bundle?(found, bundle_extnames)
+      return false unless found.directory?
+
+      extension = found.extname.downcase
+      return false unless bundle_extnames.include?(extension)
+      return true if extension != ".bundle"
+      return true if (found/"Contents/Info.plist").file? || (found/"Info.plist").file?
+
+      # Gatekeeper can reject quarantined resource-only bundles, so traverse them as plain folders.
+      found.find.any? do |child|
+        # The outer traversal assesses nested bundles separately.
+        Find.prune if child != found && child.directory? && bundle_extnames.include?(child.extname.downcase)
+        next false unless child.file?
+
+        binary = BinaryPathname.wrap(child)
+        binary.binary_executable? || binary.dylib? || binary.mach_o_bundle?
+      end
+    end
+
     sig {
       params(artifact: T.any(Artifact::App, Artifact::Binary), tmpdir: Pathname, url: URL)
         .returns(T.nilable(T::Boolean))
@@ -1293,7 +1336,9 @@ module Cask
       when Artifact::Binary
         path.to_s.gsub(cask.appdir.to_s, tmpdir.to_s)
       else
+        # simplecov:disable
         T.absurd(artifact)
+        # simplecov:enable
       end
 
       result = system_command("lipo", args: ["-archs", binary_path], print_stderr: :debug)

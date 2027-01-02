@@ -22,7 +22,7 @@ RSpec.describe Cask::Appcast do
       </dict>
       </plist>
     XML
-    system "/usr/bin/plutil", "-convert", "binary1", info_plist.to_s, exception: true if binary
+    SystemCommand.run! "/usr/bin/plutil", args: ["-convert", "binary1", info_plist] if binary
   end
 
   def write_app_update_yml(contents)

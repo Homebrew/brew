@@ -14,25 +14,14 @@ module Homebrew
           path = alias_target_paths(id).fetch(0)
           updated = existing.deep_dup
           if result.state == :range
-            if result.intervals.empty? || result.intervals.any? { |interval| !interval.valid? }
-              skip_reconciliation(id, [:invalid_interval])
-              return
-            end
-            if result.intervals.any? { |interval| interval.fixed.nil? }
-              skip_reconciliation(id, [:reopened])
+            if (reason = invalid_interval_reason(result.intervals))
+              skip_reconciliation(id, [reason])
               return
             end
             reviewed = terminal_intervals(existing)
             return unless reviewed
 
-            if result.intervals.any? do |interval|
-              reviewed.none? do |old|
-                fixed = interval.fixed
-                old_fixed = old.fixed
-                fixed && old_fixed && PkgVersion.parse(interval.introduced) >= PkgVersion.parse(old.introduced) &&
-                PkgVersion.parse(fixed) <= PkgVersion.parse(old_fixed)
-              end
-            end
+            if expands_ranges?(result.intervals, reviewed)
               skip_reconciliation(id, [:range_expansion])
               return
             end
@@ -54,15 +43,7 @@ module Homebrew
             skip_reconciliation(id, [:record_changed])
             return
           end
-          if result.state == :never_affected
-            File.unlink(path)
-            @deleted += 1
-            puts "  deleted #{path}" if @verbose
-          else
-            File.write(path, "#{JSON.pretty_generate(updated)}\n")
-            @written += 1
-            puts "  reconciled #{path}" if @verbose
-          end
+          apply_reconciliation(result, path, updated)
         rescue JSON::ParserError
           skip_reconciliation(record.fetch(:id), [:record_changed])
         end
@@ -99,6 +80,48 @@ module Homebrew
           return if states.length != affected.length
 
           states
+        end
+
+        private
+
+        sig {
+          params(result: Homebrew::Vulns::Match::ReconciledHistory, path: String,
+                 updated: T::Hash[String, T.untyped])
+            .void
+        }
+        def apply_reconciliation(result, path, updated)
+          if result.state == :never_affected
+            File.unlink(path)
+            @deleted += 1
+            puts "  deleted #{path}" if @verbose
+          else
+            File.write(path, "#{JSON.pretty_generate(updated)}\n")
+            @written += 1
+            puts "  reconciled #{path}" if @verbose
+          end
+        end
+
+        sig { params(intervals: T::Array[Homebrew::Vulns::Match::Interval]).returns(T.nilable(Symbol)) }
+        def invalid_interval_reason(intervals)
+          return :invalid_interval if intervals.empty? || intervals.any? { |interval| !interval.valid? }
+          return :reopened if intervals.any? { |interval| interval.fixed.nil? }
+
+          nil
+        end
+
+        sig {
+          params(intervals: T::Array[Homebrew::Vulns::Match::Interval],
+                 reviewed:  T::Array[Homebrew::Vulns::Match::Interval]).returns(T::Boolean)
+        }
+        def expands_ranges?(intervals, reviewed)
+          intervals.any? do |interval|
+            reviewed.none? do |old|
+              fixed = interval.fixed
+              old_fixed = old.fixed
+              fixed && old_fixed && PkgVersion.parse(interval.introduced) >= PkgVersion.parse(old.introduced) &&
+                PkgVersion.parse(fixed) <= PkgVersion.parse(old_fixed)
+            end
+          end
         end
       end
     end

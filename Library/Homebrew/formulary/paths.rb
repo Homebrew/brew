@@ -3,8 +3,8 @@
 
 module Formulary
   # @api private
-  # Load a parent-selected Ruby source file. Homebrew/brew callers only.
-  T::Sig::WithoutRuntime.sig {
+  # Load a parent-selected formula source file. Homebrew/brew callers only.
+  sig {
     params(path: T.any(Pathname, String), spec: Symbol, alias_path: T.nilable(T.any(Pathname, String)),
            force_bottle: T::Boolean, flags: T::Array[String], ignore_errors: T::Boolean)
       .returns(Formula)
@@ -22,7 +22,7 @@ module Formulary
 
   # @api private
   # Load a local bottle explicitly selected for installation.
-  T::Sig::WithoutRuntime.sig {
+  sig {
     params(path: T.any(Pathname, String), spec: Symbol,
            force_bottle: T::Boolean, flags: T::Array[String]).returns(Formula)
   }
@@ -41,7 +41,7 @@ module Formulary
 
   # @api private
   # Return a {Formula} instance directly from contents.
-  T::Sig::WithoutRuntime.sig {
+  sig {
     params(
       name:          String,
       path:          Pathname,

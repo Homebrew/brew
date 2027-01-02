@@ -52,24 +52,33 @@ module RuboCop
           argument = sha256_node.first_argument
           return unless argument
 
-          if argument.is_a?(RuboCop::AST::HashNode)
-            allowed_keys = SHA256_KEYS.fetch(os).values.uniq
-            allowed_keys << :x86_64 if os == :macos
-            pairs = argument.pairs.filter_map do |pair|
-              key = symbol_key(pair)
-              [key, pair.value.source.to_s] if key && pair.value.str_type? && allowed_keys.include?(key)
-            end
-            return if pairs.length != argument.pairs.length
-
-            return pairs
-          end
+          return explicit_sha256_pairs(argument, os) if argument.is_a?(RuboCop::AST::HashNode)
           return unless argument.str_type?
 
           toplevel_depends_on_nodes = toplevel_stanzas.filter_map do |stanza|
             node = stanza.stanza_node
             node if stanza.stanza_name == :depends_on && node.is_a?(RuboCop::AST::SendNode)
           end
-          arch_values = (toplevel_depends_on_nodes + direct_send_nodes(block)).filter_map do |node|
+          arch_values = architectures_from_dependencies(block, toplevel_depends_on_nodes)
+          return if arch_values.any? { |value| !value.is_a?(Symbol) }
+
+          keys = if arch_values.empty?
+            SHA256_KEYS.fetch(os).values.uniq
+          else
+            symbol_arch_values = arch_values.grep(Symbol)
+            return if symbol_arch_values.any? { |arch| !SHA256_KEYS.fetch(os).key?(arch) }
+
+            symbol_arch_values.filter_map { |arch| SHA256_KEYS.fetch(os)[arch] }.uniq
+          end
+          keys.map { |key| [key, argument.source.to_s] }
+        end
+
+        sig {
+          params(block: RuboCop::AST::BlockNode, toplevel_depends_on_nodes: T::Array[RuboCop::AST::SendNode])
+            .returns(T::Array[T.any(Symbol, String)])
+        }
+        def architectures_from_dependencies(block, toplevel_depends_on_nodes)
+          (toplevel_depends_on_nodes + direct_send_nodes(block)).filter_map do |node|
             next unless node.method?(:depends_on)
 
             node.arguments.filter_map do |node_argument|
@@ -84,21 +93,23 @@ module RuboCop
               elsif value.is_a?(RuboCop::AST::ArrayNode) && value.values.all?(&:sym_type?)
                 value.values.map(&:value)
               else
-                false
+                value.source
               end
             end
           end.flatten
-          return if arch_values.any? { |value| !value.is_a?(Symbol) }
+        end
 
-          keys = if arch_values.empty?
-            SHA256_KEYS.fetch(os).values.uniq
-          else
-            symbol_arch_values = arch_values.grep(Symbol)
-            return if symbol_arch_values.any? { |arch| !SHA256_KEYS.fetch(os).key?(arch) }
-
-            symbol_arch_values.filter_map { |arch| SHA256_KEYS.fetch(os)[arch] }.uniq
+        sig { params(argument: RuboCop::AST::HashNode, os: Symbol).returns(T.nilable(T::Array[[Symbol, String]])) }
+        def explicit_sha256_pairs(argument, os)
+          allowed_keys = SHA256_KEYS.fetch(os).values.uniq
+          allowed_keys << :x86_64 if os == :macos
+          pairs = argument.pairs.filter_map do |pair|
+            key = symbol_key(pair)
+            [key, pair.value.source.to_s] if key && pair.value.str_type? && allowed_keys.include?(key)
           end
-          keys.map { |key| [key, argument.source.to_s] }
+          return if pairs.length != argument.pairs.length
+
+          pairs
         end
 
         sig { params(block: RuboCop::AST::BlockNode, node: RuboCop::AST::SendNode).returns(T::Boolean) }

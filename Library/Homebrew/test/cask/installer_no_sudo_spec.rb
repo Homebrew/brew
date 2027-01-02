@@ -26,7 +26,7 @@ RSpec.describe Cask::Installer, :cask do
 
     before { ENV["HOMEBREW_NO_SUDO"] = "1" }
 
-    it "reports it before missing sudo" do
+    it "reports it before missing sudo", :every_os do
       macos_requirement = cask.depends_on.macos
       allow(macos_requirement).to receive(:satisfied?).and_return(false)
 

@@ -102,6 +102,36 @@ RSpec.describe Homebrew::Cmd::Config do
     end
   end
 
+  context "with the Metal Toolchain", :needs_macos do
+    # It is memoised for the life of a process.
+    def forget_metal_toolchain
+      memo = :@metal_toolchain
+      SystemConfig.remove_instance_variable(memo) if SystemConfig.instance_variable_defined?(memo)
+    end
+
+    before do
+      forget_metal_toolchain
+      allow(Hardware::CPU).to receive(:arm64?).and_return(true)
+      allow(MacOS::Xcode).to receive_messages(installed?: true, version: Version.new("26.0"))
+      allow(SystemConfig).to receive(:config_sections).and_return([:macos_config])
+    end
+
+    after { forget_metal_toolchain }
+
+    it "prints its version and build" do
+      output = StringIO.new
+      allow(SystemCommand).to receive(:run).and_call_original
+      allow(SystemCommand).to receive(:run).with("xcrun", hash_including(args: ["--find", "metal"])).and_return(
+        instance_double(SystemCommand::Result, success?: true,
+                                               stdout:   "/Volumes/MetalToolchain-v17.2.54.0/usr/bin/metal\n"),
+      )
+
+      SystemConfig.dump_verbose_config(output)
+
+      expect(output.string).to include("Metal Toolchain: 17.0 (17B54)\n")
+    end
+  end
+
   it "prints an unknown Command Line Tools version", :needs_macos do
     output = StringIO.new
 

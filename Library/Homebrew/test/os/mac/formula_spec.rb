@@ -237,4 +237,23 @@ RSpec.describe Formula do
       expect(f.shared_library("*", "*")).to eq("*.dylib")
     end
   end
+
+  describe "#std_cmake_args" do
+    subject(:f) { Testball.new }
+
+    it "uses the macOS SDK for the formula" do
+      sdk = instance_double(OS::Mac::SDK, path: Pathname("/Library/Developer/CommandLineTools/SDKs/MacOSX15.sdk"))
+      allow(MacOS).to receive(:sdk_for_formula).with(f).and_return(sdk)
+
+      expect(f.std_cmake_args)
+        .to include("-DCMAKE_OSX_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX15.sdk")
+    end
+
+    it "raises an error without a macOS SDK" do
+      allow(MacOS).to receive(:sdk_for_formula).with(f).and_return(nil)
+
+      expect { f.std_cmake_args }
+        .to raise_error(RuntimeError, "No macOS SDK found. Install Xcode or the Command Line Tools.")
+    end
+  end
 end

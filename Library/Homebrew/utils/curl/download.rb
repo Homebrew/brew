@@ -3,8 +3,6 @@
 
 module Utils
   module Curl
-    module_function
-
     sig {
       params(
         args:              String,
@@ -27,7 +25,7 @@ module Utils
         user_agent:        T.nilable(T.any(String, Symbol)),
       ).returns(SystemCommand::Result)
     }
-    def curl_with_workarounds(
+    module_function def curl_with_workarounds(
       *args,
       secrets: [], print_stdout: false, print_stderr: false, debug: nil, verbose: nil, timeout: nil,
       use_homebrew_curl: false, connect_timeout: nil, max_time: nil, retries: Homebrew::EnvConfig.curl_retries.to_i,
@@ -70,7 +68,7 @@ module Utils
 
       return result if result.success? || args.include?("--http1.1")
 
-      raise Timeout::Error, result.stderr.lines.fetch(-1).chomp if timeout && result.status.exitstatus == 28
+      check_curl_timeout(timeout, result)
 
       # Error in the HTTP2 framing layer
       if result.exit_status == 16
@@ -104,6 +102,12 @@ module Utils
       result
     end
 
+    sig { params(timeout: T.nilable(T.any(Integer, Float)), result: SystemCommand::Result).void }
+    module_function def check_curl_timeout(timeout, result)
+      raise Timeout::Error, result.stderr.lines.fetch(-1).chomp if timeout && result.status.exitstatus == 28
+    end
+    private_class_method :check_curl_timeout
+
     # `timeout` covers the resume probe and the download together.
     sig {
       params(
@@ -119,7 +123,7 @@ module Utils
         header:            T.nilable(T.any(String, T::Array[String])),
       ).returns(T.nilable(SystemCommand::Result))
     }
-    def curl_download(
+    module_function def curl_download(
       *args, to:, try_partial: false, timeout: nil, secrets: [], print_stdout: true, use_homebrew_curl: false,
       retries: Homebrew::EnvConfig.curl_retries.to_i, show_error: true, header: nil
     )

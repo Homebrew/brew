@@ -181,7 +181,7 @@ module Cask
         override_keys = override_arguments.keys
         ignored_keys = arguments.keys & override_keys
         unless ignored_keys.empty?
-          onoe "Some arguments to #{description} will be ignored -- :#{unknown_keys.inspect} (overridden)."
+          onoe "Some arguments to #{description} will be ignored -- #{ignored_keys.inspect} (overridden)."
         end
 
         # extract executable

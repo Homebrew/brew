@@ -335,7 +335,7 @@ RSpec.describe "Bash" do
   end
 
   describe "setup-locale" do
-    it "uses the macOS locale charmap rather than the locale name", :needs_macos do
+    it "uses the macOS locale charmap rather than the locale name", :needs_mac_tools, :needs_macos do
       setup_locale = [
         "/bin/bash", "-c", <<~BASH, "bash", (HOMEBREW_LIBRARY_PATH/"utils/os.sh").to_s
           source "$1"

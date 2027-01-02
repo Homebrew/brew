@@ -58,6 +58,20 @@ RSpec.describe Utils::Analytics::API do
         api/analytics/github/history.json
       ])
     end
+
+    it "retries a query that exits", :aggregate_failures do
+      allow(Utils::Analytics::Influx.new).to receive(:query)
+        .and_invoke(->(**) { raise SystemExit }, ->(**) { [{ total_count: 42 }] })
+
+      expect { files }.to output(%r{^Retrying core-install \(1/3\)\.\.\.$}).to_stdout
+      expect(files).to include("_data/analytics/install/homebrew-core/30d.json")
+    end
+
+    it "gives up on a query that keeps exiting" do
+      allow(Utils::Analytics::Influx.new).to receive(:query).and_raise(SystemExit)
+
+      expect { files }.to raise_error(SystemExit).and output(%r{^Retrying core-install \(3/3\)\.\.\.$}).to_stdout
+    end
   end
 
   context "with matching core install analytics" do
@@ -98,6 +112,13 @@ RSpec.describe Utils::Analytics::API do
                                                       "analytics_ratio" => 2.0,
                                                       "all_time"        => 10_000) },
       })
+    end
+
+    it "selects formulae from the API when homebrew/core is not tapped" do
+      allow(CoreTap.instance).to receive(:installed?).and_return(false)
+      allow(GitHubPackages).to receive(:downloads).with("api-only").and_return(nil)
+
+      expect(report).to include("catalog_formulae" => 1, "unavailable_formulae" => ["api-only"])
     end
   end
 
@@ -185,16 +206,54 @@ RSpec.describe Utils::Analytics::API do
     sig { returns(Utils::Analytics::API) }
     let!(:test_command) { described_class.new(homebrew_site: "/example/brew.sh") }
 
-    it "reads release announcements and disclosures" do
+    before do
       allow(Utils).to receive(:safe_popen_read)
         .with("git", "-C", "/example/brew.sh", "ls-tree", "-r", "--name-only", "HEAD", "--", "_posts")
         .and_return("_posts/2026-09-13-homebrew-7.0.0.md\n_posts/2018-08-05-security-incident-disclosure.md\n" \
                     "_posts/2024-07-30-homebrew-security-audit.md\n")
+    end
 
+    it "reads release announcements and disclosures" do
       expect(test_command.blog_posts).to eq([
         { "date" => "2026-09-13", "url" => "https://brew.sh/2026/09/13/homebrew-7.0.0/", "version" => "7.0.0" },
         { "date" => "2018-08-05", "url" => "https://brew.sh/2018/08/05/security-incident-disclosure/" },
       ])
+    end
+
+    it "links releases to their announcements" do
+      allow(Utils::Analytics::Releases).to receive(:new).and_return(
+        instance_double(Utils::Analytics::Releases,
+                        report: { "releases" => [{ "version" => "7.0.0" }, { "version" => "6.9.0" }] }),
+      )
+
+      mktmpdir.cd do
+        test_command.generate_releases
+
+        expect(JSON.parse(Pathname("_data/analytics/releases/history.json").read).fetch("releases"))
+          .to eq([{ "version" => "7.0.0", "blog_url" => "https://brew.sh/2026/09/13/homebrew-7.0.0/" },
+                  { "version" => "6.9.0" }])
+      end
+    end
+
+    context "with repository activity in two years" do
+      before do
+        periods = [{ "period" => "2018" }, { "period" => "2017" }]
+        allow(Utils::Analytics::Repository).to receive(:new).and_return(
+          instance_double(Utils::Analytics::Repository, rows: periods, author_identities: {}),
+        )
+        allow(test_command).to receive_messages(github_activity: {}, repository_advisories: [])
+      end
+
+      it "counts disclosures in the year they were published for Homebrew/brew only" do
+        mktmpdir.cd do
+          test_command.generate_repositories(repositories: { "Homebrew/brew"          => Pathname.pwd,
+                                                             "Homebrew/homebrew-core" => Pathname.pwd })
+          history = JSON.parse(Pathname("_data/analytics/github/history.json").read).fetch("repositories")
+
+          expect(history.transform_values { |repo| repo.fetch("rows").map { |row| row["security_disclosures"] } })
+            .to eq("Homebrew/brew" => [1, 0], "Homebrew/homebrew-core" => [0, 0])
+        end
+      end
     end
   end
 
@@ -203,6 +262,13 @@ RSpec.describe Utils::Analytics::API do
 
     expect { described_class.new.github_activity("Homebrew/brew", from: "2025-10-23", to: "2026-10-23") }
       .to raise_error(RuntimeError, /Incomplete GitHub search/)
+  end
+
+  it "reports no activity for an empty date range without querying GitHub", :aggregate_failures do
+    expect(GitHub::API).not_to receive(:open_rest)
+
+    expect(command.github_activity("Homebrew/brew", from: "2026-10-23", to: "2026-10-23"))
+      .to include("pull_requests_opened" => 0, "issues_opened" => 0, "github_queries" => 0)
   end
 
   context "when daily counts are cached" do
@@ -271,6 +337,14 @@ RSpec.describe Utils::Analytics::API do
     it "follows the advisory cursor" do
       expect(described_class.new.repository_advisories("Homebrew/brew")).to eq(%w[2025-01-01 2026-01-01])
     end
+  end
+
+  it "rejects an advisory cursor that points at another endpoint" do
+    allow(GitHub::API).to receive(:open_rest)
+      .and_return([[], 'Link: <https://api.github.com/repos/Homebrew/brew/issues?page=2>; rel="next"'])
+
+    expect { command.repository_advisories("Homebrew/brew") }
+      .to raise_error(RuntimeError, "Invalid advisory pagination URL")
   end
 
   context "when the GitHub API is disabled and the advisory cache is stale" do
@@ -553,6 +627,39 @@ RSpec.describe Utils::Analytics::API do
         expect(history).to receive(:report).with(start_year: 2021).and_return({ "complete" => false, "rows" => [] })
 
         described_class.new(history: "history.json").generate_formula_history
+      end
+    end
+
+    it "rejects a formula history report without rows" do
+      allow(history).to receive(:report).and_return({ "complete" => true, "rows" => nil })
+
+      expect { command.generate_formula_history }.to raise_error(RuntimeError, "Invalid formula history rows")
+    end
+  end
+
+  it "does not treat a row that is not a hash as historical" do
+    expect(command.historical_row?("2024", { "through_year" => 2025 })).to be(false)
+  end
+
+  context "with an archived legacy repository" do
+    before do
+      allow(GitHub::API).to receive(:open_rest).and_raise("Unexpected GitHub query")
+      allow(Utils::Analytics::Repository).to receive(:new).and_return(
+        instance_double(Utils::Analytics::Repository, rows: [{ "period" => "2015" }, { "period" => "2014" }]),
+      )
+    end
+
+    it "does not query GitHub for years missing from the archive" do
+      mktmpdir.cd do
+        Pathname("history.json").write(JSON.generate({ github: { through_year: 2015, repositories: {
+          "Homebrew/legacy-homebrew" => { rows: [{ period: "2014", pull_requests_opened: 5 }] },
+        } } }))
+        described_class.new(history: "history.json", legacy_homebrew: Dir.pwd).generate_repositories(repositories: {})
+
+        expect(JSON.parse(Pathname("_data/analytics/github/history.json").read)
+                   .dig("repositories", "Homebrew/legacy-homebrew", "rows"))
+          .to match([include("period" => "2015", "pull_requests_opened" => 0, "issues_opened" => 0),
+                     { "period" => "2014", "pull_requests_opened" => 5 }])
       end
     end
   end

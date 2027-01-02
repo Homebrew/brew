@@ -108,63 +108,77 @@ module Homebrew
       }
       def intersection_of_dependents(use_runtime_dependents, used_formulae)
         recursive = args.recursive?
-        show_formulae_and_casks = !args.formula? && !args.cask?
+        only = args.only_formula_or_cask
+        show_formulae = only != :cask
+        show_casks = only != :formula
         includes, ignores = args_includes_ignores(args)
 
         deps = []
         if use_runtime_dependents
           # We can only get here if `used_formulae_missing` is false, thus there are no UnavailableFormula.
           used_formulae = T.cast(used_formulae, T::Array[Formula])
-          if show_formulae_and_casks || args.formula?
-            all_dependents = used_formulae.map(&:runtime_installed_formula_dependents)
-            common_dependents = all_dependents.drop(1).reduce(all_dependents.fetch(0)) do |common, dependents|
-              common & dependents
-            end
-            deps += common_dependents.select(&:any_version_installed?)
-          end
-          if show_formulae_and_casks || args.cask?
+          deps.concat(runtime_formula_dependents(used_formulae)) if show_formulae
+          if show_casks
             deps += select_used_dependents(
               dependents(Cask::Caskroom.casks),
               used_formulae, recursive, includes, ignores
             )
           end
 
-          deps
-        else
-          names, tokens = recursive_core_dependents(used_formulae) if recursive && !args.installed?
-
-          if show_formulae_and_casks || args.formula?
-            formulae = if args.installed?
-              Formula.installed
-            else
-              core_names = names || core_names_naming(used_formulae, recursive, CoreTap.instance) do |texts|
-                Homebrew::API::Internal.formula_names_including(texts)
-              end
-              core_names ||= Formula.core_names
-              Formula.all(core_names:)
-            end
-            deps.concat(formulae)
-          end
-          if show_formulae_and_casks || args.cask?
-            casks = if args.installed?
-              Cask::Caskroom.casks
-            else
-              core_tokens = tokens || core_names_naming(used_formulae, recursive, CoreCaskTap.instance) do |texts|
-                Homebrew::API::Internal.cask_tokens_including(texts)
-              end
-              core_tokens ||= CoreCaskTap.instance.cask_tokens
-              Cask::Cask.all(core_tokens:)
-            end
-            deps.concat(casks)
-          end
-
-          if args.missing?
-            deps.reject!(&:any_version_installed?)
-            ignores.delete(:satisfied?)
-          end
-
-          select_used_dependents(dependents(deps), used_formulae, recursive, includes, ignores)
+          return deps
         end
+
+        names, tokens = recursive_core_dependents(used_formulae) if recursive && !args.installed?
+
+        if show_formulae
+          formulae = formula_candidates(used_formulae, names, recursive:)
+          deps.concat(formulae)
+        end
+        if show_casks
+          casks = if args.installed?
+            Cask::Caskroom.casks
+          else
+            core_tokens = tokens || core_names_naming(used_formulae, recursive, CoreCaskTap.instance) do |texts|
+              Homebrew::API::Internal.cask_tokens_including(texts)
+            end
+            core_tokens ||= CoreCaskTap.instance.cask_tokens
+            Cask::Cask.all(core_tokens:)
+          end
+          deps.concat(casks)
+        end
+
+        if args.missing?
+          deps.reject!(&:any_version_installed?)
+          ignores.delete(:satisfied?)
+        end
+
+        select_used_dependents(dependents(deps), used_formulae, recursive, includes, ignores)
+      end
+
+      sig {
+        params(used_formulae: T::Array[T.any(Formula, Homebrew::Cmd::Uses::UnavailableFormula)],
+               names: T.nilable(T::Array[String]), recursive: T::Boolean)
+          .returns(T::Array[Formula])
+      }
+      def formula_candidates(used_formulae, names, recursive:)
+        if args.installed?
+          Formula.installed
+        else
+          core_names = names || core_names_naming(used_formulae, recursive, CoreTap.instance) do |texts|
+            Homebrew::API::Internal.formula_names_including(texts)
+          end
+          core_names ||= Formula.core_names
+          Formula.all(core_names:)
+        end
+      end
+
+      sig { params(used_formulae: T::Array[Formula]).returns(T::Array[Formula]) }
+      def runtime_formula_dependents(used_formulae)
+        all_dependents = used_formulae.map(&:runtime_installed_formula_dependents)
+        common_dependents = all_dependents.drop(1).reduce(all_dependents.fetch(0)) do |common, dependents|
+          common & dependents
+        end
+        common_dependents.select(&:any_version_installed?)
       end
 
       # A formula or cask can only list a used formula as a direct dependency if
@@ -180,7 +194,7 @@ module Homebrew
       }
       def core_names_naming(used_formulae, recursive, core_tap, &names_including)
         return if recursive || !dependencies_in_api_data?(core_tap)
-        return if DependencyCollector.new.implicit_dependency_names.intersect?(used_formulae.to_set(&:name))
+        return if implicit_dependency_names.intersect?(used_formulae.to_set(&:name))
 
         aliases = Homebrew::API::Internal.formula_aliases
         renames = Homebrew::API::Internal.formula_renames
@@ -215,7 +229,7 @@ module Homebrew
           end
           names
         end
-        implicit_names = DependencyCollector.new.implicit_dependency_names
+        implicit_names = implicit_dependency_names
         return if name_sets.any? { |names| names.intersect?(implicit_names) }
 
         [formula_dependents, cask_dependents].map do |dependents|
@@ -239,7 +253,7 @@ module Homebrew
       end
 
       # Every string in the API's dependency data, so a few aren't names, leaving out
-      # dependencies that are only for building or testing.
+      # dependencies that are only for building or testing unless they are included.
       sig { params(data: T.anything).returns(T::Array[String]) }
       def dependency_names(data)
         case data
@@ -248,7 +262,9 @@ module Homebrew
         when Hash
           data.flat_map do |name, value|
             tags = Array(value)
-            next [] if tags.any? && (tags - [":build", ":test"]).empty?
+            next [] if tags.any? && tags.all? do |tag|
+              (tag == ":build" && !args.include_build?) || (tag == ":test" && !args.include_test?)
+            end
 
             [name, *dependency_names(value)]
           end
@@ -256,13 +272,17 @@ module Homebrew
         end
       end
 
-      # Implicit dependencies aren't in the API data: download ones are also build
-      # and test dependencies, and some systems add one to every formula. A tapped
-      # core tap is read instead.
+      # Names of dependencies that aren't in the API data because some systems add one
+      # to every formula or, as build and test dependencies, some downloads need them.
+      sig { returns(T::Set[String]) }
+      def implicit_dependency_names
+        DependencyCollector.new.implicit_dependency_names(downloads: args.include_build? || args.include_test?)
+      end
+
+      # A tapped core tap is read instead of the API data.
       sig { params(core_tap: Tap).returns(T::Boolean) }
       def dependencies_in_api_data?(core_tap)
-        !args.include_implicit? && !args.include_build? && !args.include_test? &&
-          !core_tap.installed? && !Homebrew::EnvConfig.no_install_from_api?
+        !args.include_implicit? && !core_tap.installed? && !Homebrew::EnvConfig.no_install_from_api?
       end
 
       sig {
@@ -288,9 +308,14 @@ module Homebrew
               when Dependency
                 dep.to_formula.full_name == ff.full_name if dep.name.include?("/")
               when Requirement
+                # Unreachable: `deps` only contains `Dependency` objects.
+                # simplecov:disable
                 nil
+                # simplecov:enable
               else
+                # simplecov:disable
                 T.absurd(dep)
+                # simplecov:enable
               end
               next match unless match.nil?
 

@@ -61,21 +61,6 @@
 !**/vendor/bundle/ruby/*/gems/addressable-*/data
 !**/vendor/bundle/ruby/*/gems/public_suffix-*/data
 
-# Ignore partially included gems where we don't need all files
-**/vendor/gems/mechanize-*/.*
-**/vendor/gems/mechanize-*/*.md
-**/vendor/gems/mechanize-*/*.rdoc
-**/vendor/gems/mechanize-*/*.gemspec
-**/vendor/gems/mechanize-*/Gemfile
-**/vendor/gems/mechanize-*/Rakefile
-**/vendor/gems/mechanize-*/examples/
-**/vendor/gems/mechanize-*/lib/**/*
-!**/vendor/gems/mechanize-*/lib/mechanize/
-!**/vendor/gems/mechanize-*/lib/mechanize/http/
-!**/vendor/gems/mechanize-*/lib/mechanize/http/content_disposition_parser.rb
-!**/vendor/gems/mechanize-*/lib/mechanize/version.rb
-**/vendor/gems/mechanize-*/test/
-
 # Ignore dependencies we don't wish to vendor
 **/vendor/bundle/ruby/*/gems/ast-*/
 **/vendor/bundle/ruby/*/gems/base64-*/
@@ -138,7 +123,6 @@
 **/vendor/bundle/ruby/*/gems/rspec_junit_formatter-*/
 **/vendor/bundle/ruby/*/gems/rspec-mocks-*/
 **/vendor/bundle/ruby/*/gems/rspec-support-*/
-**/vendor/bundle/ruby/*/gems/rspec-sorbet-*/
 **/vendor/bundle/ruby/*/gems/rubocop-*/
 **/vendor/bundle/ruby/*/gems/rubydex-*/
 **/vendor/bundle/ruby/*/gems/ruby-lsp-*/

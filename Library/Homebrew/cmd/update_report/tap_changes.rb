@@ -9,7 +9,7 @@ module Homebrew
         updated_taps = []
         Tap.installed.each do |tap|
           next if !tap.git? || tap.git_repository.origin_url.nil?
-          next if (tap.core_tap? || tap.core_cask_tap?) && !Homebrew::EnvConfig.no_install_from_api?
+          next if core_tap_using_api?(tap)
 
           begin
             reporter = Reporter.new(tap)
@@ -77,6 +77,13 @@ module Homebrew
         analytics_message
         donation_message
         install_from_api_message
+      end
+
+      private
+
+      sig { params(tap: Tap).returns(T::Boolean) }
+      def core_tap_using_api?(tap)
+        (tap.core_tap? || tap.core_cask_tap?) && !Homebrew::EnvConfig.no_install_from_api?
       end
     end
   end

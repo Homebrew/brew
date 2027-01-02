@@ -23,8 +23,11 @@ module Homebrew
       require "rubocop"
 
       require "rubocops/all"
-      # Filters are checked before RuboCop loads the plugin from `.rubocop.yml`.
+      # Filters are checked before RuboCop loads the plugins from `.rubocop.yml`.
       require "rubocop/cop/internal_affairs"
+      require "rubocop-performance"
+      require "rubocop-sorbet"
+      require "rubocop/test_prof"
 
       args = %w[
         --force-exclusion
@@ -35,6 +38,87 @@ module Homebrew
       args += ["--extra-details"] if verbose
 
       rubocop_command = [*HOMEBREW_RUBY_EXEC_ARGS, "--", RUBOCOP]
+      base_dir, files = rubocop_target(files, args, rubocop_command)
+
+      args.concat(rubocop_cop_args(except_cops:, only_cops:, custom_config: args.include?("--config")))
+
+      cache_env = rubocop_cache_env(args, reset_cache:)
+
+      args += files
+
+      case output_type
+      when :print
+        args << "--debug" if debug
+
+        # Don't show the default formatter's progress dots
+        # on CI or if only checking a single file.
+        args << "--format" << "clang" if ENV["CI"] || files.one? { |f| !f.directory? }
+
+        args << "--color" if Tty.color?
+
+        system cache_env, *rubocop_command, *args, chdir: base_dir
+        $CHILD_STATUS.success?
+      else
+        result = system_command rubocop_command.fetch(0),
+                                args:  [*rubocop_command.drop(1), "--format", "json", *args],
+                                env:   cache_env,
+                                chdir: base_dir
+        json = json_result!(result)
+        json["files"].each do |file|
+          file["path"] = File.absolute_path(file["path"], base_dir)
+        end
+      end
+    end
+
+    sig {
+      params(
+        except_cops:   T.nilable(T::Array[String]),
+        only_cops:     T.nilable(T::Array[String]),
+        custom_config: T::Boolean,
+      ).returns(T::Array[String])
+    }
+    private_class_method def self.rubocop_cop_args(except_cops:, only_cops:, custom_config:)
+      requested = except_cops || only_cops
+      return [] unless requested
+
+      registry = RuboCop::Cop::Registry.global
+      # Only the default configuration, `Library/Homebrew/.rubocop.yml`, loads this plugin.
+      registry = registry.without_department(:InternalAffairs) if custom_config
+      requested = requested.map { |cop| registry.qualified_cop_name(cop.to_s, "") }
+      cops = requested.select { |cop| registry.names.include?(cop) || registry.departments.include?(cop.to_sym) }
+      if cops.empty?
+        return [] if except_cops
+
+        odie "RuboCops #{requested.join(",")} were not found"
+      end
+
+      [except_cops ? "--except" : "--only", cops.join(",")]
+    end
+
+    sig { params(args: T::Array[String], reset_cache: T::Boolean).returns(T::Hash[String, String]) }
+    def self.rubocop_cache_env(args, reset_cache:)
+      HOMEBREW_CACHE.mkpath
+      cache_dir = HOMEBREW_CACHE.realpath/"style"
+      if (!cache_dir.exist? && cache_dir.parent.writable?) || cache_dir.writable?
+        args << "--parallel"
+
+        FileUtils.rm_rf cache_dir if reset_cache
+
+        { "XDG_CACHE_HOME" => cache_dir.to_s }
+      else
+        args << "--cache" << "false"
+
+        {}
+      end
+    end
+    private_class_method :rubocop_cache_env
+
+    sig {
+      params(files: T::Array[Pathname], args: T::Array[String],
+             rubocop_command: T::Array[T.any(String, Pathname)])
+        .returns([T.any(String, Pathname), T::Array[Pathname]])
+    }
+    def self.rubocop_target(files, args, rubocop_command)
       files.map!(&:expand_path)
       base_dir = Dir.pwd
       if files.blank? || files == [HOMEBREW_REPOSITORY]
@@ -58,62 +142,9 @@ module Homebrew
         args << "--config" << "#{HOMEBREW_LIBRARY}/.rubocop.yml"
         base_dir = HOMEBREW_LIBRARY if files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY.to_s }
       end
-
-      registry = RuboCop::Cop::Registry.global
-      # Only the default configuration, `Library/Homebrew/.rubocop.yml`, loads this plugin.
-      registry = registry.without_department(:InternalAffairs) if args.include?("--config")
-
-      if (requested = except_cops || only_cops)
-        requested.map! { |cop| registry.qualified_cop_name(cop.to_s, "") }
-        cops = requested.select { |cop| registry.names.include?(cop) || registry.departments.include?(cop.to_sym) }
-        if except_cops
-          args << "--except" << cops.join(",") unless cops.empty?
-        else
-          odie "RuboCops #{requested.join(",")} were not found" if cops.empty?
-
-          args << "--only" << cops.join(",")
-        end
-      end
-
-      HOMEBREW_CACHE.mkpath
-      cache_dir = HOMEBREW_CACHE.realpath/"style"
-      cache_env = if (!cache_dir.exist? && cache_dir.parent.writable?) || cache_dir.writable?
-        args << "--parallel"
-
-        FileUtils.rm_rf cache_dir if reset_cache
-
-        { "XDG_CACHE_HOME" => cache_dir.to_s }
-      else
-        args << "--cache" << "false"
-
-        {}
-      end
-
-      args += files
-
-      case output_type
-      when :print
-        args << "--debug" if debug
-
-        # Don't show the default formatter's progress dots
-        # on CI or if only checking a single file.
-        args << "--format" << "clang" if ENV["CI"] || files.one? { |f| !f.directory? }
-
-        args << "--color" if Tty.color?
-
-        system cache_env, *rubocop_command, *args, chdir: base_dir
-        $CHILD_STATUS.success?
-      else
-        result = system_command rubocop_command.shift,
-                                args:  [*rubocop_command, "--format", "json", *args],
-                                env:   cache_env,
-                                chdir: base_dir
-        json = json_result!(result)
-        json["files"].each do |file|
-          file["path"] = File.absolute_path(file["path"], base_dir)
-        end
-      end
+      [base_dir, files]
     end
+    private_class_method :rubocop_target
 
     sig { params(files: T::Array[Pathname]).returns(T.nilable([Pathname, T::Array[Pathname]])) }
     def self.single_tap_paths(files)
@@ -127,6 +158,14 @@ module Homebrew
       roots = (taps.compact | Tap.installed).map(&:path).select(&:symlink?)
       return if roots.empty? || !files.all?(&:exist?)
 
+      checkout_paths(files, roots)
+    end
+
+    sig {
+      params(files: T::Array[Pathname], roots: T::Array[Pathname])
+        .returns(T.nilable([Pathname, T::Array[Pathname]]))
+    }
+    private_class_method def self.checkout_paths(files, roots)
       resolved = files.map(&:realpath)
       roots.each do |root|
         checkout = root.realpath

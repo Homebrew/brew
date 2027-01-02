@@ -59,6 +59,12 @@ module Homebrew
       end
     end
 
+    # Prefer the Mac ARM version when naming a multi-platform cask bump.
+    sig { returns(ParsedVersion) }
+    def primary_version
+      arm || intel || linux_arm || linux_intel || general
+    end
+
     sig { returns(T::Boolean) }
     def blank?
       @general.blank? && @arm.blank? && @intel.blank? && @linux_arm.blank? && @linux_intel.blank?

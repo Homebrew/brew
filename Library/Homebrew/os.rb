@@ -16,7 +16,7 @@ module OS
   def self.mac?
     return false if ENV["HOMEBREW_TEST_GENERIC_OS"]
 
-    RbConfig::CONFIG["host_os"].include? "darwin"
+    host_os.match?(/darwin|macos/)
   end
 
   # Check whether the operating system is Linux.
@@ -26,8 +26,12 @@ module OS
   def self.linux?
     return false if ENV["HOMEBREW_TEST_GENERIC_OS"]
 
-    RbConfig::CONFIG["host_os"].include? "linux"
+    host_os.include? "linux"
   end
+
+  # `brew tests` sets this variable to run the tests of another operating system.
+  sig { returns(String) }
+  private_class_method def self.host_os = ENV.fetch("HOMEBREW_TEST_SIMULATED_OS") { RbConfig::CONFIG["host_os"] }
 
   # Check whether the operating system is Linux on windows (WSL).
   #
@@ -90,7 +94,10 @@ module OS
   elsif OS.linux?
     require "os/linux"
     PATH_OPEN = if wsl? && (wslview = which("wslview"))
+      # Only evaluated when loaded under WSL with wslview installed.
+      # simplecov:disable
       wslview.to_s
+      # simplecov:enable
     else
       "xdg-open"
     end.freeze
@@ -98,7 +105,7 @@ module OS
 
   default_issues_url = if OS.linux? || (OS.mac? && Hardware::CPU.arm? &&
                                        !OS::Mac.version.prerelease? && !OS::Mac.version.outdated_release? &&
-                                       ARGV.none? { |arg| arg.start_with?("--cc=") })
+                                       ARGV.none?(/\A--cc=/))
     "https://docs.brew.sh/Troubleshooting"
   end
   DEFAULT_ISSUES_URL = T.let(default_issues_url.freeze, T.nilable(String))

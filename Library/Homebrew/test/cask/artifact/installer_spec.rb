@@ -19,6 +19,38 @@ RSpec.describe Cask::Artifact::Installer, :cask do
     end
   end
 
+  describe "::from_args" do
+    it "rejects a script given together with a separate executable" do
+      expect { described_class.from_args(cask, script: "installer.sh", executable: "other.sh") }
+        .to raise_error(Cask::CaskInvalidError, /gave arguments for both :script and :executable/)
+    end
+
+    it "rejects a manual installer combined with a script" do
+      expect { described_class.from_args(cask, manual: "Installer.app", script: { executable: "installer.sh" }) }
+        .to raise_error(Cask::CaskInvalidError, /Only one of .* is permitted/)
+    end
+  end
+
+  describe "#to_h" do
+    context "when given a manual installer" do
+      let(:args) { { manual: "installer" } }
+
+      it "returns only the path" do
+        expect(installer.to_h).to eq(path: Pathname("installer"))
+      end
+    end
+
+    context "when given a script installer" do
+      let(:args) { { script: { executable: "executable", args: ["--quiet"] } } }
+
+      it "includes the arguments the script is run with" do
+        script_args = { must_succeed: true, sudo: false, args: ["--quiet"], print_stdout: true }
+
+        expect(installer.to_h).to eq(path: Pathname("executable"), args: script_args)
+      end
+    end
+  end
+
   describe "#install_phase" do
     context "when given a manual installer" do
       let(:args) { { manual: "installer" } }

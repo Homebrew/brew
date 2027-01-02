@@ -67,25 +67,10 @@ module Homebrew
         unbottled_formulae = T.let([], T::Array[String])
 
         unless args.upload_only?
-          bottle_args = ["bottle", "--merge", "--write"]
-          bottle_args << "--verbose" if args.verbose?
-          bottle_args << "--debug" if args.debug?
-          bottle_args << "--keep-old" if args.keep_old?
-          bottle_args << "--root-url=#{args.root_url}" if args.root_url
-          # A GitHub Packages bottle block is committed below, once it has its `manifest_sha256`.
-          bottle_args << "--no-commit" if args.no_commit? || github_packages?(bottles_hash)
-          bottle_args << "--root-url-using=#{args.root_url_using}" if args.root_url_using
-          bottle_args.push("--", *json_files)
+          bottle_args = bottle_merge_args(json_files, github_packages: github_packages?(bottles_hash))
 
           if args.dry_run?
-            dry_run_service = if github_packages?(bottles_hash)
-              # GitHub Packages has its own --dry-run handling.
-              nil
-            elsif github_releases?(bottles_hash)
-              "GitHub Releases"
-            else
-              odie "Service specified by root_url is not recognized"
-            end
+            dry_run_service = dry_run_service_name(bottles_hash)
 
             if dry_run_service
               puts <<~EOS
@@ -140,6 +125,31 @@ module Homebrew
       end
 
       private
+
+      sig { params(bottles_hash: T::Hash[String, T.untyped]).returns(T.nilable(String)) }
+      def dry_run_service_name(bottles_hash)
+        if github_packages?(bottles_hash)
+          # GitHub Packages has its own --dry-run handling.
+          nil
+        elsif github_releases?(bottles_hash)
+          "GitHub Releases"
+        else
+          odie "Service specified by root_url is not recognized"
+        end
+      end
+
+      sig { params(json_files: T::Array[String], github_packages: T::Boolean).returns(T::Array[String]) }
+      def bottle_merge_args(json_files, github_packages:)
+        bottle_args = ["bottle", "--merge", "--write"]
+        bottle_args << "--verbose" if args.verbose?
+        bottle_args << "--debug" if args.debug?
+        bottle_args << "--keep-old" if args.keep_old?
+        bottle_args << "--root-url=#{args.root_url}" if args.root_url
+        # A GitHub Packages bottle block is committed below, once it has its `manifest_sha256`.
+        bottle_args << "--no-commit" if args.no_commit? || github_packages
+        bottle_args << "--root-url-using=#{args.root_url_using}" if args.root_url_using
+        bottle_args.push("--", *json_files)
+      end
 
       # Writes the digest of the image index about to be uploaded into each
       # bottle block and commits it, so the block pins exactly what is uploaded.

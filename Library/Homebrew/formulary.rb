@@ -136,8 +136,7 @@ module Formulary
       tap, = Tap.with_formula_name(full_name)
 
       # Mimic a Cellar path to simulate relaxed deprecation behaviour shared with postinstalls.
-      version = Utils::Bottles.resolve_version(@bottle_path)
-      cellar_formula_path = HOMEBREW_CELLAR/name/version.to_s/".brew"/"#{name}.rb"
+      cellar_formula_path = HOMEBREW_CELLAR/Utils::Bottles.formula_path(@bottle_path, name:)
       @cellar_formula_path = T.let(cellar_formula_path, Pathname)
 
       super name, Formulary.path(full_name), tap:
@@ -158,12 +157,16 @@ module Formulary
         Formulary.from_contents(name, @cellar_formula_path, contents, spec,
                                 tap:, force_bottle:, flags:, ignore_errors:, from_metadata: true)
       rescue FormulaUnreadableError => e
+        raise if @cellar_formula_path.extname != ".rb"
+
         opoo <<~EOS
           Unreadable formula in #{@bottle_path}:
           #{e}
         EOS
         nil
       rescue BottleFormulaUnavailableError => e
+        raise if @cellar_formula_path.extname != ".rb"
+
         opoo <<~EOS
           #{e}
           Falling back to non-bottle formula.
@@ -184,7 +187,7 @@ module Formulary
 
   # Loads formulae from disk using a path.
   class FromPathLoader < FormulaLoader
-    T::Sig::WithoutRuntime.sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
+    sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
     def self.try_new(_ref, from: nil, warn: false)
       Formulary.odeprecated "Formulary::FromPathLoader.try_new", "Formulary.from_path"
       nil
@@ -199,7 +202,7 @@ module Formulary
 
       if (tap = Tap.from_path(path))
         # Only treat symlinks in taps as aliases.
-        if path.symlink?
+        if path.symlink? && %w[.json .jsonc].exclude?(path.extname)
           alias_path = path
           path = Utils::Path.resolved_path(alias_path)
         end
@@ -208,7 +211,7 @@ module Formulary
         tap = Homebrew::API.tap_from_source_download(path)
       end
 
-      return if path.extname != ".rb"
+      return unless %w[.rb .json .jsonc].include?(path.extname)
 
       if path.parent.basename.to_s == ".brew"
         begin
@@ -216,7 +219,7 @@ module Formulary
         rescue NotAKegError
           keg = nil
         end
-        if keg && path.realpath == keg/".brew/#{keg.name}.rb"
+        if keg && path.realpath == Formulary.keg_formula_path(keg, keg.name)
           return FromKegLoader.new(keg.name, path, tap: keg.tab.tap)
         end
       end
@@ -227,7 +230,7 @@ module Formulary
     sig { params(path: T.any(Pathname, String), alias_path: T.nilable(Pathname), tap: T.nilable(Tap)).void }
     def initialize(path, alias_path: nil, tap: nil)
       path = Pathname(path).expand_path
-      name = path.basename(".rb").to_s
+      name = path.basename(path.extname).to_s
       alias_path = alias_path&.expand_path
       alias_dir = alias_path&.dirname
 
@@ -328,18 +331,15 @@ module Formulary
       ))
         migrated_name, migrated_tap, type = name_tap_type
 
-        if warn && [:rename, :migration].include?(type) &&
-           !(type == :migration && migrated_tap.core_cask_tap?)
-          new_full_name = migrated_tap.core_tap? ? migrated_name : "#{migrated_tap}/#{migrated_name}"
-          opoo "Formula #{name} was renamed to #{new_full_name}."
-        end
+        warn_about_migration(name, migrated_name, migrated_tap, type, warn:)
 
         if (core_loader = loader_from_name_tap_type(name_tap_type))&.path&.exist?
           return core_loader
         end
       end
 
-      loaders = Tap.select { |tap| tap.installed? && !tap.core_tap? }
+      loaders = Tap.installed
+                   .reject(&:core_tap?)
                    .filter_map { |tap| super("#{tap}/#{name}", warn:) }
                    .uniq(&:path)
                    .select { |loader| loader.is_a?(FromAPILoader) || loader.path.exist? }
@@ -351,11 +351,23 @@ module Formulary
         raise TapFormulaAmbiguityError.new(name, loaders)
       end
     end
+
+    sig {
+      params(name: String, migrated_name: String, migrated_tap: Tap, type: T.nilable(Symbol), warn: T::Boolean)
+        .void
+    }
+    private_class_method def self.warn_about_migration(name, migrated_name, migrated_tap, type, warn:)
+      if warn && [:rename, :migration].include?(type) &&
+         !(type == :migration && migrated_tap.core_cask_tap?)
+        new_full_name = migrated_tap.core_tap? ? migrated_name : "#{migrated_tap}/#{migrated_name}"
+        opoo "Formula #{name} was renamed to #{new_full_name}."
+      end
+    end
   end
 
   # Loads a formula from a formula file in a keg.
   class FromKegLoader < FormulaLoader
-    T::Sig::WithoutRuntime.sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
+    sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
     def self.try_new(_ref, from: nil, warn: false)
       Formulary.odeprecated "Formulary::FromKegLoader.try_new", "Formulary.from_keg"
       nil
@@ -364,7 +376,7 @@ module Formulary
 
   # Pseudo-loader which will raise a {FormulaUnavailableError} when trying to load the corresponding formula.
   class NullLoader < FormulaLoader
-    T::Sig::WithoutRuntime.sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
+    sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
     def self.try_new(_ref, from: nil, warn: false)
       Formulary.odeprecated "Formulary::NullLoader.try_new", "Formulary::NullLoader.new"
       nil
@@ -392,13 +404,13 @@ module Formulary
 
   # Deprecated entry points. They never discover or evaluate source files.
   class FromURILoader
-    T::Sig::WithoutRuntime.sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
+    sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
     def self.try_new(_ref, from: nil, warn: false)
       Formulary.odeprecated "Formulary::FromURILoader.try_new", "Formulary.from_path for internal source loading"
       nil
     end
 
-    T::Sig::WithoutRuntime.sig { params(url: String, from: T.nilable(Symbol)).void }
+    sig { params(url: String, from: T.nilable(Symbol)).void }
     def initialize(url, from: nil)
       Formulary.odeprecated "Formulary::FromURILoader.new", "Formulary.from_path for internal source loading"
       raise FormulaUnavailableError, url
@@ -406,13 +418,13 @@ module Formulary
   end
 
   class FromCacheLoader
-    T::Sig::WithoutRuntime.sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
+    sig { params(_ref: String, from: T.nilable(Symbol), warn: T::Boolean).returns(NilClass) }
     def self.try_new(_ref, from: nil, warn: false)
       Formulary.odeprecated "Formulary::FromCacheLoader.try_new", "Formulary.from_path for internal source loading"
       nil
     end
 
-    T::Sig::WithoutRuntime.sig {
+    sig {
       params(name: String, _path: Pathname, alias_path: T.nilable(T.any(String, Pathname)), tap: T.nilable(Tap)).void
     }
     def initialize(name, _path, alias_path: nil, tap: nil)
@@ -513,17 +525,8 @@ module Formulary
   end
 
   # Look up a formula by name, without interpreting paths, bottles or source.
-  T::Sig::WithoutRuntime.sig {
-    params(
-      ref:           String,
-      spec:          Symbol,
-      alias_path:    T.nilable(T.any(Pathname, String)),
-      warn:          T::Boolean,
-      force_bottle:  T::Boolean,
-      flags:         T::Array[String],
-      ignore_errors: T::Boolean,
-    ).returns(Formula)
-  }
+  # Its type is a comment so that a name that is not a string is unavailable, not a `TypeError`.
+  #: (String, ?Symbol, ?alias_path: (Pathname | String)?, ?warn: bool, ?force_bottle: bool, ?flags: Array[String], ?ignore_errors: bool) -> Formula
   def self.factory(
     ref,
     spec = :stable,
@@ -546,7 +549,8 @@ module Formulary
     formula
   end
 
-  T::Sig::WithoutRuntime.sig { params(ref: String, warn: T::Boolean).returns(FormulaLoader) }
+  # Its type is a comment, as for `factory`.
+  #: (String, ?warn: bool) -> FormulaLoader
   def self.loader_for(ref, warn: true)
     unless Utils::Path.valid_package_name?(ref)
       opoo "Loading formulae from paths or URLs is not supported; use a formula name." if warn

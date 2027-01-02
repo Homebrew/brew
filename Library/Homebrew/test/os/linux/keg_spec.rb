@@ -3,8 +3,8 @@
 
 require "keg"
 
-RSpec.describe Keg, :needs_linux do
-  subject(:keg) { described_class.new(keg_path) }
+RSpec.describe OS::Linux::Keg, :needs_linux do
+  subject(:keg) { Keg.new(keg_path) }
 
   let(:keg_path) { HOMEBREW_CELLAR/"a/1.0" }
   let(:file) { ELFPathname.wrap(keg_path/"bin/test") }

@@ -196,9 +196,10 @@ module Homebrew
           output = []
 
           # Collect up to max_kb worth of the last lines of output.
+          max_bytes = max_kb * 1024
           output_lines.reverse_each do |line|
             # Check output.present? so that we at least have _some_ output.
-            break if line.length + output.join.length > max_kb && output.present?
+            break if line.bytesize + output.join.bytesize > max_bytes && output.present?
 
             output.unshift line
           end
@@ -223,7 +224,7 @@ module Homebrew
           return
         end
 
-        raise "git should always be called with -C!" if command[0] == "git" && %w[-C clone].exclude?(command[1])
+        validate_git_command
 
         if block
           begin
@@ -246,41 +247,54 @@ module Homebrew
 
         @end_time = T.let(Time.now, T.nilable(Time))
 
-        @status = if success
-          :passed
-        elsif @ignore_failures
-          :ignored
-        else
-          :failed
-        end
+        @status = step_status(success)
 
         puts_result
 
         # ActiveSupport can barf on some Unicode so don't use .present?
         if output.empty?
           puts if @verbose
-          exit 1 if fail_fast && failed?
-          return
-        end
-
-        output.force_encoding(Encoding::UTF_8)
-        @output = if output.valid_encoding?
-          output
         else
-          output.encode!(Encoding::UTF_16, invalid: :replace)
-          output.encode!(Encoding::UTF_8)
+          normalise_output_encoding(output)
+          @output = output
+          return if passed?
+
+          puts_full_output
+          if GitHub::Actions.env_set?
+            annotate_failures(@output)
+          else
+            puts
+          end
         end
 
-        return if passed?
+        exit 1 if fail_fast && failed?
+      end
 
-        puts_full_output
+      private
 
-        unless GitHub::Actions.env_set?
-          puts
-          exit 1 if fail_fast && failed?
-          return
-        end
+      sig { void }
+      def validate_git_command
+        raise "git should always be called with -C!" if command[0] == "git" && %w[-C clone].exclude?(command[1])
+      end
 
+      sig { params(success: T::Boolean).returns(Symbol) }
+      def step_status(success)
+        return :passed if success
+
+        @ignore_failures ? :ignored : :failed
+      end
+
+      sig { params(output: String).void }
+      def normalise_output_encoding(output)
+        output.force_encoding(Encoding::UTF_8)
+        return if output.valid_encoding?
+
+        output.encode!(Encoding::UTF_16, invalid: :replace)
+        output.encode!(Encoding::UTF_8)
+      end
+
+      sig { params(output: String).void }
+      def annotate_failures(output)
         @named_args.each do |name|
           next if name.blank?
 
@@ -288,7 +302,7 @@ module Homebrew
           next if path.blank?
 
           # GitHub Actions has a 4KB maximum for annotations.
-          annotation_output = truncate_output(@output, max_kb: 4, context_lines: 5)
+          annotation_output = truncate_output(output, max_kb: 4, context_lines: 5)
 
           annotation_title = "`#{command_trimmed}` failed on #{Homebrew::TestBot.runner_os_title_with_arch}!"
           file = path.delete_prefix("#{@repository}/")
@@ -296,8 +310,6 @@ module Homebrew
             puts_github_actions_annotation(annotation_output, annotation_title, file, line)
           end
         end
-
-        exit 1 if fail_fast && failed?
       end
     end
   end

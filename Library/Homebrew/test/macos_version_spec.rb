@@ -13,12 +13,13 @@ RSpec.describe MacOSVersion do
   describe "::kernel_major_version" do
     it "returns the kernel major version", :aggregate_failures do
       expect(described_class.kernel_major_version(version)).to eq "20"
+      expect(described_class.kernel_major_version(described_class.new("27"))).to eq "27"
       expect(described_class.kernel_major_version(tahoe_major)).to eq "25"
       expect(described_class.kernel_major_version(big_sur_major)).to eq "20"
       expect(described_class.kernel_major_version(big_sur_update)).to eq "20"
     end
 
-    it "matches the major version returned by OS.kernel_version", :needs_macos do
+    it "matches the major version returned by OS.kernel_version", :needs_mac_tools, :needs_macos do
       ENV["HOMEBREW_FAKE_MACOS"] = nil
       expect(described_class.kernel_major_version(OS::Mac.version)).to eq OS.kernel_version.major
     end

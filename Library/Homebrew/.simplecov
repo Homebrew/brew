@@ -13,11 +13,15 @@ SimpleCov.configure do
   # enables branch coverage as well as, the default, line coverage
   enable_coverage :branch
 
-  # enables coverage for `eval`ed code
-  enable_coverage :eval
-
   # ensure that we always default to line coverage
   primary_coverage :line
+
+  if ENV["HOMEBREW_TESTS_COVERAGE"] == "full"
+    # Only parallel workers simulate other operating systems before this is checked.
+    # Without that, no single run covers the code of every platform.
+    simulated = ENV.key?("TEST_ENV_NUMBER") && !ENV.fetch("HOMEBREW_TEST_SIMULATED_OSES", "").empty?
+    minimum_coverage line: simulated ? 100 : 96
+  end
 
   # We manage the result cache ourselves and the default of 10 minutes can be
   # too low causing results from some integration tests to be dropped. This
@@ -52,8 +56,9 @@ SimpleCov.configure do
   skip %r{^yard/}
 
   require "rbconfig"
-  host_os = RbConfig::CONFIG["host_os"]
-  skip %r{/os/mac} unless host_os.include?("darwin")
+  # A run that simulates other operating systems loads their files as well.
+  host_os = "#{RbConfig::CONFIG["host_os"]} #{ENV.fetch("HOMEBREW_TEST_SIMULATED_OSES", nil)}"
+  skip %r{/os/mac} unless host_os.match?(/darwin|macos/)
   skip %r{/os/linux} unless host_os.include?("linux")
 end
 

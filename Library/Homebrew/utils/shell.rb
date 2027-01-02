@@ -12,10 +12,8 @@ module Utils
 
     requires_ancestor { Kernel }
 
-    module_function
-
     sig { params(cmd: String, path: PATH::Elements).returns(T.nilable(Pathname)) }
-    def which(cmd, path = ENV.fetch("PATH"))
+    module_function def which(cmd, path = ENV.fetch("PATH"))
       PATH.new(path).each do |entry|
         begin
           executable = File.expand_path(cmd, entry)
@@ -34,7 +32,7 @@ module Utils
           _block: T.proc.returns(T.type_parameter(:U)),
         ).returns(T.type_parameter(:U))
     }
-    def with_env(hash, &_block)
+    module_function def with_env(hash, &_block)
       old_values = {}
       begin
         hash.each do |key, value|
@@ -50,12 +48,12 @@ module Utils
     end
 
     sig { type_parameters(:U).params(block: T.proc.returns(T.type_parameter(:U))).returns(T.type_parameter(:U)) }
-    def with_homebrew_path(&block)
+    module_function def with_homebrew_path(&block)
       with_env(PATH: PATH.new(ORIGINAL_PATHS).to_s, &block)
     end
 
     sig { params(formula: T.nilable(Formula)).void }
-    def interactive(formula = nil)
+    module_function def interactive(formula = nil)
       unless formula.nil?
         ENV["HOMEBREW_DEBUG_PREFIX"] = formula.prefix.to_s
         ENV["HOMEBREW_DEBUG_INSTALL"] = formula.full_name
@@ -79,29 +77,29 @@ module Utils
     # Take a path and heuristically convert it to a shell name,
     # return `nil` if there's no match.
     sig { params(path: String).returns(T.nilable(Symbol)) }
-    def from_path(path)
+    module_function def from_path(path)
       # handle possible version suffix like `zsh-5.2`
       shell = File.basename(path).sub(/-.*\z/m, "").to_sym
       shell if SHELL_PROFILE_MAP.key?(shell)
     end
 
     sig { params(default: String).returns(String) }
-    def preferred_path(default: "")
+    module_function def preferred_path(default: "")
       ENV.fetch("SHELL", default)
     end
 
     sig { returns(T.nilable(Symbol)) }
-    def preferred
+    module_function def preferred
       from_path(preferred_path)
     end
 
     sig { returns(T.nilable(Symbol)) }
-    def parent
+    module_function def parent
       from_path(Utils.popen_read_text("ps", "-p", Process.ppid.to_s, "-o", "ucomm=", err: :err).strip)
     end
 
     sig { params(type: String, preferred_path: String, notice: T.nilable(String), home: String).returns(String) }
-    def shell_with_prompt(type, preferred_path:, notice:, home: Dir.home)
+    module_function def shell_with_prompt(type, preferred_path:, notice:, home: Dir.home)
       path = ENV.fetch("PATH")
       subshell = case from_path(preferred_path)
       when :zsh
@@ -136,7 +134,7 @@ module Utils
 
     # Quote values. Quoting keys is overkill.
     sig { params(key: String, value: String, shell: T.nilable(Symbol)).returns(T.nilable(String)) }
-    def export_value(key, value, shell = preferred)
+    module_function def export_value(key, value, shell = preferred)
       case shell
       when :bash, :ksh, :mksh, :sh, :zsh
         "export #{key}=#{sh_quote(value)}"
@@ -156,7 +154,7 @@ module Utils
 
     # Return the shell profile file based on user's preferred shell.
     sig { returns(String) }
-    def profile
+    module_function def profile
       case preferred
       when :bash
         bash_profile = "#{Dir.home}/.bash_profile"
@@ -176,7 +174,7 @@ module Utils
 
     # Return {profile} quoted for redirection in the user's shell.
     sig { returns(String) }
-    def profile_redirect_target
+    module_function def profile_redirect_target
       target = profile
       case preferred
       when :rc, :pwsh
@@ -189,7 +187,7 @@ module Utils
     end
 
     sig { params(variable: String, value: String).returns(T.nilable(String)) }
-    def set_variable_in_profile(variable, value)
+    module_function def set_variable_in_profile(variable, value)
       case preferred
       when :bash, :ksh, :mksh, :sh, :zsh, nil
         "printf '%s\\n' #{sh_quote("export #{variable}=#{sh_quote(value)}")} >> #{profile_redirect_target}"
@@ -205,7 +203,7 @@ module Utils
     end
 
     sig { params(path: String).returns(T.nilable(String)) }
-    def prepend_path_in_profile(path)
+    module_function def prepend_path_in_profile(path)
       case preferred
       when :bash, :ksh, :mksh, :sh, :zsh, nil
         "printf '%s\\n' #{sh_quote("export PATH=#{sh_quote(path)}:$PATH")} >> #{profile_redirect_target}"
@@ -237,19 +235,19 @@ module Utils
     )
 
     sig { params(str: String).returns(String) }
-    def csh_quote(str)
+    module_function def csh_quote(str)
       # Newlines have to be specially quoted in `csh`.
       sh_quote(str).gsub("'\n'", "'\\\n'")
     end
 
     # PowerShell and rc single-quoted strings escape `'` as `''`.
     sig { params(str: String).returns(String) }
-    def pwsh_quote(str)
+    module_function def pwsh_quote(str)
       "'#{str.gsub("'", "''")}'"
     end
 
     sig { params(str: String).returns(String) }
-    def sh_quote(str)
+    module_function def sh_quote(str)
       # Allow tilde expansion in paths such as ~/tmp.
       Shellwords.escape(str).gsub("\\~", "~")
     end

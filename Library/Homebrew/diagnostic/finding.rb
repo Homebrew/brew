@@ -29,7 +29,7 @@ module Homebrew
           @text.presence || "You can solve this by running:\n  #{@commands.join("\n  ")}"
         end
 
-        sig { returns(T::Hash[Symbol, T.any(String, T::Array[String])]) }
+        sig { returns({ commands: T::Array[String], text: String }) }
         def to_h
           { commands:, text: }
         end
@@ -50,7 +50,7 @@ module Homebrew
       sig { returns(T.nilable(Remediation)) }
       attr_reader :remediation
 
-      sig { params(text: String, tier: T.any(Integer, Symbol), affects: T::Array[String], links: T::Array[String], remediation: T.any(T.nilable(Remediation), String)).void }
+      sig { params(text: String, tier: T.any(Integer, Symbol), affects: T::Array[String], links: T::Array[String], remediation: T.nilable(T.any(Remediation, String))).void }
       def initialize(text, tier: 1, affects: [], links: [], remediation: nil)
         @text = text
         @tier = tier
@@ -62,8 +62,13 @@ module Homebrew
       end
 
       sig {
-        returns(T::Hash[Symbol,
-                        T.any(Integer, Symbol, String, T::Array[String], T.nilable(T::Hash[Symbol, T.any(String, T::Array[String])]))])
+        returns({
+          text:        String,
+          tier:        T.any(Integer, Symbol),
+          affects:     T::Array[String],
+          links:       T::Array[String],
+          remediation: T.nilable({ commands: T::Array[String], text: String }),
+        })
       }
       def to_h
         {

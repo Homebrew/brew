@@ -23,6 +23,30 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook, :config do
     end
   end
 
+  context "when a cookbook-referenced attribute lacks `@api public`" do
+    it "reports an offense naming the cookbook attribute" do
+      expect_offense(<<~RUBY, formula_path)
+        class Formula
+          attr_reader :version, :not_in_the_cookbook
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Method `version` is referenced in the Formula Cookbook but is not annotated with `@api public`.
+        end
+      RUBY
+    end
+  end
+
+  context "when a cookbook-referenced attribute has `@api public`" do
+    it "does not report an offense" do
+      expect_no_offenses(<<~RUBY, formula_path)
+        class Formula
+          # The version of this formula.
+          #
+          # @api public
+          attr_accessor :version
+        end
+      RUBY
+    end
+  end
+
   context "when a cookbook-referenced method has `@api public`" do
     it "does not report an offense" do
       expect_no_offenses(<<~RUBY, formula_path)
@@ -194,6 +218,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook, :config do
           | method  | description |
           | ------- | ----------- |
           | `run`   | command     |
+          | `nice`  | priority    |
 
           #### Next section
         MARKDOWN
@@ -209,7 +234,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook, :config do
       expect_offense(<<~RUBY, helper_path)
         module ApiAnnotationHelper
           SERVICE_COOKBOOK_METHODS = [].to_set.freeze
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SERVICE_COOKBOOK_METHODS` is out of sync with the Formula Cookbook's "Service block methods" table: not in the cookbook table: `extra`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SERVICE_COOKBOOK_METHODS` is out of sync with the Formula Cookbook's "Service block methods" table: missing from the list: `nice`; not in the cookbook table: `extra`.
         end
       RUBY
     end

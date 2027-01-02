@@ -33,10 +33,10 @@ module Homebrew
 
       sig { override.void }
       def run
-        if args.no_named?
-          puts_options(Formula.all.sort)
-        elsif args.installed?
+        if args.installed?
           puts_options(Formula.installed.sort)
+        elsif args.no_named?
+          puts_options(Formula.all.sort)
         else
           puts_options args.named.to_formulae
         end

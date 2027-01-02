@@ -111,12 +111,7 @@ module Homebrew
     def audit_download_strategy
       url_strategy = DownloadStrategyDetector.detect(url!)
 
-      if (using == :git || url_strategy == GitDownloadStrategy) && specs[:tag] && !specs[:revision]
-        problem "Git should specify `revision:` when a `tag:` is specified."
-      elsif !version&.head? && DownloadStrategyDetector.detect(url!, using) <= GitDownloadStrategy &&
-            !specs[:revision].to_s.match?(/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/i)
-        problem "Git should specify a full commit hash in `revision:`."
-      end
+      check_git_revision(url_strategy)
 
       return unless using
 
@@ -197,13 +192,7 @@ module Homebrew
       urls = [url.to_s] + mirrors
 
       curl_dep = curl_dep?
-      # Ideally `ca-certificates` would not be excluded here, but sourcing a HTTP mirror was tricky.
-      # Instead, we have logic elsewhere to pass `--insecure` to curl when downloading the certs.
-      # TODO: try remove the OS/env conditional
-      if Homebrew::SimulateSystem.simulating_or_running_on_macos? && spec_name == :stable &&
-         owner!.name != "ca-certificates" && curl_dep && !urls.find { |u| u.start_with?("http://") }
-        problem "Should always include at least one HTTP mirror"
-      end
+      check_http_mirror(urls) if curl_dep
 
       return unless @online
 
@@ -213,29 +202,9 @@ module Homebrew
         strategy = DownloadStrategyDetector.detect(url, using)
         if strategy <= CurlDownloadStrategy && !url.start_with?("file")
 
-          raise HomebrewCurlDownloadStrategyError, url if
-            strategy <= HomebrewCurlDownloadStrategy && !Utils::Path.formula_any_version_installed?("curl")
-
-          # Skip ftp.gnu.org audit, upstream has asked us to reduce load.
-          # See issue: https://github.com/Homebrew/brew/issues/20456
-          next if url.match?(%r{^https?://ftp\.gnu\.org/.+})
-
-          # Skip https audit for curl dependencies
-          if !curl_dep && (http_content_problem = curl_check_http_content(
-            url,
-            "source URL",
-            specs:             specs.slice(:header, :referer, :user, :user_agent),
-            use_homebrew_curl: @use_homebrew_curl,
-          ))
-            problem http_content_problem
-          end
+          audit_curl_source(url, strategy, curl_dep:)
         elsif strategy <= GitDownloadStrategy
-          attempts = 0
-          remote_exists = T.let(false, T::Boolean)
-          while !remote_exists && attempts < Homebrew::EnvConfig.curl_retries.to_i
-            remote_exists = Utils::Git.remote_exists?(url)
-            attempts += 1
-          end
+          remote_exists = Homebrew::EnvConfig.curl_retries.to_i.times.any? { Utils::Git.remote_exists?(url) }
           problem "The URL #{url} is not a valid Git URL" unless remote_exists
         elsif strategy <= SubversionDownloadStrategy
           next unless Utils::Svn.available?
@@ -316,6 +285,51 @@ module Homebrew
     end
 
     private
+
+    sig { params(url_strategy: T::Class[AbstractDownloadStrategy]).void }
+    def check_git_revision(url_strategy)
+      if (using == :git || url_strategy == GitDownloadStrategy) && specs[:tag] && !specs[:revision]
+        problem "Git should specify `revision:` when a `tag:` is specified."
+      elsif !version&.head? && DownloadStrategyDetector.detect(url!, using) <= GitDownloadStrategy &&
+            !specs[:revision].to_s.match?(/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/i)
+        problem "Git should specify a full commit hash in `revision:`."
+      end
+    end
+
+    sig { params(url: String, strategy: T.class_of(CurlDownloadStrategy), curl_dep: T::Boolean).void }
+    def audit_curl_source(url, strategy, curl_dep:)
+      raise HomebrewCurlDownloadStrategyError, url if
+        strategy <= HomebrewCurlDownloadStrategy && !Utils::Path.formula_any_version_installed?("curl")
+
+      # Skip https audit for curl dependencies
+      audit_source_url(url) unless curl_dep
+    end
+
+    sig { params(url: String).void }
+    def audit_source_url(url)
+      # Skip ftp.gnu.org audit, upstream has asked us to reduce load.
+      # See issue: https://github.com/Homebrew/brew/issues/20456
+      return if url.match?(%r{^https?://ftp\.gnu\.org/.+})
+
+      http_content_problem = curl_check_http_content(
+        url,
+        "source URL",
+        specs:             specs.slice(:header, :referer, :user, :user_agent),
+        use_homebrew_curl: @use_homebrew_curl,
+      )
+      problem http_content_problem if http_content_problem
+    end
+
+    sig { params(urls: T::Array[String]).void }
+    def check_http_mirror(urls)
+      # Ideally `ca-certificates` would not be excluded here, but sourcing a HTTP mirror was tricky.
+      # Instead, we have logic elsewhere to pass `--insecure` to curl when downloading the certs.
+      # TODO: try remove the OS/env conditional
+      if Homebrew::SimulateSystem.simulating_or_running_on_macos? && spec_name == :stable &&
+         owner!.name != "ca-certificates" && urls.none? { |u| u.start_with?("http://") }
+        problem "Should always include at least one HTTP mirror"
+      end
+    end
 
     sig { returns(T::Boolean) }
     def curl_dep?

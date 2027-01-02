@@ -19,13 +19,7 @@ module Homebrew
             path = Pathname(name).expand_path
             next path if only.nil? && name.match?(LOCAL_PATH_REGEX) && path.exist?
 
-            if name.match?(TAP_NAME_REGEX)
-              tap = Tap.fetch(name)
-              next tap.formula_files if recurse_tap && only == :formula
-              next tap.cask_files if recurse_tap && only == :cask
-
-              next tap.path
-            end
+            next tap_paths(name, only:, recurse_tap:) if name.match?(TAP_NAME_REGEX)
 
             next Formulary.path(name) if only == :formula
 
@@ -40,10 +34,7 @@ module Homebrew
                                        Homebrew::API.formula_name?(path.basename.to_s))
               paths << formula_path
             end
-            if cask_path.exist? || (CoreCaskTap.instance.use_api? && !CoreCaskTap.instance.installed? &&
-                                    Homebrew::API.cask_token?(path.basename.to_s))
-              paths << cask_path
-            end
+            append_cask_path(path, cask_path, paths)
 
             paths.empty? ? path : paths
           end.uniq.freeze
@@ -85,6 +76,29 @@ module Homebrew
             arg.downcase
           end
         end.uniq
+      end
+
+      private
+
+      sig { params(path: Pathname, cask_path: Pathname, paths: T::Array[Pathname]).void }
+      def append_cask_path(path, cask_path, paths)
+        if cask_path.exist? || (CoreCaskTap.instance.use_api? && !CoreCaskTap.instance.installed? &&
+                                Homebrew::API.cask_token?(path.basename.to_s))
+          paths << cask_path
+        end
+      end
+
+      sig {
+        params(name: String, only: T.nilable(Symbol), recurse_tap: T::Boolean)
+          .returns(T.any(Pathname, T::Array[Pathname]))
+      }
+      def tap_paths(name, only:, recurse_tap:)
+        tap = Tap.fetch(name)
+        return tap.path unless recurse_tap
+        return tap.formula_files if only == :formula
+        return tap.cask_files if only == :cask
+
+        tap.path
       end
     end
   end

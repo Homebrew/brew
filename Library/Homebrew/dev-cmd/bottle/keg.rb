@@ -28,16 +28,77 @@ module Homebrew
 
         tab = keg.tab
         original_tab = tab.dup
+        prepare_bottle_tab(tab, prefix, changed_files, linkage_files)
+
+        ignores = check_repository_references(keg, formula, bottle_path)
+
+        relocatable = T.let(true, T::Boolean)
+        skip_relocation = args.skip_relocation?
+        unless skip_relocation
+          [relocation_prefix(prefix), cellar, HOMEBREW_LIBRARY.to_s].each do |path|
+            relocatable &= !keg_contain?(
+              path, keg, ignores, runtime_names,
+              binary_relocation_files:, binary_relocation_diagnostics:
+            )
+          end
+          if prefix == "/usr/local"
+            relocatable &= usr_local_relocatable?(
+              formula, keg, tap, ignores, binary_relocation_files:, binary_relocation_diagnostics:
+            )
+          end
+          skip_relocation = relocatable && !keg.require_relocation?
+        end
+        tab.padded_prefix = (true if padded && !relocatable)
+        tab.binary_relocation_files = args.skip_relocation? ? nil : binary_relocation_files.sort
+
+        write_bottle_metadata(formula, tab, relocatable:)
+
+        keg.consistent_reproducible_symlink_permissions!
+
+        archive_keg(formula, tab, tar_path, bottle_path)
+        puts if !relocatable && args.verbose?
+
+        BottlingResult.new(tab:, relocatable:, skip_relocation:, binary_relocation_diagnostics:)
+      rescue Interrupt
+        Utils::Interrupts.ignore { bottle_path.unlink if bottle_path.exist? }
+        raise
+      ensure
+        restore_keg(keg, original_tab, changed_files)
+      end
+
+      private
+
+      sig {
+        params(tab: Tab, prefix: String, changed_files: T.nilable(T::Array[Pathname]),
+               linkage_files: T.nilable(T::Array[Pathname]))
+          .void
+      }
+      def prepare_bottle_tab(tab, prefix, changed_files, linkage_files)
         tab.built_prefix = prefix if tab.built_prefix
         tab.poured_from_bottle = false
         tab.time = nil
         tab.changed_files = changed_files&.dup
         tab.linkage_files = linkage_files&.sort
+      end
 
+      sig { params(keg: Keg, original_tab: T.nilable(Tab), changed_files: T.nilable(T::Array[Pathname])).void }
+      def restore_keg(keg, original_tab, changed_files)
+        Utils::Interrupts.ignore do
+          original_tab&.write
+          keg.replace_placeholders_with_locations(changed_files) if changed_files
+        end
+      end
+
+      sig { params(prefix: String).returns(String) }
+      def relocation_prefix(prefix)
+        return prefix if prefix != "/usr/local"
+
+        "#{prefix}/opt"
+      end
+
+      sig { params(keg: Keg, formula: Formula, bottle_path: Pathname).returns(T::Array[Regexp]) }
+      def check_repository_references(keg, formula, bottle_path)
         ohai "Detecting if #{bottle_path.basename} is relocatable..." if keg.disk_usage > 1 * 1024 * 1024
-
-        is_usr_local_prefix = prefix == "/usr/local"
-        prefix_check = is_usr_local_prefix ? "#{prefix}/opt" : prefix
 
         # Ignore matches to source code, which is not required at run time.
         # These matches may be caused by debugging symbols.
@@ -46,56 +107,54 @@ module Homebrew
         # Add additional workarounds to ignore
         ignores += formula_ignores(formula)
 
-        repository_reference = if HOMEBREW_PREFIX == HOMEBREW_REPOSITORY
-          HOMEBREW_LIBRARY
-        else
-          HOMEBREW_REPOSITORY
-        end.to_s
+        is_prefix_repository = HOMEBREW_PREFIX == HOMEBREW_REPOSITORY
+        repository_reference = (is_prefix_repository ? HOMEBREW_LIBRARY : HOMEBREW_REPOSITORY).to_s
         if keg_contain?(repository_reference, keg, ignores + ALLOWABLE_HOMEBREW_REPOSITORY_LINKS)
           odie "Bottle contains non-relocatable reference to #{repository_reference}!"
         end
 
-        relocatable = T.let(true, T::Boolean)
-        if args.skip_relocation?
-          skip_relocation = true
-        else
-          [prefix_check, cellar, HOMEBREW_LIBRARY.to_s].each do |path|
-            relocatable = false if keg_contain?(
-              path, keg, ignores, runtime_names,
-              binary_relocation_files:, binary_relocation_diagnostics:
-            )
-          end
-          if is_usr_local_prefix
-            relocatable = false if keg_contain_absolute_symlink_starting_with?(prefix, keg)
-            paths = if tap.disabled_new_usr_local_relocation_formulae.exclude?(formula.name)
-              keg.new_usr_local_replacement_pairs.values.map { it.fetch(:old) }
-            else
-              ["#{prefix}/etc", "#{prefix}/var", "#{prefix}/share/vim"]
-            end
-            paths.each do |path|
-              relocatable = false if keg_contain?(
-                path, keg, ignores,
-                binary_relocation_files:, binary_relocation_diagnostics:
-              )
-            end
-          end
-          skip_relocation = relocatable && !keg.require_relocation?
-        end
-        tab.padded_prefix = (true if padded && !relocatable)
-        tab.binary_relocation_files = args.skip_relocation? ? nil : binary_relocation_files.sort
+        ignores
+      end
 
+      sig {
+        params(formula: Formula, keg: Keg, tap: Tap, ignores: T::Array[Regexp],
+               binary_relocation_files: T::Array[Pathname],
+               binary_relocation_diagnostics: T::Array[T::Hash[String, T.any(String, Integer)]])
+          .returns(T::Boolean)
+      }
+      def usr_local_relocatable?(formula, keg, tap, ignores, binary_relocation_files:, binary_relocation_diagnostics:)
+        prefix = HOMEBREW_PREFIX.to_s
+        relocatable = !keg_contain_absolute_symlink_starting_with?(prefix, keg)
+        paths = if tap.disabled_new_usr_local_relocation_formulae.exclude?(formula.name)
+          keg.new_usr_local_replacement_pairs.values.map { it.fetch(:old) }
+        else
+          ["#{prefix}/etc", "#{prefix}/var", "#{prefix}/share/vim"]
+        end
+        paths.each do |path|
+          relocatable = false if keg_contain?(
+            path, keg, ignores,
+            binary_relocation_files:, binary_relocation_diagnostics:
+          )
+        end
+        relocatable
+      end
+
+      sig { params(formula: Formula, tab: Tab, relocatable: T::Boolean).void }
+      def write_bottle_metadata(formula, tab, relocatable:)
         if args.only_json_tab?
           tab.changed_files&.delete(Pathname.new(AbstractTab::FILENAME))
           tab.tabfile&.unlink
         else
+          tab.bottle_relocatable = relocatable
           tab.write
         end
 
         SBOM.create(formula, tab).write(bottling: true)
+      end
 
-        keg.consistent_reproducible_symlink_permissions!
-
-        cd cellar do
+      sig { params(formula: Formula, tab: Tab, tar_path: Pathname, bottle_path: Pathname).void }
+      def archive_keg(formula, tab, tar_path, bottle_path)
+        cd HOMEBREW_CELLAR.to_s do
           sudo_purge
           # Tar then gzip for reproducible bottles.
           # GNU tar fails to create a bottle if modification time is unsigned integer
@@ -118,18 +177,6 @@ module Homebrew
                                             orig_name: relocatable_tar_path,
                                             output:    bottle_path)
           sudo_purge
-        end
-
-        puts if !relocatable && args.verbose?
-
-        BottlingResult.new(tab:, relocatable:, skip_relocation:, binary_relocation_diagnostics:)
-      rescue Interrupt
-        Utils::Interrupts.ignore { bottle_path.unlink if bottle_path.exist? }
-        raise
-      ensure
-        Utils::Interrupts.ignore do
-          original_tab&.write
-          keg.replace_placeholders_with_locations(changed_files) if changed_files
         end
       end
     end

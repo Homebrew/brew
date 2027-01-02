@@ -25,6 +25,18 @@ RSpec.describe Homebrew::API::Cask::CaskStructGenerator do
       expect(described_class.process_depends_on({ macos: {} })).to eq({ macos: :any })
       expect(described_class.process_depends_on(depends_on_maximum_macos)).to eq({ maximum_macos: :sequoia })
     end
+
+    it "treats architectures other than Intel as arm64" do
+      expect(described_class.process_depends_on({ arch: [{ type: :arm, bits: 64 }] })).to eq({ arch: :arm64 })
+    end
+
+    it "spells out macOS comparators that have no symbol form" do
+      expect(described_class.process_depends_on({ macos: { :> => ["14"] } })).to eq({ macos: "> :sonoma" })
+    end
+
+    it "drops a macOS comparison with an unknown version" do
+      expect(described_class.process_depends_on({ macos: { :> => ["1"] } })).to eq({})
+    end
   end
 
   specify "::process_artifacts" do
@@ -110,6 +122,18 @@ RSpec.describe Homebrew::API::Cask::CaskStructGenerator do
 
         expect(struct.incompatible).to be(incompatible)
       end
+    end
+
+    it "symbolises a checksum that is not checked" do
+      expect(described_class.generate_cask_struct_hash(hash.merge("sha256" => "no_check")).sha256).to eq(:no_check)
+    end
+
+    it "keeps a container's nested path beside its symbolised type" do
+      struct = described_class.generate_cask_struct_hash(
+        hash.merge("container" => { "nested" => "Example.dmg", "type" => "zip" }),
+      )
+
+      expect(struct.container_args).to eq({ nested: "Example.dmg", type: :zip })
     end
   end
 end

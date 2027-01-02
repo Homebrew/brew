@@ -75,7 +75,8 @@ module Homebrew
 
       sig { override.void }
       def run
-        if Homebrew::EnvConfig.no_auto_update? || args.major? || args.minor?
+        major_or_minor = args.major? || args.minor?
+        if Homebrew::EnvConfig.no_auto_update? || major_or_minor
           SystemCommand.safe_system "git", "-C", HOMEBREW_REPOSITORY, "fetch", "origin"
         end
 
@@ -90,52 +91,14 @@ module Homebrew
         end
         latest_version = Version.new latest_release["tag_name"]
 
-        if args.major? || args.minor?
-          one_month_ago = Date.today << 1
-          latest_major_minor_release = begin
-            GitHub.get_release "Homebrew", "brew", "#{latest_version.major_minor}.0"
-          rescue GitHub::API::HTTPNotFoundError
-            nil
-          end
+        check_release_interval(latest_version) if major_or_minor
 
-          if latest_major_minor_release.blank?
-            opoo "Unable to determine the release date of the latest major/minor release."
-          elsif Date.parse(latest_major_minor_release["published_at"]) > one_month_ago
-            odie "The latest major/minor release was less than one month ago."
-          end
-        end
+        new_version = next_version(latest_version)
 
-        new_version = if args.major?
-          Version.new "#{latest_version.major.to_i.succ}.0.0"
-        elsif args.minor?
-          Version.new "#{latest_version.major}.#{latest_version.minor.to_i.succ}.0"
-        else
-          Version.new "#{latest_version.major}.#{latest_version.minor}.#{latest_version.patch.to_i.succ}"
-        end.to_s
-
-        if args.major? || args.minor?
-          latest_major_minor_version = "#{latest_version.major}.#{latest_version.minor.to_i}.0"
-          ohai "Release notes since #{latest_major_minor_version} for #{new_version} blog post:"
-          # release notes without usernames, new contributors, or extra lines
-          puts GitHub.generate_release_notes("Homebrew", "brew", new_version,
-                                             previous_tag: latest_major_minor_version)["body"]
-                     .scan(/^\* (.*) by @[\w-]+ in (.*)$/)
-                     .map { |title, url| "- [#{title}](#{url})" }
-                     .sort
-
-          release_sponsors = Utils.safe_popen_read(
-            "git", "-C", HOMEBREW_REPOSITORY, "show", "origin/main:README.md"
-          )[
-            %r{<!-- release-sponsors -->\n(.*?)<!-- /release-sponsors -->}m, 1
-          ].to_s.scan(/\[!\[((?:\\.|[^\]\\])+)\]\(/).flatten.uniq
-          if release_sponsors.present?
-            puts "\nThanks to our top sponsors, #{Utils::Text.to_sentence(release_sponsors)}, " \
-                 "for supporting Homebrew."
-          end
-        end
+        print_blog_notes(latest_version, new_version) if major_or_minor
 
         ohai "Generating release notes for #{new_version}"
-        release_notes = if args.major? || args.minor?
+        release_notes = if major_or_minor
           "Release notes for this release can be found on the [Homebrew blog](https://brew.sh/blog/#{new_version}).\n"
         else
           ""
@@ -179,17 +142,7 @@ module Homebrew
         run_conclusion = wait_for_release_workflow(release_workflow, current_sha, dispatch_time)
         odie "Workflow completed with status: #{run_conclusion}!" if run_conclusion != "success"
 
-        puts
-        ohai "Release created at:"
-        releases_page_url = "https://github.com/Homebrew/brew/releases"
-        release_url = begin
-          latest_matching_release(new_version)&.fetch("html_url", nil) || releases_page_url
-        rescue *GitHub::API::ERRORS => e
-          opoo "Unable to locate created release: #{e.message}"
-          releases_page_url
-        end
-        puts "  #{Formatter.url(release_url)}"
-        Utils::Browser.open release_url
+        show_release(new_version)
       end
 
       # Wait for the dispatched release workflow and return its conclusion.
@@ -272,6 +225,48 @@ module Homebrew
 
       private
 
+      sig { params(new_version: String).void }
+      def show_release(new_version)
+        puts
+        ohai "Release created at:"
+        releases_page_url = "https://github.com/Homebrew/brew/releases"
+        release_url = begin
+          latest_matching_release(new_version)&.fetch("html_url", nil) || releases_page_url
+        rescue *GitHub::API::ERRORS => e
+          opoo "Unable to locate created release: #{e.message}"
+          releases_page_url
+        end
+        puts "  #{Formatter.url(release_url)}"
+        Utils::Browser.open release_url
+      end
+
+      sig { params(latest_version: Version).returns(String) }
+      def next_version(latest_version)
+        if args.major?
+          Version.new "#{latest_version.major.to_i.succ}.0.0"
+        elsif args.minor?
+          Version.new "#{latest_version.major}.#{latest_version.minor.to_i.succ}.0"
+        else
+          Version.new "#{latest_version.major}.#{latest_version.minor}.#{latest_version.patch.to_i.succ}"
+        end.to_s
+      end
+
+      sig { params(latest_version: Version).void }
+      def check_release_interval(latest_version)
+        one_month_ago = Date.today << 1
+        latest_major_minor_release = begin
+          GitHub.get_release "Homebrew", "brew", "#{latest_version.major_minor}.0"
+        rescue GitHub::API::HTTPNotFoundError
+          nil
+        end
+
+        if latest_major_minor_release.blank?
+          opoo "Unable to determine the release date of the latest major/minor release."
+        elsif Date.parse(latest_major_minor_release["published_at"]) > one_month_ago
+          odie "The latest major/minor release was less than one month ago."
+        end
+      end
+
       sig {
         params(releases: T::Array[T::Hash[String, T.anything]], version: String,
                draft: T::Boolean).returns(T.nilable(String))
@@ -296,6 +291,28 @@ module Homebrew
 
           "  #{Formatter.url(url)}"
         end
+      end
+
+      sig { params(latest_version: Version, new_version: String).void }
+      def print_blog_notes(latest_version, new_version)
+        latest_major_minor_version = "#{latest_version.major}.#{latest_version.minor.to_i}.0"
+        ohai "Release notes since #{latest_major_minor_version} for #{new_version} blog post:"
+        # release notes without usernames, new contributors, or extra lines
+        puts GitHub.generate_release_notes("Homebrew", "brew", new_version,
+                                           previous_tag: latest_major_minor_version)["body"]
+                   .scan(/^\* (.*) by @[\w-]+ in (.*)$/)
+                   .map { |title, url| "- [#{title}](#{url})" }
+                   .sort
+
+        release_sponsors = Utils.safe_popen_read(
+          "git", "-C", HOMEBREW_REPOSITORY, "show", "origin/main:README.md"
+        )[
+          %r{<!-- release-sponsors -->\n(.*?)<!-- /release-sponsors -->}m, 1
+        ].to_s.scan(/\[!\[((?:\\.|[^\]\\])+)\]\(/).flatten.uniq
+        return if release_sponsors.blank?
+
+        puts "\nThanks to our top sponsors, #{Utils::Text.to_sentence(release_sponsors)}, " \
+             "for supporting Homebrew."
       end
     end
   end

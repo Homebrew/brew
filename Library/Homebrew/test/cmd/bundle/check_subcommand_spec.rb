@@ -95,6 +95,19 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
           output(/Some Brewfile entries are not satisfied/).to_stderr.and \
             not_to_output(/Some Brewfile entries are not satisfied/).to_stdout
       end
+
+      it "keeps the selected file in the install guidance" do
+        context = bundle_subcommand_context(:check, no_upgrade:, verbose:, file: "/tmp/Project Brewfile")
+        command = described_class.new(args_for_subcommand(:check), context:)
+        expect { command.run }.to raise_error(SystemExit).and \
+          output(%r{brew bundle install --file=/tmp/Project\\ Brewfile}).to_stderr
+      end
+
+      it "keeps the global selection in the install guidance" do
+        context = bundle_subcommand_context(:check, no_upgrade:, verbose:, global: true)
+        command = described_class.new(args_for_subcommand(:check), context:)
+        expect { command.run }.to raise_error(SystemExit).and output(/brew bundle install --global/).to_stderr
+      end
     end
 
     context "when HOMEBREW_BUNDLE_CHECK_ALREADY_OUTPUT_FORMULAE_ERRORS is set" do

@@ -26,26 +26,13 @@ module Superenv
     send(compiler)
 
     self["HOMEBREW_ENV"] = "super"
-    self["MAKEFLAGS"] ||= "-j#{determine_make_jobs}"
-    path = PATH.new(Superenv.bin)
-    # Formula dependencies can override standard tools.
-    path.append(deps.map(&:opt_bin))
-    path.append(homebrew_extra_paths)
-    path.append("/usr/bin", "/bin", "/usr/sbin", "/sbin")
-    begin
-      if (path_cc = homebrew_cc) && path_cc.match?(GNU_GCC_REGEXP)
-        path.append(gcc_version_formula(path_cc).opt_bin)
-      end
-    rescue FormulaUnavailableError
-      # Don't fail and don't add these formulae to the path if they don't exist.
-      nil
-    end
-    self["PATH"] = path.existing&.to_s
-    self["PKG_CONFIG_PATH"] = PATH.new(
-      deps.map { |d| d.opt_lib/"pkgconfig" },
-      deps.map { |d| d.opt_share/"pkgconfig" },
-    ).existing&.to_s
-    self["PKG_CONFIG_LIBDIR"] = (determine_pkg_config_libdir || "").to_s
+    make_jobs = determine_make_jobs
+    self["MAKEFLAGS"] ||= "-j#{make_jobs}"
+    self["PATH"] = determine_path
+    set_existing_paths("PKG_CONFIG_PATH",
+                       deps.map { |d| d.opt_lib/"pkgconfig" },
+                       deps.map { |d| d.opt_share/"pkgconfig" })
+    self["PKG_CONFIG_LIBDIR"] = determine_pkg_config_libdir.to_s
     self["HOMEBREW_CCCFG"] = determine_cccfg
     set_debug_symbols if debug_symbols
     self["HOMEBREW_OPTIMIZATION_LEVEL"] = compiler.match?(GNU_GCC_REGEXP) ? "O2" : "Os"
@@ -60,47 +47,14 @@ module Superenv
       odebug "Building a bottle for custom architecture (#{effective_arch})..."
       Hardware::CPU.arch_flag(effective_arch)
     end
-    self["HOMEBREW_MAKE_JOBS"] = determine_make_jobs.to_s
-    self["CMAKE_PREFIX_PATH"] = PATH.new(
-      Superenv.bin&.parent,
-      keg_only_deps.map(&:opt_prefix),
-      HOMEBREW_PREFIX.to_s,
-    ).existing&.to_s
-    self["CMAKE_FRAMEWORK_PATH"] = PATH.new(
-      deps.map(&:opt_frameworks),
-      homebrew_extra_cmake_frameworks_paths,
-    ).existing&.to_s
-    self["CMAKE_INCLUDE_PATH"] = PATH.new(homebrew_extra_cmake_include_paths).existing&.to_s
-    self["CMAKE_LIBRARY_PATH"] = PATH.new(homebrew_extra_cmake_library_paths).existing&.to_s
-    self["ACLOCAL_PATH"] = PATH.new(
-      keg_only_deps.map { |d| d.opt_share/"aclocal" },
-      HOMEBREW_PREFIX/"share/aclocal",
-    ).existing&.to_s
+    self["HOMEBREW_MAKE_JOBS"] = make_jobs
+    setup_build_tool_paths
     self["M4"] = "#{HOMEBREW_PREFIX}/opt/m4/bin/m4" if deps.any? { |d| d.name == "libtool" }
-    self["HOMEBREW_ISYSTEM_PATHS"] = PATH.new(
-      HOMEBREW_PREFIX/"include",
-      homebrew_extra_isystem_paths,
-    ).existing&.to_s
-    self["HOMEBREW_INCLUDE_PATHS"] = PATH.new(keg_only_deps.map(&:opt_include)).existing&.to_s
-    library_paths = []
-    if compiler.match?(GNU_GCC_REGEXP)
-      # Add path to GCC runtime libs for version being used to compile,
-      # so that the linker will find those libs before any that may be linked in $HOMEBREW_PREFIX/lib.
-      # https://github.com/Homebrew/brew/pull/11459#issuecomment-851075936
-      begin
-        f = gcc_version_formula(compiler.to_s)
-      rescue FormulaUnavailableError
-        nil
-      else
-        library_paths << (f.opt_lib/"gcc"/f.version.major.to_s) if f.any_version_installed?
-      end
-    end
-    # Don't add `llvm` to library paths; this leads to undesired linkage to LLVM's `libunwind`
-    library_paths += keg_only_deps.reject { |dep| dep.name.match?(/^llvm(@\d+)?$/) }
-                                  .map(&:opt_lib)
-    library_paths << (HOMEBREW_PREFIX/"lib")
-    library_paths += homebrew_extra_library_paths
-    self["HOMEBREW_LIBRARY_PATHS"] = PATH.new(library_paths).existing&.to_s
+    set_existing_paths("HOMEBREW_ISYSTEM_PATHS",
+                       HOMEBREW_PREFIX/"include",
+                       homebrew_extra_isystem_paths)
+    set_existing_paths("HOMEBREW_INCLUDE_PATHS", keg_only_deps.map(&:opt_include))
+    self["HOMEBREW_LIBRARY_PATHS"] = determine_library_paths
     self["HOMEBREW_DEPENDENCIES"] = deps.map(&:name).join(",")
     return unless formula
 
@@ -145,5 +99,69 @@ module Superenv
     # c - Pass `-ld_classic` to `ld` whenever it is invoked
     #     with `-dead_strip_dylibs`
     # b - Pass `-mbranch-protection=standard` to the compiler
+  end
+
+  private
+
+  sig { void }
+  def setup_build_tool_paths
+    set_existing_paths("CMAKE_PREFIX_PATH",
+                       Superenv.bin&.parent,
+                       keg_only_deps.map(&:opt_prefix),
+                       HOMEBREW_PREFIX)
+    set_existing_paths("CMAKE_FRAMEWORK_PATH",
+                       deps.map(&:opt_frameworks),
+                       homebrew_extra_cmake_frameworks_paths)
+    set_existing_paths("CMAKE_INCLUDE_PATH", homebrew_extra_cmake_include_paths)
+    set_existing_paths("CMAKE_LIBRARY_PATH", homebrew_extra_cmake_library_paths)
+    set_existing_paths("ACLOCAL_PATH",
+                       keg_only_deps.map { |d| d.opt_share/"aclocal" },
+                       HOMEBREW_PREFIX/"share/aclocal")
+  end
+
+  sig { returns(T.nilable(String)) }
+  def determine_path
+    path = PATH.new(Superenv.bin)
+    # Formula dependencies can override standard tools.
+    path.append(deps.map(&:opt_bin))
+    path.append(homebrew_extra_paths)
+    path.append("/usr/bin", "/bin", "/usr/sbin", "/sbin")
+    begin
+      if (path_cc = homebrew_cc) && path_cc.match?(GNU_GCC_REGEXP)
+        path.append(gcc_version_formula(path_cc).opt_bin)
+      end
+    rescue FormulaUnavailableError
+      # Don't fail and don't add these formulae to the path if they don't exist.
+      nil
+    end
+    path.existing&.to_s
+  end
+
+  sig { returns(T.nilable(String)) }
+  def determine_library_paths
+    library_paths = []
+    if compiler.match?(GNU_GCC_REGEXP)
+      # Add path to GCC runtime libs for version being used to compile,
+      # so that the linker will find those libs before any that may be linked in $HOMEBREW_PREFIX/lib.
+      # https://github.com/Homebrew/brew/pull/11459#issuecomment-851075936
+      begin
+        f = gcc_version_formula(compiler.to_s)
+      rescue FormulaUnavailableError
+        nil
+      else
+        library_paths << (f.opt_lib/"gcc"/f.version.major.to_s) if f.any_version_installed?
+      end
+    end
+    # Don't add `llvm` to library paths; this leads to undesired linkage to LLVM's `libunwind`
+    library_paths += keg_only_deps.reject { |dep| dep.name.match?(/^llvm(@\d+)?$/) }
+                                  .map(&:opt_lib)
+    library_paths << (HOMEBREW_PREFIX/"lib")
+    library_paths += homebrew_extra_library_paths
+    PATH.new(library_paths).existing&.to_s
+  end
+
+  sig { params(key: String, paths: PATH::Elements).void }
+  def set_existing_paths(key, *paths)
+    self[key] = PATH.new(*paths).existing&.to_s
   end
 end

@@ -47,29 +47,12 @@ module Homebrew
         method = args.force? ? :kegs : :default_kegs
         results = args.named.to_formulae_and_casks_and_unavailable(method:)
 
-        unavailable_errors = T.let([], T::Array[T.any(FormulaOrCaskUnavailableError, NoSuchKegError)])
-        all_kegs = T.let([], T::Array[Keg])
-        casks = T.let([], T::Array[Cask::Cask])
-        trusted_items_to_remove = T.let([], T::Array[[Symbol, String]])
+        unavailable_errors = results.grep(StandardError)
+        all_kegs = results.flatten.grep(Keg)
+        casks = results.grep(Cask::Cask)
+        return if [all_kegs, casks, unavailable_errors].all?(&:empty?)
 
-        results.each do |item|
-          case item
-          when FormulaOrCaskUnavailableError, NoSuchKegError
-            unavailable_errors << item
-          when Cask::Cask
-            casks << item
-            trusted_items_to_remove << [:cask, item.full_name]
-          when Keg, Array
-            Array(item).each do |keg|
-              all_kegs << keg
-              tap = keg.tab.tap
-              trusted_items_to_remove << [:formula, "#{tap.name}/#{keg.name}"] if tap
-            end
-          end
-        end
-
-        return if all_kegs.blank? && casks.blank? && unavailable_errors.blank?
-
+        trusted_items_to_remove = trusted_items(casks, all_kegs)
         Cask::Uninstall.check_dependent_casks(*casks, named_args: args.named) unless args.ignore_dependencies?
 
         dry_run = args.dry_run?
@@ -81,9 +64,65 @@ module Homebrew
           named_args:          args.named,
           dry_run:,
         )
-        return if dry_run && kegs_to_uninstall.nil?
-        return if !dry_run && Homebrew.failed?
+        if dry_run
+          return if kegs_to_uninstall.nil?
+        elsif Homebrew.failed?
+          return
+        end
 
+        casks_to_uninstall = uninstall_casks(casks, dry_run:)
+
+        # Pinned packages are skipped without stopping the others or autoremove,
+        # which removes nothing once `Homebrew.failed` is set.
+        skipped = (all_kegs - kegs_to_uninstall.to_a) + (casks - casks_to_uninstall)
+
+        if dry_run
+          preview_autoremove(kegs_to_uninstall, casks_to_uninstall)
+        else
+          untrust_packages(trusted_items_to_remove)
+
+          autoremove
+        end
+
+        Homebrew.failed = true if skipped.any?
+        unavailable_errors.each { |e| ofail e } unless args.force?
+      end
+
+      private
+
+      sig { params(casks: T::Array[Cask::Cask], kegs: T::Array[Keg]).returns(T::Array[[Symbol, String]]) }
+      def trusted_items(casks, kegs)
+        formulae = kegs.filter_map do |keg|
+          tap = keg.tab.tap
+          [:formula, "#{tap.name}/#{keg.name}"] if tap
+        end
+        casks.map { |cask| [:cask, cask.full_name] } + formulae
+      end
+
+      sig { params(kegs_to_uninstall: T::Array[Keg], casks_to_uninstall: T::Array[Cask::Cask]).void }
+      def preview_autoremove(kegs_to_uninstall, casks_to_uninstall)
+        if (kegs_to_uninstall.blank? && casks_to_uninstall.blank?) || Homebrew::EnvConfig.no_autoremove?
+          return
+        end
+
+        require "cleanup"
+        Cleanup.autoremove(dry_run: true, removed_kegs: kegs_to_uninstall, removed_casks: casks_to_uninstall)
+      end
+
+      sig { void }
+      def autoremove
+        if ENV["HOMEBREW_AUTOREMOVE"].present?
+          opoo "Homebrew removes unused dependencies by default. You can unset `HOMEBREW_AUTOREMOVE`.\n" \
+               "To keep unused dependencies, set `HOMEBREW_NO_AUTOREMOVE=1`."
+        end
+        return if Homebrew::EnvConfig.no_autoremove?
+
+        require "cleanup"
+        Cleanup.autoremove
+      end
+
+      sig { params(casks: T::Array[Cask::Cask], dry_run: T::Boolean).returns(T::Array[Cask::Cask]) }
+      def uninstall_casks(casks, dry_run:)
         casks_to_uninstall = T.let([], T::Array[Cask::Cask])
         begin
           if args.zap?
@@ -99,43 +138,18 @@ module Homebrew
         rescue => e
           ofail e
         end
+        casks_to_uninstall.to_a
+      end
 
-        # Pinned packages are skipped without stopping the others or autoremove,
-        # which removes nothing once `Homebrew.failed` is set.
-        skipped = (all_kegs - kegs_to_uninstall.to_a) + (casks - casks_to_uninstall.to_a)
-
-        if dry_run
-          if (kegs_to_uninstall.present? || casks_to_uninstall.present?) && !Homebrew::EnvConfig.no_autoremove?
-            require "cleanup"
-            Cleanup.autoremove(dry_run: true, removed_kegs: kegs_to_uninstall, removed_casks: casks_to_uninstall)
-          end
-
-          Homebrew.failed = true if skipped.any?
-          unavailable_errors.each { |e| ofail e } unless args.force?
-          return
-        end
-
+      sig { params(trusted_items_to_remove: T::Array[[Symbol, String]]).void }
+      def untrust_packages(trusted_items_to_remove)
         trusted_items_to_remove.uniq.each do |type, name|
           next unless (tap_name = Utils.tap_from_full_name(name))
           next if Homebrew::Trust.trusted?(:tap, tap_name)
 
           Homebrew::Trust.untrust!(type, name)
         end
-
-        if ENV["HOMEBREW_AUTOREMOVE"].present?
-          opoo "Homebrew removes unused dependencies by default. You can unset `HOMEBREW_AUTOREMOVE`.\n" \
-               "To keep unused dependencies, set `HOMEBREW_NO_AUTOREMOVE=1`."
-        end
-        unless Homebrew::EnvConfig.no_autoremove?
-          require "cleanup"
-          Cleanup.autoremove
-        end
-
-        Homebrew.failed = true if skipped.any?
-        unavailable_errors.each { |e| ofail e } unless args.force?
       end
-
-      private
 
       sig { params(casks: T::Array[Cask::Cask], casks_to_uninstall: T::Array[Cask::Cask], dry_run: T::Boolean).void }
       def zap_casks(casks, casks_to_uninstall, dry_run:)

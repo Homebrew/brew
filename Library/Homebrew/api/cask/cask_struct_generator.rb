@@ -3,6 +3,7 @@
 
 require "autobump"
 require "cask/url"
+require "deprecate_disable"
 require "utils/output"
 
 module Homebrew
@@ -13,13 +14,12 @@ module Homebrew
         include ::Utils::Output::Mixin
         extend ::Utils::Output::Mixin
 
-        module_function
-
         # NOTE: this will be used to load installed cask JSON files,
         # so it must never fail with older JSON API versions
-        sig { params(hash: T::Hash[String, T.untyped], bottle_tag: Utils::Bottles::Tag, ignore_types: T::Boolean).returns(CaskStruct) }
-        def generate_cask_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag, ignore_types: false)
-          hash = Homebrew::API.merge_variations(hash, bottle_tag:).dup.deep_symbolize_keys.transform_keys(&:to_s)
+        sig { params(hash: T::Hash[String, T.anything], bottle_tag: Utils::Bottles::Tag, ignore_types: T::Boolean).returns(CaskStruct) }
+        def self.generate_cask_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag,
+                                           ignore_types: false)
+          hash = Homebrew::API.merge_variations(hash, bottle_tag:).deep_symbolize_keys.transform_keys(&:to_s)
           language_variations = T.cast(
             hash.delete("language_variations"),
             T.nilable(T::Array[T::Hash[Symbol, T.untyped]]),
@@ -29,30 +29,31 @@ module Homebrew
             [variation, generate_cask_struct_hash(language_hash, bottle_tag:, ignore_types:)]
           end
 
-          hash["conflicts_with_args"] = hash["conflicts_with"]&.to_h
+          cask_struct = build_cask_struct(hash, bottle_tag:, ignore_types:)
+          return cask_struct if language_structs.blank?
 
-          hash["container_args"] = hash["container"]&.to_h do |key, value|
-            next [key, value.to_sym] if key == :type
-
-            [key, value]
+          serialised_cask = cask_struct.serialize
+          processed_language_variations = language_structs.map do |variation, language_struct|
+            language_data = language_struct.serialize.reject do |key, value|
+              serialised_cask[key] == value
+            end
+            {
+              languages: T.cast(variation[:languages], T::Array[String]),
+              default:   variation[:default] == true,
+              value:     T.cast(variation[:value], T.nilable(String)),
+              overrides: language_data,
+            }
           end
 
-          if (depends_on = hash["depends_on"])
-            hash["depends_on_args"] = process_depends_on(depends_on)
-          end
+          CaskStruct.deserialize(serialised_cask.merge("language_variations" => processed_language_variations))
+        end
 
-          if (deprecate_args = hash["deprecate_args"])
-            deprecate_args = deprecate_args.dup
-            deprecate_args[:because] =
-              DeprecateDisable.to_reason_string_or_symbol(deprecate_args[:because], type: :cask)
-            hash["deprecate_args"] = deprecate_args
-          end
-
-          if (disable_args = hash["disable_args"])
-            disable_args = disable_args.dup
-            disable_args[:because] = DeprecateDisable.to_reason_string_or_symbol(disable_args[:because], type: :cask)
-            hash["disable_args"] = disable_args
-          end
+        sig {
+          params(hash: T::Hash[String, T.untyped], bottle_tag: Utils::Bottles::Tag, ignore_types: T::Boolean)
+            .returns(CaskStruct)
+        }
+        private_class_method def self.build_cask_struct(hash, bottle_tag:, ignore_types:)
+          process_dsl_arguments!(hash)
 
           hash["incompatible"] = hash["supported_platforms"]&.map(&:to_sym)&.exclude?(bottle_tag.to_sym)
 
@@ -78,8 +79,9 @@ module Homebrew
 
           hash["ruby_source_path"] = hash["ruby_source_path"]&.to_s
 
-          hash["sha256"] = hash["sha256"].to_s
-          hash["sha256"] = :no_check if hash["sha256"] == "no_check"
+          sha256 = hash["sha256"].to_s
+          sha256 = :no_check if sha256 == "no_check"
+          hash["sha256"] = sha256
 
           hash["tap_string"] = hash["tap"]
 
@@ -89,38 +91,47 @@ module Homebrew
             hash["url_kwargs"] = process_url_specs(url_specs)
           end
 
-          # Should match CaskStruct::PREDICATES
-          hash["auto_updates_present"] = hash["auto_updates"].present?
-          hash["caveats_present"] = hash["caveats"].present?
-          hash["conflicts_present"] = hash["conflicts_with"].present?
-          hash["container_present"] = hash["container"].present?
-          hash["depends_on_present"] = hash["depends_on_args"].present?
-          hash["deprecate_present"] = hash["deprecate_args"].present?
-          hash["desc_present"] = hash["desc"].present?
-          hash["disable_present"] = hash["disable_args"].present?
-          hash["homepage_present"] = hash["homepage"].present?
+          process_predicates(hash)
+          CaskStruct.from_hash(hash, ignore_types:)
+        end
 
-          cask_struct = CaskStruct.from_hash(hash, ignore_types:)
-          return cask_struct if language_structs.blank?
+        sig { params(hash: T::Hash[String, T.untyped]).void }
+        private_class_method def self.process_dsl_arguments!(hash)
+          hash["conflicts_with_args"] = hash["conflicts_with"]&.to_h
 
-          serialised_cask = cask_struct.serialize
-          processed_language_variations = language_structs.map do |variation, language_struct|
-            language_data = language_struct.serialize.reject do |key, value|
-              serialised_cask[key] == value
-            end
-            {
-              languages: T.cast(variation[:languages], T::Array[String]),
-              default:   variation[:default] == true,
-              value:     T.cast(variation[:value], T.nilable(String)),
-              overrides: language_data,
-            }
+          hash["container_args"] = hash["container"]&.to_h do |key, value|
+            next [key, value.to_sym] if key == :type
+
+            [key, value]
           end
 
-          CaskStruct.deserialize(serialised_cask.merge("language_variations" => processed_language_variations))
+          if (depends_on = hash["depends_on"])
+            hash["depends_on_args"] = process_depends_on(depends_on.to_h)
+          end
+
+          %w[deprecate_args disable_args].each do |key|
+            next unless (args = hash[key])
+
+            args = args.dup
+            args[:because] = DeprecateDisable.to_reason_string_or_symbol(args[:because], type: :cask)
+            hash[key] = args
+          end
+        end
+
+        sig { params(hash: T::Hash[String, T.untyped]).void }
+        def self.process_predicates(hash)
+          CaskStruct::PREDICATES.each do |name|
+            key = case name
+            when :conflicts then "conflicts_with"
+            when :depends_on, :deprecate, :disable then "#{name}_args"
+            else name.to_s
+            end
+            hash["#{name}_present"] = hash[key].present?
+          end
         end
 
         sig { params(depends_on: T::Hash[Symbol, T.untyped]).returns(CaskStruct::DependsOnArgs) }
-        def process_depends_on(depends_on)
+        def self.process_depends_on(depends_on)
           depends_on.to_h do |key, value|
             # Arch dependencies are encoded like `{ type: :intel, bits: 64 }`
             # but `depends_on arch:` only accepts `:intel` or `:arm64`
@@ -156,7 +167,7 @@ module Homebrew
         end
 
         sig { params(artifacts: T::Array[T::Hash[Symbol, T.untyped]]).returns(T::Array[CaskStruct::ArtifactArgs]) }
-        def process_artifacts(artifacts)
+        def self.process_artifacts(artifacts)
           artifacts.filter_map do |artifact|
             key = artifact.keys.find { |artifact_key| artifact_key != :target }
             if key.nil?
@@ -183,7 +194,7 @@ module Homebrew
         end
 
         sig { params(url_specs: T::Hash[Symbol, T.untyped]).returns(T::Hash[Symbol, T.anything]) }
-        def process_url_specs(url_specs)
+        def self.process_url_specs(url_specs)
           url_specs.except(*::Cask::URL::DEPRECATED_URL_SPECS).to_h do |key, value|
             value = case key
             when :user_agent

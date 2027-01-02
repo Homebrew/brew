@@ -306,9 +306,9 @@ merge_or_rebase()
     then
       odie <<EOS
 Could not \`git stash\` in ${DIR}.
-To keep your changes, stash or commit them. To discard them, run:
+To keep your changes, stash or commit them. To discard tracked working-tree changes, run:
   cd ${DIR}
-  git reset --hard origin/HEAD
+  git reset --hard HEAD
 EOS
     fi
     git reset --hard "${QUIET_ARGS[@]}"
@@ -457,7 +457,7 @@ fetch_api_file()
 
   if [[ -n "${HOMEBREW_VERBOSE}" ]]
   then
-    echo "Checking if we need to fetch ${filename}..."
+    echo "Checking whether to fetch ${filename}..."
   fi
 
   local etag_path="${cache_path}.etag"
@@ -659,12 +659,10 @@ To \`brew update\`, first run:${HOMEBREW_CORE_SHALLOW:+
   git -C "${HOMEBREW_CORE_REPOSITORY}" fetch --unshallow}${HOMEBREW_CASK_SHALLOW:+
   git -C "${HOMEBREW_CASK_REPOSITORY}" fetch --unshallow}
 Fetching the full history may take several minutes.
-This restriction has been made on GitHub's request because updating shallow
-clones is an extremely expensive operation due to the tree layout and traffic of
-Homebrew/homebrew-core and Homebrew/homebrew-cask. We don't do this for you
-automatically to avoid repeatedly performing an expensive unshallow operation in
-CI systems (which should instead be fixed to not use shallow clones). Sorry for
-the inconvenience!
+GitHub requested this restriction because the layout and traffic of
+Homebrew/homebrew-core and Homebrew/homebrew-cask make updates to shallow
+clones expensive. Homebrew does not convert shallow clones automatically
+to avoid repeating this work on every CI run. Configure CI to use full clones.
 EOS
   fi
 
@@ -771,7 +769,7 @@ EOS
 
     if [[ -n "${HOMEBREW_VERBOSE}" ]]
     then
-      echo "Checking if we need to fetch ${DIR}..."
+      echo "Checking whether to fetch ${DIR}..."
     fi
 
     TAP_VAR="$(repository_var_suffix "${DIR}")"

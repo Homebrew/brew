@@ -12,42 +12,7 @@ class Reporter
     }
     return @report unless updated?
 
-    diff.each_line do |line|
-      status, *paths = line.split
-      next if status.nil?
-
-      next unless paths.last&.end_with?(".rb")
-
-      cask = paths.any? { |p| tap.cask_file?(p) }
-      formula = paths.any? do |p|
-        tap.formula_file?(p) ||
-          # Need to check for case where Formula directory was deleted
-          (status == "D" && File.fnmatch?("{Homebrew,}Formula/**/*.rb", p, File::FNM_EXTGLOB | File::FNM_PATHNAME))
-      end
-      next if !cask && !formula
-
-      full_name = tap.formula_file_to_name(Pathname.new(paths.first))
-      if status.match?(/^R\d{0,3}/)
-        new_name = tap.formula_file_to_name(Pathname.new(paths.last))
-        # Don't report formulae that are moved within a tap but not renamed.
-        next if full_name == new_name
-
-        record_rename(@report[:DC], @report[:AC], full_name, new_name) if cask
-        record_rename(@report[:D], @report[:A], full_name, new_name) if formula
-        next
-      end
-      next unless %w[A D M].include?(status)
-
-      @report[:"#{status}C"] << full_name if cask
-      next unless formula
-
-      if status == "M" || tap.tap_migrations[Utils.name_from_full_name(full_name)].blank?
-        @report[status.to_sym] << full_name
-      elsif status == "D"
-        # Retain deleted formulae for tap migrations separately to avoid reporting as deleted
-        @report[:T] << full_name
-      end
-    end
+    record_changes(@report)
 
     if @report[:AC].any? || @report[:DC].any?
       reconcile_changes(@report[:AC], @report[:DC], @report[:RC], tap.cask_renames, core: tap.core_cask_tap?)
@@ -59,6 +24,59 @@ class Reporter
   end
 
   private
+
+  sig { params(report: Report).void }
+  def record_changes(report)
+    diff.each_line do |line|
+      status, *paths = line.split
+      next if status.nil?
+
+      next unless paths.last&.end_with?(".rb")
+
+      cask = paths.any? { |p| tap.cask_file?(p) }
+      formula = formula_change?(paths, status)
+      next if !cask && !formula
+
+      full_name = tap.formula_file_to_name(Pathname.new(paths.first))
+      if status.match?(/^R\d{0,3}/)
+        record_path_rename(report, paths, full_name, cask:, formula:)
+        next
+      end
+      next unless %w[A D M].include?(status)
+
+      report[:"#{status}C"] << full_name if cask
+      next unless formula
+
+      if status == "M" || tap.tap_migrations[Utils.name_from_full_name(full_name)].blank?
+        report[status.to_sym] << full_name
+      elsif status == "D"
+        # Retain deleted formulae for tap migrations separately to avoid reporting as deleted
+        report[:T] << full_name
+      end
+    end
+  end
+
+  sig {
+    params(report: Report, paths: T::Array[String], full_name: String, cask: T::Boolean, formula: T::Boolean)
+      .void
+  }
+  def record_path_rename(report, paths, full_name, cask:, formula:)
+    new_name = tap.formula_file_to_name(Pathname.new(paths.last))
+    # Don't report formulae that are moved within a tap but not renamed.
+    return if full_name == new_name
+
+    record_rename(report[:DC], report[:AC], full_name, new_name) if cask
+    record_rename(report[:D], report[:A], full_name, new_name) if formula
+  end
+
+  sig { params(paths: T::Array[String], status: String).returns(T::Boolean) }
+  def formula_change?(paths, status)
+    paths.any? do |p|
+      tap.formula_file?(p) ||
+        # Need to check for case where Formula directory was deleted
+        (status == "D" && File.fnmatch?("{Homebrew,}Formula/**/*.rb", p, File::FNM_EXTGLOB | File::FNM_PATHNAME))
+    end
+  end
 
   sig {
     params(added: T::Array[String], deleted: T::Array[String], renamed: T::Array[[String, String]],

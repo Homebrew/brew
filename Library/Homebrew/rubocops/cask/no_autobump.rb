@@ -19,6 +19,7 @@ module RuboCop
           tap_path = processed_source.file_path[%r{(?:\A|.*/)(Taps/[\w.-]+/homebrew-[\w.-]+/)}i, 1]
           unofficial_tap = tap_path && !tap_path.match?(InstallStepsHelper::OFFICIAL_HOMEBREW_TAP_PATH_REGEX)
           cask_block.cask_node.each_descendant(:call) do |node|
+            next unless node.is_a?(RuboCop::AST::SendNode)
             next unless node.method?(:no_autobump!)
             next if node.receiver&.self_type? == false
 

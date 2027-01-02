@@ -122,7 +122,7 @@ RSpec.describe Homebrew::Bundle::Skipper do
       end
     end
 
-    context "with a platform-agnostic cask on Linux", :needs_linux do
+    context "with a platform-agnostic cask" do
       let(:entry) { Homebrew::Bundle::Dsl::Entry.new(:cask, "testball") }
 
       it "does not skip" do

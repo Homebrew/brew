@@ -78,20 +78,7 @@ module Utils
         Homebrew::API.with_no_api_env do
           seed(state, deadline) unless state.seeded
           if state.seeded && state.head != target
-            git("rev-list", "--first-parent", "--reverse",
-                state.range_to(target)).lines(chomp: true).each_slice(BATCH_SIZE) do |revisions|
-              break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-
-              batch = commits(state.range_to(revisions.fetch(-1)))
-              sources = sources(batch.flat_map(&:changes).select(&:regular).map(&:blob).uniq)
-              batch.each do |commit|
-                commit.changes.each do |change|
-                  apply(state, change, sources[change.blob], timestamp: commit.timestamp)
-                end
-                state.head = commit.revision
-              end
-              save(state)
-            end
+            process_commits(state, target, deadline)
           end
         end
         save(state)
@@ -108,28 +95,12 @@ module Utils
           "complete"               => complete,
           "processed_through"      => processed_date,
           "platforms"              => targets.map { |os, arch| "#{os}/#{arch}" },
-          "maintenance"            => if complete
-                                        state.packages.values.map do |package|
-                                          if package.updated_at >= cutoff
-                                            "updated"
-                                          elsif package.unknown_at >= cutoff || package.builds.values.any?(&:error)
-                                            "unknown"
-                                          elsif package.builds.values.all? { |build| build.version.nil? }
-                                            "no_stable_version"
-                                          else
-                                            "unchanged"
-                                          end
-                                        end.tally
-          end,
+          "maintenance"            => (maintenance_counts(state, cutoff) if complete),
           "maintenance_start_date" => Time.at(cutoff).utc.to_date.iso8601,
           "rows"                   => ["current", *Time.now.utc.year.downto(state.start_year)].map do |period|
             period = period.to_s
             METRICS.to_h do |metric|
-              count = if period == "current"
-                state.years.values.sum { |counts| counts.fetch(metric, 0) }
-              else
-                state.years.fetch(period, {}).fetch(metric, 0)
-              end
+              count = metric_count(state, period, metric)
               if !complete && (processed_date.nil? || (period != "current" && period.to_i > processed_date.to_i))
                 count = nil
               end
@@ -138,36 +109,6 @@ module Utils
           end,
         }
       end
-
-      sig { params(target: String, start_year: T.nilable(Integer)).returns(Checkpoint) }
-      def load_checkpoint(target, start_year)
-        saved = JSON.parse(@cache.read) if @cache.exist?
-        start_year ||= saved&.fetch("start_year", nil) || (Time.now.utc.year - 5)
-        generator_files = %w[utils/analytics/formula_history formula_versions version resource software_spec
-                             vulns/platform_independence].flat_map do |name|
-          HOMEBREW_LIBRARY_PATH.glob("#{name}{.rb,/*.rb}")
-        end
-        signature = Digest::SHA256.hexdigest(
-          generator_files.map { |file| Digest::SHA256.file(file).hexdigest }.join + targets.to_s + start_year.to_s,
-        )
-        if saved && saved["signature"] == signature
-          # Sorbet's nested deserialiser resolves Utils against T::Props::Utils.
-          saved.fetch("packages").transform_values! do |package|
-            package.fetch("builds").transform_values! { |build| Build.from_hash(build) }
-            Package.new(**package.transform_keys(&:to_sym))
-          end
-          state = Checkpoint.new(**saved.transform_keys(&:to_sym))
-          begin
-            git("merge-base", "--is-ancestor", state.head.presence || state.baseline.presence || target, target)
-          rescue ErrorDuringExecution
-            state = nil
-          end
-        end
-        state || Checkpoint.new(signature:, start_year:, baseline: git(
-          "rev-list", "--first-parent", "-1", "--before=#{start_year}-01-01T00:00:00Z", target
-        ))
-      end
-      private :load_checkpoint
 
       sig { params(state: Checkpoint).void }
       def save(state)
@@ -210,11 +151,7 @@ module Utils
           counts["removed"] = counts.fetch("removed", 0) + 1 if counts && previous
           return
         end
-        current = if previous && previous.blob == change.blob
-          previous.builds
-        else
-          builds(change.path, source || raise("Missing Git blob #{change.blob}"))
-        end
+        current = builds_for_change(change, source, previous)
         package = previous || Package.new(blob: change.blob, builds: {})
         observed = current.values.filter_map(&:version).uniq
         events = T.let([], T::Array[String])
@@ -223,27 +160,9 @@ module Utils
           old = package.builds[platform]
           next if old.nil?
 
-          old_version = old.version
-          version = build.version
-          next if old_version.nil? || version.nil?
-
-          if old_version != version
-            before = Version.new(old_version)
-            after = Version.new(version)
-            if after > before
-              VERSION_PARTS.find { |part| before.public_send(part) != after.public_send(part) } || "other"
-            else
-              "other"
-            end
-          elsif build.revision > old.revision
-            "revision_bumps"
-          elsif build.revision == old.revision && build.rebuild > old.rebuild
-            "bottle_rebuilds"
-          end
+          build_change(old, build)
         end
-        if (version_change = (%w[major minor patch other] & changed).first)
-          events << version_change
-        end
+        events.concat((%w[major minor patch other] & changed).take(1))
         events.concat(changed & %w[revision_bumps bottle_rebuilds])
         if current.values.any?(&:error)
           events << "unreadable"
@@ -253,7 +172,7 @@ module Utils
           package.updated_at = [package.updated_at, timestamp].max
         end
         if counts
-          events.compact.each { |event| counts[event] = counts.fetch(event, 0) + 1 }
+          events.tally(counts)
           counts["versions"] = counts.fetch("versions", 0) + (observed - package.versions).length
         end
         package.versions |= observed
@@ -261,32 +180,6 @@ module Utils
         package.builds = current
         state.packages[change.path] = package
       end
-
-      sig { params(state: Checkpoint, deadline: T.any(Float, Integer)).void }
-      def seed(state, deadline)
-        entries = if state.baseline.empty?
-          []
-        else
-          git("ls-tree", "-rz", state.baseline).split("\0")
-        end
-        pending = entries.filter_map do |entry|
-          metadata, path = entry.split("\t", 2)
-          next if path.nil? || !formula_path?(path) || state.packages.key?(path)
-          next unless metadata&.start_with?("100644 blob ", "100755 blob ")
-
-          Change.new(path:, old_path: path, blob: metadata.split.fetch(2), regular: true)
-        end
-        pending.each_slice(BATCH_SIZE) do |changes|
-          break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-
-          sources = sources(changes.map(&:blob))
-          changes.each { |change| apply(state, change, sources.fetch(change.blob), timestamp: 0) }
-          save(state)
-        end
-        state.seeded = pending.all? { |change| state.packages.key?(change.path) }
-        state.head = state.baseline if state.seeded
-      end
-      private :seed
 
       sig { returns(T::Array[[Symbol, Symbol]]) }
       def targets
@@ -321,11 +214,12 @@ module Utils
       # Fetch missing promisor objects together, avoiding one network fetch per old formula.
       sig { params(objects: T::Array[String]).returns(T::Hash[String, String]) }
       def sources(objects)
-        missing = SystemCommand.run!(
-          "git", args: ["-C", @path.to_s, "cat-file", "--batch-check"],
+        # Some Git versions, e.g. 2.43, exit at the first missing object instead of reporting it.
+        present = SystemCommand.run(
+          "git", args: ["-C", @path.to_s, "cat-file", "--batch-check"], print_stderr: false,
           input: objects.map { |object| "#{object}\n" }, env: { "GIT_NO_LAZY_FETCH" => "1" }
-        ).stdout.lines.filter_map { |line| line.split.first if line.end_with?(" missing\n") }
-        missing.each_slice(500) do |batch|
+        ).stdout.lines.filter_map { |line| line.split.first unless line.end_with?(" missing\n") }
+        (objects - present).each_slice(500) do |batch|
           Utils.safe_popen_write("git", "-C", @path.to_s, "-c", "fetch.negotiationAlgorithm=noop",
                                  "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none",
                                  "--stdin", "origin") { |pipe| pipe.puts(batch) }
@@ -348,6 +242,146 @@ module Utils
       sig { params(path: String).returns(T::Boolean) }
       def formula_path?(path)
         path.match?(%r{\A(?:Library/)?Formula/(?:[^/]+/)?[^/]+\.rb\z})
+      end
+
+      private
+
+      sig {
+        params(state: Utils::Analytics::FormulaHistory::Checkpoint, period: String, metric: String)
+          .returns(Integer)
+      }
+      def metric_count(state, period, metric)
+        if period == "current"
+          state.years.values.sum { |counts| counts.fetch(metric, 0) }
+        else
+          state.years.fetch(period, {}).fetch(metric, 0)
+        end
+      end
+
+      sig {
+        params(change: Utils::Analytics::FormulaHistory::Change, source: T.nilable(String),
+               previous: T.nilable(Utils::Analytics::FormulaHistory::Package))
+          .returns(T::Hash[String, Utils::Analytics::FormulaHistory::Build])
+      }
+      def builds_for_change(change, source, previous)
+        if previous && previous.blob == change.blob
+          previous.builds
+        else
+          builds(change.path, source || raise("Missing Git blob #{change.blob}"))
+        end
+      end
+
+      sig { params(state: Checkpoint, target: String, deadline: T.any(Float, Integer)).void }
+      def process_commits(state, target, deadline)
+        git("rev-list", "--first-parent", "--reverse",
+            state.range_to(target)).lines(chomp: true).each_slice(BATCH_SIZE) do |revisions|
+          break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+          batch = commits(state.range_to(revisions.fetch(-1)))
+          sources = sources(batch.flat_map(&:changes).select(&:regular).map(&:blob).uniq)
+          batch.each do |commit|
+            commit.changes.each do |change|
+              apply(state, change, sources[change.blob], timestamp: commit.timestamp)
+            end
+            state.head = commit.revision
+          end
+          save(state)
+        end
+      end
+
+      sig { params(old: Build, build: Build).returns(T.nilable(String)) }
+      def build_change(old, build)
+        old_version = old.version
+        version = build.version
+        return if old_version.nil? || version.nil?
+
+        if old_version != version
+          before = Version.new(old_version)
+          after = Version.new(version)
+          if after > before
+            VERSION_PARTS.find { |part| before.public_send(part) != after.public_send(part) } || "other"
+          else
+            "other"
+          end
+        elsif build.revision > old.revision
+          "revision_bumps"
+        elsif build.revision == old.revision && build.rebuild > old.rebuild
+          "bottle_rebuilds"
+        end
+      end
+
+      sig { params(target: String, start_year: T.nilable(Integer)).returns(Checkpoint) }
+      def load_checkpoint(target, start_year)
+        saved = JSON.parse(@cache.read) if @cache.exist?
+        start_year ||= saved&.fetch("start_year", nil) || (Time.now.utc.year - 5)
+        signature = checkpoint_signature(start_year)
+        if saved && saved["signature"] == signature
+          # Sorbet's nested deserialiser resolves Utils against T::Props::Utils.
+          saved.fetch("packages").transform_values! do |package|
+            package.fetch("builds").transform_values! { |build| Build.from_hash(build) }
+            Package.new(**package.transform_keys(&:to_sym))
+          end
+          state = Checkpoint.new(**saved.transform_keys(&:to_sym))
+          begin
+            git("merge-base", "--is-ancestor", state.head.presence || state.baseline.presence || target, target)
+          rescue ErrorDuringExecution
+            state = nil
+          end
+        end
+        state || Checkpoint.new(signature:, start_year:, baseline: git(
+          "rev-list", "--first-parent", "-1", "--before=#{start_year}-01-01T00:00:00Z", target
+        ))
+      end
+
+      sig { params(state: Checkpoint, deadline: T.any(Float, Integer)).void }
+      def seed(state, deadline)
+        entries = if state.baseline.empty?
+          []
+        else
+          git("ls-tree", "-rz", state.baseline).split("\0")
+        end
+        pending = entries.filter_map do |entry|
+          metadata, path = entry.split("\t", 2)
+          next if path.nil? || !formula_path?(path) || state.packages.key?(path)
+          next unless metadata&.start_with?("100644 blob ", "100755 blob ")
+
+          Change.new(path:, old_path: path, blob: metadata.split.fetch(2), regular: true)
+        end
+        pending.each_slice(BATCH_SIZE) do |changes|
+          break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+          sources = sources(changes.map(&:blob))
+          changes.each { |change| apply(state, change, sources.fetch(change.blob), timestamp: 0) }
+          save(state)
+        end
+        state.seeded = pending.all? { |change| state.packages.key?(change.path) }
+        state.head = state.baseline if state.seeded
+      end
+
+      sig { params(state: Checkpoint, cutoff: Integer).returns(T::Hash[String, Integer]) }
+      def maintenance_counts(state, cutoff)
+        state.packages.values.map do |package|
+          if package.updated_at >= cutoff
+            "updated"
+          elsif package.unknown_at >= cutoff || package.builds.values.any?(&:error)
+            "unknown"
+          elsif package.builds.values.all? { |build| build.version.nil? }
+            "no_stable_version"
+          else
+            "unchanged"
+          end
+        end.tally
+      end
+
+      sig { params(start_year: T.nilable(Integer)).returns(String) }
+      def checkpoint_signature(start_year)
+        generator_files = %w[utils/analytics/formula_history formula_versions version resource software_spec
+                             vulns/platform_independence].flat_map do |name|
+          HOMEBREW_LIBRARY_PATH.glob("#{name}{.rb,/*.rb}")
+        end
+        Digest::SHA256.hexdigest(
+          generator_files.map { |file| Digest::SHA256.file(file).hexdigest }.join + targets.to_s + start_year.to_s,
+        )
       end
     end
   end

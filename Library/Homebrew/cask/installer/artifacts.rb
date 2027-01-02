@@ -56,11 +56,6 @@ module Cask
             odebug "Reverting installation of artifact of class #{artifact.class}"
             artifact.uninstall_phase(command: @command, verbose: verbose?, force: force?)
           end
-
-          next unless artifact.respond_to?(:post_uninstall_phase)
-
-          odebug "Reverting installation of artifact of class #{artifact.class}"
-          artifact.post_uninstall_phase(command: @command, verbose: verbose?, force: force?)
         end
       ensure
         purge_versioned_files
@@ -76,7 +71,7 @@ module Cask
       if !reinstall? && !upgrade? && @installed_uninstall_artifacts_missing && artifacts.empty?
         opoo <<~EOS
           No uninstall artifact metadata is available for Cask '#{@cask}'.
-          Homebrew will remove its records, but files installed by the Cask may remain.
+          Removing Homebrew's records. Any files installed by the Cask may remain.
         EOS
       end
 

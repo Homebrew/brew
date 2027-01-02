@@ -47,13 +47,13 @@ class Migrator
       if c.directory? && !c.symlink?
         conflicted ||= remove_conflicts(c)
       else
-        next unless (new_cellar/c.relative_path_from(old_cellar)).exist?
+        destination = new_cellar/c.relative_path_from(old_cellar)
+        next unless destination.exist?
 
         begin
-          FileUtils.rm_rf c
+          FileUtils.rm_r c
         rescue Errno::EACCES
           conflicted = true
-          destination = new_cellar/c.basename
           onoe "#{destination} already exists."
         end
       end

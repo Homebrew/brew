@@ -10,6 +10,7 @@ require "utils/output"
 # * removes `.tbd` files
 # * removes `perllocal.pod` files
 # * removes `.packlist` files
+# * removes cached `.gem` files of gems installed into `libexec`
 # * removes empty directories
 # * sets permissions on executables
 # * removes unresolved symlinks
@@ -84,6 +85,19 @@ class Cleaner
     # [1]: https://github.com/Homebrew/brew/pull/11597
     # [2]: https://github.com/Homebrew/homebrew-core/issues/100190
     # [3]: https://github.com/Homebrew/brew/pull/13215
+    remove_info_directory_files
+
+    rewrite_shebangs
+
+    clean_language_packages
+
+    prune
+  end
+
+  private
+
+  sig { void }
+  def remove_info_directory_files
     @formula.info.glob("**/dir").each do |info_dir_file|
       next unless info_dir_file.file?
       next if info_dir_file == @formula.info/@formula.name/"dir"
@@ -91,9 +105,12 @@ class Cleaner
 
       observe_file_removal info_dir_file
     end
+  end
 
-    rewrite_shebangs
-
+  sig { void }
+  def clean_language_packages
+    # Remove unneeded cached copies of installed gems. Those built locally are also
+    # non-reproducible as their compression depends on the platform's zlib.
     # Remove non-reproducible pip direct_url.json which records the /tmp build directory.
     # Remove RECORD files to prevent changes to the installed Python package.
     # Modify INSTALLER to provide information that files are managed by brew.
@@ -103,6 +120,13 @@ class Cleaner
       Find.prune if @formula.skip_clean?(path)
 
       next if path.directory? || path.symlink?
+
+      if path.extname == ".gem" && path.parent == @formula.prefix.realpath/"libexec/cache"
+        gemspec = @formula.libexec/"specifications/#{path.basename(".gem")}.gemspec"
+        observe_file_removal path if gemspec.exist?
+        next
+      end
+
       next if path.parent.extname != ".dist-info"
 
       case path.basename.to_s
@@ -113,11 +137,7 @@ class Cleaner
         path.atomic_write("brew\n")
       end
     end
-
-    prune
   end
-
-  private
 
   sig { params(path: Pathname).void }
   def observe_file_removal(path)

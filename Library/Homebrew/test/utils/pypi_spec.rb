@@ -97,6 +97,17 @@ RSpec.describe PyPI do
     it "allows the main package to be omitted" do
       expect(described_class.main_package(package_formula, package_name: "", python_name: "python")).to be_nil
     end
+
+    it "fails for a formula without a stable URL" do
+      head_only_formula = formula do
+        T.bind(self, T.class_of(Formula))
+        head "https://github.com/example/foo.git", branch: "main"
+      end
+
+      expect { described_class.main_package(head_only_formula) }
+        .to raise_error(SystemExit)
+        .and output(/formula_name has no stable URL to determine the main Python package from/).to_stderr
+    end
   end
 
   describe PyPI::Package do
@@ -207,6 +218,58 @@ RSpec.describe PyPI do
         stub_pypi_release("5.28.0", old_pypi_package_url, old_package_checksum)
         expect(package_from_pypi_url.pypi_info(new_version: "5.28.0"))
           .to eq ["snakemake", old_pypi_package_url, old_package_checksum, "5.28.0"]
+      end
+
+      def stub_pypi_response(stdout)
+        status = instance_double(Process::Status, success?: true)
+        result = instance_double(SystemCommand::Result, status:, stdout:)
+        allow(Utils::Curl).to receive(:curl_output).and_return(result)
+      end
+
+      def stub_pypi_distributions(*urls)
+        stub_pypi_response(JSON.generate(info: { name: "snakemake", version: "5.29.0" }, urls:))
+      end
+
+      def platform_wheel
+        { packagetype: "bdist_wheel", filename: "snakemake-5.29.0-cp313-cp313-macosx_11_0_arm64.whl" }
+      end
+
+      it "returns nil when PyPI does not answer with JSON" do
+        stub_pypi_response("<html></html>")
+
+        expect(package.pypi_info).to be_nil
+      end
+
+      it "uses a pure Python wheel when there is no source distribution" do
+        url = "https://files.pythonhosted.org/packages/snakemake-5.29.0-py3-none-any.whl"
+        pure_wheel = { packagetype: "bdist_wheel", filename: File.basename(url), url:,
+                       digests: { sha256: package_checksum } }
+        stub_pypi_distributions(platform_wheel, pure_wheel)
+
+        expect(package.pypi_info).to eq ["snakemake", url, package_checksum, "5.29.0"]
+      end
+
+      it "reports a package that only has platform-specific wheels", :aggregate_failures do
+        stub_pypi_distributions(platform_wheel)
+        info = T.let(["unset"], T.nilable(T::Array[String]))
+
+        expect { info = package.pypi_info }
+          .to output(/snakemake exists on PyPI but lacks a suitable source distribution/).to_stderr
+        expect(info).to be_nil
+      end
+
+      it "describes the missing distribution instead when ignoring errors" do
+        stub_pypi_distributions(platform_wheel)
+
+        expect(package.pypi_info(ignore_errors: true))
+          .to eq ["", "", "", "", "no suitable source distribution on PyPI"]
+      end
+    end
+
+    describe "==" do
+      it "compares packages by name and never equals anything else", :aggregate_failures do
+        expect(package).to eq(package_with_version)
+        expect(package).not_to eq("snakemake")
       end
     end
 
@@ -538,6 +601,7 @@ RSpec.describe PyPI do
       Formulary.from_contents("foo", path, path.read)
     end
 
+    sig { returns(Pathname) }
     let(:path) { mktmpdir/"foo.rb" }
 
     before do
@@ -978,6 +1042,199 @@ RSpec.describe PyPI do
         expect(exempted&.name).to eq "foo"
       end
     end
+
+    context "with a PyPI stable URL" do
+      let(:contents) do
+        <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+      end
+      let(:pypi_formula) { Formulary.from_contents("foo", path, contents) }
+      let(:bar) { PyPI::Package.new("bar==1.0") }
+
+      def bar_url = "https://files.pythonhosted.org/packages/bar-1.0.tar.gz"
+
+      def update_resources(package_name: "foo", **options)
+        described_class.update_python_resources!(pypi_formula, package_name:, quiet: true, **options)
+      end
+
+      before do
+        path.write(contents)
+        allow(described_class).to receive(:pip_report).and_return([PyPI::Package.new("foo==1.0"), bar])
+        allow(bar).to receive(:pypi_info).and_return(["bar", bar_url, "d" * 64, "1.0", nil])
+      end
+
+      it "prints the resource blocks without changing the formula when asked to", :aggregate_failures do
+        resource_block = <<~RUBY.gsub(/^/, "  ")
+          resource "bar" do
+            url "#{bar_url}"
+            sha256 "#{"d" * 64}"
+          end
+        RUBY
+
+        expect { update_resources(print_only: true) }.to output(resource_block).to_stdout
+        expect(path.read).to eq(contents)
+      end
+
+      it "fails when PyPI has no information about a package" do
+        allow(bar).to receive(:pypi_info).and_return(nil)
+
+        expect { update_resources }
+          .to raise_error(SystemExit)
+          .and output(/Unable to resolve some dependencies\. Please update the resources for "foo" manually\./)
+          .to_stderr
+      end
+
+      it "fails when PyPI has no URL or checksum for a package" do
+        allow(bar).to receive(:pypi_info).and_return(["bar", "", "", "1.0", nil])
+
+        expect { update_resources }
+          .to raise_error(SystemExit)
+          .and output(%r{Unable to find the URL and/or sha256 for the "bar" resource\.}).to_stderr
+      end
+
+      it "leaves a note about a package that PyPI has no information about when ignoring errors" do
+        allow(bar).to receive(:pypi_info).and_return(nil)
+
+        expect { update_resources(print_only: true, ignore_errors: true) }
+          .to output("  # RESOURCE-ERROR: Unable to resolve \"bar==1.0\" (unknown failure)\n").to_stdout
+      end
+
+      it "leaves a note about a package that PyPI has no URL or checksum for when ignoring errors" do
+        allow(bar).to receive(:pypi_info).and_return(["bar", "", "", "1.0", nil])
+
+        expect { update_resources(print_only: true, ignore_errors: true) }
+          .to output("  # RESOURCE-ERROR: Unable to resolve \"bar==1.0\" (unable to find URL and/or sha256)\n")
+          .to_stdout
+      end
+
+      it "fails when the main package is skipped without extra packages" do
+        expect { update_resources(package_name: "") }
+          .to raise_error(SystemExit)
+          .and output(/The main package was skipped but no PyPI `extra_packages` were provided\./).to_stderr
+      end
+
+      it "resolves the requested version of the main package" do
+        expect(described_class).to receive(:pip_report)
+          .with([have_attributes(to_s: "foo==2.0")], any_args)
+          .and_return([PyPI::Package.new("foo==2.0"), bar])
+
+        update_resources(version: "2.0")
+      end
+
+      it "fails when a formula needed to update the resources does not exist" do
+        allow(Formula).to receive(:[]).with("rust").and_raise(FormulaUnavailableError.new("rust"))
+
+        expect { update_resources(dependencies: ["rust"]) }
+          .to raise_error(SystemExit)
+          .and output(/Formula "rust" not found but it is a dependency to update "foo" resources\./).to_stderr
+      end
+
+      it "fails when a formula needed to update the resources is not installed" do
+        rust = instance_double(Formula, any_version_installed?: false)
+        allow(Formula).to receive(:[]).with("rust").and_return(rust)
+
+        expect { update_resources(dependencies: ["rust"]) }
+          .to raise_error(SystemExit)
+          .and output(/Missing formulae required to update "foo" resources: rust/).to_stderr
+      end
+
+      it "installs missing formulae needed to update the resources when asked to", :aggregate_failures do
+        rust = instance_double(Formula, any_version_installed?: false)
+        allow(Formula).to receive(:[]).with("rust").and_return(rust)
+        expect(rust).to receive(:ensure_installed!)
+
+        expect { update_resources(dependencies: ["rust"], install_dependencies: true) }
+          .to output(/Installing formulae required to update "foo" resources: rust/).to_stdout
+      end
+    end
+
+    context "with a dependency on Python older than 3.12" do
+      let(:contents) do
+        <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+
+            depends_on "python@3.11"
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+      end
+      let(:pypi_formula) { Formulary.from_contents("foo", path, contents) }
+
+      before do
+        path.write(contents)
+        python = instance_double(Formula, name: "python@3.11", version: Version.new("3.11"),
+                                          any_version_installed?: true, ensure_installed!: true)
+        allow(pypi_formula.deps.fetch(0)).to receive(:to_formula).and_return(python)
+        allow(Formula).to receive(:[]).with("python@3.11").and_return(python)
+        bar = PyPI::Package.new("bar==1.0")
+        allow(bar).to receive(:pypi_info)
+          .and_return(["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil])
+        setuptools = PyPI::Package.new("setuptools==70.0")
+        allow(described_class).to receive(:pip_report)
+          .and_return([PyPI::Package.new("foo==1.0"), bar, setuptools], [setuptools])
+      end
+
+      it "leaves setuptools out of the resources" do
+        described_class.update_python_resources!(pypi_formula, package_name: "foo", quiet: true)
+
+        expect(path.read.scan(/resource "(.+)" do/).flatten).to eq(["bar"])
+      end
+    end
+
+    context "with resources separated by another stanza" do
+      let(:contents) do
+        <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+
+            resource "bar" do
+              url "https://files.pythonhosted.org/packages/bar-0.9.tar.gz"
+              sha256 "#{"b" * 64}"
+            end
+
+            license "MIT"
+
+            resource "baz" do
+              url "https://files.pythonhosted.org/packages/baz-0.9.tar.gz"
+              sha256 "#{"c" * 64}"
+            end
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+      end
+
+      before do
+        path.write(contents)
+        allow(described_class).to receive(:pip_report).and_return([PyPI::Package.new("foo==1.0")])
+      end
+
+      it "fails without changing the formula", :aggregate_failures do
+        pypi_formula = Formulary.from_contents("foo", path, contents)
+
+        expect { described_class.update_python_resources!(pypi_formula, package_name: "foo", quiet: true) }
+          .to raise_error(SystemExit)
+          .and output(/Unable to update resource blocks for "foo" automatically\. Please update them manually\./)
+          .to_stderr
+        expect(path.read).to eq(contents)
+      end
+    end
   end
 
   describe "resolver failures" do
@@ -1020,6 +1277,12 @@ RSpec.describe PyPI do
 
     it "returns nil for non-pypi urls" do
       expect(described_class.update_pypi_url(non_pypi_package_url, "1.1")).to be_nil
+    end
+
+    it "returns nil for PyPI URLs without a package version" do
+      url = "https://files.pythonhosted.org/packages/snakemake.tar.gz"
+
+      expect(described_class.update_pypi_url(url, "5.29.0")).to be_nil
     end
   end
 end

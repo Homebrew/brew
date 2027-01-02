@@ -3,9 +3,7 @@
 
 module Cask
   class DSL
-    # NOTE: Using `WithoutRuntime` to avoid Sorbet wrapping this method,
-    # which would interfere with `caller_locations` in methods like `url`.
-    T::Sig::WithoutRuntime.sig {
+    sig {
       type_parameters(:U).params(
         stanza:        Symbol,
         should_return: T::Boolean,
@@ -72,13 +70,7 @@ module Cask
         raise CaskInvalidError.new(cask, "No default language specified.")
       end
 
-      locales = cask.config
-                    .languages
-                    .filter_map do |language|
-                      Locale.parse(language)
-                    rescue Locale::ParserError
-                      nil
-                    end
+      locales = cask.config.languages.map { |language| Locale.parse(language) }
 
       locales.each do |locale|
         key = T.cast(locale.detect(@language_blocks.keys), T.nilable(T::Array[String]))

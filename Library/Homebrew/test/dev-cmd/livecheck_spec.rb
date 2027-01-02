@@ -63,6 +63,47 @@ RSpec.describe Homebrew::DevCmd::LivecheckCmd do
       expect(Cask::Cask).not_to receive(:all)
       expect { described_class.new([]).run }.to raise_error(UsageError, /No formulae or casks to check/)
     end
+
+    it "prints its arguments and the watchlist's path when debugging verbosely" do
+      expect { described_class.new(["--debug", "--verbose"]).run }
+        .to raise_error(UsageError, /No formulae or casks to check/)
+        .and output(/\A.*Args.*\n#{Regexp.escape(ENV.fetch("HOMEBREW_LIVECHECK_WATCHLIST"))}\n\z/).to_stdout
+    end
+  end
+
+  context "when selecting the packages to check" do
+    before { allow(Utils::GemSetup).to receive(:install_bundler_gems!) }
+
+    it "checks the formulae and casks of the tap given with `--tap`" do
+      tap = Tap.fetch("homebrew/foo")
+      write_test_file(tap.path/"Formula/tapped-formula.rb", <<~RUBY)
+        class TappedFormula < Formula
+          url "https://brew.sh/tapped-formula-1.0.tgz"
+        end
+      RUBY
+      write_test_file(tap.path/"Casks/tapped-cask.rb", <<~RUBY)
+        cask "tapped-cask" do
+          version "1.0"
+          url "https://brew.sh/tapped-cask-1.0.zip"
+        end
+      RUBY
+      expect(Homebrew::Livecheck).to receive(:run_checks).with(
+        [an_object_having_attributes(full_name: "homebrew/foo/tapped-cask"),
+         an_object_having_attributes(full_name: "homebrew/foo/tapped-formula")], any_args
+      )
+
+      described_class.new(["--tap=homebrew/foo", "--autobump"]).run
+    end
+
+    it "checks the installed formulae and casks with `--installed`" do
+      installed_formula = formula("installed-formula", url: "https://brew.sh/installed-formula-1.0.tgz")
+      installed_cask = Cask::Cask.new("installed-cask")
+      allow(Formula).to receive(:installed).and_return([installed_formula])
+      allow(Cask::Caskroom).to receive(:casks).and_return([installed_cask])
+      expect(Homebrew::Livecheck).to receive(:run_checks).with([installed_cask, installed_formula], any_args)
+
+      described_class.new(["--installed", "--autobump"]).run
+    end
   end
 
   context "when the watchlist disappears before it is read" do

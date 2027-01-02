@@ -69,6 +69,7 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
       end
     RUBY
   end
+
   sig { returns(Pathname) }
   def formula_path
     CoreTap.instance.path/"Formula/t/transition-test.rb"
@@ -429,6 +430,79 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
         formula_path.atomic_write(formula_source.sub("bottle do", %Q(bottle do\n    manifest_sha256 "#{"c" * 64}")))
 
         expect { upload("--upload-only") }.not_to raise_error
+      end
+    end
+
+    context "with bottle JSON in the current directory" do
+      sig { returns(Pathname) }
+      let(:directory) { mktmpdir }
+
+      before do
+        allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+        allow(Utils::BrewCommand).to receive(:run!)
+        allow_any_instance_of(BottleTransition).to receive(:required?).and_return(false)
+      end
+
+      sig { params(args: String, root_url: T.nilable(String)).void }
+      def upload(*args, root_url: nil)
+        bottles.fetch(current.name).fetch("bottle")["root_url"] = root_url if root_url
+        directory.cd do
+          Pathname("transition-test.bottle.json").write(JSON.generate(bottles))
+          described_class.new(args).run
+        end
+      end
+
+      it "passes a dry run on to GitHub Packages after merging the bottles", :aggregate_failures do
+        github_packages = instance_double(GitHubPackages)
+        allow(GitHubPackages).to receive(:new).and_return(github_packages)
+        expect(Utils::BrewCommand).to receive(:run!)
+          .with("bottle", "--merge", "--write", "--no-commit", "--", "transition-test.bottle.json")
+          .ordered
+        expect(github_packages).to receive(:upload_bottles).with(anything, hash_including(dry_run: true)).ordered
+
+        upload("--dry-run")
+      end
+
+      it "prints the bottle command and files for a GitHub Releases --root-url in a dry run", :aggregate_failures do
+        expect(Utils::BrewCommand).not_to receive(:run!)
+
+        expect { upload("--dry-run", "--root-url=#{github_releases_url}") }.to output(<<~EOS).to_stdout
+          brew bottle --merge --write --root-url=#{github_releases_url} -- transition-test.bottle.json
+          Upload bottles described by these JSON files to GitHub Releases:
+            transition-test.bottle.json
+        EOS
+      end
+
+      test_each(["--dry-run", "--upload-only"]) do |mode|
+        it "rejects a root URL of an unrecognised service with #{mode}" do
+          expect { upload(mode, root_url: "https://example.com/bottles") }
+            .to raise_error(SystemExit).and output(/Service specified by root_url is not recognized/).to_stderr
+        end
+      end
+
+      it "audits the bottle commits before uploading to GitHub Releases", :aggregate_failures do
+        github_releases = instance_double(GitHubReleases)
+        allow(GitHubReleases).to receive(:new).and_return(github_releases)
+        expect(Utils::BrewCommand).to receive(:run!).with("audit", "--skip-style", "transition-test").ordered
+        expect(github_releases).to receive(:upload_bottles).with(hash_including("transition-test")).ordered
+
+        upload(root_url: github_releases_url)
+      end
+
+      it "does not upload when merging leaves no bottle JSON files", :aggregate_failures do
+        allow(Utils::BrewCommand).to receive(:run!) { FileUtils.rm "transition-test.bottle.json" }
+        expect(GitHubPackages).not_to receive(:new)
+
+        expect { upload }.to output("No bottle JSON files after merge, no upload needed\n").to_stdout
+      end
+
+      it "refuses bottles built for another version of the formula", :aggregate_failures do
+        bottles.fetch(current.name).fetch("formula")["pkg_version"] = "1.0"
+        expect(Utils::BrewCommand).not_to receive(:run!)
+
+        expect { upload }
+          .to raise_error(SystemExit)
+          .and output(/Bottles are for transition-test 1\.0 but formula is version 2\.0!/).to_stderr
       end
     end
 

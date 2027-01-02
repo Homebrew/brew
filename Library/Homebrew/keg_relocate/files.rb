@@ -40,11 +40,15 @@ class Keg
     files.group_by { |file| file.stat.ino }.values
   end
 
-  sig { params(string: T.any(String, Pathname), block: T.proc.params(arg0: Pathname).void).void }
-  def each_unique_file_matching(string, &block)
+  sig {
+    params(string: T.any(String, Pathname), include_movabs: T::Boolean,
+           block: T.proc.params(arg0: Pathname).void).void
+  }
+  def each_unique_file_matching(string, include_movabs: false, &block)
     # Hardlinks share an inode with the file they point to, so only the first
     # name of each inode is yielded.
-    files_matching_by_inode(string).map { |group| group.fetch(0) }.each(&block)
+    groups = include_movabs ? relocation_inode_groups(string.to_s, nil) : files_matching_by_inode(string)
+    groups.each { |group| yield group.fetch(0) }
   end
 
   # 4096 bytes is a conservative default matching the memory page/disk
@@ -115,5 +119,14 @@ class Keg
         yield [offset, match]
       end
     end
+  end
+
+  private
+
+  # PHAR executables can lack an extension. The signature trailer covers
+  # the PHP stub and archive, including any literal default search paths.
+  sig { params(contents: String).returns(T::Boolean) }
+  def signed_phar?(contents)
+    contents.end_with?("GBMB") && contents.match?(/__halt_compiler\s*\(\s*\)\s*;/in)
   end
 end

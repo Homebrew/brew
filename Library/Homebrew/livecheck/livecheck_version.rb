@@ -17,7 +17,9 @@ module Homebrew
         when Cask::Cask
           version.to_s.split(",").map { |s| Version.new(s) }
         else
+          # simplecov:disable
           T.absurd(package_or_resource)
+          # simplecov:enable
         end
         new(versions)
       end
@@ -48,13 +50,9 @@ module Homebrew
             r += 1
             next
           elsif !a.null? && b.null?
-            return 1 if a > Version::NULL
-
-            l += 1
+            return 1
           elsif a.null? && !b.null?
-            return -1 if b > Version::NULL
-
-            r += 1
+            return -1
           else
             return a <=> b
           end

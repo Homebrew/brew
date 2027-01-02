@@ -28,6 +28,9 @@ module OS
 
       sig { params(spec: SoftwareSpec).void }
       def add_global_deps_to_spec(spec)
+        # Versioned glibc bottles supply their own loader and use the host tools to build.
+        return if unversioned_formula_name == "glibc"
+
         @global_deps ||= T.let(nil, T.nilable(T::Array[Dependency]))
         @global_deps ||= begin
           dependency_collector = spec.dependency_collector
@@ -36,10 +39,7 @@ module OS
             related_formula_names.merge(aliases)
             related_formula_names.merge(versioned_formulae_names)
           end
-          [
-            dependency_collector.gcc_dep_if_needed(related_formula_names),
-            dependency_collector.glibc_dep_if_needed(related_formula_names),
-          ].compact.freeze
+          dependency_collector.global_deps_if_needed(related_formula_names).freeze
         end
         @global_deps.each { |dep| spec.dependency_collector.add(dep) }
       end

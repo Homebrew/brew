@@ -16,11 +16,17 @@ module Utils
   module Analytics
     INFLUX_BUCKET = "analytics"
     INFLUX_HOST = "https://analytics.brew.sh"
-    INFLUX_ORG = "d81a3e6d582d485f"
     WSL_SUFFIX = " [WSL]"
     ENV_CONFIG_COMMANDS = %w[config fetch install reinstall update update-report upgrade].freeze
     # Linux limits a single `curl` argument (the request body) to 128KiB so stay well under it.
     INFLUX_MAX_BATCH_BYTES = 65_536 # 64KiB
+    # These commands make up most analytics events so only report one in `COMMAND_SAMPLE_RATE` of their runs.
+    SAMPLED_COMMANDS = %w[
+      --env --prefix autoremove bundle cleanup config doctor info install leaves link list outdated postinstall
+      search services tap tap-info trust uninstall update-report upgrade uses
+    ].freeze
+    # `Influx` only scales up this rate so needs to handle the old one too if it changes.
+    COMMAND_SAMPLE_RATE = 10
 
     extend Utils::Output::Mixin
     extend T::Generic

@@ -137,8 +137,6 @@ module Language
 
       requires_ancestor { Formula }
 
-      module_function
-
       # A regex to match potential shebang permutations.
       PYTHON_SHEBANG_REGEX = %r{\A#! ?(?:/usr/bin/(?:env )?)?python(?:[23](?:\.\d{1,2})?)?( |$)}
 
@@ -147,7 +145,7 @@ module Language
 
       # @private
       sig { params(python_path: T.any(String, Pathname)).returns(Utils::Shebang::RewriteInfo) }
-      def python_shebang_rewrite_info(python_path)
+      module_function def python_shebang_rewrite_info(python_path)
         Utils::Shebang::RewriteInfo.new(
           PYTHON_SHEBANG_REGEX,
           PYTHON_SHEBANG_MAX_LENGTH,
@@ -156,7 +154,7 @@ module Language
       end
 
       sig { params(formula: Formula, use_python_from_path: T::Boolean).returns(Utils::Shebang::RewriteInfo) }
-      def detected_python_shebang(formula = T.cast(self, Formula), use_python_from_path: false)
+      module_function def detected_python_shebang(formula = T.cast(self, Formula), use_python_from_path: false)
         python_path = if use_python_from_path
           "/usr/bin/env python3"
         else
@@ -305,22 +303,6 @@ module Language
       sig { returns(T::Array[String]) }
       def python_names
         %w[python python3 pypy pypy3] + Formula.names.select { |name| name.start_with? "python@" }
-      end
-
-      private
-
-      sig {
-        params(
-          resources_hash: T::Hash[String, Resource],
-          resource_names: T::Array[String],
-        ).returns(T::Array[Resource])
-      }
-      def slice_resources!(resources_hash, resource_names)
-        resource_names.map do |resource_name|
-          resources_hash.delete(resource_name) do
-            raise ArgumentError, "Resource \"#{resource_name}\" is not defined in formula or is already used."
-          end
-        end
       end
 
       # Convenience wrapper for creating and installing packages into Python
@@ -482,6 +464,22 @@ module Language
           targets = Array(targets)
           args = @formula.std_pip_args(prefix: false, build_isolation:)
           @formula.system @python, "-m", "pip", "--python=#{@venv_root}/bin/python", "install", *args, *targets
+        end
+      end
+
+      private
+
+      sig {
+        params(
+          resources_hash: T::Hash[String, Resource],
+          resource_names: T::Array[String],
+        ).returns(T::Array[Resource])
+      }
+      def slice_resources!(resources_hash, resource_names)
+        resource_names.map do |resource_name|
+          resources_hash.delete(resource_name) do
+            raise ArgumentError, "Resource \"#{resource_name}\" is not defined in formula or is already used."
+          end
         end
       end
     end

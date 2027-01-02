@@ -74,6 +74,12 @@ RSpec.describe Homebrew::API::Formula do
       expect(aliases_output).to eq formulae_aliases
     end
 
+    it "keeps the old names of a renamed formula" do
+      mock_curl_download stdout: '[{"name": "foo", "oldnames": ["old-foo"], "aliases": []}]'
+
+      expect(described_class.all_formulae).to eq("foo" => { "oldnames" => ["old-foo"], "aliases" => [] })
+    end
+
     it "writes formula executables from the formula JSON list" do
       mock_curl_download stdout: formulae_json
       described_class.write_names_and_aliases
@@ -133,6 +139,14 @@ RSpec.describe Homebrew::API::Formula do
     end
   end
 
+  describe "::tap_migrations" do
+    it "returns the formula tap migrations from the API" do
+      mock_curl_download stdout: '{"old-formula": "homebrew/cask"}'
+
+      expect(described_class.tap_migrations).to eq({ "old-formula" => "homebrew/cask" })
+    end
+  end
+
   describe "::source_download" do
     let(:f) { Testball.new }
 
@@ -141,6 +155,18 @@ RSpec.describe Homebrew::API::Formula do
       allow(f).to receive_messages(ruby_source_path: "Formula/testball.rb", tap_git_head: "abc123",
                                    ruby_source_checksum: Checksum.new(Digest::SHA256.hexdigest("content")))
       allow(f).to receive(:tap).and_return(CoreTap.instance)
+    end
+
+    it "queues the download instead of fetching it when asked to enqueue", :aggregate_failures do
+      download_queue = instance_double(Homebrew::DownloadQueue)
+      queued_urls = []
+      allow(download_queue).to receive(:enqueue) { |download| queued_urls << download.url.to_s }
+      expect_any_instance_of(Homebrew::API::SourceDownload).not_to receive(:fetch)
+
+      described_class.source_download(f, download_queue:, enqueue: true)
+
+      expect(queued_urls)
+        .to eq(["https://raw.githubusercontent.com/Homebrew/homebrew-core/abc123/Formula/testball.rb"])
     end
 
     it "forces re-download when symlink_location exists but is not a symlink" do

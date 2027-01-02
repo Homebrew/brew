@@ -36,4 +36,23 @@ RSpec.describe Homebrew::Cmd::Unpin do
 
     expect(cask.pin_path).not_to be_a_symlink
   end
+
+  it "reports formulae that are not installed or not pinned" do
+    cmd = described_class.new(["missing", "unpinned"])
+    formulae = cmd.args.named.map { |name| formula(name, url: "https://brew.sh/#{name}-1.0") }
+    (HOMEBREW_CELLAR/"unpinned/1.0").mkpath
+    allow(cmd.args.named).to receive(:to_resolved_formulae_to_casks).and_return([formulae, []])
+
+    expect { cmd.run }.to output("Error: missing not installed\nWarning: unpinned not pinned\n").to_stderr
+  end
+
+  it "reports casks that are not installed or not pinned", :cask do
+    cmd = described_class.new(["--cask", "local-transmission", "local-caffeine"])
+    casks = cmd.args.named.map { |token| Cask::CaskLoader.load(token) }
+    InstallHelper.stub_cask_installation(casks.fetch(1))
+    allow(cmd.args.named).to receive(:to_resolved_formulae_to_casks).and_return([[], casks])
+
+    expect { cmd.run }
+      .to output("Error: local-transmission not installed\nWarning: local-caffeine not pinned\n").to_stderr
+  end
 end

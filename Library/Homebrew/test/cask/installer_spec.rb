@@ -100,6 +100,47 @@ RSpec.describe Cask::Installer, :cask do
     end
   end
 
+  describe "#write_tab", :every_os do
+    sig { params(type: Symbol, archive: String, executable: Pathname).returns(T.nilable(T::Array[String])) }
+    def recorded_dependencies(type, archive, executable)
+      write_test_file(executable, "").chmod 0755
+      ENV["PATH"] = "#{executable.dirname}:#{ENV.fetch("PATH")}"
+      cask = Cask::Cask.new("tool") do
+        version "1"
+        url "https://example.org/download"
+        container type: type
+      end
+      cask.download = TEST_FIXTURE_DIR/archive
+      cask.metadata_main_container_path.mkpath
+      installer = described_class.new(cask)
+      allow(installer).to receive(:extract_primary_container)
+
+      expect(installer.primary_container.dependencies).to be_empty
+      installer.stage
+      installer.write_tab(installed_on_request: true)
+      Cask::Tab.clear_cache
+      cask.tab.unpack_dependencies
+    end
+
+    test_each([
+      ["unzip", "unzip", :zip, "cask/caffeine.zip"],
+      ["xz", "xz", :tar, "cask/container.xz"],
+      ["xz", "lzma", :tar, "cask/container.lzma"],
+      ["lzip", "lzip", :tar, "test.lz"],
+      ["bzip2", "bzip2", :tar, "cask/container.bz2"],
+    ]) do |name, command, type, archive|
+      it "records Homebrew's #{name} only when the container needs its #{command} command" do
+        native_tar = OS.mac? && type == :tar
+        expect(recorded_dependencies(type, archive, Utils::Path.formula_opt_bin(name)/command))
+          .to eq(native_tar ? [] : [name])
+      end
+
+      it "does not record a dependency when the system provides #{command}" do
+        expect(recorded_dependencies(type, archive, mktmpdir/command)).to be_empty
+      end
+    end
+  end
+
   describe "#save_caskfile" do
     def saved_caskfile(cask)
       cask.installed_caskfile || raise("Expected installed cask metadata")
@@ -371,13 +412,28 @@ RSpec.describe Cask::Installer, :cask do
         allow(Homebrew::Install).to receive(:fetch_formulae) { |installers| installers }
         allow_any_instance_of(FormulaInstaller).to receive(:install)
         allow_any_instance_of(FormulaInstaller).to receive(:finish)
-
-        described_class.new(asset).install
       end
 
       it "installs the cask", :aggregate_failures do
+        described_class.new(asset).install
+
         expect(Cask::Caskroom.path.join("container-bzip2", asset.version.to_s)).to be_a_directory
         expect(Pathname(asset.config.appdir).join("container")).to be_a_file
+      end
+
+      it "records the unpack dependency separately from runtime dependencies", :aggregate_failures do
+        described_class.new(asset).install
+
+        Cask::Tab.clear_cache
+        expect(asset.tab.unpack_dependencies).to eq(["bzip2"])
+        expect(asset.tab.runtime_dependencies).to be_empty
+      end
+
+      it "records the extractor when installed as a dependency" do
+        described_class.new(asset, top_level: false).install
+
+        Cask::Tab.clear_cache
+        expect(asset.tab.unpack_dependencies).to eq(["bzip2"])
       end
     end
 
@@ -681,6 +737,15 @@ RSpec.describe Cask::Installer, :cask do
       end
     end
 
+    it "zap method only reports what it would do during a dry run", :aggregate_failures do
+      caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
+      InstallHelper.stub_cask_installation(caffeine)
+
+      expect { described_class.new(caffeine).zap(dry_run: true) }
+        .to output(/\AWould \w+ Cask local-caffeine\n\z/).to_stdout
+      expect(caffeine).to be_installed
+    end
+
     it "zap method reinstall cask", :aggregate_failures do
       caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       described_class.new(caffeine).install
@@ -691,6 +756,13 @@ RSpec.describe Cask::Installer, :cask do
 
       expect(caffeine).not_to be_installed
       expect(Pathname(caffeine.config.appdir).join("Caffeine.app")).not_to be_a_symlink
+    end
+
+    it "zap method reports that it would zap during a dry run" do
+      caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
+
+      expect { described_class.new(caffeine).zap(dry_run: true) }
+        .to output("Would zap Cask local-caffeine\n").to_stdout
     end
 
     it "zap method runs zap directives alongside uninstall ones, removing files last" do
@@ -875,12 +947,41 @@ RSpec.describe Cask::Installer, :cask do
         .to raise_error(Cask::CaskCannotBeInstalledError, /has the tap #{disallowed_third_party}/)
     end
 
+    context "when the cask's tap is both not allowed and forbidden" do
+      let(:forbidden_taps_set) { [disallowed_third_party.name] }
+
+      it "explains both restrictions", :aggregate_failures do
+        cask = Cask::Cask.new("homebrew-not-allowed-tap", tap: disallowed_third_party) do
+          url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+        end
+        expected_message = <<~EOS.chomp
+          Cask 'homebrew-not-allowed-tap' has been forbidden for installation because it has the tap #{disallowed_third_party}
+          but this tap was not allowed by you in `$HOMEBREW_ALLOWED_TAPS` and
+          was forbidden by you in `$HOMEBREW_FORBIDDEN_TAPS`.
+        EOS
+
+        expect { described_class.new(cask).forbidden_tap_check }
+          .to raise_error(Cask::CaskCannotBeInstalledError) { |error| expect(error.to_s).to eq(expected_message) }
+      end
+    end
+
     it "does not raise on allowed tap on cask" do
       cask = Cask::Cask.new("third-party-allowed-tap", tap: allowed_third_party) do
         url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
       end
 
       expect { described_class.new(cask).forbidden_tap_check }.not_to raise_error
+    end
+
+    it "says how to contact the owner of the restriction" do
+      ENV["HOMEBREW_FORBIDDEN_OWNER_CONTACT"] = "Email it@example.com."
+      cask = Cask::Cask.new("homebrew-forbidden-tap", tap: homebrew_forbidden) do
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+      end
+
+      expect { described_class.new(cask).forbidden_tap_check }.to raise_error(
+        Cask::CaskCannotBeInstalledError, /in `\$HOMEBREW_FORBIDDEN_TAPS`\.\nEmail it@example\.com\.\z/
+      )
     end
 
     context "with a dependency from a forbidden tap" do
@@ -913,6 +1014,16 @@ RSpec.describe Cask::Installer, :cask do
       it "raises an error" do
         expect { described_class.new(cask).forbidden_tap_check }
           .to raise_error(Cask::CaskCannotBeInstalledError, /from the #{dep_tap} tap but/)
+      end
+
+      it "explains the restriction", :aggregate_failures do
+        expected_message = <<~EOS.chomp
+          Cask 'homebrew-forbidden-dependent-tap' has been forbidden for installation because it has a dependency #{dep_tap}/#{dep_name}
+          from the #{dep_tap} tap but this tap was forbidden by you in `$HOMEBREW_FORBIDDEN_TAPS`.
+        EOS
+
+        expect { described_class.new(cask).forbidden_tap_check }
+          .to raise_error(Cask::CaskCannotBeInstalledError) { |error| expect(error.to_s).to eq(expected_message) }
       end
     end
   end
@@ -959,6 +1070,97 @@ RSpec.describe Cask::Installer, :cask do
         described_class.new(cask).forbidden_cask_and_formula_check
       end.to raise_error(Cask::CaskCannotBeInstalledError, /#{dep_name} formula was forbidden/)
     end
+
+    it "explains a forbidden dependency", :aggregate_failures do
+      ENV["HOMEBREW_FORBIDDEN_FORMULAE"] = dep_name = "homebrew-forbidden-dependency-formula"
+      CoreTap.instance.new_formula_path(dep_name).write <<~RUBY
+        class #{Formulary.class_s(dep_name)} < Formula
+          url "foo"
+          version "0.1"
+        end
+      RUBY
+      cask = Cask::Cask.new("homebrew-forbidden-dependent-cask") do
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+        depends_on formula: dep_name
+      end
+      expected_message = <<~EOS
+        Cask 'homebrew-forbidden-dependent-cask' has been forbidden for installation because it has a dependency #{dep_name} but the
+        #{dep_name} formula was forbidden for installation by you in `HOMEBREW_FORBIDDEN_FORMULAE`.
+      EOS
+
+      expect { described_class.new(cask).forbidden_cask_and_formula_check }
+        .to raise_error(Cask::CaskCannotBeInstalledError) { |error| expect(error.to_s).to eq(expected_message) }
+    end
+
+    it "says how to contact the owner of the restriction" do
+      ENV["HOMEBREW_FORBIDDEN_CASKS"] = cask_name = "homebrew-forbidden-cask"
+      ENV["HOMEBREW_FORBIDDEN_OWNER_CONTACT"] = "Email it@example.com."
+      cask = Cask::Cask.new(cask_name) do
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+      end
+
+      expect { described_class.new(cask).forbidden_cask_and_formula_check }.to raise_error(
+        Cask::CaskCannotBeInstalledError, /in `HOMEBREW_FORBIDDEN_CASKS`\.\nEmail it@example\.com\.\n\z/
+      )
+    end
+
+    context "with dependencies from another tap" do
+      let(:tap) { Tap.fetch("homebrew", "foo") }
+
+      def dependent_cask(**dependency)
+        Cask::Cask.new("homebrew-forbidden-dependent-cask") do
+          url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+          depends_on(**dependency)
+        end
+      end
+
+      before do
+        tap.cask_dir.mkpath
+        (tap.cask_dir/"forbidden-dependency-cask.rb").write <<~RUBY
+          cask "forbidden-dependency-cask" do
+            version "1.0"
+            url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+          end
+        RUBY
+        formula_path = tap.new_formula_path("forbidden-dependency-formula")
+        formula_path.dirname.mkpath
+        formula_path.write <<~RUBY
+          class ForbiddenDependencyFormula < Formula
+            url "foo"
+            version "0.1"
+          end
+        RUBY
+      end
+
+      test_each(["forbidden-dependency-cask", "homebrew/foo/forbidden-dependency-cask"]) do |forbidden|
+        it "raises on a cask dependency when #{forbidden} is forbidden" do
+          ENV["HOMEBREW_FORBIDDEN_CASKS"] = forbidden
+          installer = described_class.new(dependent_cask(cask: "#{tap}/forbidden-dependency-cask"))
+
+          expect { installer.forbidden_cask_and_formula_check }.to raise_error(
+            Cask::CaskCannotBeInstalledError,
+            /has a dependency #{forbidden} but the\n#{forbidden} cask was forbidden .* in `HOMEBREW_FORBIDDEN_CASKS`/,
+          )
+        end
+      end
+
+      it "allows a cask dependency when only other casks are forbidden" do
+        ENV["HOMEBREW_FORBIDDEN_CASKS"] = "another-cask"
+        installer = described_class.new(dependent_cask(cask: "#{tap}/forbidden-dependency-cask"))
+
+        expect { installer.forbidden_cask_and_formula_check }.not_to raise_error
+      end
+
+      it "raises on a formula dependency forbidden by its full name" do
+        ENV["HOMEBREW_FORBIDDEN_FORMULAE"] = dep_name = "#{tap}/forbidden-dependency-formula"
+        installer = described_class.new(dependent_cask(formula: dep_name))
+
+        expect { installer.forbidden_cask_and_formula_check }.to raise_error(
+          Cask::CaskCannotBeInstalledError,
+          /#{dep_name} formula was forbidden .* in `HOMEBREW_FORBIDDEN_FORMULAE`/,
+        )
+      end
+    end
   end
 
   describe "#forbidden_cask_artifacts_check" do
@@ -977,6 +1179,20 @@ RSpec.describe Cask::Installer, :cask do
       expect do
         described_class.new(cask).forbidden_cask_artifacts_check
       end.to raise_error(Cask::CaskCannotBeInstalledError, /contains a 'pkg' artifact/)
+    end
+
+    it "explains a forbidden artifact", :aggregate_failures do
+      ENV["HOMEBREW_FORBIDDEN_CASK_ARTIFACTS"] = "pkg"
+      cask = Cask::Cask.new("homebrew-pkg-cask") do
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+        pkg "MyInstaller.pkg"
+      end
+      expected_message = <<~EOS
+        Cask 'homebrew-pkg-cask' has been forbidden for installation because it contains a 'pkg' artifact, which is forbidden for installation by you in `HOMEBREW_FORBIDDEN_CASK_ARTIFACTS`.
+      EOS
+
+      expect { described_class.new(cask).forbidden_cask_artifacts_check }
+        .to raise_error(Cask::CaskCannotBeInstalledError) { |error| expect(error.to_s).to eq(expected_message) }
     end
 
     it "raises when cask contains forbidden installer artifact" do
@@ -1014,6 +1230,19 @@ RSpec.describe Cask::Installer, :cask do
       end
 
       expect { described_class.new(cask).forbidden_cask_artifacts_check }.not_to raise_error
+    end
+
+    it "says how to contact the owner of the restriction" do
+      ENV["HOMEBREW_FORBIDDEN_CASK_ARTIFACTS"] = "pkg"
+      ENV["HOMEBREW_FORBIDDEN_OWNER_CONTACT"] = "Email it@example.com."
+      cask = Cask::Cask.new("homebrew-pkg-cask") do
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+        pkg "MyInstaller.pkg"
+      end
+
+      expect { described_class.new(cask).forbidden_cask_artifacts_check }.to raise_error(
+        Cask::CaskCannotBeInstalledError, /in `HOMEBREW_FORBIDDEN_CASK_ARTIFACTS`\.\nEmail it@example\.com\.\n\z/
+      )
     end
   end
 
@@ -1391,7 +1620,69 @@ RSpec.describe Cask::Installer, :cask do
     end
   end
 
+  describe "#stage" do
+    it "purges the versioned files when the download cannot be staged", :aggregate_failures do
+      cask = Cask::CaskLoader.from_path(cask_path("bad-checksum"))
+
+      expect { described_class.new(cask).stage }
+        .to raise_error(ChecksumMismatchError)
+        .and output(/Purging files for version 1\.2\.3 of Cask bad-checksum/).to_stdout
+      expect(cask.staged_path).not_to exist
+    end
+  end
+
+  describe "#satisfy_cask_and_formula_dependencies" do
+    let(:cask) { Cask::CaskLoader.from_path(cask_path("with-depends-on-cask")) }
+    let(:dependency) { Cask::CaskLoader.load("local-transmission-zip") }
+
+    it "reports when every dependency is already installed" do
+      InstallHelper.stub_cask_installation(dependency)
+
+      expect { described_class.new(cask).satisfy_cask_and_formula_dependencies }
+        .to output(/^All dependencies satisfied\.$/).to_stdout
+    end
+
+    it "warns and installs nothing when cask dependencies are skipped", :aggregate_failures do
+      expect { described_class.new(cask, skip_cask_deps: true).satisfy_cask_and_formula_dependencies }
+        .to output(/`--skip-cask-deps` is set; skipping installation of local-transmission-zip\./).to_stderr
+        .and output(/Installing dependencies: local-transmission-zip/).to_stdout
+      expect(dependency).not_to be_installed
+    end
+
+    it "fails when a dependency could not be downloaded" do
+      installer = described_class.new(cask)
+      installer.dependency_installers.first.each(&:download_failed!)
+
+      expect { installer.satisfy_cask_and_formula_dependencies }
+        .to raise_error(Cask::CaskError, "Dependency download failed for local-transmission-zip.")
+        .and output(/Installing dependencies: local-transmission-zip/).to_stdout
+    end
+  end
+
   describe "#load_installed_caskfile!" do
+    context "with an untrusted Cask installed from a Ruby caskfile" do
+      let(:cask) { Cask::CaskLoader.load("with-alt-target") }
+
+      before do
+        InstallHelper.stub_cask_installation(cask)
+        tab = cask.tab
+        tab.uninstall_artifacts = [{ "app" => ["Caffeine.app", { "target" => "Recorded.app" }] }]
+        tab.write
+        cask.installed_caskfile&.sub_ext(".rb")&.write('raise "untrusted installed cask evaluated"')
+        cask.installed_caskfile&.sub_ext(".json")&.unlink
+        allow(Homebrew::EnvConfig).to receive(:require_tap_trust?).and_return(true)
+        allow(Homebrew::Trust).to receive(:trusted?).and_return(false)
+      end
+
+      it "rebuilds the recorded artifacts with their options", :aggregate_failures do
+        installer = described_class.new(cask)
+
+        expect { installer.load_installed_caskfile! }.to output(/Skipping loading untrusted Cask/).to_stderr
+        expect(installer.artifacts.grep(Cask::Artifact::App).map(&:target))
+          .to eq([cask.config.appdir/"Recorded.app"])
+      end
+    end
+
     it "recovers the installed version when the installed caskfile contains invalid JSON" do
       InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
       installer = described_class.new(Cask::CaskLoader.from_path(cask_path("local-caffeine")))

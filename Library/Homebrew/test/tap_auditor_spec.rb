@@ -35,6 +35,12 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
     RUBY
   end
 
+  def write_alias(alias_name, formula_name)
+    alias_path = tap_path/"Aliases"/alias_name
+    alias_path.dirname.mkpath
+    FileUtils.ln_s tap_path/"Formula"/"#{formula_name}.rb", alias_path
+  end
+
   before do
     tap_path.mkpath
     tap.clear_cache
@@ -43,6 +49,51 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
   it "skips the autobump lookup for official taps" do
     expect(tap).not_to receive(:autobump)
     auditor.audit
+  end
+
+  it "reports a JSON file that cannot be parsed" do
+    (tap_path/"tap_migrations.json").write "{"
+
+    expect(problems.map { |problem| problem[:message] }).to eq(["tap_migrations.json contains invalid JSON"])
+  end
+
+  context "with an audit exceptions list" do
+    def write_list(list)
+      list_path = tap_path/"audit_exceptions/example_allowlist.json"
+      list_path.dirname.mkpath
+      list_path.write JSON.generate(list)
+    end
+
+    before do
+      write_formula("foo")
+      write_alias("bar", "foo")
+      write_cask("baz")
+    end
+
+    it "accepts the formula names, aliases and cask tokens of the tap" do
+      write_list(%w[foo bar baz])
+
+      expect(problems).to be_empty
+    end
+
+    it "reports the names that are not in the tap" do
+      write_list({ "foo" => "1.0", "qux" => "2.0", "quux" => "3.0" })
+
+      expect(problems.map { |problem| problem[:message] }).to eq([<<~EOS])
+        audit_exceptions/example_allowlist.json references
+        formulae or casks that are not found in the homebrew/foo tap.
+        Invalid formulae or casks: qux, quux
+      EOS
+    end
+
+    it "reports a list that is neither an array nor an object" do
+      write_list("foo")
+
+      expect(problems.map { |problem| problem[:message] }).to eq([<<~EOS])
+        audit_exceptions/example_allowlist.json should contain a JSON array
+        of formula names or a JSON object mapping formula names to values
+      EOS
+    end
   end
 
   context "with cask_renames.json" do
@@ -250,6 +301,20 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
           Chained renames don't work automatically; each old name should point directly to the final target:
             "oldformula": "finalformula" (instead of chained rename)
         EOS
+      end
+    end
+
+    context "when an old formula name is also an alias" do
+      let(:renames_data) { { "oldformula" => "newformula" } }
+
+      before do
+        write_formula("newformula")
+        write_alias("oldformula", "newformula")
+      end
+
+      it "reports the duplicate" do
+        expect(problems.map { |problem| problem[:message] })
+          .to eq(["The following should either be an alias or a rename, not both: oldformula"])
       end
     end
 
