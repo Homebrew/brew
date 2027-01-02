@@ -60,6 +60,33 @@ RSpec.describe Formulary, :no_api do
     described_class.from_keg(Keg.new(path.dirname.parent))
   end
 
+  it "defers interrupts while replacing the installed recipe" do
+    write_test_file(path.sub_ext(".rb"), original.path.read)
+    keg = Keg.new(path.dirname.parent)
+
+    expect(Utils::Interrupts).to receive(:ignore).and_call_original
+    Formulary::InstalledJSON.store(original, keg)
+  end
+
+  it "removes the new snapshot if the original cannot be removed", :aggregate_failures do
+    source = write_test_file(path.sub_ext(".rb"), original.path.read)
+    directory = source.dirname
+    keg = Keg.new(directory.parent)
+    allow(keg).to receive(:/).with(".brew").and_return(directory)
+    allow(directory).to receive(:/).and_call_original
+    allow(directory).to receive(:/).with("demo.rb").and_return(source)
+    allow(source).to receive(:unlink).and_raise(Errno::EACCES)
+
+    expect { Formulary::InstalledJSON.store(original, keg) }.to raise_error(Errno::EACCES)
+    expect(source).to exist
+    expect(path).not_to exist
+  end
+
+  it "reuses a valid snapshot when bottling an existing installation" do
+    write_test_file(path, Formulary::InstalledJSON.generate(original))
+    expect(Formulary::InstalledJSON.store(original, Keg.new(path.dirname.parent))).to eq(path)
+  end
+
   it "loads installed metadata independently of the current formula and API", :aggregate_failures do
     installed = load_installed
     expect(installed).to have_attributes(pkg_version: original.pkg_version, path:, license: "MIT",

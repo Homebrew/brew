@@ -52,6 +52,20 @@ RSpec.describe FormulaInstaller do
     expect(formula).not_to be_latest_version_installed
   end
 
+  it "stores installed JSON when building a stable core formula", :aggregate_failures do
+    f = Testball.new(tap: CoreTap.instance)
+    installer = described_class.new(f)
+    f.prefix.mkpath
+    Tab.create(f).write
+    allow(installer).to receive(:lock)
+    allow(installer).to receive(:build)
+    allow(installer).to receive(:clean)
+
+    installer.install
+    expect(f.prefix/".brew/testball.rb").not_to exist
+    expect(Formulary.from_keg(Keg.new(f.prefix)).path).to eq(f.prefix/".brew/testball.json")
+  end
+
   context "with a basic installation", :uses_sandbox do
     it "installs the executables and formula in the keg", :aggregate_failures do
       temporary_install(Testball.new) do |f|

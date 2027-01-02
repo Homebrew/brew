@@ -84,7 +84,7 @@ Separate fetching from building and review network-enabled package manager opera
 - [x] `json-tap-tools` supports bottle publication and hidden authoring templates.
 - [x] `prism-package-loaders` reads Ruby declarations into Homebrew's existing formula and cask models.
 - [x] `json-test-bot` compares historical recipes and checks rewritten bottles across formats.
-- [ ] `core-bottle-json` writes installed metadata for eligible stable core builds and bottles.
+- [x] `core-bottle-json` writes installed metadata for eligible stable core builds and bottles.
 - [ ] `prism-core-metadata` reads compiler constraints, conditional dependencies and install helper declarations.
 - [ ] `migrate-installed-formulae` converts existing core kegs conservatively during updates.
 - [ ] `prism-previews` reads formula options and plans dry runs without executing tap Ruby.
@@ -119,7 +119,8 @@ Keep the general query switch separate so that an unsupported Ruby declaration c
 - [ ] Read both existing recipes and versioned `.brew/<name>.json` snapshots before enabling writes in a later stable release.
   Run `brew test` using the current tap definition or its verified download when core is untapped.
 - [ ] Enable snapshots for stable core source installs and bottles, including bottles made from older builds.
-  Keep HEAD and legacy Ruby `post_install` recipes on the existing storage path until their behaviour can be preserved.
+  Preserve HEAD and legacy Ruby `post_install` recipes until their behaviour can be preserved.
+  Keep the original recipe for `:all` bottles so the archive stays identical across platforms.
 - [ ] Enable the [update migrator](../../cmd/update-report.rb) after measuring skips.
   Use the installed source and receipt, check identity and version under the formula lock and replace the source only after a successful round trip.
   Leave unsupported, conflicting or unsafe paths alone and verify a second update changes nothing.

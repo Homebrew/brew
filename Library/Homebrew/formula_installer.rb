@@ -2089,19 +2089,22 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     Tab.clear_cache
     clean
 
-    # Store the formula used to build the keg in the keg.
-    formula_contents = if (local_bottle_path = formula.local_bottle_path)
-      Utils::Bottles.formula_contents local_bottle_path, name: formula.name
-    else
-      formula.path.read
-    end
-    brew_prefix = formula.prefix/".brew"
-    brew_prefix.mkpath
-    json = formula.path.extname == ".jsonc"
-    recipe = Utils::Bottles.without_bottle_stanza(formula_contents, Formulary.class_s(formula.name), json:)
-    (brew_prefix/"#{formula.name}#{formula.path.extname}").atomic_write(recipe)
+    require "formulary/installed_json"
 
     keg = Keg.new(formula.prefix)
+    unless Formulary::InstalledJSON.store(formula, keg)
+      formula_contents = if (local_bottle_path = formula.local_bottle_path)
+        Utils::Bottles.formula_contents local_bottle_path, name: formula.name
+      else
+        formula.path.read
+      end
+      brew_prefix = formula.prefix/".brew"
+      brew_prefix.mkpath
+      json = formula.path.extname == ".jsonc"
+      recipe = Utils::Bottles.without_bottle_stanza(formula_contents, Formulary.class_s(formula.name), json:)
+      (brew_prefix/"#{formula.name}#{formula.path.extname}").atomic_write(recipe)
+    end
+
     tab = keg.tab
     tab.installed_on_request = installed_on_request?
     tab.write

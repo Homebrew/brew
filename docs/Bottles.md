@@ -36,7 +36,12 @@ A bottle built for a newer CPU can fail with an illegal-instruction error on old
 
 Bottles are simple gzipped tarballs of compiled binaries.
 The formula name, version, target operating system and rebuild version are stored in the filename.
-Other metadata is in the formula's bottle DSL, and the formula definition is located within the bottle at `<formula>/<version>/.brew/<formula>.rb`.
+Other metadata is in the formula's bottle DSL.
+Eligible stable `homebrew/core` bottles store installed formula metadata in `<formula>/<version>/.brew/<formula>.json`.
+The snapshot includes services, caveats and declarative post-install steps.
+Build and test code stays in the tap.
+Formulae with an `:all` bottle keep the original recipe so the bottle contents stay identical across platforms.
+Older bottles, third-party taps and formulae with a Ruby `post_install` hook can still contain the original recipe.
 
 ## Bottle DSL (domain specific language)
 
