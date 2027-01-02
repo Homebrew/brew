@@ -17,6 +17,42 @@ module Utils
         stanzas(name, within:).present?
       end
 
+      # The literal values of every `name` stanza for the current OS, including those for other architectures.
+      sig { params(name: Symbol).returns(T::Array[T.any(Numeric, String, Symbol)]) }
+      def stanza_values(name)
+        stanzas(name).filter_map do |stanza_node|
+          for_current_os = stanza_node.each_ancestor(:block).grep(BlockNode).all? do |block|
+            os_name = block.method_name.to_s.delete_prefix("on_").to_sym
+            or_condition = literal_value(block.send_node.first_argument)
+            if OnSystem::BASE_OS_OPTIONS.include?(os_name) || MacOSVersion::SYMBOLS.key?(os_name)
+              OnSystem.os_condition_met?(os_name, or_condition)
+            elsif MacOSVersion::RELEASES.key?(os_name)
+              # `OnSystem` rejects macOS versions that are older than any Homebrew supports.
+              OnSystem.os_condition_met?(:macos) && or_condition == :or_newer
+            else
+              true
+            end
+          end
+          literal_value(stanza_node.first_argument) if for_current_os
+        end
+      end
+
+      # Remove every stanza with one of the `names`, the `on_*` blocks that only contain them
+      # and the blank line after each.
+      sig { params(names: Symbol).void }
+      def remove_stanzas(*names)
+        stanza_nodes = names.flat_map { |name| stanzas(name) }
+        blocks = cask_block.each_descendant(:block).grep(BlockNode).select do |block|
+          children = body_children(block.body)
+          children.any? && (children - stanza_nodes).empty?
+        end
+        [*stanza_nodes, *blocks].each do |node|
+          range = whole_line_range(node_range(node))
+          range = range.adjust(end_pos: 1) if cask_contents[range.end_pos] == "\n"
+          tree_rewriter.remove(range)
+        end
+      end
+
       sig { params(name: Symbol, within: Symbol).returns(T::Boolean) }
       def stanza_anywhere?(name, within:)
         cask_block.each_node(:block).grep(BlockNode).any? do |block_node|

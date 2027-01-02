@@ -12,7 +12,7 @@ module Homebrew
   module DevCmd
     class Extract < AbstractCommand
       cmd_args do
-        usage_banner "`extract` [`--version=`] [`--git-revision=`] [`--force`] <formula> <tap>"
+        usage_banner "`extract` [`--cask`] [`--version=`] [`--git-revision=`] [`--force`] <formula>|<cask> <tap>"
         description <<~EOS
           Look through repository history to find the most recent version of <formula> and
           create a copy in <tap>. Specifically, the command will create the new
@@ -20,19 +20,31 @@ module Homebrew
           installed yet, attempt to install/clone the tap before continuing. To extract
           a formula from a tap that is not `homebrew/core` use its fully-qualified form of
           <user>`/`<repo>`/`<formula>.
-        EOS
-        flag   "--git-revision=",
-               description: "Search for the specified <version> of <formula> starting at <revision> instead of HEAD."
-        flag   "--version=",
-               description: "Extract the specified <version> of <formula> instead of the most recent."
-        switch "-f", "--force",
-               description: "Overwrite the destination formula if it already exists."
 
-        named_args [:formula, :tap], number: 2, without_api: true
+          With `--cask`, copy <cask> to <tap>`/Casks/`<cask>`.rb`, or to
+          <tap>`/Casks/`<cask>`@`<version>`.rb` if `--version` is passed. Any `deprecate!`
+          and `disable!` stanzas are removed.
+        EOS
+        switch "--formula", "--formulae",
+               description: "Treat the named argument as a formula. This is the default."
+        switch "--cask", "--casks",
+               description: "Treat the named argument as a cask."
+        flag   "--git-revision=",
+               description: "Search for the specified <version> starting at <revision> instead of HEAD."
+        flag   "--version=",
+               description: "Extract the specified <version> instead of the most recent."
+        switch "-f", "--force",
+               description: "Overwrite the destination formula or cask if it already exists."
+
+        conflicts "--formula", "--cask"
+
+        named_args [:formula, :cask, :tap], number: 2, without_api: true
       end
 
       sig { override.void }
       def run
+        return extract_cask if args.cask?
+
         input = args.named.fetch(0)
         source_tap, name = Tap.with_formula_name(input) || [CoreTap.instance, input.downcase]
         raise TapFormulaUnavailableError.new(source_tap, name) unless source_tap.installed?
@@ -50,10 +62,7 @@ module Homebrew
         # e.g. Foo version 1.2.3 becomes FooAT123 and resides in Foo@1.2.3.rb.
         class_name = Formulary.class_s(name)
 
-        # The version can only contain digits with decimals in between.
-        version_string = version.to_s
-                                .sub(/\D*(.+?)\D*$/, "\\1")
-                                .gsub(/\D+/, ".")
+        version_string = numeric_version(version.to_s)
 
         # Remove any existing version suffixes, as a new one will be added later.
         name.sub!(/\b@.*\z\b/i, "")
@@ -102,13 +111,19 @@ module Homebrew
 
       private
 
+      # The version can only contain digits with decimals in between.
+      sig { params(version: String).returns(String) }
+      def numeric_version(version)
+        version.sub(/\D*(.+?)\D*$/, "\\1").gsub(/\D+/, ".")
+      end
+
       sig { params(source_tap: Tap, destination_tap: Tap).void }
       def validate_extraction_taps(source_tap, destination_tap)
         return if Homebrew::EnvConfig.developer?
 
-        odie "Cannot extract formula to homebrew/core!" if destination_tap.core_tap?
-        odie "Cannot extract formula to homebrew/cask!" if destination_tap.core_cask_tap?
-        odie "Cannot extract formula to the same tap!" if destination_tap == source_tap
+        odie "Cannot extract to homebrew/core!" if destination_tap.core_tap?
+        odie "Cannot extract to homebrew/cask!" if destination_tap.core_cask_tap?
+        odie "Cannot extract to the same tap!" if destination_tap == source_tap
       end
 
       sig { params(repo: Pathname, name: String, file: Pathname, rev: String).returns(T.nilable(Formula)) }
@@ -214,7 +229,7 @@ module Homebrew
           result = ""
           loop do
             rev = rev.nil? ? start_rev : "#{rev}~1"
-            rev, file = last_formula_revision(source_tap, pattern, name, rev, check_shallow: true)
+            rev, file = last_package_revision(source_tap, pattern, name, rev, check_shallow: true)
             result = Utils::Git.last_revision_of_file(repo, file, before_commit: rev)
             if result.empty?
               odebug "Skipping revision #{rev} - file is empty at this revision"
@@ -235,7 +250,7 @@ module Homebrew
             odebug "Trying #{formula.version} from revision #{rev} against desired #{version}"
           end
         else
-          rev, file = last_formula_revision(source_tap, pattern, name, start_rev, check_shallow: false)
+          rev, file = last_package_revision(source_tap, pattern, name, start_rev, check_shallow: false)
           formula = formula_at_revision(repo, name, file, rev)
           result = Utils::Git.file_at_commit(repo, file, rev)
         end
@@ -247,7 +262,7 @@ module Homebrew
         params(source_tap: Tap, pattern: T::Array[Pathname], name: String, before_commit: String,
                check_shallow: T::Boolean).returns([String, Pathname])
       }
-      def last_formula_revision(source_tap, pattern, name, before_commit, check_shallow:)
+      def last_package_revision(source_tap, pattern, name, before_commit, check_shallow:)
         rev, (path,) = Utils::Git.last_revision_commit_of_files(source_tap.path, pattern, before_commit:)
         if rev.nil? && check_shallow && source_tap.shallow?
           odie <<~EOS
@@ -256,7 +271,8 @@ module Homebrew
               git -C "#{source_tap.path}" fetch --unshallow
           EOS
         elsif rev.nil? || path.nil?
-          odie "Could not find #{name}! The formula or version may not have existed."
+          package_type = args.cask? ? "cask" : "formula"
+          odie "Could not find #{name}! The #{package_type} or version may not have existed."
         end
 
         [rev, source_tap.path/path]
@@ -285,3 +301,5 @@ module Homebrew
     end
   end
 end
+
+require "dev-cmd/extract/cask"

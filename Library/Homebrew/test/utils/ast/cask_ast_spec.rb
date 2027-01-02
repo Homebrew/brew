@@ -575,4 +575,104 @@ RSpec.describe Utils::AST::CaskAST do
       expect(cask_ast.depends_on_macos?).to be(false)
     end
   end
+
+  describe "#stanza_values" do
+    it "returns the values from every block" do
+      expect(cask_ast.stanza_values(:version)).to eq(["1.0", "1.1"])
+    end
+
+    it "excludes stanzas for other operating systems" do
+      cask_ast = described_class.new <<~RUBY
+        cask "foo" do
+          on_macos do
+            on_ventura :or_older do
+              on_big_sur :or_older do
+                version "1.0"
+              end
+              on_ventura do
+                version "2.0"
+              end
+            end
+            on_sonoma :or_newer do
+              on_arm do
+                version "3.0"
+              end
+              on_intel do
+                version "3.1"
+              end
+            end
+          end
+          on_linux do
+            version "4.0"
+          end
+        end
+      RUBY
+
+      versions = [:big_sur, :ventura, :sequoia, :linux].map do |os|
+        Homebrew::SimulateSystem.with(os:) { cask_ast.stanza_values(:version) }
+      end
+      expect(versions).to eq([["1.0"], ["2.0"], ["3.0", "3.1"], ["4.0"]])
+    end
+
+    it "handles macOS versions that Homebrew no longer supports" do
+      cask_ast = described_class.new <<~RUBY
+        cask "foo" do
+          on_high_sierra :or_older do
+            version "1.0"
+          end
+          on_mojave do
+            version "2.0"
+          end
+          on_catalina :or_newer do
+            version "3.0"
+          end
+        end
+      RUBY
+
+      versions = [:sequoia, :linux].map do |os|
+        Homebrew::SimulateSystem.with(os:) { cask_ast.stanza_values(:version) }
+      end
+      expect(versions).to eq([["3.0"], []])
+    end
+  end
+
+  describe "#remove_stanzas" do
+    it "removes the stanzas and the blocks that only contain them" do
+      cask_ast = described_class.new <<~RUBY
+        cask "foo" do
+          version "1.0"
+
+          deprecate! date: "2026-01-01", because: :discontinued
+          disable! date:             "2027-01-01",
+                   because:          :discontinued,
+                   replacement_cask: "bar"
+
+          on_intel do
+            deprecate! date: "2026-01-01", because: :unmaintained
+            disable! date: "2027-01-01", because: :unmaintained
+          end
+          on_arm do
+            disable! date: "2027-01-01", because: :unmaintained
+
+            depends_on macos: :sonoma
+          end
+
+          app "Foo.app"
+        end
+      RUBY
+      cask_ast.remove_stanzas(:deprecate!, :disable!)
+
+      expect(cask_ast.process).to eq <<~RUBY
+        cask "foo" do
+          version "1.0"
+
+          on_arm do
+            depends_on macos: :sonoma
+          end
+
+          app "Foo.app"
+        end
+      RUBY
+    end
+  end
 end

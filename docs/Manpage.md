@@ -3514,7 +3514,7 @@ is provided.
 
 : Print the file path to be edited, without opening an editor.
 
-### `extract` \[`--version=`\] \[`--git-revision=`\] \[`--force`\] *`formula`* *`tap`*
+### `extract` \[`--cask`\] \[`--version=`\] \[`--git-revision=`\] \[`--force`\] *`formula`*\|*`cask`* *`tap`*
 
 Look through repository history to find the most recent version of *`formula`*
 and create a copy in *`tap`*. Specifically, the command will create the new
@@ -3523,18 +3523,29 @@ not installed yet, attempt to install/clone the tap before continuing. To
 extract a formula from a tap that is not `homebrew/core` use its fully-qualified
 form of *`user`*`/`*`repo`*`/`*`formula`*.
 
+With `--cask`, copy *`cask`* to *`tap`*`/Casks/`*`cask`*`.rb`, or to
+*`tap`*`/Casks/`*`cask`*`@`*`version`*`.rb` if `--version` is passed. Any
+`deprecate!` and `disable!` stanzas are removed.
+
+`--formula`
+
+: Treat the named argument as a formula. This is the default.
+
+`--cask`
+
+: Treat the named argument as a cask.
+
 `--git-revision`
 
-: Search for the specified *`version`* of *`formula`* starting at *`revision`*
-  instead of HEAD.
+: Search for the specified *`version`* starting at *`revision`* instead of HEAD.
 
 `--version`
 
-: Extract the specified *`version`* of *`formula`* instead of the most recent.
+: Extract the specified *`version`* instead of the most recent.
 
 `-f`, `--force`
 
-: Overwrite the destination formula if it already exists.
+: Overwrite the destination formula or cask if it already exists.
 
 ### `find-appcast` *`app_path`*
 

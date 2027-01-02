@@ -1617,8 +1617,10 @@ _brew_extract() {
   case "${cur}" in
     -*)
       __brewcomp "
+      --cask
       --debug
       --force
+      --formula
       --git-revision
       --help
       --quiet
@@ -1630,6 +1632,7 @@ _brew_extract() {
     *) ;;
   esac
   __brew_complete_formulae
+  __brew_complete_casks
   __brew_complete_tapped
 }
 
