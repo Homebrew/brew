@@ -319,7 +319,10 @@ module Homebrew
           return @kept_casks if @kept_casks
           raise ArgumentError, "dsl is unset!" unless @dsl
 
-          casks = @dsl.entries.select { |e| e.type == :cask }.map(&:name)
+          casks = @dsl.entries.select { |e| e.type == :cask }.map do |entry|
+            full_name = entry.options[:full_name]
+            full_name.is_a?(String) ? full_name : entry.name
+          end
           @kept_casks = Homebrew::Bundle::Cask.casks_with_dependencies(casks)
         end
 

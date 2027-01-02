@@ -267,6 +267,15 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
 
         expect([described_class.casks_to_uninstall, described_class.taps_to_untap]).to all(be_empty)
       end
+
+      it "keeps the qualified renamed cask when another tap owns the old token" do
+        requested = Cask::Cask.new("new-foo", tap: Tap.fetch("homebrew/tap"))
+        allow(requested).to receive(:old_tokens).and_return(["foo"])
+        collision = Cask::Cask.new("foo", tap: Tap.fetch("other/tap"))
+        allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([requested, collision])
+
+        expect(described_class.casks_to_uninstall).to eq(["foo"])
+      end
     end
 
     context "with a cask dependency from another tap" do
