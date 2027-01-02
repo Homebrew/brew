@@ -69,6 +69,15 @@ Run preparation commands as root through your management system; do not change t
    Expect `brewadmin`, owner `root`, group `wheel` and permissions `-rw-------` without a `+` or ACL entries.
    The file must be a regular file, not a symbolic link.
    The [installer configuration requirements](Installation.md#installation) explain validation and fallback behaviour: an invalid file can select the console user instead.
+
+   For [passwordless switching](Installation.md#passwordless-switching) by administrators, add this optional setting before the ownership and permission commands in step 3.
+
+   ```sh
+   /usr/bin/defaults write /var/tmp/.homebrew_pkg_user HOMEBREW_PKG_SETUP_SUDO -bool true
+   ```
+
+   For [reverse sudo](Installation.md#casks-requiring-sudo), also set `HOMEBREW_PKG_SETUP_REVERSE_SUDO` to `-bool true`.
+   Both settings require an explicit non-admin owner and are unnecessary for root jobs.
 4. Download the official `.pkg` from [Homebrew's releases](https://github.com/Homebrew/brew/releases/latest), approve that version and upload it to your management system's package delivery workflow.
    Assign it only after steps 1–3 have succeeded.
    For a local pilot with the approved package saved as `/Library/Management/Homebrew/Homebrew.pkg`, run:
@@ -80,12 +89,12 @@ Run preparation commands as root through your management system; do not change t
    The selected account can own the installation at the login window; nobody needs to be logged in.
    The package does not require an existing Git installation for basic bottle and cask use.
    [Install Git for management jobs](#install-git-for-management-jobs) before running the baseline or updates; developer tools are also needed when building formulae from source.
-5. Verify the prefix owner, then use [`as-brew-user`](#run-management-commands-as-the-owner) to run Homebrew as that account with its home and environment:
+5. Verify the prefix owner, then use [the management launcher](#run-management-commands-as-the-owner) to run Homebrew as that account with its home and environment:
 
    ```sh
    /usr/bin/stat -f '%Su' /opt/homebrew
-   /opt/homebrew/bin/brew as-brew-user --version
-   /opt/homebrew/bin/brew as-brew-user config
+   /Library/PrivilegedHelperTools/brew --version
+   /Library/PrivilegedHelperTools/brew config
    ```
 
    Expect `brewadmin` as owner and a successful Homebrew version report.
@@ -124,14 +133,14 @@ The presence of `/usr/bin/git` alone is insufficient: without developer tools, i
 
 Alternatively, an MDM agent running as root can use the shell installer to provision Homebrew for an existing standard account.
 The shell installer requires an existing usable Git; use the `.pkg` installer on hosts without one.
-The prefix must be dedicated to this account; an existing installation must already be owned by and writable by it.
-Save the [Homebrew installer](https://github.com/Homebrew/install/blob/HEAD/install.sh) to `/path/to/install.sh`, then run the following as root, replacing `penny` with the target account:
+For an existing installation, skip provisioning and [register the existing owner](#run-management-commands-as-the-owner).
+Save a trusted copy of the [Homebrew installer](https://github.com/Homebrew/install/blob/HEAD/install.sh) to a root-controlled path such as `/Library/Management/Homebrew/install.sh`, then run the following as root, replacing `penny` with the target account:
 
 ```bash
 install_user="penny"
-/usr/bin/install -d -o "${install_user}" -g "$(id -gn "${install_user}")" -m 0755 /opt/homebrew
+/usr/bin/install -d -o "${install_user}" -g "$(/usr/bin/id -gn "${install_user}")" -m 0755 /opt/homebrew
 /usr/bin/sudo -i -u "${install_user}" /usr/bin/env NONINTERACTIVE=1 \
-  /bin/bash -s -- < /path/to/install.sh
+  /bin/bash -s -- < /Library/Management/Homebrew/install.sh
 ```
 
 The installer uses the target account's login environment and starts in its home directory, avoiding an inaccessible working directory inherited from the MDM agent.
@@ -142,49 +151,54 @@ Here, root invokes sudo to switch accounts; the target account does not invoke i
 
 Provision only the directories needed by Homebrew.
 When adopting an existing installation, review its ownership and permissions before assigning it to another account.
-Use the installer's printed `brew shellenv` instructions for interactive shells and absolute command paths in MDM scripts.
+Use the installer's printed `brew shellenv` instructions for interactive shells and register the launcher below for root jobs.
 
 ## Run management commands as the owner
 
-Management agents normally execute scripts as root, but Homebrew package operations must run as the non-root account that owns the prefix.
-`as-brew-user` selects that owner, switches accounts when necessary and supplies its home directory and a clean environment.
-It also works when the caller is already the owner, so the management examples use it consistently.
-An unrelated standard account still needs permission to switch users.
-
-A root job executes the Homebrew launcher before switching accounts, so only use this workflow when the prefix owner is trusted with that execution.
-Use a dedicated managing account when end users must not control code run by the root job.
-
-1. Use the absolute path `/opt/homebrew/bin/brew` on Apple Silicon: a management job may not have Homebrew on `PATH`.
-2. Put `as-brew-user` before the Homebrew command and its arguments.
-   For example, refresh metadata, then install an approved tool without interactive prompts:
-
-   ```sh
-   /opt/homebrew/bin/brew as-brew-user update
-   /opt/homebrew/bin/brew as-brew-user install --yes wget
-   ```
-
-3. Retain standard output, standard error and the exit status in the management job.
-   Extra account-switching diagnostics go to standard error; JSON remains on standard output.
-   Shell redirection such as `> report.json` runs as the calling account, so a root job can save reports outside the managing account's home.
-
-`as-brew-user` works without an active console login and rejects a root-owned prefix.
-It uses the owner's home directory and a clean environment.
-When sudo is available, the command retains its usual sudo behaviour.
-When sudo is disabled or unavailable, an already-root caller switches through macOS `login` instead.
-The target account's primary and supplementary groups are used.
-
-Use `as-console-user` when the active console user is the intended managing account:
+For root jobs on Apple Silicon, use the root-owned launcher installed by the signed macOS package.
 
 ```sh
-/opt/homebrew/bin/brew as-console-user install --yes wget
+/Library/PrivilegedHelperTools/brew update
+/Library/PrivilegedHelperTools/brew install --yes wget
 ```
 
-It uses the same root-only fallback but fails if no supported console user is logged in.
-Neither command changes directory ownership or grants a standard account permission to switch to another account.
+To register an existing installation or update a launcher flagged by `brew doctor`, use a fresh, trusted [Homebrew/brew](https://github.com/Homebrew/brew) checkout outside the developer's prefix.
+Replace `penny` with the expected owner of `/opt/homebrew`.
 
-Both commands discard inherited environment settings except `HOMEBREW_NO_SUDO`, `HOMEBREW_SUDO_THROUGH_SUDO_USER` and the identity settings they preserve or initialise.
-The nested `brew` command then loads its environment files for the selected account.
-Use those files for persistent management settings; exporting a variable in the MDM agent's environment generally does not pass it through the switch.
+```sh
+sudo ./package/scripts/install-launcher penny
+```
+
+Alternatively, ask an administrator to reinstall the latest Homebrew package.
+Registration leaves the checkout and sudo policy unchanged.
+The package skips the launcher for non-admin accounts with a custom primary group.
+In that case, remove group write access from the prefix and `bin` before registering.
+Review ownership changes before registering a new owner.
+
+Every command, including queries, runs as the registered owner through non-interactive system sudo.
+The owner needs no sudo access or console login.
+Commands start in `/` with the owner's home, a system-only `PATH` and `HOMEBREW_NO_SUDO=1`.
+Use absolute paths for files the owner can read.
+
+### Management trust boundary
+
+Never run the developer's `brew`, `brew as-brew-user` or [interactive shim](Installation.md#automatic-account-switching) as root.
+They load developer-controlled code before switching accounts.
+The launcher checks the registered name and UID, ownership, modes and ACLs before dropping privileges.
+Keep it and its parent directories root-owned and protected against writes by others.
+The prefix and `bin` may be writable by the macOS administrator group.
+Trust administrators, system tools, the account database and sudo policy.
+
+The launcher preserves arguments, standard output, standard error and exit status.
+Developers control what runs as their account and can change all results.
+Never evaluate output as root or pass secrets or privileged file descriptors.
+
+Uninstalling `/opt/homebrew` removes an unchanged launcher.
+To remove it separately, even after the prefix has gone, run a trusted [uninstaller](https://github.com/Homebrew/install/blob/HEAD/uninstall.sh) as root.
+
+```sh
+/bin/bash -p /Library/Management/Homebrew/uninstall.sh --remove-launcher
+```
 
 ## Set central configuration with `brew.env`
 
@@ -204,7 +218,7 @@ Serialise jobs on each prefix and retain their output and exit status; a success
 
 ## Casks, services and shared destinations
 
-For casks requiring sudo under a dedicated owner, see [cask authentication and `HOMEBREW_SUDO_THROUGH_SUDO_USER`](Installation.md#casks-requiring-sudo).
+Ask an administrator to install casks requiring sudo or enable [reverse sudo](Installation.md#casks-requiring-sudo) for interactive use.
 
 With `HOMEBREW_NO_SUDO=1`, casks requiring privileged installers, keyboard-layout cache changes or privileged install steps fail before installation.
 Set it in `brew.env` when you explicitly want to [disable Homebrew's sudo calls](Installation.md#running-without-sudo); Homebrew also detects when sudo is unavailable.
@@ -214,7 +228,6 @@ Deploy applications requiring privileged installation separately through your MD
 
 For compatible app casks, choose a destination writable by the managing account with `--appdir` or `HOMEBREW_CASK_OPTS`.
 In `brew.env`, specify the destination as an absolute path to that account's Applications directory; shell variables are not expanded.
-A shared destination such as `/Applications` needs suitable permissions provisioned separately.
 For casks that must supply checksums, `HOMEBREW_CASK_OPTS=--require-sha` rejects casks without them.
 
 Use `brew outdated --cask --greedy` to assess self-updating casks and those using `version :latest`.

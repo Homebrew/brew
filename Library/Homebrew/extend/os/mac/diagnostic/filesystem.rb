@@ -5,6 +5,32 @@ module OS
   module Mac
     module Diagnostic
       module Checks
+        MANAGEMENT_LAUNCHER = ::Pathname.new("/Library/PrivilegedHelperTools/brew").freeze
+        # Keep in sync with package/scripts/install-launcher.
+        MANAGEMENT_LAUNCHER_VERSION = 1
+
+        sig { returns(T.nilable(::Homebrew::Diagnostic::Finding)) }
+        def check_outdated_management_launcher
+          return if HOMEBREW_PREFIX.to_s != HOMEBREW_MACOS_ARM_DEFAULT_PREFIX
+          return if MANAGEMENT_LAUNCHER.symlink? || !MANAGEMENT_LAUNCHER.file?
+
+          header = MANAGEMENT_LAUNCHER.binread(128).to_s
+          return unless header.start_with?("#!/bin/bash -p\n# Homebrew management launcher\n")
+          return if header[/^# Version: (\d+)$/, 1].to_i >= MANAGEMENT_LAUNCHER_VERSION
+
+          ::Homebrew::Diagnostic::Finding.new(
+            "The Homebrew management launcher is outdated.\n#{MANAGEMENT_LAUNCHER}",
+            remediation: <<~EOS,
+              From a fresh, trusted checkout of https://github.com/Homebrew/brew
+              outside /opt/homebrew, replace USER with the expected owner and run
+                sudo ./package/scripts/install-launcher USER
+              Alternatively, ask an administrator to reinstall the latest Homebrew package.
+            EOS
+          )
+        rescue Errno::EACCES, Errno::ENOENT
+          nil
+        end
+
         sig { returns(T.nilable(::Homebrew::Diagnostic::Finding)) }
         def check_homebrew_prefix_in_sandbox
           require "sandbox"

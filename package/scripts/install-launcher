@@ -1,0 +1,93 @@
+#!/bin/bash -p
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
+# Use the trusted checkout or signed package scripts, never the installed prefix.
+# shellcheck source=Homebrew/utils/macos_user.sh
+source "${0%/*}/macos_user.sh"
+cd /
+umask 077
+
+fail()
+{
+  echo "Homebrew management launcher: $1" >&2
+  exit 1
+}
+
+# stat without -L checks the entry itself. ls -e adds one line per ACL entry.
+check_path()
+{
+  # Extended attributes can mask ACLs in the mode string.
+  # shellcheck disable=SC2012
+  [[ "$(stat -f '%u %HT %Lp %l %g' "$1")" =~ $2 && "$(ls -led "$1" | wc -l)" -eq 1 ]] ||
+    fail "Unsafe path $1."
+}
+
+validate()
+{
+  local path
+  # The generated launcher uses home after validation.
+  # shellcheck disable=SC2034
+  home="$(homebrew-user-home "${owner}" "${uid}")" || fail "The installation account has changed."
+  for path in / /Library /opt
+  do
+    check_path "${path}" '^0 Directory 7[0145][0145] '
+  done
+  # The installers allow group write access for the macOS admin group.
+  for path in /opt/homebrew /opt/homebrew/bin
+  do
+    check_path "${path}" "^${uid} Directory (7[0145][0145] |77[0145] [0-9]+ 80$)"
+  done
+  check_path /opt/homebrew/bin/brew "^${uid} Regular File 7[0145][0145] 1 "
+}
+
+[[ "${EUID}" == 0 && "$(uname)" == Darwin ]] || fail "Run as root on macOS."
+[[ "$#" == 1 && -n "$1" && "$1" != [-#]* ]] || fail "Specify the installation owner."
+uid="$(id -u "$1")"
+[[ "${uid}" =~ ^[1-9][0-9]*$ ]] || fail "The owner must not be root."
+owner="$(id -un "${uid}")"
+[[ "$1" == "${owner}" || "$1" == "${uid}" ]] || fail "Unexpected installation owner."
+
+launcher=/Library/PrivilegedHelperTools/brew
+directory="${launcher%/*}"
+validate
+[[ -e "${directory}" || -L "${directory}" ]] || mkdir -m 0755 "${directory}"
+check_path "${directory}" '^0 Directory 7[0145][0145] '
+if [[ -e "${launcher}" || -L "${launcher}" ]]
+then
+  check_path "${launcher}" '^0 Regular File 755 1 0$'
+  [[ "$(head -n 2 "${launcher}")" == $'#!/bin/bash -p\n# Homebrew management launcher' &&
+    "$(tail -n 1 "${launcher}")" == "# $(sed '$d' "${launcher}" | cksum)" ]] ||
+    fail "Refusing to replace ${launcher}."
+fi
+
+stage="$(mktemp "${directory}/.homebrew.XXXXXX")"
+trap 'rm -f "${stage}"' EXIT
+{
+  # Bump with MANAGEMENT_LAUNCHER_VERSION in extend/os/mac/diagnostic/filesystem.rb.
+  printf '#!/bin/bash -p\n# Homebrew management launcher\n# Version: 1\n'
+  printf 'uid=%s\nowner=%q\n' "${uid}" "${owner}"
+  # Share the checks with the installed script, using only these trusted definitions.
+  declare -f fail check_path homebrew-user-home validate
+  cat <<'LAUNCHER'
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
+cd /
+[[ "${EUID}" == 0 ]] || fail "Run as root."
+[[ "$0" == /Library/PrivilegedHelperTools/brew ]] || fail "Use the installed launcher path."
+validate
+check_path "${0%/*}" '^0 Directory 7[0145][0145] '
+check_path "$0" '^0 Regular File 755 1 0$'
+exec /usr/bin/env -i PATH="${PATH}" /usr/bin/sudo -n -u "#${uid}" -- \
+  /usr/bin/env -i PATH="${PATH}" HOME="${home}" USER="${owner}" LOGNAME="${owner}" HOMEBREW_NO_SUDO=1 \
+  /bin/bash -p -c '
+    [[ "$UID" == "$1" && "$EUID" == "$1" && "$EUID" != 0 ]] || exit 1
+    shift
+    exec /opt/homebrew/bin/brew "$@"
+  ' -- "${uid}" "$@"
+LAUNCHER
+} >"${stage}"
+# Detect local edits on upgrade and uninstall. Ownership protects the file.
+printf '# %s\n' "$(cksum <"${stage}")" >>"${stage}"
+chown root:wheel "${stage}"
+chmod 0755 "${stage}"
+mv -fh "${stage}" "${launcher}"

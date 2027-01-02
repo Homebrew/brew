@@ -27,6 +27,7 @@ sudo chmod -N /var/tmp/.homebrew_pkg_user.plist
 The file must be a regular non-symlink file owned by `root`, have mode `0600` and have no access control list.
 The installer ignores an override that does not meet these requirements and falls back to the active console user.
 The selected user must exist before installation and must not be `root`.
+For a dedicated non-admin owner, the [package settings](Homebrew-for-Mac-Admins.md) also support optional passwordless switching and reverse sudo.
 When developer tools provide Git, the installer runs repository maintenance as this user.
 See [Homebrew for Mac Admins](Homebrew-for-Mac-Admins.md) for deployment through MDM, non-admin accounts and central configuration.
 
@@ -82,11 +83,13 @@ This setting does not control commands run internally by third-party installers.
 Invoking `brew` with `sudo` trusts the prefix owner to run arbitrary code as root before any account switch.
 This also applies to `as-console-user`; see [Why does Homebrew say sudo is bad?](FAQ.md#why-does-homebrew-say-sudo-is-bad).
 
+For macOS root jobs, use the [installer-managed launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner).
+
 A dedicated account can manage Homebrew while other accounts read and execute its installed software.
 Give the owner a writable home directory and write access to the Homebrew directories and any shared app destination.
 Non-admin installations use the account's primary group, including a custom group; membership of `admin` or `staff` is not required.
 When already running as the owner, invoke `brew` normally.
-To select the prefix owner from another account or a deployment process running as root on macOS or Linux, use:
+To select the prefix owner from another account that trusts the installation, use:
 
 ```sh
 brew as-brew-user install wget

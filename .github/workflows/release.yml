@@ -175,10 +175,7 @@ jobs:
 
           installer_scripts="$(mktemp -d "${RUNNER_TEMP}/homebrew-installer-scripts.XXXXXX")"
           git -C "${payload}" ls-tree -rtz --format='%(objectmode) %(path)' HEAD >"${installer_scripts}/paths"
-          cp brew/package/scripts/preinstall \
-            brew/package/scripts/postinstall \
-            brew/Library/Homebrew/utils/macos_user.sh \
-            "${installer_scripts}/"
+          cp brew/package/scripts/{preinstall,postinstall,install-launcher,setup-sudo,macos_user.sh} "${installer_scripts}/"
           echo "HOMEBREW_INSTALLER_SCRIPTS=${installer_scripts}" >> "${GITHUB_ENV}"
 
       - name: Build Homebrew installer component package
@@ -230,12 +227,20 @@ jobs:
           path: Homebrew-${{ steps.homebrew-version.outputs.version }}.pkg
   test:
     needs: build
+    permissions:
+      contents: read
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-26]
     steps:
+      - name: Check out trusted scripts outside the installation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted-brew
+          persist-credentials: false
+
       - name: Download installer from GitHub Actions
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -256,7 +261,10 @@ jobs:
       - name: Install Homebrew from installer package
         env:
           INSTALLER_PATH: ${{ needs.build.outputs.installer_path }}
-        run: sudo installer -verbose -pkg "${INSTALLER_PATH}" -target /
+        run: |
+          sudo installer -verbose -pkg "${INSTALLER_PATH}" -target /
+          sudo /Library/PrivilegedHelperTools/brew --version </dev/null
+          sudo test ! -e /etc/sudoers.d/homebrew
 
       - name: Output installer logs
         if: ${{ always() }}
@@ -300,6 +308,7 @@ jobs:
 
       - name: Check Git after the package upgrade
         run: |
+          sudo /Library/PrivilegedHelperTools/brew --version </dev/null
           pkgutil --files sh.brew.homebrew | grep -Fx 'private/var/db/sh.brew.homebrew/.git/HEAD'
           test ! -e /private/var/db/sh.brew.homebrew
           git -C /opt/homebrew rev-parse --verify 'refs/heads/pkg-upgrade-test^{commit}'
@@ -323,6 +332,8 @@ jobs:
             exit 1
           fi
           sudo defaults write /var/tmp/.homebrew_pkg_user HOMEBREW_PKG_USER brewtest
+          sudo defaults write /var/tmp/.homebrew_pkg_user HOMEBREW_PKG_SETUP_SUDO -bool true
+          sudo defaults write /var/tmp/.homebrew_pkg_user HOMEBREW_PKG_SETUP_REVERSE_SUDO -bool true
           sudo chown root:wheel /var/tmp/.homebrew_pkg_user.plist
           sudo chmod 600 /var/tmp/.homebrew_pkg_user.plist
           sudo chmod -N /var/tmp/.homebrew_pkg_user.plist
@@ -345,6 +356,10 @@ jobs:
                 /Users/brewtest/Library/Caches/Homebrew
               sudo installer -verbose -pkg "${INSTALLER_PATH}" -target /
             fi
+            sudo visudo -c
+            test "$(sudo grep -c '^%admin ALL=(brewtest) NOPASSWD:' /etc/sudoers.d/homebrew)" = 1
+            test "$(sudo grep -c '^brewtest ALL=(%admin, !root) PASSWD:' /etc/sudoers.d/homebrew)" = 1
+            grep -Fx 'HOMEBREW_SUDO_THROUGH_SUDO_USER=1' /opt/homebrew/etc/homebrew/as-brew-user.env
             writable_paths="$(sudo find /opt/homebrew /Users/brewtest/Library/Caches/Homebrew \
               ! -type l \( -perm -0020 -o -perm -0002 \))"
             if [[ -n "${writable_paths}" ]]
@@ -355,6 +370,62 @@ jobs:
             test ! -w /opt/homebrew
             test ! -w /opt/homebrew/bin
             test ! -w /opt/homebrew/bin/brew
+          done
+
+      - name: Update the launcher from a trusted checkout
+        working-directory: trusted-brew
+        run: |
+          launcher=/Library/PrivilegedHelperTools/brew
+          if sudo ./package/scripts/install-launcher root; then exit 1; fi
+          if sudo ./package/scripts/install-launcher "$(id -un)"; then exit 1; fi
+          sudo ./package/scripts/install-launcher brewtest
+          grep -Ex '# Version: [0-9]+' "$launcher"
+          ln -s "$launcher" "$RUNNER_TEMP/alternate-launcher"
+          if sudo "$RUNNER_TEMP/alternate-launcher" --prefix; then exit 1; fi
+          sudo chmod o+w /opt/homebrew/bin/brew
+          if sudo "$launcher" --prefix; then exit 1; fi
+          sudo chmod o-w /opt/homebrew/bin/brew
+          sudo mv /opt/homebrew/bin/brew /opt/homebrew/bin/original
+          sudo ln -s original /opt/homebrew/bin/brew
+          if sudo "$launcher" --prefix; then exit 1; fi
+          if sudo ./package/scripts/install-launcher brewtest; then exit 1; fi
+          sudo mv -f /opt/homebrew/bin/original /opt/homebrew/bin/brew
+          sudo mv "$launcher" "$launcher.original"
+          sudo ln -s /opt/homebrew/bin/brew "$launcher"
+          if sudo ./package/scripts/install-launcher brewtest; then exit 1; fi
+          sudo rm "$launcher"
+          sudo ./package/scripts/install-launcher brewtest
+          cmp "$launcher" "$launcher.original"
+
+      - name: Check the management launcher without a login session
+        run: |
+          launcher=/Library/PrivilegedHelperTools/brew
+          test "$(stat -f '%Su:%Sg %Lp' "$launcher")" = 'root:wheel 755'
+          test "$(sudo "$launcher" --prefix </dev/null)" = /opt/homebrew
+          # Replace the very first instruction under the developer's control.
+          sudo -u brewtest /usr/bin/tee /opt/homebrew/bin/brew >/dev/null <<'SH'
+          #!/bin/bash
+          printf '%s\n' "$UID" "$EUID" "$HOME" "$PWD" "$@"
+          [[ -z "${INHERITED-}${SUDO_USER-}" && "$HOMEBREW_NO_SUDO" == 1 ]] || exit 1
+          echo diagnostic >&2
+          exit 42
+          SH
+          uid="$(id -u brewtest)"
+          printf '%s\n' "$uid" "$uid" /Users/brewtest / --version 'two words' '' '*' >expected
+          set +x
+          status=0
+          {
+            sudo /usr/bin/env -i PATH=/opt/homebrew/bin INHERITED=discard BASH_ENV=/opt/homebrew/bin/brew \
+              "$launcher" --version 'two words' '' '*' </dev/null
+          } >actual 2>errors || status=$?
+          test "$status" = 42
+          cmp expected actual
+          test "$(cat errors)" = diagnostic
+          for owner in root "$(id -un)"
+          do
+            sudo chown "$owner" /opt/homebrew
+            if { sudo "$launcher" --version; } >actual; then exit 1; fi
+            test ! -s actual
           done
 
   upload:

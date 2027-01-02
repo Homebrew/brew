@@ -23,16 +23,16 @@ Start with one computer in a `Homebrew Pilot` group and a reviewed [team Brewfil
 
 ## Show update needs in inventory
 
-1. Deploy `jq` in the baseline and refresh Homebrew metadata in the maintenance policy.
+1. Refresh Homebrew metadata in the maintenance policy.
 2. Add a script [computer extension attribute](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Computer_Extension_Attributes) named `Homebrew outdated formulae`, with data type **String**.
-   The script below uses [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) to query the prefix owner's installation from Jamf's root job:
+   The script below uses [the management launcher](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) to query the prefix owner's installation from Jamf's root job:
 
    ```bash
    #!/bin/bash
    set -o pipefail
 
-   if count=$(/opt/homebrew/bin/brew as-brew-user outdated --json=v2 |
-     /opt/homebrew/bin/jq -er '.formulae | arrays | length'); then
+   if count=$(/Library/PrivilegedHelperTools/brew outdated --json=v2 |
+     /usr/bin/plutil -extract formulae raw -expect array -o - -); then
      printf '<result>%s</result>\n' "${count}"
    else
      printf '<result>unknown</result>\n'
@@ -44,7 +44,7 @@ Start with one computer in a `Homebrew Pilot` group and a reviewed [team Brewfil
 4. Create a Smart Computer Group where the attribute is neither `0` nor `unknown`, and a separate group for `unknown`.
    Check last inventory time to distinguish current results from stale devices.
    Retain full [inventory, SBOM and vulnerability reports](Homebrew-Inventory-and-SBOM.md) separately; an outdated count is not a security finding.
-   For these shared collection examples, use the same absolute paths and `as-brew-user` wrapper from Jamf's root jobs.
+   For these shared collection examples, use the same absolute paths and management launcher from Jamf's root jobs.
 
 ## Schedule updates and offer approved installations
 
