@@ -75,10 +75,18 @@ Finally, `git add`, `git commit` and `git push` your formula or cask to your tap
 
 ### Reading Ruby package metadata
 
-Homebrew uses Prism to discover formula options and plan `brew install --dry-run` without evaluating tap Ruby.
+Homebrew uses Prism to inspect local Ruby definitions without evaluating the source for package queries such as `brew info`, `outdated`, `deps`, `uses`, `options` and `list`.
+This also applies to `brew desc`, `search`, `home`, `leaves`, `missing`, `install --dry-run` and the `--prefix`, `--cellar`, `--caskroom` and `--cache` path queries.
 Declare options with literal names and descriptions so Homebrew can find them even when another field is dynamic.
-Unsupported declarations can prevent a dry run.
-A real installation may still evaluate the complete recipe, so only install from taps you trust.
+Keep metadata in a single formula class or cask block and use literal arguments.
+The reader understands common platform and bottle blocks and selected cask substitutions such as `#{version}` and `#{arch}`.
+It rejects unsupported metadata expressions without falling back to Ruby.
+If a catalogue scan such as `brew uses` cannot read a definition, it reports the error and exits unsuccessfully even if it found some matches.
+When scanning installed formulae, Homebrew warns about unreadable recipes and continues with the others.
+`brew info --json` lists fields it cannot determine in `unavailable_fields` and sets their values to `null`.
+This includes computed caveats, service definitions and metadata that depends on a skipped livecheck block.
+`brew test` reads metadata in the parent process and loads the recipe in a child process to run the test.
+Commands that run actions, including a real `brew install`, can still evaluate the entire Ruby file, so only use taps you trust.
 
 ### JSONC package definitions
 

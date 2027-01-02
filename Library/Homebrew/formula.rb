@@ -2754,7 +2754,8 @@ class Formula # rubocop:disable Metrics/ClassLength
         Formulary.factory(name_or_file)
       end
     rescue FormulaUnavailableError, FormulaUnreadableError, FormulaSpecificationError => e
-      # Don't let one broken formula break commands. But do complain.
+      # Keep partial results but let callers such as test-bot detect incomplete metadata.
+      Homebrew.failed = true if Context.current.metadata_only?
       onoe "Failed to import: #{name_or_file}"
       $stderr.puts e
 

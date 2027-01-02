@@ -69,6 +69,36 @@ RSpec.describe Homebrew::Cmd::Uses do
       cmd
     end
 
+    it "fails an incomplete formula scan but still lists known dependents", :aggregate_failures do
+      write_test_file(CoreTap.instance.new_formula_path("bar"), <<~RUBY)
+        class Bar < Formula
+          url "https://example.org/bar-1.0.tar.gz"
+          depends_on "foo"
+        end
+      RUBY
+      write_test_file(CoreTap.instance.new_formula_path("demo"), <<~RUBY)
+        class Demo < Formula
+          url "https://example.org/demo-1.0.tar.gz"
+          depends_on ENV.fetch("DEPENDENCY", "foo")
+        end
+      RUBY
+
+      expect { uses_cmd("--formula").run }
+        .to output("bar\n").to_stdout.and output(/Failed to import: demo/).to_stderr
+      expect(Homebrew).to have_failed
+    end
+
+    it "fails an incomplete cask scan", :aggregate_failures do
+      write_test_file(CoreCaskTap.instance.cask_dir/"d/demo.rb", <<~RUBY)
+        cask "demo" do
+          depends_on formula: ENV.fetch("DEPENDENCY", "foo")
+        end
+      RUBY
+
+      expect { uses_cmd("--cask").run }.to output(/metadata/).to_stderr
+      expect(Homebrew).to have_failed
+    end
+
     it "ignores dependents on formulae from taps that are not tapped" do
       allow(Formula).to receive(:all).and_return([
         formula_depending_on("bar", "foo"),

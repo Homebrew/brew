@@ -10,6 +10,7 @@ RSpec.describe Homebrew::Cmd::OptionsCmd do
   it "prints a given Formula's options", :integration_test do
     setup_test_formula "testball", <<~RUBY
       depends_on "bar" => :recommended
+      livecheck { raise "unexpected livecheck" }
     RUBY
 
     expect { brew "options", "testball" }

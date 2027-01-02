@@ -561,6 +561,23 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
                                                      no_install_from_api?: true)
     end
 
+    it "retains the installed source when Prism cannot preserve uninstall steps" do
+      rb_caskfile.write(rb_caskfile.read.sub(/^end$/, <<~RUBY))
+          uninstall_postflight_steps do
+            raise "unexpected uninstall"
+          end
+        end
+      RUBY
+      run_quiet_update_report
+      expect(rb_caskfile).to exist
+    end
+
+    it "retains unreadable Ruby even when the receipt lists artifacts" do
+      rb_caskfile.write('raise "unexpected Ruby"')
+      run_quiet_update_report
+      expect(rb_caskfile).to exist
+    end
+
     it "migrates supported Caskroom Ruby and internal JSON metadata to JSON for all users" do
       json_caskfile = rb_caskfile.sub_ext(".json")
       receiptless_json_caskfile = receiptless_caskfile.sub_ext(".json")

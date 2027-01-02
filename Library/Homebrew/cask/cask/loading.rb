@@ -17,7 +17,8 @@ module Cask
           CaskLoader.from_path(token_or_file)
         end
       rescue CaskUnavailableError, CaskInvalidError => e
-        # Don't let one broken cask break commands. But do complain.
+        # Keep partial results but let callers such as test-bot detect incomplete metadata.
+        Homebrew.failed = true if Context.current.metadata_only?
         opoo e.message
 
         nil

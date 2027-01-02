@@ -221,8 +221,8 @@ RSpec.describe Homebrew::Cmd::Doctor do
     context "with the legacy Ruby definition only" do
       before do
         (installer.metadata_subdir/"local-caffeine.rb").write(
-          cask_path("local-caffeine").read.sub(
-            /\nend\n\z/,
+          (CoreCaskTap.instance.cask_dir/"local-caffeine.rb").read.sub(
+            /^end\n\z/,
             <<~RUBY,
                 caveats do
                   discontinued

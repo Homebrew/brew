@@ -24,6 +24,15 @@ module Homebrew
 
     abstract!
 
+    # Temporary exceptions for commands that still need package actions or declarations
+    # that Prism cannot represent. Retire these as each operation moves to a sandboxed child.
+    PACKAGE_CODE_COMMANDS = %w[
+      install reinstall upgrade uninstall untap autoremove migrate postinstall fetch services bundle version-install
+      readall audit bottle test-bot livecheck bump
+      generate-cask-feeds generate-formula-feeds ruby irb
+    ].freeze
+    private_constant :PACKAGE_CODE_COMMANDS
+
     # Apply the same restrictions when a command runs inside another command or a test.
     module PackageContext
       extend T::Helpers
@@ -102,7 +111,7 @@ module Homebrew
         generate-formula-api generate-cask-api generate-internal-api
       ].include?(self.class.command_name)
 
-      args.flags_only.include?("--dry-run")
+      args.flags_only.include?("--dry-run") || PACKAGE_CODE_COMMANDS.exclude?(self.class.command_name)
     end
 
     # This method will be invoked when the command is run.

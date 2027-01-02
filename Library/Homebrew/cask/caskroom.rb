@@ -160,7 +160,7 @@ module Cask
       cask = load_cask_for_migration(caskfile)
       has_artifacts = source_json&.fetch("artifacts", nil).is_a?(Array) || tab.uninstall_artifacts.present?
       return if cask && current_installed_json?(source_json) && has_artifacts
-      return if cask&.uninstall_flight_blocks? || tab.uninstall_flight_blocks
+      return if tab.uninstall_flight_blocks || preserve_ruby_caskfile?(caskfile, cask)
 
       cask ||= CaskLoader.recover_from_installed_caskfile(caskfile, tab:)
       return unless cask
@@ -192,6 +192,23 @@ module Cask
       installed_json["version"] = version if caskfile.dirname.dirname.dirname.basename.to_s != version
 
       replace_caskfile(caskfile, token, installed_json, version, uninstall_artifacts)
+    end
+
+    sig { params(caskfile: Pathname, cask: T.nilable(Cask)).returns(T::Boolean) }
+    private_class_method def self.preserve_ruby_caskfile?(caskfile, cask)
+      return true if cask&.uninstall_flight_blocks?
+      return false if !Context.current.metadata_only? || caskfile.extname != ".rb"
+
+      # Prism skips action blocks. A receipt alone cannot rule out omitted uninstall hooks or steps.
+      source = cask&.source
+      return true unless source
+
+      _, body = Homebrew::RubyMetadata.cask(source)
+      body&.breadth_first_search do |node|
+        node.is_a?(Prism::CallNode) &&
+          [:uninstall_preflight, :uninstall_postflight, :uninstall_preflight_steps, :uninstall_postflight_steps]
+            .include?(node.name)
+      end.present?
     end
 
     sig { params(caskfile: Pathname).returns(T.nilable(Cask)) }
