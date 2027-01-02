@@ -5,7 +5,7 @@ require "cask/utils/trash"
 
 RSpec.describe Cask::Utils::Trash do
   describe "::trash" do
-    it "trashes nothing when given no paths" do
+    it "trashes nothing when given no paths", :every_os do
       expect(described_class.trash).to eq([[], []])
     end
   end

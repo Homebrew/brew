@@ -33,12 +33,24 @@ module RuboCop
 
           return @stanzas if @stanzas
 
-          resolved_stanzas = block_body.each_node
-                                       .select(&:stanza?)
-                                       .select(&is_stanza)
-                                       .map { |node| Stanza.new(node, comments) }
+          resolved_stanzas = stanza_nodes(block_body).select(&is_stanza).map { |node| Stanza.new(node, comments) }
           @stanzas = T.let(resolved_stanzas, T.nilable(T::Array[Stanza]))
           resolved_stanzas
+        end
+
+        private
+
+        sig {
+          params(body: RuboCop::AST::Node)
+            .returns(T::Array[T.any(RuboCop::AST::AsgnNode, RuboCop::AST::BlockNode, RuboCop::AST::SendNode)])
+        }
+        def stanza_nodes(body)
+          body.each_node.filter_map do |node|
+            case node
+            when RuboCop::AST::AsgnNode, RuboCop::AST::BlockNode, RuboCop::AST::SendNode
+              node if node.stanza?
+            end
+          end
         end
       end
 
@@ -64,9 +76,7 @@ module RuboCop
         def stanzas
           return [] unless (body = cask_body)
 
-          @stanzas ||= body.each_node
-                           .select(&:stanza?)
-                           .map { |node| Stanza.new(node, comments) }
+          @stanzas ||= stanza_nodes(body).map { |node| Stanza.new(node, comments) }
         end
 
         sig { returns(T::Array[Stanza]) }

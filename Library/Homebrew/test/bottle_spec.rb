@@ -8,7 +8,7 @@ RSpec.describe Bottle do
   sig { returns(UnpackStrategy::Tar) }
   def bottle_extractor
     instance_double(UnpackStrategy::Tar).tap do |strategy|
-      allow(strategy).to receive(:extract_nestedly) { |to:, **| (to/"foo/1.2.3").mkpath }
+      allow(strategy).to receive(:extract_for_nesting) { |to:, **| (to/"foo/1.2.3").mkpath }
     end
   end
 
@@ -137,6 +137,17 @@ RSpec.describe Bottle do
       Dir.mktmpdir("bottle", HOMEBREW_TEMP) { |destination| Dir.chdir(destination) { example.run } }
     end
 
+    it "rejects a bottle containing only an archive without inspecting it outside the sandbox" do
+      source = mktmpdir
+      archive = mktmpdir/"bottle.tar.gz"
+      system "tar", "-czf", (source/"payload.tar.gz").to_s, "-C", mktmpdir.to_s, "."
+      system "tar", "-czf", archive.to_s, "-C", source.to_s, "payload.tar.gz"
+      bottle = archived_bottle(archive)
+      allow(UnpackStrategy::Tar).to receive(:can_extract?).and_raise("inspected outside the sandbox")
+
+      expect { bottle.stage }.to raise_error(/Unexpected bottle contents/)
+    end
+
     context "with a neighbouring keg in the bottle" do
       sig { returns(Pathname) }
       let(:archive) { mktmpdir/"bottle.tar.gz" }
@@ -156,6 +167,19 @@ RSpec.describe Bottle do
       ensure
         bottle&.clear_cache
       end
+    end
+
+    it "reports a failed extraction that leaves read-only directories" do
+      bottle = cached_bottle(expected_checksum.hexdigest, valid_content)
+      strategy = instance_double(UnpackStrategy::Tar)
+      allow(UnpackStrategy).to receive(:detect).and_return(strategy)
+      allow(strategy).to receive(:extract_for_nesting) do |to:, **|
+        write_test_file(to/"foo/file", "")
+        (to/"foo").chmod(0555)
+        raise "extraction failed"
+      end
+
+      expect { bottle.stage }.to raise_error("extraction failed")
     end
 
     context "with a corrupt cached bottle" do
@@ -267,7 +291,7 @@ RSpec.describe Bottle do
     test_each([false, true]) do |queue|
       it "keeps extraction intermediates in the temporary Cellar with queue=#{queue}" do
         stage_bottle(queue)
-        expect(temporary_parents.map { |parent| parent.ascend.include?(HOMEBREW_TEMP_CELLAR) }).to eq([true, true])
+        expect(temporary_parents.map { |parent| parent.ascend.include?(HOMEBREW_TEMP_CELLAR) }).to eq([true])
       end
 
       it "extracts the keg and removes snapshots with queue=#{queue}" do

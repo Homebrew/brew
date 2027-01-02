@@ -3,6 +3,14 @@
 
 module Cask
   class Installer
+    sig { params(installed_on_request: T::Boolean).void }
+    def write_tab(installed_on_request:)
+      tab = Tab.create(@cask)
+      tab.installed_on_request = installed_on_request
+      tab.unpack_dependencies = @unpack_dependencies
+      tab.write
+    end
+
     sig { params(timestamp: T.any(Symbol, String)).returns(Pathname) }
     def metadata_subdir(timestamp: :now)
       @metadata_subdir ||= begin
@@ -46,13 +54,7 @@ module Cask
 
       old_metadata_path = installed.metadata_versioned_path
       timestamp_dir = caskfile.dirname.dirname
-      return if old_metadata_path != timestamp_dir.dirname
-      return if installed.url&.only_path != cask.url&.only_path
-
-      install_artifacts = cask.artifacts_list(install_only: true)
-      # Ruby flight blocks have no serialisable body to compare.
-      return if install_artifacts.any? { |artifact| artifact.value?(nil) }
-      return unless Caskroom.artifacts_equivalent?(installed.artifacts_list(install_only: true), install_artifacts)
+      return unless same_self_updated_app?(installed, timestamp_dir)
 
       tab = cask.tab.dup
       return if tab.tap && tab.tap != cask.tap
@@ -95,6 +97,22 @@ module Cask
     end
 
     private
+
+    sig { params(installed: Cask, timestamp_dir: Pathname).returns(T::Boolean) }
+    def same_self_updated_app?(installed, timestamp_dir)
+      installed.metadata_versioned_path == timestamp_dir.dirname &&
+        installed.url&.only_path == cask.url&.only_path &&
+        same_install_artifacts?(installed)
+    end
+
+    sig { params(installed: Cask).returns(T::Boolean) }
+    def same_install_artifacts?(installed)
+      install_artifacts = cask.artifacts_list(install_only: true)
+      # Ruby flight blocks have no serialisable body to compare.
+      return false if install_artifacts.any? { |artifact| artifact.value?(nil) }
+
+      Caskroom.artifacts_equivalent?(installed.artifacts_list(install_only: true), install_artifacts)
+    end
 
     sig { params(installed: Cask, old_stage: Pathname, stage: Pathname, links: T::Hash[Pathname, Pathname]).void }
     def relink_self_update(installed, old_stage, stage, links)

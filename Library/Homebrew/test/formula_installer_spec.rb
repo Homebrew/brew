@@ -769,6 +769,19 @@ RSpec.describe FormulaInstaller do
       end
     end
 
+    context "with an :any_shorter bottle" do
+      def bottle_cellar = :any_shorter
+
+      it "patches the default build prefix when the tab omits it" do
+        prefix = Pathname(Utils::Bottles.tag.default_cellar).parent.to_s
+        expect(keg).to receive(:relocate_build_prefix)
+          .with(keg, prefix, HOMEBREW_PREFIX, files: nil)
+          .and_return([])
+
+        installer.pour
+      end
+    end
+
     context "with a legacy bottle from a longer prefix" do
       def bottle_cellar = "#{HOMEBREW_PREFIX}-longer/Cellar"
 
@@ -1701,6 +1714,7 @@ RSpec.describe FormulaInstaller do
     end
     def build_bottle? = false
     let(:build_from_source_formulae) { [] }
+    sig { returns(FormulaInstaller) }
     let(:installer) { described_class.new(f, build_bottle: build_bottle?, build_from_source_formulae:) }
 
     before do
@@ -3699,7 +3713,7 @@ RSpec.describe FormulaInstaller do
 
         allow(installer).to receive(:build_argv).and_return([])
         allow(Sandbox).to receive_messages(available?: true, avoid_nested_sandboxing?: false, new: sandbox)
-        allow(sandbox).to receive_messages(record_log: nil, allow_read_if_exists: nil,
+        allow(sandbox).to receive_messages(allow_read_if_exists: nil,
                                            allow_write_temp_and_cache: nil, allow_write_log: nil, allow_cvs: nil,
                                            allow_fossil: nil,
                                            allow_write_xcode: nil, allow_write_cellar: nil, deny_read_home: nil,
@@ -3993,7 +4007,7 @@ RSpec.describe FormulaInstaller do
       installer = installer_for_built_keg("homebrew-bottle-postinstall", build_bottle: true)
 
       expect { installer.finish }.to output(a_string_including(<<~EOS)).to_stdout
-        Not running 'post_install' as we're building a bottle
+        Skipping 'post_install' while building a bottle
         You can run it manually using:
           brew postinstall homebrew-bottle-postinstall
       EOS
@@ -4009,6 +4023,12 @@ RSpec.describe FormulaInstaller do
         "SSL_CERT_FILE" => "#{pkgetc}/cert.pem", "GIT_SSL_CAINFO" => "#{pkgetc}/cert.pem",
         "GIT_SSL_CAPATH" => pkgetc.to_s
       )
+    end
+
+    it "checks whether Git is available again after installing it" do
+      expect(Utils::Git).to receive(:clear_available_cache)
+
+      installer_for_built_keg("git", skip_post_install: true).finish
     end
 
     it "uses a newly installed curl when the system curl is too old" do
@@ -4064,7 +4084,7 @@ RSpec.describe FormulaInstaller do
       installer = described_class.new(f)
 
       expect { installer.link(keg) }
-        .to output("Error: Homebrew could not link homebrew-link-keg into #{HOMEBREW_PREFIX}.\n").to_stderr
+        .to output("Error: Could not link homebrew-link-keg into #{HOMEBREW_PREFIX}.\n").to_stderr
         .and output("bin is not writable\n\nYou can try again using:\n  brew link homebrew-link-keg\n").to_stdout
       expect(installer.show_summary_heading?).to be(true)
     end
@@ -4077,7 +4097,7 @@ RSpec.describe FormulaInstaller do
 
       it "lists the conflicting files when the formula may not overwrite them", :aggregate_failures do
         expect { described_class.new(f).link(keg) }
-          .to output("Error: Homebrew could not link homebrew-link-keg into #{HOMEBREW_PREFIX}.\n").to_stderr
+          .to output("Error: Could not link homebrew-link-keg into #{HOMEBREW_PREFIX}.\n").to_stderr
           .and output(/\nPossible conflicting files are:\n#{Regexp.escape(linked_file.to_s)}\n/).to_stdout
         expect(linked_file.read).to eq("in the way")
       end

@@ -4,7 +4,10 @@
 require "download_strategy"
 
 RSpec.describe GitDownloadStrategy do
+  sig { returns(GitDownloadStrategy) }
   subject(:strategy) { described_class.new(url, name, version) }
+
+  def sandbox_rules = strategy.command_sandbox&.profile&.rules || []
 
   def name = "baz"
   let(:url) { "https://github.com/homebrew/foo" }
@@ -174,7 +177,7 @@ RSpec.describe GitDownloadStrategy do
         let(:url) { git_url }
 
         it "allows user configuration and agent sockets during downloads" do
-          expect(strategy.command_sandbox.profile.rules.select do |rule|
+          expect(sandbox_rules.select do |rule|
             rule.operation == "network*" || rule.filter&.path == home.to_s
           end).to contain_exactly(
             have_attributes(allow: true, operation: "network*",
@@ -191,7 +194,7 @@ RSpec.describe GitDownloadStrategy do
         (home/path).write("")
       end
 
-      expect(strategy.command_sandbox.profile.rules.filter_map do |rule|
+      expect(sandbox_rules.filter_map do |rule|
         rule.filter&.path if !rule.allow && rule.operation == "file-read*"
       end).to contain_exactly((home/".aws").to_s, (home/".npmrc").to_s)
     end
@@ -211,7 +214,7 @@ RSpec.describe GitDownloadStrategy do
         it "denies keychain reads throughout the fetch" do
           keychains = keychain.dirname.realpath.to_s
 
-          expect(strategy.command_sandbox.profile.rules.filter_map do |rule|
+          expect(sandbox_rules.filter_map do |rule|
             next if rule.operation != "file-read*" || !rule.filter&.path&.start_with?(keychains)
 
             [rule.allow, rule.filter&.path, rule.filter&.type]
@@ -227,7 +230,7 @@ RSpec.describe GitDownloadStrategy do
     end
 
     it "keeps writes restricted to the cached repository" do
-      expect(strategy.command_sandbox.profile.rules.filter_map do |rule|
+      expect(sandbox_rules.filter_map do |rule|
         rule.filter&.path if rule.allow && rule.operation == "file-write*"
       end).to eq([cached_location.to_s])
     end
@@ -235,7 +238,7 @@ RSpec.describe GitDownloadStrategy do
     it "restricts home reads and network access during local inspection" do
       allow(strategy).to receive(:fetching?).and_return(false)
 
-      expect(strategy.command_sandbox.profile.rules.select do |rule|
+      expect(sandbox_rules.select do |rule|
         rule.operation == "network*" || rule.filter&.path == home.to_s
       end).to contain_exactly(
         have_attributes(allow: false, operation: "file-read*",

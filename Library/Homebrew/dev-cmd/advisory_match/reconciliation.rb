@@ -14,11 +14,7 @@ module Homebrew
         resource_records = unmatched_resources(matcher, formula, hits, emitter)
         resource_hits = matcher.resource_advisories_for(resource_records, formula_name: formula.name)
         hits = matcher.dedup_by_aliases(hits + resource_hits)
-        resource_records.each do |record|
-          next if hits.any? { |hit| record.upstream.intersect?(hit.identifiers) }
-
-          emitter.skip_reconciliation(record.id, [:resource_not_rediscovered])
-        end
+        report_missing_resources(resource_records, hits, emitter)
         return unless prepare_aliases?(matcher, formula, hits, emitter)
 
         candidates = hits.to_h { |hit| [matcher.record_id(formula, hit), matcher.to_brew_record(formula, hit)] }
@@ -27,7 +23,7 @@ module Homebrew
 
         outcomes = candidates.transform_values { T.let([], T::Array[Homebrew::Vulns::Match::ReconciledHistory]) }
         each_platform(matcher, formula, hits, outcomes, latest_macos:,
-resource_hits:) do |view, platform_hits, pending|
+                      resource_hits:) do |view, platform_hits, pending|
           pending.each do |id|
             record = candidates.fetch(id)
             family = platform_hits.select { |hit| hit.identifiers.intersect?(record.fetch(:upstream)) }
@@ -37,12 +33,7 @@ resource_hits:) do |view, platform_hits, pending|
               )
             else
               hit = family.fetch(0)
-              result = if resource_records.any? { |stored| stored.upstream.intersect?(hit.identifiers) }
-                matcher.reconcile_history(view, hit, require_resource_presence: true)
-              else
-                matcher.reconcile_history(view, hit)
-              end
-              emitter.record_history_walk if result.state != :preserved
+              result = reconcile_platform_history(matcher, emitter, view, hit, resource_records)
             end
             outcomes.fetch(id) << result
           end
@@ -100,6 +91,36 @@ resource_hits:) do |view, platform_hits, pending|
       private
 
       sig {
+        params(matcher: Homebrew::Vulns::Match, emitter: Emitter, view: Formula, hit: Homebrew::Vulns::Match::Hit,
+               resource_records: T::Array[Homebrew::Vulns::Match::ResourceRecord])
+          .returns(Homebrew::Vulns::Match::ReconciledHistory)
+      }
+      def reconcile_platform_history(matcher, emitter, view, hit, resource_records)
+        result = if resource_records.any? { |stored| stored.upstream.intersect?(hit.identifiers) }
+          matcher.reconcile_history(view, hit, require_resource_presence: true)
+        else
+          matcher.reconcile_history(view, hit)
+        end
+        emitter.record_history_walk if result.state != :preserved
+        result
+      end
+
+      sig {
+        params(
+          resource_records: T::Array[Homebrew::Vulns::Match::ResourceRecord],
+          hits:             T::Array[Homebrew::Vulns::Match::Hit],
+          emitter:          DirEmitter,
+        ).void
+      }
+      def report_missing_resources(resource_records, hits, emitter)
+        resource_records.each do |record|
+          next if hits.any? { |hit| record.upstream.intersect?(hit.identifiers) }
+
+          emitter.skip_reconciliation(record.id, [:resource_not_rediscovered])
+        end
+      end
+
+      sig {
         params(results: T::Array[Homebrew::Vulns::Match::ReconciledHistory], latest_macos: Symbol)
           .returns(T::Array[Symbol])
       }
@@ -112,7 +133,7 @@ resource_hits:) do |view, platform_hits, pending|
 
       sig {
         params(matcher: Homebrew::Vulns::Match, formula: Formula, hits: T::Array[Homebrew::Vulns::Match::Hit],
-               emitter: DirEmitter).returns(T::Boolean)
+               emitter: Emitter).returns(T::Boolean)
       }
       def prepare_aliases?(matcher, formula, hits, emitter)
         groups = hits.to_h do |hit|

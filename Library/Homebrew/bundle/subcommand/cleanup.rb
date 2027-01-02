@@ -148,9 +148,7 @@ module Homebrew
             uninstall("cask", casks, zap:)
             uninstall("formula", formulae)
 
-            if taps.any? && !Kernel.system(HOMEBREW_BREW_FILE, "untap", *taps)
-              ofail "Failed to untap. Some taps may have been removed."
-            end
+            untap(taps)
 
             cleanup_extensions.each do |extension, items|
               extension.cleanup!(items)
@@ -159,20 +157,7 @@ module Homebrew
             cleanup = system_output_no_stderr(HOMEBREW_BREW_FILE, "cleanup")
             puts cleanup unless cleanup.empty?
           else
-            would_uninstall = T.let(false, T::Boolean)
-            { "uninstall casks" => casks, "uninstall formulae" => formulae, "untap" => taps }.each do |action, items|
-              next if items.empty?
-
-              puts "Would #{action}:"
-              puts Formatter.columns items
-              would_uninstall = true
-            end
-
-            cleanup_extensions.each do |extension, items|
-              puts "Would uninstall #{extension.cleanup_heading}:"
-              puts Formatter.columns items.map { |item| extension.cleanup_item_name(item) }
-              would_uninstall = true
-            end
+            would_uninstall = preview_uninstall(formulae, casks, taps, cleanup_extensions)
 
             would_cleanup = Cleanup.printed_dry_run_output?(Cleanup.dry_run_output(quiet: true))
             return if !would_uninstall && !would_cleanup
@@ -190,6 +175,30 @@ module Homebrew
             puts "Run `brew bundle cleanup --force` with the same options to make these changes."
             exit 1 if would_uninstall
           end
+        end
+
+        sig {
+          params(formulae: T::Array[String], casks: T::Array[String], taps: T::Array[String],
+                 cleanup_extensions: T::Array[[T.class_of(Homebrew::Bundle::Extension), T::Array[String]]])
+            .returns(T::Boolean)
+        }
+        private_class_method def self.preview_uninstall(formulae, casks, taps, cleanup_extensions)
+          would_uninstall = T.let(false, T::Boolean)
+          { "uninstall casks" => casks, "uninstall formulae" => formulae, "untap" => taps }.each do |action, items|
+            next if items.empty?
+
+            puts "Would #{action}:"
+            puts Formatter.columns items
+            would_uninstall = true
+          end
+
+          cleanup_extensions.each do |extension, items|
+            puts "Would uninstall #{extension.cleanup_heading}:"
+            puts Formatter.columns items.map { |item| extension.cleanup_item_name(item) }
+            would_uninstall = true
+          end
+
+          would_uninstall
         end
 
         sig {
@@ -230,6 +239,12 @@ module Homebrew
           end
         end
 
+        sig { params(taps: T::Array[String]).void }
+        private_class_method def self.untap(taps)
+          return if taps.none? || Kernel.system(HOMEBREW_BREW_FILE, "untap", *taps)
+
+          ofail "Failed to untap. Some taps may have been removed."
+        end
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.casks_to_uninstall(global: false, file: nil)
           raise ArgumentError, "@dsl is unset!" unless @dsl
@@ -268,14 +283,7 @@ module Homebrew
                 Homebrew::Bundle::Brew.formula_oldnames.fetch(f, f),
               )
             end
-            # Keep the installed package managers of Brewfile extension entries, as these entries need them.
-            entry_types = @dsl.entries.map(&:type)
-            package_managers = Homebrew::Bundle.extensions.filter_map do |extension|
-              extension.package_manager_name if entry_types.include?(extension.type)
-            end
-            kept_formulae += Homebrew::Bundle::Brew.formulae.filter_map do |f|
-              f[:full_name] if package_managers.include?(f[:name])
-            end
+            kept_formulae += extension_package_managers(@dsl.entries)
 
             # Keep formulae with keepme references and what `brew autoremove` keeps
             # for them and the Brewfile, as `brew uninstall` refuses to remove it.
@@ -291,6 +299,18 @@ module Homebrew
             end
             kept_formulae +
               (installed - InstalledDependents.formulae_safe_to_remove(removable, installed)).map(&:full_name)
+          end
+        end
+
+        sig { params(entries: T::Array[Homebrew::Bundle::Dsl::Entry]).returns(T::Array[String]) }
+        private_class_method def self.extension_package_managers(entries)
+          # Keep the installed package managers of Brewfile extension entries, as these entries need them.
+          entry_types = entries.map(&:type)
+          package_managers = Homebrew::Bundle.extensions.filter_map do |extension|
+            extension.package_manager_name if entry_types.include?(extension.type)
+          end
+          Homebrew::Bundle::Brew.formulae.filter_map do |f|
+            f[:full_name] if package_managers.include?(f[:name])
           end
         end
 

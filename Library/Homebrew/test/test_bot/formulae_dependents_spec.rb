@@ -10,6 +10,7 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
   end
 
   describe "#run!" do
+    sig { returns(Homebrew::TestBot::FormulaeDependents) }
     subject(:formulae_dependents) do
       described_class.new(tap: nil, git: nil, dry_run: true, fail_fast: false, verbose: false)
     end
@@ -126,7 +127,7 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
           %w[brew link foo],
           %w[brew install --only-dependencies foo],
           %w[brew linkage --test foo],
-          %w[brew linkage --cached --test --strict foo],
+          %w[brew linkage --test --strict foo],
           %w[brew install --only-dependencies --include-test foo],
           %w[brew link bar],
           %w[brew test --retry --verbose foo],

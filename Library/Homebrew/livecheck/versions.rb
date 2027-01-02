@@ -5,7 +5,7 @@ module Homebrew
   module Livecheck
     # Check an explicitly requested strategy against the URL and its available strategies.
     sig {
-      params(strategy: T.nilable(T::Class[Strategic]), strategies: T::Array[T::Class[Strategic]],
+      params(strategy: T.nilable(T::Class[T.anything]), strategies: T::Array[T::Class[T.anything]],
              requested: T.nilable(Symbol), url_spec: T.nilable(T.any(Symbol, String))).returns(T::Boolean)
     }
     def self.strategy_applicable?(strategy, strategies, requested, url_spec:)
@@ -26,7 +26,7 @@ module Homebrew
       params(source: T.any(Formula, Cask::Cask, Resource), package: T.any(Formula, Cask::Cask, Resource),
              reference: T.nilable(::Livecheck))
         .returns([Options, T.nilable(T.any(Symbol, String)), T::Array[String], T.nilable(Symbol),
-                  T.nilable(Resource)])
+                  T.nilable(Resource), T.nilable(Cask::Cask)])
     }
     def self.version_sources(source, package, reference)
       livecheck = package.livecheck
@@ -42,7 +42,8 @@ module Homebrew
         checkable_urls(source).dup
       end
       url_symbol = url_spec if url_spec.is_a?(Symbol)
-      [options, url_spec, urls, url_symbol, parent]
+      cask = package if package.is_a?(Cask::Cask)
+      [options, url_spec, urls, url_symbol, parent, cask]
     end
     private_class_method :version_sources
 
@@ -70,12 +71,10 @@ module Homebrew
     def self.find_versions(package, source: package, reference: nil, formula_latest: nil, json: false,
                            full_name: false, quiet: false, debug: false, verbose: false, include_meta: true, &_block)
       livecheck = package.livecheck
-      options, url_spec, remaining_urls, url_symbol, parent = version_sources(source, package, reference)
+      options, url_spec, remaining_urls, url_symbol, parent, cask = version_sources(source, package, reference)
       url_options = options.url_options.compact
       regex, strategy_block, livecheck_strategy = matching_options(livecheck, reference)
       checked_urls = []
-      cask = package if package.is_a?(Cask::Cask)
-
       while (original_url = remaining_urls.shift)
         begin
           candidate = url_strategies(original_url, checked_urls, formula_latest:, livecheck_strategy:, regex:,
@@ -83,16 +82,10 @@ module Homebrew
           next unless candidate
 
           url, strategies = candidate
-          strategy = Strategy.from_symbol(livecheck_strategy) || strategies.first
-          strategy_name = if strategy
-            livecheck_strategy_names(strategy)
-          elsif !parent
-            next
-          end
-          if strategy.respond_to?(:preprocess_url)
-            url = strategy.preprocess_url(url)
-            next if checked_urls.include?(url)
-          end
+          resolved = resolve_strategy(url, strategies, livecheck_strategy, parent, checked_urls)
+          next unless resolved
+
+          url, strategy, strategy_name = resolved
 
           if debug
             print_strategy_info(original_url:, url:, url_spec:, url_options:, strategies:, strategy:, regex:,
@@ -121,10 +114,7 @@ module Homebrew
             print_strategy_result(url:, regex:, strategy_url: data[:url], final_url: data[:final_url],
                                   strategy_regex: data[:regex], cached: data[:cached])
           end
-          filter_unstable_versions!(matches, livecheck_defined: package.livecheck_defined?)
-          next if matches.blank?
-
-          print_matches(matches, verbose:) if debug
+          next unless filter_matches!(matches, livecheck_defined: package.livecheck_defined?, debug:, verbose:)
 
           meta = {}
           registry = {}
@@ -144,6 +134,37 @@ module Homebrew
     private_class_method :find_versions
 
     sig {
+      params(url: String, strategies: T::Array[T::Class[T.anything]], livecheck_strategy: T.nilable(Symbol),
+             parent: T.nilable(Resource), checked_urls: T::Array[String])
+        .returns(T.nilable([String, T.untyped, T.nilable(String)]))
+    }
+    private_class_method def self.resolve_strategy(url, strategies, livecheck_strategy, parent, checked_urls)
+      strategy = Strategy.from_symbol(livecheck_strategy) || strategies.first
+      strategy_name = if strategy
+        livecheck_strategy_names(strategy)
+      elsif !parent
+        return
+      end
+      if strategy.respond_to?(:preprocess_url)
+        url = strategy.preprocess_url(url)
+        return if checked_urls.include?(url)
+      end
+      [url, strategy, strategy_name]
+    end
+
+    sig {
+      params(matches: T::Hash[String, Version], livecheck_defined: T::Boolean, debug: T::Boolean,
+             verbose: T::Boolean).returns(T::Boolean)
+    }
+    private_class_method def self.filter_matches!(matches, livecheck_defined:, debug:, verbose:)
+      filter_unstable_versions!(matches, livecheck_defined:)
+      return false if matches.empty?
+
+      print_matches(matches, verbose:) if debug
+      true
+    end
+
+    sig {
       params(parent:         T.nilable(Resource),
              formula_latest: T.nilable(String)).returns(T.nilable(T::Hash[Symbol, Object]))
     }
@@ -156,7 +177,7 @@ module Homebrew
     sig {
       params(original_url: String, checked_urls: T::Array[String], formula_latest: T.nilable(String),
              livecheck_strategy: T.nilable(Symbol), regex: T.nilable(Regexp), strategy_block: T.nilable(Proc))
-        .returns(T.nilable([String, T::Array[T::Class[Strategic]]]))
+        .returns(T.nilable([String, T::Array[T::Class[T.anything]]]))
     }
     def self.url_strategies(original_url, checked_urls, formula_latest:, livecheck_strategy:, regex:, strategy_block:)
       url = formula_latest ? original_url.gsub(Constants::LATEST_VERSION, formula_latest) : original_url

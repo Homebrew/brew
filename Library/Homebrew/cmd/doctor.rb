@@ -62,11 +62,10 @@ module Homebrew
             next
           end
 
-          finding         = checks.public_send(method)
-          method_findings = Array(finding).compact
+          method_findings = Array(checks.public_send(method)).compact
           next if method_findings.empty?
 
-          finding_collection.concat(method_findings.compact)
+          finding_collection.concat(method_findings)
           Homebrew.failed = true
           next if args.json?
 
@@ -78,25 +77,28 @@ module Homebrew
           end
 
           $stderr.puts
-          opoo method_findings.each(&:to_s).join("\n")
+          opoo method_findings.join("\n")
           first_warning = false
         end
 
-        finding_maps = finding_collection.map(&:to_h)
+        print_findings(finding_collection)
+      end
+
+      private
+
+      sig { params(finding_collection: T::Array[Diagnostic::Finding]).void }
+      def print_findings(finding_collection)
         tier = Diagnostic::Finding.support_tier(finding_collection.map(&:tier))
         if args.json?
-          puts JSON.pretty_generate({ tier:, findings: finding_maps }).gsub(/\[\n\n\s*\]/, "[]")
+          puts JSON.pretty_generate({ tier:, findings: finding_collection.map(&:to_h) }).gsub(/\[\n\n\s*\]/, "[]")
 
           return
         end
 
         return if args.quiet?
 
-        if Homebrew.failed?
-          puts Diagnostic::Finding.support_tier_message(tier:)
-        else
-          puts "Your system is ready to brew."
-        end
+        message = Homebrew.failed? ? Diagnostic::Finding.support_tier_message(tier:) : "Your system is ready to brew."
+        puts message
       end
     end
   end

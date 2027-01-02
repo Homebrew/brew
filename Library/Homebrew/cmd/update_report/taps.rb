@@ -25,24 +25,29 @@ module Homebrew
           return if ENV["HOMEBREW_GITHUB_HOSTED_RUNNER"] || ENV["GITHUB_ACTIONS_HOMEBREW_SELF_HOSTED"]
           return if (HOMEBREW_PREFIX/".homebrewdocker").exist?
 
-          tap_output_header_printed = T.let(false, T::Boolean)
-          default_branches = %w[main master].freeze
-          [CoreTap.instance, CoreCaskTap.instance].each do |tap|
-            next unless tap.installed?
+          suggest_untapping_core_taps
+        end
+      end
 
-            last_commit_date = tap.git_repository.last_commit_date
-            if default_branches.include?(tap.git_branch) && last_commit_date &&
-               (Date.parse(last_commit_date) <= Date.today.prev_month)
-              ohai "#{tap.name} is old and unneeded, untapping to save space..."
-              tap.uninstall
-            else
-              unless tap_output_header_printed
-                puts "Installing from the API is now the default behaviour."
-                puts "You can save space and time by running:"
-                tap_output_header_printed = true
-              end
-              puts "  brew untap #{tap.name}"
+      sig { void }
+      def suggest_untapping_core_taps
+        tap_output_header_printed = T.let(false, T::Boolean)
+        default_branches = %w[main master].freeze
+        [CoreTap.instance, CoreCaskTap.instance].each do |tap|
+          next unless tap.installed?
+
+          last_commit_date = tap.git_repository.last_commit_date
+          if default_branches.include?(tap.git_branch) && last_commit_date &&
+             (Date.parse(last_commit_date) <= Date.today.prev_month)
+            ohai "#{tap.name} is old and unneeded, untapping to save space..."
+            tap.uninstall
+          else
+            unless tap_output_header_printed
+              puts "Installing from the API is now the default behaviour."
+              puts "You can save space and time by running:"
+              tap_output_header_printed = true
             end
+            puts "  brew untap #{tap.name}"
           end
         end
       end

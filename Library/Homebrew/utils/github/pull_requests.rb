@@ -163,8 +163,8 @@ module GitHub
       #{pr_list}
     EOS
     error_message = <<~EOS
-      Duplicate PRs must not be opened.
-      Manually open these PRs if you are sure that they are not duplicates (and tell us that in the PR).
+      Only open a pull request manually if you're sure it isn't a duplicate.
+      Explain why in the pull request description.
     EOS
 
     if strict || (version && official_tap)
@@ -175,7 +175,10 @@ module GitHub
     elsif !official_tap
       opoo duplicates_message
     elsif quiet
-      opoo error_message
+      opoo <<~EOS
+        Found a possible duplicate pull request for #{name}.
+        #{error_message.chomp}
+      EOS
     else
       opoo <<~EOS
         #{duplicates_message.chomp}

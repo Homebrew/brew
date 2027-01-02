@@ -31,7 +31,7 @@ RSpec.describe Language::Java do
       expect(java_home).to eql(expected_home)
     end
 
-    it "returns valid JAVA_HOME if version is not specified" do
+    it "returns valid JAVA_HOME if version is not specified", :every_os do
       java_home = described_class.java_home
       expect(java_home).to eql(expected_home)
     end

@@ -425,13 +425,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       Utils::BrewCommand.run! "install", "--formula", full_name
     end
 
-    if latest && !latest_version_installed?
-      ohai "Upgrading `#{name}`#{reason}..."
-      Utils::BrewCommand.run! "upgrade", "--formula", full_name
-    elsif missing_dependencies.present?
-      ohai "Reinstalling `#{name}`#{reason}..."
-      Utils::BrewCommand.run! "reinstall", "--formula", full_name
-    end
+    upgrade_or_reinstall(reason, latest:)
 
     if executable
       opt_bin/executable
@@ -807,6 +801,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       end
     end
   end
+
   # Whether this {Formula} is version-synced with other formulae.
   sig { returns(T::Boolean) }
   def synced_with_other_formulae?
@@ -2048,28 +2043,9 @@ class Formula # rubocop:disable Metrics/ClassLength
     cache_key = "#{full_name}-#{fetch_head}-#{from_tap}"
     Formula.cache[:outdated_kegs] ||= {}
     Formula.cache[:outdated_kegs][cache_key] ||= begin
-      all_kegs = []
-      current_version = T.let(false, T::Boolean)
       latest = latest_formula
-
-      installed_kegs(from_tap:).each do |keg|
-        all_kegs << keg
-        version = keg.version
-        next if version.head?
-
-        next if latest.version_scheme > keg.version_scheme && latest.pkg_version != version
-        next if latest.version_scheme == keg.version_scheme && latest.pkg_version > version
-
-        # don't consider this keg current if there's a newer formula available
-        next if follow_installed_alias? && new_formula_available?
-
-        # this keg is the current version of the formula, but only consider it current
-        # if it's actually linked - an unlinked current version means we're outdated
-        next if !keg.optlinked? && !keg.linked? && !pinned?(from_tap:)
-
-        current_version = true
-        break
-      end
+      all_kegs = installed_kegs(from_tap:)
+      current_version = current_keg_installed?(latest, all_kegs, from_tap:)
 
       if current_version ||
          ((head_version = latest_head_version(from_tap:)) && !head_version_outdated?(head_version, fetch_head:))
@@ -2852,7 +2828,8 @@ class Formula # rubocop:disable Metrics/ClassLength
     @alias_full_names ||= core_aliases + tap_aliases
   end
 
-  # Its `sig` is in `formula.rbi` so that a name that is not a string is unavailable, not a `TypeError`.
+  # Its type is a comment so that a name that is not a string is unavailable, not a `TypeError`.
+  #: (String) -> Formula
   def self.[](name)
     Formulary.factory(name)
   end
@@ -3010,12 +2987,7 @@ class Formula # rubocop:disable Metrics/ClassLength
 
     Formula.cache[:runtime_dependencies] ||= {}
     Formula.cache[:runtime_dependencies][cache_key] ||= begin
-      deps = if read_from_tab && undeclared && keg && (tab_deps = keg.runtime_dependencies)
-        tab_deps.filter_map do |dependency|
-          full_name = dependency["full_name"]
-          Dependency.new(full_name) if full_name
-        end
-      end
+      deps = runtime_dependencies_from_tab(keg, read_from_tab:, undeclared:)
       begin
         if deps.nil?
           deps = declared_runtime_dependencies(stop_at_untrusted:)
@@ -3174,6 +3146,7 @@ class Formula # rubocop:disable Metrics/ClassLength
   sig { returns(T::Hash[String, T.untyped]) }
   def to_hash
     kegs = installed_kegs(from_tap: true)
+    linked_keg = kegs.find(&:linked?)
     hsh = {
       "name"                            => name,
       "full_name"                       => full_name,
@@ -3184,11 +3157,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       "desc"                            => desc,
       "license"                         => SPDX.license_expression_to_string(license),
       "homepage"                        => homepage,
-      "versions"                        => {
-        "stable" => stable&.version&.to_s,
-        "head"   => head&.version&.to_s,
-        "bottle" => bottle_defined?,
-      },
+      "versions"                        => versions_hash,
       "urls"                            => urls_hash,
       "patches"                         => serialized_patches,
       "local_patch_checksums"           => local_patch_checksums,
@@ -3219,7 +3188,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       "link_overwrite"                  => self.class.link_overwrite_paths.to_a,
       "caveats"                         => caveats_with_placeholders,
       "installed"                       => T.let([], T::Array[T::Hash[String, T.untyped]]),
-      "linked_keg"                      => kegs.find(&:linked?)&.version&.to_s,
+      "linked_keg"                      => (linked_keg.version.to_s if linked_keg),
       "pinned"                          => kegs.any? && pinned?(from_tap: true),
       "outdated"                        => kegs.any? && outdated?(from_tap: true),
       "deprecated"                      => deprecated?,
@@ -3242,7 +3211,8 @@ class Formula # rubocop:disable Metrics/ClassLength
       "ruby_source_checksum"            => {},
     }
 
-    hsh["bottle"]["stable"] = bottle_hash if stable && bottle_defined?
+    stable_bottle = bottle_hash
+    hsh["bottle"]["stable"] = stable_bottle if stable_bottle.present?
 
     hsh.merge!(dependencies_hash)
 
@@ -3713,14 +3683,7 @@ class Formula # rubocop:disable Metrics/ClassLength
         (keg.scheme_and_version <=> [version_scheme, pkg_version]).negative?
       end
     else
-      kegs = installed_kegs.select { |keg| (keg/AbstractTab::FILENAME).file? }
-                           .reject { |keg| keg.version.head? }
-                           .sort_by(&:scheme_and_version)
-      newest_keg = kegs.pop
-      if !kegs.empty? && !quiet && !pinned?
-        opoo "Skipping #{newest_keg}: most recent version #{pkg_version} not installed"
-      end
-      kegs
+      old_stable_kegs(quiet:)
     end
 
     eligible_kegs.reject do |keg|
@@ -5150,6 +5113,75 @@ class Formula # rubocop:disable Metrics/ClassLength
 
   private
 
+  sig { params(reason: String, latest: T::Boolean).void }
+  def upgrade_or_reinstall(reason, latest:)
+    if latest && !latest_version_installed?
+      ohai "Upgrading `#{name}`#{reason}..."
+      Utils::BrewCommand.run! "upgrade", "--formula", full_name
+    elsif missing_dependencies.present?
+      ohai "Reinstalling `#{name}`#{reason}..."
+      Utils::BrewCommand.run! "reinstall", "--formula", full_name
+    end
+  end
+
+  sig { params(latest: Formula, all_kegs: T::Array[Keg], from_tap: T::Boolean).returns(T::Boolean) }
+  def current_keg_installed?(latest, all_kegs, from_tap:)
+    all_kegs.any? do |keg|
+      next if outdated_version?(latest, keg)
+
+      # don't consider this keg current if there's a newer formula available
+      next if follow_installed_alias? && new_formula_available?
+
+      # this keg is the current version of the formula, but only consider it current
+      # if it's actually linked - an unlinked current version means we're outdated
+      keg.optlinked? || keg.linked? || pinned?(from_tap:)
+    end
+  end
+
+  sig {
+    params(keg: T.nilable(Keg), read_from_tab: T::Boolean, undeclared: T::Boolean)
+      .returns(T.nilable(T::Array[Dependency]))
+  }
+  def runtime_dependencies_from_tab(keg, read_from_tab:, undeclared:)
+    if read_from_tab && undeclared && keg && (tab_deps = keg.runtime_dependencies)
+      tab_deps.filter_map do |dependency|
+        full_name = dependency["full_name"]
+        Dependency.new(full_name) if full_name
+      end
+    end
+  end
+
+  sig { returns(T::Hash[String, T.nilable(T.any(String, T::Boolean))]) }
+  def versions_hash
+    {
+      "stable" => stable&.version&.to_s,
+      "head"   => head&.version&.to_s,
+      "bottle" => bottle_defined?,
+    }
+  end
+
+  sig { params(quiet: T::Boolean).returns(T::Array[Keg]) }
+  def old_stable_kegs(quiet:)
+    kegs = installed_kegs.select { |keg| (keg/AbstractTab::FILENAME).file? }
+                         .reject { |keg| keg.version.head? }
+                         .sort_by(&:scheme_and_version)
+    newest_keg = kegs.pop
+    if !kegs.empty? && !quiet && !pinned?
+      opoo "Skipping #{newest_keg}: most recent version #{pkg_version} not installed"
+    end
+    kegs
+  end
+
+  sig { params(latest: Formula, keg: Keg).returns(T::Boolean) }
+  def outdated_version?(latest, keg)
+    version = keg.version
+    return true if version.head?
+
+    return latest.pkg_version != version if latest.version_scheme > keg.version_scheme
+
+    latest.version_scheme == keg.version_scheme && latest.pkg_version > version
+  end
+
   sig { params(keg: Keg).returns(T.nilable(String)) }
   def cleanup_skip_reason(keg)
     if keg.linked?
@@ -5172,15 +5204,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       "recommended_dependencies" => deps.select(&:recommended?).map(&:name).uniq,
       "optional_dependencies"    => deps.select(&:optional?).map(&:name).uniq,
       "no_linkage_dependencies"  => deps.select(&:no_linkage?).map(&:name).uniq,
-      "uses_from_macos"          => macos_deps.map do |dep|
-        if dep.tags.length >= 2
-          { dep.name => dep.tags }
-        elsif dep.tags.present?
-          { dep.name => dep.tags.first }
-        else
-          dep.name
-        end
-      end,
+      "uses_from_macos"          => serialized_macos_dependencies(macos_deps),
       "uses_from_macos_bounds"   => macos_deps.map(&:bounds),
     }
   end
@@ -5376,6 +5400,19 @@ class Formula # rubocop:disable Metrics/ClassLength
         "runtime_dependencies" => tab.runtime_dependencies,
         "installed_on_request" => tab.installed_on_request,
       }
+    end
+  end
+
+  sig { params(macos_deps: T::Array[UsesFromMacOSDependency]).returns(T::Array[Object]) }
+  def serialized_macos_dependencies(macos_deps)
+    macos_deps.map do |dep|
+      if dep.tags.length >= 2
+        { dep.name => dep.tags }
+      elsif dep.tags.present?
+        { dep.name => dep.tags.first }
+      else
+        dep.name
+      end
     end
   end
 end

@@ -55,7 +55,26 @@ module Homebrew
           raise UsageError, "`--all-supported` is mutually exclusive to other arguments."
         end
 
-        runners = if args.cask?
+        runners = runner_matrix
+
+        ohai "Runners", JSON.pretty_generate(runners)
+
+        # gracefully handle non-GitHub Actions environments
+        return if !ENV.key?("GITHUB_ACTIONS") && !ENV.key?("GITHUB_OUTPUT")
+
+        github_output = ENV.fetch("GITHUB_OUTPUT")
+
+        File.open(github_output, "a") do |f|
+          f.puts("runners=#{runners.to_json}")
+          f.puts("runners_present=#{runners.present?}")
+        end
+      end
+
+      private
+
+      sig { returns(T::Array[T::Hash[Symbol, T.untyped]]) }
+      def runner_matrix
+        if args.cask?
           require "cask/ci/runner_matrix"
 
           repository = ENV.fetch("GITHUB_REPOSITORY", nil)
@@ -87,21 +106,6 @@ module Homebrew
                                                  dependent_matrix: args.dependents?,
                                                  dependent_shards: dependent_shards.to_i)
           runner_matrix.active_runner_specs_hash
-        end
-
-        ohai "Runners", JSON.pretty_generate(runners)
-
-        # gracefully handle non-GitHub Actions environments
-        github_output = if ENV.key?("GITHUB_ACTIONS")
-          ENV.fetch("GITHUB_OUTPUT")
-        else
-          ENV.fetch("GITHUB_OUTPUT", nil)
-        end
-        return unless github_output
-
-        File.open(github_output, "a") do |f|
-          f.puts("runners=#{runners.to_json}")
-          f.puts("runners_present=#{runners.present?}")
         end
       end
     end

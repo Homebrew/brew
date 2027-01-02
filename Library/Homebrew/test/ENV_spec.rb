@@ -489,7 +489,7 @@ RSpec.describe "ENV" do
     end
 
     describe ".shims_path" do
-      it "has the compiler shim on every operating system" do
+      it "has the compiler shim on every operating system", :every_os do
         expect((described_class.shims_path/"cc").realpath).to eq((HOMEBREW_SHIMS_PATH/"super/cc").realpath)
       end
     end

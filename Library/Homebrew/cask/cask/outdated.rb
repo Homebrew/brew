@@ -83,16 +83,7 @@ module Cask
       installed = installed_version
       return if installed.nil? || installed == version
 
-      if auto_updates_app?
-        upgrade = greedy || greedy_auto_updates || Homebrew::EnvConfig.upgrade_auto_updates_casks?
-        # A self-update is still recorded for a cask that must not be upgraded.
-        return if !upgrade && on_self_update.nil?
-        return installed if auto_updates_bundle_outdated?(installed, &on_self_update) && upgrade
-      elsif !auto_updates || greedy || greedy_auto_updates
-        return installed
-      end
-
-      nil
+      outdated_app_version(installed, greedy:, greedy_auto_updates:, &on_self_update)
     end
 
     sig {
@@ -126,6 +117,23 @@ module Cask
     end
 
     private
+
+    sig {
+      params(installed: String, greedy: T::Boolean, greedy_auto_updates: T.nilable(T::Boolean),
+             on_self_update: T.nilable(T.proc.params(cask: Cask, installed: Cask).void))
+        .returns(T.nilable(String))
+    }
+    def outdated_app_version(installed, greedy:, greedy_auto_updates:, &on_self_update)
+      if auto_updates_app?
+        upgrade = greedy || greedy_auto_updates || Homebrew::EnvConfig.upgrade_auto_updates_casks?
+        # A self-update is still recorded for a cask that must not be upgraded.
+        return if !upgrade && on_self_update.nil?
+
+        installed if auto_updates_bundle_outdated?(installed, &on_self_update) && upgrade
+      elsif !auto_updates || greedy || greedy_auto_updates
+        installed
+      end
+    end
 
     sig { params(first: T.nilable(String), second: T.nilable(String)).returns(T.nilable(Integer)) }
     def compare_version_strings(first, second)

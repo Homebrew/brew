@@ -1201,7 +1201,7 @@ installs it if needed and runs that executable.
 Example: `brew exec --formulae=jq,yq -- ./script.sh`
 
 Scripts can also use a shebang on systems with `env -S`: `#!/usr/bin/env -S brew
-exec --formulae=jq,yq --`
+exec --formulae=jq,yq -- bash`
 
 `--formulae`
 
@@ -4073,7 +4073,8 @@ and Linux workers.
 
 ### `tests` \[*`options`*\]
 
-Run Homebrew's unit and integration tests.
+Run Homebrew's unit and integration tests. This also runs most of the tests for
+other operating systems by simulating them.
 
 `--coverage`
 
@@ -4851,10 +4852,9 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 `HOMEBREW_DOWNLOAD_CONCURRENCY`
 
-: Homebrew will download in parallel using this many concurrent connections. The
-  default, `auto`, will use twice the number of available CPU cores (what our
-  benchmarks showed to produce the best performance). If set to `1`, Homebrew
-  will download in serial.
+: Use this many concurrent connections for downloads. The default, `auto`, uses
+  twice the number of available CPU cores, which gave the best performance in
+  Homebrew's benchmarks. Set to `1` to download one file at a time.
   
   *Default:* `auto`.
 
@@ -5328,7 +5328,7 @@ Coudert, Harald Nordgren, Issy Long, Klaus Hipp, Markus Reiter, Michka Popoff,
 
 ## BUGS
 
-See our issues on GitHub:
+See Homebrew's issue trackers on GitHub:
 
 **Homebrew/brew**
 

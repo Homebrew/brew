@@ -47,29 +47,12 @@ module Homebrew
         method = args.force? ? :kegs : :default_kegs
         results = args.named.to_formulae_and_casks_and_unavailable(method:)
 
-        unavailable_errors = T.let([], T::Array[T.any(FormulaOrCaskUnavailableError, NoSuchKegError)])
-        all_kegs = T.let([], T::Array[Keg])
-        casks = T.let([], T::Array[Cask::Cask])
-        trusted_items_to_remove = T.let([], T::Array[[Symbol, String]])
-
-        results.each do |item|
-          case item
-          when FormulaOrCaskUnavailableError, NoSuchKegError
-            unavailable_errors << item
-          when Cask::Cask
-            casks << item
-            trusted_items_to_remove << [:cask, item.full_name]
-          when Keg, Array
-            Array(item).each do |keg|
-              all_kegs << keg
-              tap = keg.tab.tap
-              trusted_items_to_remove << [:formula, "#{tap.name}/#{keg.name}"] if tap
-            end
-          end
-        end
-
+        unavailable_errors = results.grep(StandardError)
+        all_kegs = results.flatten.grep(Keg)
+        casks = results.grep(Cask::Cask)
         return if [all_kegs, casks, unavailable_errors].all?(&:empty?)
 
+        trusted_items_to_remove = trusted_items(casks, all_kegs)
         Cask::Uninstall.check_dependent_casks(*casks, named_args: args.named) unless args.ignore_dependencies?
 
         dry_run = args.dry_run?
@@ -94,10 +77,7 @@ module Homebrew
         skipped = (all_kegs - kegs_to_uninstall.to_a) + (casks - casks_to_uninstall)
 
         if dry_run
-          if (kegs_to_uninstall.present? || casks_to_uninstall.present?) && !Homebrew::EnvConfig.no_autoremove?
-            require "cleanup"
-            Cleanup.autoremove(dry_run: true, removed_kegs: kegs_to_uninstall, removed_casks: casks_to_uninstall)
-          end
+          preview_autoremove(kegs_to_uninstall, casks_to_uninstall)
         else
           untrust_packages(trusted_items_to_remove)
 
@@ -109,6 +89,25 @@ module Homebrew
       end
 
       private
+
+      sig { params(casks: T::Array[Cask::Cask], kegs: T::Array[Keg]).returns(T::Array[[Symbol, String]]) }
+      def trusted_items(casks, kegs)
+        formulae = kegs.filter_map do |keg|
+          tap = keg.tab.tap
+          [:formula, "#{tap.name}/#{keg.name}"] if tap
+        end
+        casks.map { |cask| [:cask, cask.full_name] } + formulae
+      end
+
+      sig { params(kegs_to_uninstall: T::Array[Keg], casks_to_uninstall: T::Array[Cask::Cask]).void }
+      def preview_autoremove(kegs_to_uninstall, casks_to_uninstall)
+        if (kegs_to_uninstall.blank? && casks_to_uninstall.blank?) || Homebrew::EnvConfig.no_autoremove?
+          return
+        end
+
+        require "cleanup"
+        Cleanup.autoremove(dry_run: true, removed_kegs: kegs_to_uninstall, removed_casks: casks_to_uninstall)
+      end
 
       sig { void }
       def autoremove

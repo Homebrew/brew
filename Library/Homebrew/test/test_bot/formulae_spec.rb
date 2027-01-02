@@ -6,6 +6,7 @@ require "dev-cmd/test-bot"
 
 RSpec.describe Homebrew::TestBot::Formulae do
   describe "#run!" do
+    sig { returns(Homebrew::TestBot::Formulae) }
     subject(:formulae) do
       described_class.new(
         tap:, git: "git", dry_run:, fail_fast: false, verbose: false,
@@ -169,7 +170,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "records linkage output even for formulae without tests" do
       run_formulae("--dry-run")
 
-      expect(formulae.steps.map(&:command)).to include(%w[brew linkage --cached foo])
+      expect(formulae.steps.map(&:command)).to include(%w[brew linkage foo])
     end
 
     context "with a head spec that downloads with Homebrew curl" do
@@ -284,7 +285,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
       let(:dry_run) { false }
 
-      it "uninstalls the build dependency before installing the bottle" do
+      it "uninstalls the build dependency before installing the bottle", :every_os do
         run_formulae
 
         expect(formulae.steps.map(&:command).each_cons(2)).to include([
@@ -746,7 +747,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
       def validate_portable_ruby = run_formulae(name: "portable-ruby")
 
-      it "points the vendored Portable Ruby at the built bottle", :aggregate_failures do
+      it "points the vendored Portable Ruby at the built bottle", :aggregate_failures, :every_os do
         bottle = portable_ruby_bottle
         validate_portable_ruby
 
@@ -1432,6 +1433,15 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
     it "writes a warning annotation when matching checksums have different cellars" do
       write_bottle_json(tap_path, alternative_tag(tag), sha256, cellar: "any")
+      old_formula = all_bottle_formula(formula_path)
+
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
+        .to output(/title=foo%3A missing %3Aall bottle::.*sha256 `#{sha256}`/).to_stdout
+    end
+
+    it "warns when identical shorter-prefix bottles still need platform tags" do
+      write_bottle_json(tap_path, tag, sha256, cellar: "any_shorter")
+      write_bottle_json(tap_path, alternative_tag(tag), sha256, cellar: "any_shorter")
       old_formula = all_bottle_formula(formula_path)
 
       expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }

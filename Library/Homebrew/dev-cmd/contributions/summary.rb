@@ -22,11 +22,7 @@ module Homebrew
               odie "Use `--maintainer-report-csv` without a value with `--from` and `--to`."
             end
           end
-          quarter = args.quarter.presence.to_i
-          odie "Value for `--quarter` must be between 1 and 4." if args.quarter.present? && !quarter.between?(1, 4)
-          quarter_dates = reporting_quarter_dates(quarter) unless quarter.zero?
-          from = args.from.presence || quarter_dates&.first || Date.today.prev_year.iso8601
-          to = args.to.presence || quarter_dates&.last || (Date.today + 1).iso8601
+          from, to = date_range
         end
         if maintainer_report_csv
           from = Date.iso8601(from).iso8601
@@ -70,6 +66,18 @@ module Homebrew
           "#{time_period(from:, to:)}.",
         ].join(" ")
         (args.csv? ? $stderr : $stdout).puts contributions_string
+      end
+
+      private
+
+      sig { returns([String, String]) }
+      def date_range
+        quarter = args.quarter.presence.to_i
+        odie "Value for `--quarter` must be between 1 and 4." if args.quarter.present? && !quarter.between?(1, 4)
+        quarter_dates = reporting_quarter_dates(quarter) unless quarter.zero?
+        from = args.from.presence || quarter_dates&.first || Date.today.prev_year.iso8601
+        to = args.to.presence || quarter_dates&.last || (Date.today + 1).iso8601
+        [from, to]
       end
     end
   end

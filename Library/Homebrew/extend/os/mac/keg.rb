@@ -133,11 +133,14 @@ module OS
 
       sig { params(file: String).void }
       def codesign_patched_binary(file)
-        if sealed_framework?(file)
+        if (resources = framework_code_resources(file))
           # Only codesign can seal the framework's resources. Signing a
           # temporary copy of the executable alone would lose that seal.
           odebug "Codesigning #{file}"
-          result = system_command("codesign", args: [*CODESIGN_ARGS, file], print_stderr: false)
+          result = T.let(nil, T.nilable(SystemCommand::Result))
+          Utils::Path.ensure_writable(resources) do
+            result = system_command("codesign", args: [*CODESIGN_ARGS, file], print_stderr: false)
+          end
         elsif !::Hardware::CPU.arm?
           # Intel macOS rejects ruby-macho's ad-hoc signatures on larger
           # binaries and does not require unsigned binaries to be signed,
@@ -190,7 +193,7 @@ module OS
       def codesign_patched_binaries(files)
         return if files.empty?
 
-        frameworks, binaries = files.partition { |file| sealed_framework?(file.to_s) }
+        frameworks, binaries = files.partition { |file| framework_code_resources(file.to_s) }
         sign = lambda do |file|
           # Signing rewrites the file, which may not be user-writable.
           Utils::Path.ensure_writable(file) { codesign_patched_binary(file.to_s) }
@@ -215,9 +218,12 @@ module OS
 
       private
 
-      sig { params(file: String).returns(T::Boolean) }
-      def sealed_framework?(file)
-        FRAMEWORK_RX.match?(file) && File.file?("#{File.dirname(file)}/_CodeSignature/CodeResources")
+      sig { params(file: String).returns(T.nilable(String)) }
+      def framework_code_resources(file)
+        return unless FRAMEWORK_RX.match?(file)
+
+        resources = "#{File.dirname(file)}/_CodeSignature/CodeResources"
+        resources if File.file?(resources)
       end
     end
   end

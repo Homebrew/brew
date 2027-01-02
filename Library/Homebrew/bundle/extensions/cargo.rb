@@ -171,15 +171,7 @@ module Homebrew
             return false if source.nil? && installed[:origin].present?
 
             if source
-              revisions = SystemCommand.run!("git", args: ["ls-remote", "--exit-code", url, *case key
-              when "branch" then ["refs/heads/#{ref}"]
-              when "tag" then ["refs/tags/#{ref}", "refs/tags/#{ref}^{}"]
-              when "rev" then [ref, "refs/heads/#{ref}", "refs/tags/#{ref}", "refs/tags/#{ref}^{}"]
-              else ["HEAD"]
-              end], env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false).stdout.lines
-              revision = (revisions.find do |line|
-                line.split.last&.end_with?("^{}")
-              end || revisions.first).to_s.split.first
+              revision = remote_revision(url, key, ref)
               installed_revision = installed[:origin].to_s.partition("#").last
               if revision.blank? || installed_revision.blank?
                 raise "Missing Cargo Git revision for #{name}"
@@ -228,6 +220,19 @@ module Homebrew
         end
 
         private
+
+        sig { params(url: String, key: String, ref: String).returns(T.nilable(String)) }
+        def remote_revision(url, key, ref)
+          revisions = SystemCommand.run!("git", args: ["ls-remote", "--exit-code", url, *case key
+          when "branch" then ["refs/heads/#{ref}"]
+          when "tag" then ["refs/tags/#{ref}", "refs/tags/#{ref}^{}"]
+          when "rev" then [ref, "refs/heads/#{ref}", "refs/tags/#{ref}", "refs/tags/#{ref}^{}"]
+          else ["HEAD"]
+          end], env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false).stdout.lines
+          (revisions.find do |line|
+            line.split.last&.end_with?("^{}")
+          end || revisions.first).to_s.split.first
+        end
 
         sig { returns(String) }
         def package_list

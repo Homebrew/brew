@@ -245,10 +245,7 @@ module Homebrew
         end
         return if !entries_tile_section || position + 1 != section_offset + section_bytesize
 
-        entries.filter_map do |name, (offset, bytesize)|
-          entry = payload.byteslice(offset, bytesize)
-          name if entry && texts.any? { |text| entry.include?(text) }
-        end
+        matching_entry_names(texts, entries)
       end
 
       sig { params(key: String).returns(T.untyped) }
@@ -262,6 +259,17 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(texts: T::Array[String], entries: T::Hash[String, T.untyped])
+          .returns(T.nilable(T::Array[String]))
+      }
+      def matching_entry_names(texts, entries)
+        entries.filter_map do |name, (offset, bytesize)|
+          entry = payload.byteslice(offset, bytesize)
+          name if entry && texts.any? { |text| entry.include?(text) }
+        end
+      end
 
       # Loading a package reads both its struct and its source hash, so keep
       # each frozen parse rather than parsing the same slice twice.

@@ -29,17 +29,14 @@ module Homebrew
         end
 
         # From the non-source list, get rid of any dependents we are only a build dependency to
-        dependents.select! do |_, deps|
-          deps.reject { |d| d.build? && !d.test? }
-              .map(&:to_formula)
-              .include?(formula)
-        end
+        filter_test_dependents(formula, dependents)
 
         dependents = dependents.transpose.first.to_a
         source_dependents = source_dependents.transpose.first.to_a
 
         bottled_dependents = dependents.select { |dep| bottled?(dep) }
-        testable_dependents = (source_dependents + bottled_dependents).select(&:test_defined?)
+        all_dependents = source_dependents + bottled_dependents
+        testable_dependents = all_dependents.select(&:test_defined?)
 
         info_header "Source dependents:"
         puts source_dependents
@@ -50,7 +47,7 @@ module Homebrew
         info_header "Testable dependents:"
         puts testable_dependents
 
-        return if source_dependents.blank? && bottled_dependents.blank?
+        return if all_dependents.empty?
 
         # If we installed this from a bottle, then the formula isn't linked.
         # If the formula isn't linked, `brew install --only-dependences` does
@@ -95,6 +92,15 @@ module Homebrew
         end
 
         @tested_dependents |= (source_dependents + bottled_dependents).map(&:full_name)
+      end
+
+      sig { params(formula: Formula, dependents: T::Array[[Formula, T::Array[Dependency]]]).void }
+      def filter_test_dependents(formula, dependents)
+        dependents.select! do |_, deps|
+          deps.reject { |d| d.build? && !d.test? }
+              .map(&:to_formula)
+              .include?(formula)
+        end
       end
 
       sig {

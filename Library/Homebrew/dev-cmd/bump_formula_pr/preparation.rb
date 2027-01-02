@@ -29,24 +29,15 @@ module Homebrew
         old_formula_version = formula_version(commit_formula)
         old_version = old_formula_version.to_s
         forced_version = new_version.present?
-        new_url_hash = if new_url.present? && new_hash.present?
+        if new_url.present? && new_hash.present?
           check_new_version(commit_formula, tap_remote_repo, url: new_url)
-          true
         elsif new_tag.present? && new_revision.present?
           check_new_version(commit_formula, tap_remote_repo, url: old_url, tag: new_tag)
-          false
+          new_hash = nil
         elsif commit_formula_spec.checksum&.hexdigest.blank?
-          if [new_tag, new_version, new_revision].all?(&:blank?)
-            raise UsageError, "#{formula}: no `--tag` or `--version` argument specified!"
-          end
-
-          if old_tag.present?
-            new_tag ||= old_tag.gsub(old_version, new_version)
-            new_revision, forced_version = tag_revision(commit_formula, tap_remote_repo, old_url, old_tag, new_tag)
-          elsif new_revision.blank?
-            odie "#{commit_formula}: the current URL requires specifying a `--revision=` argument."
-          end
-          false
+          new_tag, new_revision, forced_version = tag_revision(formula, commit_formula, tap_remote_repo, old_url,
+                                                               old_tag, old_version:)
+          new_hash = nil
         else
           new_url, new_mirrors = updated_urls(commit_formula, old_url, old_version, old_mirrors, new_mirrors)
           check_new_version(commit_formula, tap_remote_repo, url: new_url)
@@ -59,7 +50,7 @@ module Homebrew
         old_contents = sourcefile_path.read
         formula_ast = Utils::AST::FormulaAST.new(old_contents)
 
-        update_source_stanzas(formula_ast, commit_formula, url: new_url, sha256: new_url_hash ? new_hash : nil,
+        update_source_stanzas(formula_ast, commit_formula, url: new_url, sha256: new_hash,
                               tag: new_tag, revision: new_revision, mirrors: new_mirrors,
                               version: forced_version ? new_version : nil)
         new_formula_version = formula_version(commit_formula, formula_ast.process)
@@ -73,8 +64,8 @@ module Homebrew
           sourcefile_path.atomic_write(new_contents)
         end
 
-        alias_rename, checkboxes = review_formula_changes(commit_formula, new_contents, new_formula_version)
-        formula_pr_message += "\n\n#{checkboxes.join("\n")}\n" if checkboxes.present?
+        alias_rename, review_message = review_formula_changes(commit_formula, new_contents, new_formula_version)
+        formula_pr_message += review_message
 
         PreparedBump.new(
           sourcefile_path:,
@@ -148,12 +139,30 @@ module Homebrew
       end
 
       sig {
-        params(commit_formula: Formula, tap_remote_repo: String, old_url: String, old_tag: String,
-               new_tag: String)
-          .returns([String, T.nilable(T::Boolean)])
+        params(formula: Formula, commit_formula: Formula, tap_remote_repo: String, old_url: String,
+               old_tag: T.nilable(String),
+               old_version: String)
+          .returns([T.nilable(String), String, T.nilable(T::Boolean)])
       }
-      def tag_revision(commit_formula, tap_remote_repo, old_url, old_tag, new_tag)
+      def tag_revision(formula, commit_formula, tap_remote_repo, old_url, old_tag, old_version:)
         new_version = args.version
+        new_tag = args.tag
+        if [new_tag, new_version, args.revision].all?(&:blank?)
+          raise UsageError, "#{formula}: no `--tag` or `--version` argument specified!"
+        end
+
+        if old_tag.blank?
+          new_revision = args.revision
+          if new_revision.blank?
+            odie "#{commit_formula}: the current URL requires specifying a `--revision=` argument."
+          end
+          return [new_tag, new_revision, new_version.present?]
+        end
+        unless new_tag
+          raise UsageError, "#{commit_formula}: no `--tag` or `--version` argument specified!" unless new_version
+
+          new_tag = old_tag.gsub(old_version, new_version)
+        end
         if new_tag == old_tag
           odie <<~EOS
             You need to bump this formula manually since the new tag
@@ -165,12 +174,12 @@ module Homebrew
                                                                           tag: new_tag)
         new_revision = Utils.popen_read("git", "-C", resource_path.to_s, "rev-parse", "-q", "--verify",
                                         "HEAD").strip
-        [new_revision, forced_version]
+        [new_tag, new_revision, forced_version]
       end
 
       sig {
         params(commit_formula: Formula, new_contents: String,
-               new_formula_version: Version).returns([T.nilable(T::Array[String]), T::Array[String]])
+               new_formula_version: Version).returns([T.nilable(T::Array[String]), String])
       }
       def review_formula_changes(commit_formula, new_contents, new_formula_version)
         formula_checkboxes = []
@@ -185,7 +194,8 @@ module Homebrew
 
         formula_checkboxes.concat(resource_checkboxes(commit_formula, new_contents, new_formula_version))
 
-        [alias_rename, formula_checkboxes]
+        message = formula_checkboxes.empty? ? "" : "\n\n#{formula_checkboxes.join("\n")}\n"
+        [alias_rename, message]
       end
 
       sig { params(name: String, old_mirrors: T::Array[String], new_url: T.nilable(String)).returns(T.nilable(T::Array[String])) }

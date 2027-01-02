@@ -132,14 +132,7 @@ module Homebrew
       sig { override.params(dumped_formulae: T::Array[String], dumped_casks: T::Array[String]).returns(String) }
       def self.dump(dumped_formulae: [], dumped_casks: [])
         taps.map do |tap|
-          remote = if (tap_remote = tap.remote) && tap_remote != tap.default_remote
-            if (api_token = ENV.fetch("HOMEBREW_GITHUB_API_TOKEN", false).presence)
-              # Replace the API token in the remote URL with interpolation.
-              # Keep the interpolation unevaluated until the Brewfile is evaluated.
-              tap_remote = tap_remote.gsub api_token, "\#{ENV.fetch(\"HOMEBREW_GITHUB_API_TOKEN\")}"
-            end
-            ", \"#{tap_remote}\""
-          end
+          remote = tap_remote_argument(tap)
           tapline = "tap \"#{tap.name}\"#{remote}"
           next "#{tapline}, trusted: true" if Homebrew::Trust.explicitly_trusted_tap?(tap)
 
@@ -165,6 +158,18 @@ module Homebrew
 
           "#{tapline}, trusted: { #{trusted_options.join(", ")} }"
         end.sort.uniq.join("\n")
+      end
+
+      sig { params(tap: ::Tap).returns(T.nilable(String)) }
+      private_class_method def self.tap_remote_argument(tap)
+        if (tap_remote = tap.remote) && tap_remote != tap.default_remote
+          if (api_token = ENV.fetch("HOMEBREW_GITHUB_API_TOKEN", false).presence)
+            # Replace the API token in the remote URL with interpolation.
+            # Keep the interpolation unevaluated until the Brewfile is evaluated.
+            tap_remote = tap_remote.gsub api_token, "\#{ENV.fetch(\"HOMEBREW_GITHUB_API_TOKEN\")}"
+          end
+          ", \"#{tap_remote}\""
+        end
       end
 
       sig { override.params(describe: T::Boolean, no_restart: T::Boolean).returns(String) }

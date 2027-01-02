@@ -10,9 +10,7 @@ module Homebrew
         require "utils/ast"
         require "utils/pypi"
 
-        if args.revision.present? && args.tag.nil? && args.version.nil?
-          raise UsageError, "`--revision` must be passed with either `--tag` or `--version`!"
-        end
+        validate_revision
 
         # As this command is simplifying user-run commands then let's just use a
         # user path, too.
@@ -68,6 +66,13 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def validate_revision
+        return if args.revision.blank? || args.tag || args.version
+
+        raise UsageError, "`--revision` must be passed with either `--tag` or `--version`!"
+      end
 
       sig { returns([Formula, Tap]) }
       def formula_and_tap
@@ -153,6 +158,11 @@ module Homebrew
         )
         return if url.blank?
 
+        open_pull_request(url)
+      end
+
+      sig { params(url: String).void }
+      def open_pull_request(url)
         if args.no_browse?
           puts url
         else

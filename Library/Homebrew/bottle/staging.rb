@@ -103,8 +103,11 @@ class Bottle
   sig { params(download: Pathname, _block: T.proc.params(snapshot: Pathname).void).void }
   def with_verified_snapshot(download, &_block)
     HOMEBREW_TEMP_CELLAR.mkpath
-    Dir.mktmpdir("verify-", HOMEBREW_TEMP_CELLAR.to_s) do |directory|
-      snapshot = Pathname(directory)/download.basename
+    Mktemp.new("verify", parent: HOMEBREW_TEMP_CELLAR).run(chdir: false) do |mktemp|
+      directory = mktemp.tmpdir
+      raise "Failed to create a temporary directory to verify #{download}" if directory.nil?
+
+      snapshot = directory/download.basename
       FileUtils.copy_file(download, snapshot)
       verify_download_integrity(snapshot)
       yield snapshot
@@ -115,7 +118,8 @@ class Bottle
   def extract_snapshot(snapshot, cellar:, destination: nil, verbose: false)
     staging = snapshot.dirname/"unpacked"
     UnpackStrategy.detect(snapshot, prioritize_extension: true, temporary_directory: snapshot.dirname)
-                  .extract_nestedly(to: staging, basename: downloader.basename, prioritize_extension: true, verbose:)
+                  .extract_for_nesting(to: staging, basename: downloader.basename, verbose:,
+                                       prioritize_extension: true)
     bottle_filename = filename
     rack = staging/bottle_filename.name
     keg = rack/bottle_filename.version.to_s

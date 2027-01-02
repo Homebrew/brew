@@ -4,6 +4,7 @@
 require "livecheck/strategy"
 
 RSpec.describe Homebrew::Livecheck::Strategy::Git do
+  sig { returns(T.class_of(Homebrew::Livecheck::Strategy::Git)) }
   subject(:git) { described_class }
 
   def git_url = "https://github.com/Homebrew/brew.git"

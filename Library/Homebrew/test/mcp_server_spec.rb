@@ -6,11 +6,13 @@ require "stringio"
 require "timeout"
 
 RSpec.describe Homebrew::McpServer do
+  sig { returns(Homebrew::McpServer) }
   subject(:server) { described_class.new(stdin:, stdout:, stderr:) }
 
   let(:stdin) { StringIO.new }
   let(:stdout) { StringIO.new }
   let(:stderr) { StringIO.new }
+  sig { returns(Integer) }
   let(:id) { Random.rand(1000) }
   let(:command_status) { instance_double(Process::Status, success?: true) }
 
@@ -75,13 +77,13 @@ RSpec.describe Homebrew::McpServer do
     it "echoes a supported protocol version requested by the client" do
       request = { "id" => id, "method" => "initialize", "params" => { "protocolVersion" => "2025-03-26" } }
       result = server.handle_request(request)
-      expect(result.dig(:result, :protocolVersion)).to eq("2025-03-26")
+      expect(result).to include(result: include(protocolVersion: "2025-03-26"))
     end
 
     it "answers an unsupported protocol version with its own" do
       request = { "id" => id, "method" => "initialize", "params" => { "protocolVersion" => "1999-01-01" } }
       result = server.handle_request(request)
-      expect(result.dig(:result, :protocolVersion)).to eq(Homebrew::McpServer::MCP_PROTOCOL_VERSION)
+      expect(result).to include(result: include(protocolVersion: Homebrew::McpServer::MCP_PROTOCOL_VERSION))
     end
 
     it "responds to resources/list" do
@@ -155,22 +157,23 @@ RSpec.describe Homebrew::McpServer do
     it "responds to tools/list" do
       request = { "id" => id, "method" => "tools/list" }
       result = server.handle_request(request)
-      expect(result[:result][:tools]).to match_array(Homebrew::McpServer::TOOLS.values)
+      expect(result).to include(result: { tools: match_array(Homebrew::McpServer::TOOLS.values) })
     end
 
     it "advertises required arguments inside each tool's inputSchema" do
       request = { "id" => id, "method" => "tools/list" }
-      tools = server.handle_request(request).dig(:result, :tools)
-      required = tools.to_h { |tool| [tool[:name], tool.dig(:inputSchema, :required)] }
-      expect(required).to include("search"    => ["text_or_regex"],
-                                  "install"   => ["formula_or_cask"],
-                                  "uninstall" => ["formula_or_cask"])
+      expect(server.handle_request(request)).to include(result: { tools: include(
+        include(name: "search", inputSchema: include(required: ["text_or_regex"])),
+        include(name: "install", inputSchema: include(required: ["formula_or_cask"])),
+        include(name: "uninstall", inputSchema: include(required: ["formula_or_cask"])),
+      ) })
     end
 
     it "advertises only MCP tool fields" do
       request = { "id" => id, "method" => "tools/list" }
-      tools = server.handle_request(request).dig(:result, :tools)
-      expect(tools.map(&:keys).uniq).to eq([[:name, :title, :description, :inputSchema, :annotations]])
+      expect(server.handle_request(request)).to include(result: {
+        tools: all(have_attributes(keys: [:name, :title, :description, :inputSchema, :annotations])),
+      })
     end
 
     test_each_hash(Homebrew::McpServer::TOOLS) do |tool_name, tool_definition|
@@ -254,7 +257,7 @@ RSpec.describe Homebrew::McpServer do
         "params" => { "name" => "upgrade", "arguments" => false },
       }
       result = server.handle_request(request)
-      expect(result.dig(:error, :code)).to eq(Homebrew::McpServer::INVALID_PARAMS_CODE)
+      expect(result).to include(error: include(code: Homebrew::McpServer::INVALID_PARAMS_CODE))
     end
 
     it "rejects an empty name without spawning brew", :aggregate_failures do
@@ -265,7 +268,7 @@ RSpec.describe Homebrew::McpServer do
         "params" => { "name" => "upgrade", "arguments" => { "formula_or_cask" => "" } },
       }
       result = server.handle_request(request)
-      expect(result.dig(:result, :isError)).to be(true)
+      expect(result).to include(result: include(isError: true))
     end
 
     it "treats null tool arguments as an empty object" do
@@ -406,7 +409,7 @@ RSpec.describe Homebrew::McpServer do
         "method" => "tools/call",
         "params" => { "name" => "search", "arguments" => { "text_or_regex" => %Q(cask "evil" do\nend) } },
       }
-      expect(server.handle_request(request).dig(:result, :isError)).to be(true)
+      expect(server.handle_request(request)).to include(result: include(isError: true))
     end
 
     it "rejects an invalid package_type without spawning brew", :aggregate_failures do
@@ -417,7 +420,7 @@ RSpec.describe Homebrew::McpServer do
         "params" => { "name" => "info", "arguments" => { "formula_or_cask" => "wget", "package_type" => "tap" } },
       }
       result = server.handle_request(request)
-      expect(result.dig(:result, :isError)).to be(true)
+      expect(result).to include(result: include(isError: true))
     end
 
     it "responds to tools/call for unknown tool" do
@@ -433,7 +436,7 @@ RSpec.describe Homebrew::McpServer do
     it "responds to tools/call without params as an unknown tool" do
       request = { "id" => id, "method" => "tools/call" }
       result = server.handle_request(request)
-      expect(result.dig(:error, :code)).to eq(Homebrew::McpServer::INVALID_PARAMS_CODE)
+      expect(result).to include(error: include(code: Homebrew::McpServer::INVALID_PARAMS_CODE))
     end
 
     it "responds with error for unknown method" do

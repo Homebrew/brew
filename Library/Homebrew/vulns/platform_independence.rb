@@ -54,7 +54,6 @@ module Homebrew
         return true if body.nil?
         return false unless body.is_a?(Prism::StatementsNode)
 
-        allowed = ALLOWED_CALLS.fetch(context, [])
         body.body.all? do |node|
           # These methods and Formula.test's block are stored, never invoked by
           # loading or matching. No arbitrary helpers or metadata overrides.
@@ -63,18 +62,23 @@ module Homebrew
           end
           next false if !node.is_a?(Prism::CallNode) || !node.receiver.nil?
 
-          arguments = node.arguments&.arguments || []
-          block = node.block
-          if context == :formula && node.name == :include && block.nil?
-            # This mixin defines installation helpers only, with no included hook.
-            next arguments.one? && arguments.first&.location&.slice == "Language::Python::Virtualenv"
-          end
-          next false unless arguments.all? { |argument| literal?(argument) }
-
-          next allowed.include?(node.name) unless block
-
-          allowed_block?(node, context, arguments)
+          allowed_call?(node, context)
         end
+      end
+
+      sig { params(node: Prism::CallNode, context: Symbol).returns(T::Boolean) }
+      private_class_method def self.allowed_call?(node, context)
+        arguments = node.arguments&.arguments || []
+        block = node.block
+        if context == :formula && node.name == :include && block.nil?
+          # This mixin defines installation helpers only, with no included hook.
+          return arguments.one? && arguments.fetch(0).location.slice == "Language::Python::Virtualenv"
+        end
+        return false unless arguments.all? { |argument| literal?(argument) }
+
+        return ALLOWED_CALLS.fetch(context, []).include?(node.name) unless block
+
+        allowed_block?(node, context, arguments)
       end
 
       sig { params(node: Prism::CallNode, context: Symbol, arguments: T::Array[Prism::Node]).returns(T::Boolean) }

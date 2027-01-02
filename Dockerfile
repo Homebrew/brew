@@ -10,6 +10,9 @@ ENV USER_ID=1000
 # that conflicts with the linuxbrew user
 RUN touch /var/mail/ubuntu && chown ubuntu /var/mail/ubuntu && userdel -r ubuntu; true
 
+# CI changes this weekly so that the cached packages below don't go stale.
+ARG APT_CACHE_WEEK=
+
 # We don't want to manually pin versions, happy to use whatever
 # Ubuntu thinks is best.
 # hadolint ignore=DL3008

@@ -78,15 +78,20 @@ module Homebrew
             EOS
           end
 
-          puts(args.overwrite? ? "Would remove:" : "Would link:") if args.dry_run?
-          artifacts.each do |artifact|
-            artifact.install_phase(force: args.force?, overwrite: args.overwrite?, dry_run: args.dry_run?,
-                                   verbose: args.verbose?)
-          end
+          link_cask_artifacts(artifacts)
         end
       end
 
       private
+
+      sig { params(artifacts: T::Array[Cask::Artifact::Symlinked]).void }
+      def link_cask_artifacts(artifacts)
+        puts(args.overwrite? ? "Would remove:" : "Would link:") if args.dry_run?
+        artifacts.each do |artifact|
+          artifact.install_phase(force: args.force?, overwrite: args.overwrite?, dry_run: args.dry_run?,
+                                 verbose: args.verbose?)
+        end
+      end
 
       sig { params(keg: Keg).void }
       def link_keg(keg)
@@ -123,6 +128,11 @@ module Homebrew
 
         Unlink.unlink_link_overwrite_formulae(formula, verbose: args.verbose?) if formula
 
+        create_links(keg, requires_force:)
+      end
+
+      sig { params(keg: Keg, requires_force: T::Boolean).void }
+      def create_links(keg, requires_force:)
         keg.lock do
           print "Linking #{keg}... "
           puts if args.verbose?

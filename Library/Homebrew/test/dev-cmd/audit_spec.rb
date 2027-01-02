@@ -8,11 +8,12 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::DevCmd::Audit do
   it_behaves_like "parseable arguments"
 
-  it "audits a Formula and Cask", :cask, :integration_test do
+  it "audits a Formula and Cask with Sorbet runtime checks", :cask, :integration_test do
     setup_test_formula "testball"
 
-    expect { brew "audit", "--skip-style", "--only=description", "testball", "basic-cask" }
-      .to be_a_success
+    expect do
+      brew "audit", "--skip-style", "--only=description", "testball", "basic-cask", "HOMEBREW_SORBET_RUNTIME" => "1"
+    end.to be_a_success
   end
 
   describe "#taps_to_audit" do

@@ -70,22 +70,7 @@ class Keg
       next if signed_phar?(binary)
 
       patched_binary = replace_c_strings(binary, old_prefix) do |binary_string|
-        next binary_string if binary_string.exclude?(old_prefix)
-
-        if binary_string.bytesize > MAX_C_STRING_BYTESIZE
-          binary_string.scan(Keg.prefix_assignment_regex(old_prefix.b)) do |assignment|
-            opoo <<~EOS
-              Cannot relocate `#{assignment.strip}` in #{file}
-              The enclosing string exceeds #{MAX_C_STRING_BYTESIZE} bytes.
-            EOS
-          end
-          next binary_string
-        end
-
-        text = String.new(binary_string, encoding: Encoding::UTF_8)
-        next binary_string if !text.valid_encoding? || !text.match?(C_STRING_REGEX)
-
-        Keg.replace_prefix_preserving_length(binary_string, old_prefix, new_prefix)
+        relocate_c_string(binary_string, old_prefix, new_prefix, file)
       end
 
       Keg.replace_x86_64_prefix!(patched_binary, old_prefix, new_prefix)
@@ -109,15 +94,40 @@ class Keg
     # Sign each patched Mach-O file once before restoring its hardlinks.
     codesign_patched_binaries(files_to_sign)
 
-    patched_groups.each do |group|
-      first = group.fetch(0)
-      group.drop(1).each { |file| FileUtils.ln(first, file, force: true) }
-    end
+    restore_patched_hardlinks(patched_groups)
 
     patched_groups.flatten.map { |file| file.relative_path_from(path) }
   end
 
   private
+
+  sig { params(patched_groups: T::Array[T::Array[Pathname]]).void }
+  def restore_patched_hardlinks(patched_groups)
+    patched_groups.each do |group|
+      first = group.fetch(0)
+      group.drop(1).each { |file| FileUtils.ln(first, file, force: true) }
+    end
+  end
+
+  sig { params(binary_string: String, old_prefix: String, new_prefix: String, file: Pathname).returns(String) }
+  def relocate_c_string(binary_string, old_prefix, new_prefix, file)
+    return binary_string if binary_string.exclude?(old_prefix)
+
+    if binary_string.bytesize > MAX_C_STRING_BYTESIZE
+      binary_string.scan(Keg.prefix_assignment_regex(old_prefix.b)) do |assignment|
+        opoo <<~EOS
+          Cannot relocate `#{assignment.strip}` in #{file}
+          The enclosing string exceeds #{MAX_C_STRING_BYTESIZE} bytes.
+        EOS
+      end
+      return binary_string
+    end
+
+    text = String.new(binary_string, encoding: Encoding::UTF_8)
+    return binary_string if !text.valid_encoding? || !text.match?(C_STRING_REGEX)
+
+    Keg.replace_prefix_preserving_length(binary_string, old_prefix, new_prefix)
+  end
 
   sig {
     params(binary: String, old_prefix: String, block: T.proc.params(literal: String).returns(String)).returns(String)

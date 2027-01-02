@@ -9,6 +9,7 @@ require "url"
 
 module Utils
   # Helper functions for editing Ruby files.
+  # @requires_ancestor: ::Kernel
   module AST
     Node = RuboCop::AST::Node
     SendNode = RuboCop::AST::SendNode
@@ -142,7 +143,7 @@ module Utils
           body = test.body
           next [] unless body
 
-          body.each_node(:send).filter_map do |call|
+          body.each_node(:send).grep(SendNode).filter_map do |call|
             next if call.receiver || [:system, :shell_output, :pipe_output].exclude?(call.method_name)
             next unless (argument = call.first_argument)
 
@@ -150,7 +151,7 @@ module Utils
               next if part.dstr_type?
               break unless part.str_type?
 
-              word, whitespace, = part.str_content.partition(/\s/)
+              word, whitespace, = part.str_content.to_s.partition(/\s/)
               prefix << word
               break prefix unless whitespace.empty?
             end
@@ -188,7 +189,7 @@ module Utils
       sig { params(name: Symbol).returns(T::Boolean) }
       def contains_call?(name)
         children.any? do |node|
-          node.each_node(:send).any? do |call|
+          node.each_node(:send).grep(SendNode).any? do |call|
             call.method_name == name && call.receiver.nil?
           end
         end
@@ -277,17 +278,13 @@ module Utils
         statements = ARCHES.keys.map do |arch|
           evaluated = arch_nodes(arch).map do |node|
             # Other code may depend on its order and on whether it is in an `on_arm` or `on_intel` block.
-            # Only `sha256` accepts values keyed by architecture.
-            if !node.is_a?(SendNode) || node.receiver || [:version, :sha256].exclude?(node.method_name) ||
-               !node.each_descendant.all? do |argument|
-                 argument.type?(:str, :sym) || (node.method?(:sha256) && argument.type?(:hash, :pair))
-               end
+            if !node.is_a?(SendNode) || !literal_release_stanza?(node)
               next [node.each_ancestor(:any_block).count, node]
             end
 
             # A value for only this architecture is the same whether or not it is keyed by the architecture.
             [node.method_name, *release_arguments(node, arch).map do |key, value|
-              [(key if key && literal_value(key) != arch), value]
+              [(key if literal_value(key) != arch), value]
             end]
           end
           # The order of adjacent literal `version` and `sha256` stanzas has no effect.
@@ -304,6 +301,16 @@ module Utils
       end
 
       private
+
+      sig { params(node: SendNode).returns(T::Boolean) }
+      def literal_release_stanza?(node)
+        return false if node.receiver || [:version, :sha256].exclude?(node.method_name)
+
+        # Only `sha256` accepts values keyed by architecture.
+        node.each_descendant.all? do |argument|
+          argument.type?(:str, :sym) || (node.method?(:sha256) && argument.type?(:hash, :pair))
+        end
+      end
 
       sig { returns(String) }
       attr_reader :cask_contents

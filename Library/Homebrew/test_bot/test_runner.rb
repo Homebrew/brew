@@ -44,7 +44,10 @@ module Homebrew
         @skipped_or_failed_formulae_output_path = T.let(skipped_or_failed_formulae_output_path,
                                                         T.nilable(Pathname))
 
-        if full_run?(args) || args.only_formulae?
+        full_run = full_run?(args)
+        test_formulae = full_run || args.only_formulae?
+        test_casks = full_run || args.only_casks?
+        if test_formulae
           ensure_blank_file_exists!(bottle_output_path)
           ensure_blank_file_exists!(linkage_output_path)
           ensure_blank_file_exists!(skipped_or_failed_formulae_output_path)
@@ -66,6 +69,8 @@ module Homebrew
           current_tests = build_tests(argument, tap:,
                                                 git:,
                                                 output_paths:,
+                                                test_formulae:,
+                                                test_casks:,
                                                 skip_setup:,
                                                 skip_cleanup_before:,
                                                 skip_cleanup_after:,
@@ -76,39 +81,9 @@ module Homebrew
           run_tests(current_tests, args:)
         end
 
-        failed_steps = tests.map(&:failed_steps)
-                            .flatten
-                            .compact
-        ignored_steps = tests.map(&:ignored_steps)
-                             .flatten
-                             .compact
-        steps_output = if failed_steps.blank? && ignored_steps.blank?
-          "All steps passed."
-        else
-          output_lines = []
+        failed_steps = report_steps(tests)
 
-          if ignored_steps.present?
-            ignored_count = Utils.pluralize("failed step", ignored_steps.count, include_count: true)
-            output_lines << "Warning: #{ignored_count} ignored"
-            output_lines += ignored_steps.map(&:command_trimmed)
-          end
-
-          if failed_steps.present?
-            failed_count = Utils.pluralize("failed step", failed_steps.count, include_count: true)
-            output_lines << "Error: #{failed_count}!"
-            output_lines += failed_steps.map(&:command_trimmed)
-          end
-
-          output_lines.join("\n")
-        end
-        puts steps_output
-
-        steps_output_path = Pathname.new("steps_output.txt")
-        steps_output_path.unlink if steps_output_path.exist?
-        steps_output_path.write(steps_output)
-
-        if args.junit? && (full_run?(args) || args.only_casks? ||
-                           args.only_formulae? || args.only_formulae_dependents?)
+        if args.junit? && (test_formulae || test_casks || args.only_formulae_dependents?)
           junit_filters = %w[audit test]
           junit = Junit.new(tests)
           junit.build(filters: junit_filters)
@@ -116,6 +91,31 @@ module Homebrew
         end
 
         failed_steps.empty?
+      end
+
+      sig { params(tests: T::Array[Homebrew::TestBot::Test]).returns(T::Array[Homebrew::TestBot::Step]) }
+      private_class_method def self.report_steps(tests)
+        failed_steps = tests.flat_map(&:failed_steps).compact
+        ignored_steps = tests.flat_map(&:ignored_steps).compact
+        output_lines = []
+        if ignored_steps.present?
+          ignored_count = Utils.pluralize("failed step", ignored_steps.count, include_count: true)
+          output_lines << "Warning: #{ignored_count} ignored"
+          output_lines += ignored_steps.map(&:command_trimmed)
+        end
+        if failed_steps.present?
+          failed_count = Utils.pluralize("failed step", failed_steps.count, include_count: true)
+          output_lines << "Error: #{failed_count}!"
+          output_lines += failed_steps.map(&:command_trimmed)
+        end
+        steps_output = output_lines.empty? ? "All steps passed." : output_lines.join("\n")
+        puts steps_output
+
+        steps_output_path = Pathname.new("steps_output.txt")
+        steps_output_path.unlink if steps_output_path.exist?
+        steps_output_path.write(steps_output)
+
+        failed_steps
       end
 
       # Whether the caller selected the default set of phases.
@@ -142,17 +142,17 @@ module Homebrew
           tap:                 T.nilable(Tap),
           git:                 String,
           output_paths:        T::Hash[Symbol, Pathname],
+          test_formulae:       T::Boolean,
+          test_casks:          T::Boolean,
           skip_setup:          T::Boolean,
           skip_cleanup_before: T::Boolean,
           skip_cleanup_after:  T::Boolean,
           args:                Homebrew::Cmd::TestBotCmd::Args,
         ).returns(TestRunnerTypes)
       }
-      def self.build_tests(argument, tap:, git:, output_paths:, skip_setup:,
+      def self.build_tests(argument, tap:, git:, output_paths:, test_formulae:, test_casks:, skip_setup:,
                            skip_cleanup_before:, skip_cleanup_after:, args:)
         full_run = full_run?(args)
-        test_formulae = full_run || args.only_formulae?
-        test_casks = full_run || args.only_casks?
 
         options = { dry_run: args.dry_run?, fail_fast: args.fail_fast?, verbose: args.verbose? }
         setup = Setup.new(**options) if !skip_setup && (full_run || args.only_setup?)
@@ -169,6 +169,24 @@ module Homebrew
           formulae_dependents = FormulaeDependents.new(tap:, git:, **options)
         end
 
+        cleanup_before, cleanup_after = cleanup_tests(tap, git, options, args, skip_cleanup_before:,
+                                                       skip_cleanup_after:)
+
+        bottles_fetch = BottlesFetch.new(tap:, git:, **options) if args.only_bottles_fetch?
+
+        { setup:, tap_syntax:, detect:, casks:, formulae:, formulae_dependents:,
+          cleanup_before:, cleanup_after:, bottles_fetch: }
+      end
+      private_class_method :build_tests
+
+      sig {
+        params(tap: T.nilable(Tap), git: String, options: T::Hash[Symbol, T::Boolean],
+               args: Homebrew::Cmd::TestBotCmd::Args, skip_cleanup_before: T::Boolean,
+               skip_cleanup_after: T::Boolean)
+          .returns([T.nilable(CleanupBefore), T.nilable(CleanupAfter)])
+      }
+      private_class_method def self.cleanup_tests(tap, git, options, args, skip_cleanup_before:, skip_cleanup_after:)
+        full_run = full_run?(args)
         if Homebrew::TestBot.cleanup?(args)
           if !skip_cleanup_before && (full_run || args.only_cleanup_before?)
             cleanup_before = CleanupBefore.new(tap:, git:, **options)
@@ -177,13 +195,8 @@ module Homebrew
             cleanup_after = CleanupAfter.new(tap:, git:, **options)
           end
         end
-
-        bottles_fetch = BottlesFetch.new(tap:, git:, **options) if args.only_bottles_fetch?
-
-        { setup:, tap_syntax:, detect:, casks:, formulae:, formulae_dependents:,
-          cleanup_before:, cleanup_after:, bottles_fetch: }
+        [cleanup_before, cleanup_after]
       end
-      private_class_method :build_tests
 
       sig { params(args: Homebrew::Cmd::TestBotCmd::Args, test_formulae: T::Boolean).returns(T::Boolean) }
       private_class_method def self.test_dependents?(args, test_formulae:)
@@ -207,8 +220,7 @@ module Homebrew
       def self.run_tests(tests, args:)
         tests[:cleanup_before]&.run!(args:)
         begin
-          tests[:setup]&.run!(args:)
-          tests[:tap_syntax]&.run!(args:)
+          run_setup_tests(tests, args)
 
           detect = tests[:detect]
           detect&.run!(args:)
@@ -229,12 +241,8 @@ module Homebrew
             formulae_test.run!(args:)
 
             formulae_test.skipped_or_failed_formulae
-          elsif (skipped_or_failed_formulae_args = args.skipped_or_failed_formulae.presence)
-            Array.new(skipped_or_failed_formulae_args)
-          elsif (output_path = @skipped_or_failed_formulae_output_path)&.exist?
-            output_path.read.chomp.split(",")
           else
-            []
+            skipped_or_failed_formulae_from_input(args)
           end
 
           if (dependents_test = tests[:formulae_dependents])
@@ -255,6 +263,23 @@ module Homebrew
         end
       end
       private_class_method :run_tests
+
+      sig { params(tests: TestRunnerTypes, args: Homebrew::Cmd::TestBotCmd::Args).void }
+      private_class_method def self.run_setup_tests(tests, args)
+        tests[:setup]&.run!(args:)
+        tests[:tap_syntax]&.run!(args:)
+      end
+
+      sig { params(args: Homebrew::Cmd::TestBotCmd::Args).returns(T::Array[String]) }
+      private_class_method def self.skipped_or_failed_formulae_from_input(args)
+        names = args.skipped_or_failed_formulae.presence
+        return Array.new(names) if names
+
+        path = @skipped_or_failed_formulae_output_path
+        return [] unless path&.exist?
+
+        path.read.chomp.split(",")
+      end
     end
   end
 end

@@ -69,25 +69,15 @@ module Homebrew
       # an existing service file with the "name" command.
       return hash unless api_hash.key?("run")
 
-      hash[:run] =
-        case api_hash["run"]
-        when String, Pathname
-          replace_placeholders(api_hash["run"])
-        when Array
-          api_hash["run"].map { replace_placeholders(it) }
-        when Hash
-          api_hash["run"].to_h do |key, elem|
-            run_cmd = if elem.is_a?(Array)
-              elem.map { replace_placeholders(it) }
-            else
-              replace_placeholders(elem)
-            end
-
-            [key.to_sym, run_cmd]
-          end
-        else
-          raise ArgumentError, "Unexpected run command: #{api_hash["run"]}"
-        end
+      run = api_hash["run"]
+      hash[:run] = case run
+      when Hash
+        run.to_h { |key, value| [key.to_sym, expand_run_command(value)] }
+      when String, Pathname, Array
+        expand_run_command(run)
+      else
+        raise ArgumentError, "Unexpected run command: #{run}"
+      end
 
       if api_hash.key?("environment_variables")
         hash[:environment_variables] = api_hash["environment_variables"].to_h do |key, value|
@@ -107,6 +97,14 @@ module Homebrew
         hash[key.to_sym] = replace_placeholders(value)
       end
 
+      load_service_options(api_hash, hash)
+    end
+
+    sig {
+      params(api_hash: T::Hash[String, T.untyped], hash: T::Hash[Symbol, T.untyped])
+        .returns(T::Hash[Symbol, T.untyped])
+    }
+    private_class_method def self.load_service_options(api_hash, hash)
       %w[interval cron launch_only_once require_root restart_delay throttle_interval stop_timeout nice
          macos_legacy_timers].each do |key|
         next if (value = api_hash[key]).nil?
@@ -125,6 +123,16 @@ module Homebrew
       end
 
       hash
+    end
+
+    sig {
+      params(command: T.any(String, Pathname, T::Array[T.any(String, Pathname)]))
+        .returns(T.any(String, T::Array[String]))
+    }
+    private_class_method def self.expand_run_command(command)
+      return command.map { replace_placeholders(it) } if command.is_a?(Array)
+
+      replace_placeholders(command)
     end
 
     # Replace API path placeholders with local paths.

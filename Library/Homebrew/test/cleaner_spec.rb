@@ -10,6 +10,7 @@ RSpec.describe Cleaner do
   describe "#clean" do
     subject(:cleaner) { described_class.new(f) }
 
+    sig { returns(Formula) }
     let(:f) do
       formula("cleaner_test", url: "foo-1.0")
     end
@@ -99,7 +100,7 @@ RSpec.describe Cleaner do
       expect(symlink).not_to be_a_symlink
     end
 
-    it "reports the permissions it fixes when debugging" do
+    it "reports the permissions it fixes when debugging", :every_os do
       file = f.bin/"foo"
       file.dirname.mkpath
       touch file

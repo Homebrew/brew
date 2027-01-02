@@ -5,6 +5,7 @@ module RuboCop
   module Cop
     module Cask
       # Common functionality for cops checking casks.
+      # @requires_ancestor: RuboCop::Cop::Base
       module CaskHelp
         prepend CommentsHelp # Update the rbi file if changing this: https://github.com/sorbet/sorbet/issues/259
 

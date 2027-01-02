@@ -27,7 +27,7 @@ RSpec.describe Homebrew::MissingFormula do
 
     it("disallows Xcode", :needs_macos) { is_expected.to disallow("xcode") }
 
-    it "points to the formulae that replace a name", :aggregate_failures do
+    it "points to the formulae that replace a name", :aggregate_failures, :every_os do
       expect(described_class.disallowed_reason("cargo")).to include("brew install rust")
       expect(described_class.disallowed_reason("cargo-completion")).to include("brew install rust")
       expect(described_class.disallowed_reason("uconv")).to include("brew install icu4c")

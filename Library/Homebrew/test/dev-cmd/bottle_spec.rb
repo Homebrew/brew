@@ -240,6 +240,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
   end
 
   context "when merging identical bottles" do
+    let(:cellar) { "any" }
     let(:directory) { mktmpdir }
     let(:all_bottle) { directory/"testball--1.0.all.bottle.tar.gz" }
     let(:target) { directory/"marker" }
@@ -253,7 +254,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       RUBY
       %w[arm64_tahoe arm64_sequoia].each do |tag|
         (directory/"testball--1.0.#{tag}.bottle.json").write stub_hash(
-          name: "testball", version: "1.0", path:, cellar: "any", os: tag, sha256: "a" * 64,
+          name: "testball", version: "1.0", path:, cellar:, os: tag, sha256: "a" * 64,
         )
         (directory/"testball--1.0.#{tag}.bottle.tar.gz").write("bottle")
       end
@@ -262,6 +263,17 @@ RSpec.describe Homebrew::DevCmd::Bottle do
 
     def merge_bottles
       directory.cd { described_class.new(["--merge", "--write", "--no-commit", *Dir["*.bottle.json"]]).run }
+    end
+
+    context "when verified at shorter prefixes" do
+      let(:cellar) { "any_shorter" }
+
+      it "preserves the marker on each platform instead of creating an all bottle" do
+        merge_bottles
+
+        expect(CoreTap.instance.new_formula_path("testball").read.scan(/cellar: :any_shorter, (\w+):/).flatten)
+          .to contain_exactly("arm64_tahoe", "arm64_sequoia")
+      end
     end
 
     it "replaces an all bottle symlink without changing its target" do
@@ -1155,6 +1167,19 @@ RSpec.describe Homebrew::DevCmd::Bottle do
         )
       end
 
+      it "does not transfer shorter-prefix verification to a different archive" do
+        write_testball(<<~RUBY)
+          bottle do
+            sha256 cellar: :any_shorter, x86_64_linux: "#{"0" * 64}"
+          end
+        RUBY
+
+        bottle_local_bottle(receipt: { source: { tap: "homebrew/core" } })
+
+        json = JSON.parse((directory/"testball--0.1.x86_64_linux.bottle.json").read)
+        expect(json.dig("testball", "bottle", "cellar")).to eq(Homebrew::DEFAULT_LINUX_CELLAR)
+      end
+
       it "fails for a bottle without an installation receipt" do
         write_testball
 
@@ -1348,7 +1373,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
         bottle_testball("--no-rebuild", "--json", "--only-json-tab")
       end
 
-      it "archives the keg reproducibly with GNU tar when its formula is available" do
+      it "archives the keg reproducibly with GNU tar when its formula is available", :every_os do
         stub_gnu_tar
 
         expect(SystemCommand).to receive(:safe_system).with(

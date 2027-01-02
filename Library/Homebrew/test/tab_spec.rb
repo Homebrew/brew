@@ -5,6 +5,7 @@ require "tab"
 require "formula"
 
 RSpec.describe Tab do
+  sig { returns(Tab) }
   subject(:tab) do
     described_class.new(
       homebrew_version:        HOMEBREW_VERSION,
@@ -39,6 +40,7 @@ RSpec.describe Tab do
   let(:time) { Time.now.to_i }
   let(:unused_options) { Options.create(%w[--with-baz --without-qux]) }
   let(:used_options) { Options.create(%w[--with-foo --without-bar]) }
+  sig { returns(Formula) }
   let(:f) do
     formula(url: "foo-1.0")
   end
@@ -728,7 +730,7 @@ RSpec.describe Tab do
       compiler:                tab.compiler,
       runtime_dependencies:    tab.runtime_dependencies,
       arch:                    tab.arch.to_s,
-      built_on:                include("os" => tab.built_on["os"]),
+      built_on:                include("os" => tab.built_on&.fetch("os")),
     }
   end
 

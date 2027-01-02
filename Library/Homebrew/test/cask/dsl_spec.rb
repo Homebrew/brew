@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::DSL, :cask, :no_api do
+  sig { returns(Cask::Cask) }
   let(:cask) { Cask::CaskLoader.load(token) }
   let(:token) { "basic-cask" }
 
@@ -1001,7 +1002,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       let(:token) { "with-conflicts-with" }
 
       it "allows conflicts_with stanza to be specified" do
-        expect(cask.conflicts_with[:formula]).to be_empty
+        expect(cask.conflicts_with.to_h).to eq({ cask: ["local-caffeine"] })
       end
     end
 
@@ -1011,8 +1012,8 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       test_each([:macos, :linux]) do |os|
         it "merges and deduplicates all conflicts_with stanzas on #{os}" do
           Homebrew::SimulateSystem.with(os:) do
-            expect(cask.conflicts_with[:cask])
-              .to eq(Set.new(["local-caffeine", "with-caffeine", "#{os}-caffeine"]))
+            expect(cask.conflicts_with.to_h)
+              .to match({ cask: contain_exactly("local-caffeine", "with-caffeine", "#{os}-caffeine") })
           end
         end
       end
@@ -1032,10 +1033,9 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       let(:token) { "with-installer-script" }
 
       it "allows installer script to be specified", :aggregate_failures do
-        expect(cask.artifacts.to_a.first.path).to eq(Pathname("/usr/bin/true"))
-        expect(cask.artifacts.to_a.first.args[:args]).to eq(["--flag"])
-        expect(cask.artifacts.to_a.second.path).to eq(Pathname("/usr/bin/false"))
-        expect(cask.artifacts.to_a.second.args[:args]).to eq(["--flag"])
+        installers = cask.artifacts.grep(Cask::Artifact::Installer)
+        expect(installers.map(&:path)).to eq([Pathname("/usr/bin/true"), Pathname("/usr/bin/false")])
+        expect(installers.map { |installer| installer.args[:args] }).to eq([["--flag"], ["--flag"]])
       end
     end
 

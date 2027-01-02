@@ -39,12 +39,7 @@ module Homebrew
           return
         end
 
-        installed_tap_formulae, installed_tap_casks = if Homebrew::EnvConfig.no_install_from_api? ||
-                                                         (!tap.core_tap? && !tap.core_cask_tap?)
-          [installed_formulae_for(tap:), installed_casks_for(tap:)]
-        else
-          [{}, []]
-        end
+        installed_tap_formulae, installed_tap_casks = installed_tap_packages(tap)
 
         named_args = installed_tap_formulae.keys + installed_tap_casks.map(&:full_name)
         if named_args.empty?
@@ -65,27 +60,8 @@ module Homebrew
         else
           return if !args.force? && !confirm_uninstall?(tap, installed_package_types, installed_names)
 
-          kegs_by_rack = installed_tap_formulae.values.flatten(1).group_by(&:rack)
-
-          Cask::Uninstall.check_dependent_casks(*installed_tap_casks, named_args:)
-          return if Homebrew.failed?
-
-          Formulary.with_context(tolerate_formula_load_errors: true) do
-            Uninstall.uninstall_kegs(kegs_by_rack, casks: installed_tap_casks, force: args.force?, named_args:)
-          end
-          return if Homebrew.failed?
-
-          begin
-            Cask::Uninstall.uninstall_casks(*installed_tap_casks, force: args.force?)
-          rescue
-            ofail $ERROR_INFO
-            return
-          end
-
-          if installed_formulae_for(tap:).present? || installed_casks_for(tap:).present?
-            ofail "Failed to fully uninstall #{installed_package_types} from #{tap}"
-            return
-          end
+          return unless uninstall_tap_packages?(tap, installed_tap_formulae, installed_tap_casks, named_args,
+                                                installed_package_types)
         end
 
         tap.uninstall manual: true
@@ -135,6 +111,46 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(tap: Tap, installed_tap_formulae: T::Hash[String, T::Array[Keg]],
+               installed_tap_casks: T::Array[Cask::Cask], named_args: T::Array[String],
+               installed_package_types: String)
+          .returns(T::Boolean)
+      }
+      def uninstall_tap_packages?(tap, installed_tap_formulae, installed_tap_casks, named_args,
+                                  installed_package_types)
+        kegs_by_rack = installed_tap_formulae.values.flatten(1).group_by(&:rack)
+
+        Cask::Uninstall.check_dependent_casks(*installed_tap_casks, named_args:)
+        return false if Homebrew.failed?
+
+        Formulary.with_context(tolerate_formula_load_errors: true) do
+          Uninstall.uninstall_kegs(kegs_by_rack, casks: installed_tap_casks, force: args.force?, named_args:)
+        end
+        return false if Homebrew.failed?
+
+        begin
+          Cask::Uninstall.uninstall_casks(*installed_tap_casks, force: args.force?)
+        rescue
+          ofail $ERROR_INFO
+          return false
+        end
+
+        if installed_formulae_for(tap:).present? || installed_casks_for(tap:).present?
+          ofail "Failed to fully uninstall #{installed_package_types} from #{tap}"
+          return false
+        end
+
+        true
+      end
+
+      sig { params(tap: Tap).returns([T::Hash[String, T::Array[Keg]], T::Array[Cask::Cask]]) }
+      def installed_tap_packages(tap)
+        return [{}, []] if !Homebrew::EnvConfig.no_install_from_api? && (tap.core_tap? || tap.core_cask_tap?)
+
+        [installed_formulae_for(tap:), installed_casks_for(tap:)]
+      end
 
       sig { params(tap: Tap, installed_package_types: String, installed_names: String).returns(T::Boolean) }
       def confirm_uninstall?(tap, installed_package_types, installed_names)

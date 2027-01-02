@@ -155,20 +155,21 @@ RSpec.describe Utils::Analytics do
       ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
       ENV.delete("HOMEBREW_NO_ANALYTICS")
       allow(Time).to receive(:now).and_return(Time.at(123))
+      allow(Random).to receive(:rand).with(1_000_000_000).and_return(4, 5, 6)
       allow(described_class).to receive_messages(default_package_tags: { ci: false }, default_package_fields: {})
     end
 
     it "sends verified formulae and casks in the same request" do
       expect(described_class).to receive(:deferred_curl).with(anything, array_including(<<~BODY.chomp))
-        formula_install,ci=false,on_request=true package="foo",tap_name="homebrew/core" 123
-        cask_install,ci=false,on_request=true package="bar",tap_name="homebrew/cask" 124
+        formula_install,ci=false,on_request=true package="foo",tap_name="homebrew/core" 123000000004
+        cask_install,ci=false,on_request=true package="bar",tap_name="homebrew/cask" 123000000005
       BODY
 
       described_class.report_installs(formulae: [formula_installer("foo")], casks: [cask_installer("bar")])
     end
 
     it "starts a new request when the next line and its newline would exceed the byte limit" do
-      line = 'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123'
+      line = 'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123000000004'
       stub_const("Utils::Analytics::INFLUX_MAX_BATCH_BYTES", (2 * line.bytesize) + 1)
       bodies = []
       allow(described_class).to receive(:write_influx) { |body| bodies << body }
@@ -184,7 +185,7 @@ RSpec.describe Utils::Analytics do
 
       2.times { described_class.report_installs(casks: [cask_installer("foo")]) }
 
-      expect(lines.map { |line| line.split.last }).to eq(["123", "124"])
+      expect(lines.map { |line| line.split.last }).to eq(["123000000004", "123000000005"])
     end
 
     context "with shared dependencies" do
@@ -211,7 +212,7 @@ RSpec.describe Utils::Analytics do
       unreadable = formula_installer("unreadable")
       allow(unreadable).to receive(:installed_on_request?).and_raise(JSON::ParserError)
       expect(described_class).to receive(:write_influx).with(
-        'formula_install,ci=false,on_request=true package="foo",tap_name="homebrew/core" 123',
+        'formula_install,ci=false,on_request=true package="foo",tap_name="homebrew/core" 123000000004',
       )
 
       described_class.report_installs(formulae: [unreadable, formula_installer("foo")])
@@ -219,7 +220,7 @@ RSpec.describe Utils::Analytics do
 
     it "leaves out failed downloads and private casks" do
       expect(described_class).to receive(:write_influx).with(
-        'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123',
+        'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123000000004',
       )
       described_class.report_installs(casks: [
         cask_installer("foo"),
@@ -250,10 +251,11 @@ RSpec.describe Utils::Analytics do
         ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
         ENV.delete("HOMEBREW_NO_ANALYTICS")
         allow(Time).to receive(:now).and_return(Time.at(123))
+        allow(Random).to receive(:rand).with(1_000_000_000).and_return(4)
       end
 
       it "escapes WSL tag values for Influx line protocol" do
-        data = 'formula_install,os=Linux\ [WSL] os_name_and_version="Ubuntu 24.04 LTS [WSL]" 123'
+        data = 'formula_install,os=Linux\ [WSL] os_name_and_version="Ubuntu 24.04 LTS [WSL]" 123000000004'
         expect(described_class).to receive(:deferred_curl).with(anything, array_including("--data-binary", data))
         tags = { os: "Linux#{Utils::Analytics::WSL_SUFFIX}" }
         fields = { os_name_and_version: "Ubuntu 24.04 LTS#{Utils::Analytics::WSL_SUFFIX}" }
@@ -266,7 +268,7 @@ RSpec.describe Utils::Analytics do
     it "sends to the dev host when HOMEBREW_INFLUXDB_DEV_HOST is set" do
       ENV["HOMEBREW_INFLUXDB_DEV_HOST"] = "1"
       expect(described_class).to receive(:deferred_curl)
-        .with("https://dev.analytics.brew.sh/api/v2/write?bucket=analytics&precision=s", anything)
+        .with("https://dev.analytics.brew.sh/api/v2/write?bucket=analytics&precision=ns", anything)
 
       described_class.write_influx("body")
     end
@@ -441,6 +443,45 @@ RSpec.describe Utils::Analytics do
         expect(described_class)
           .to receive(:report_influx).with(:command_run, hash_including(command:), hash_including(options:)).once
         described_class.report_command_run(command_instance)
+      end
+    end
+
+    context "when sampling" do
+      before do
+        ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
+        ENV.delete("HOMEBREW_NO_ANALYTICS")
+        ENV.delete("HOMEBREW_ANALYTICS_DEBUG")
+        ENV.delete("HOMEBREW_INFLUXDB_DEV_HOST")
+      end
+
+      it "reports one in ten runs of busy commands with the sample rate" do
+        allow(command_instance.class).to receive(:command_name).and_return("list")
+        allow(Random).to receive(:rand).with(10).and_return(*0..9)
+        expect(described_class).to receive(:report_influx)
+          .with(:command_run, hash_including(command: "list"), { options:, sample_rate: "10" })
+          .once
+
+        10.times { described_class.report_command_run(command_instance) }
+      end
+
+      it "reports every run of other commands" do
+        expect(described_class).to receive(:report_influx)
+          .with(:command_run, hash_including(command:), { options: })
+          .exactly(10)
+          .times
+
+        10.times { described_class.report_command_run(command_instance) }
+      end
+
+      it "reports every run of busy commands in debug mode" do
+        ENV["HOMEBREW_ANALYTICS_DEBUG"] = "1"
+        allow(command_instance.class).to receive(:command_name).and_return("list")
+        expect(described_class).to receive(:report_influx)
+          .with(:command_run, hash_including(command: "list"), { options: })
+          .exactly(10)
+          .times
+
+        10.times { described_class.report_command_run(command_instance) }
       end
     end
 

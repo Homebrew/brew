@@ -110,8 +110,7 @@ module Utils
     # `brew prof --vernier` uses this to avoid inheriting Vernier's active
     # native collector state through `IO.popen("-")` fork paths.
     if ENV["HOMEBREW_SPAWN_SYSTEM"] == "1"
-      options[:err] = [:child, :out] if options[:err] == :out
-      options[:err] ||= File::NULL unless ENV["HOMEBREW_STDERR"]
+      redirect_standard_error(options)
       IO.popen(args, mode, options.merge(pgroup: true)) do |pipe|
         return pipe.read unless block_given?
 
@@ -151,6 +150,12 @@ module Utils
       terminate_popen_child(pipe) if pipe
       raise
     end
+  end
+
+  sig { params(options: T::Hash[Symbol, T.nilable(T.any(Pathname, String, Symbol, T::Array[Symbol]))]).void }
+  private_class_method def self.redirect_standard_error(options)
+    options[:err] = [:child, :out] if options[:err] == :out
+    options[:err] ||= File::NULL unless ENV["HOMEBREW_STDERR"]
   end
 
   sig { params(pipe: IO).void }

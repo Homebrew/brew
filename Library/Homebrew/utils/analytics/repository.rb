@@ -97,7 +97,7 @@ module Utils
         end
 
         authors = data.fetch("authors", {})
-        range = data["head"] ? "#{data.fetch("head")}..HEAD" : "HEAD"
+        range = [data["head"], "HEAD"].compact.join("..")
         first_years = contributor_start_years(authors, range)
 
         pull_requests = merged_pull_requests(range, data.fetch("pull_requests", {}))
@@ -113,16 +113,14 @@ module Utils
         catalogues = data.fetch("catalogues", {})
         maintainers = data.fetch("maintainers", {})
         rows = ["current", *(2009..year).map(&:to_s).reverse].map do |period|
-          current = period == "current"
           # `revisions` only covers past years.
           revision = revisions.fetch(period, head)
-          catalogue = 0
-          if @name == "Homebrew/brew"
-            maintainers[revision] = maintainer_count(revision) if revision && !maintainers.key?(revision)
-          elsif revision
-            catalogue = catalogues[revision] ||= catalogue_count(revision, formula_repository:)
+          catalogue = revision_catalogue(catalogues, maintainers, revision, formula_repository:)
+          if cask_repository
+            added = change_count(changes, period, "added")
+            removed = change_count(changes, period, "removed")
           end
-          contributors = (current ? authors.values.flatten : authors.fetch(period, [])).uniq.size
+          contributors = period_contributors(authors, period)
           {
             "period"               => period,
             "revision"             => revision,
@@ -130,12 +128,8 @@ module Utils
             "new_contributors"     => period_count(first_years, period),
             "maintainers"          => maintainers[revision],
             "pull_requests_merged" => period_count(merged_years, period),
-            "added"                => if cask_repository
-                                        change_count(changes, period, "added")
-            end,
-            "removed"              => if cask_repository
-                                        change_count(changes, period, "removed")
-            end,
+            "added"                => added,
+            "removed"              => removed,
             "formulae"             => formula_repository ? catalogue : nil,
             "casks"                => cask_repository ? catalogue : nil,
             "releases"             => (period_count(release_years, period) if release_repository?),
@@ -200,6 +194,29 @@ module Utils
       end
 
       private
+
+      sig {
+        params(catalogues: T::Hash[String, Integer], maintainers: T::Hash[String, T.nilable(Integer)],
+               revision: T.nilable(String), formula_repository: T::Boolean)
+          .returns(Integer)
+      }
+      def revision_catalogue(catalogues, maintainers, revision, formula_repository:)
+        catalogue = 0
+        if @name == "Homebrew/brew"
+          maintainers[revision] = maintainer_count(revision) if revision && !maintainers.key?(revision)
+        elsif revision
+          catalogue = catalogues[revision] ||= catalogue_count(revision, formula_repository:)
+        end
+
+        catalogue
+      end
+
+      sig { params(authors: T::Hash[String, T::Array[String]], period: String).returns(Integer) }
+      def period_contributors(authors, period)
+        return authors.values.flatten.uniq.size if period == "current"
+
+        authors.fetch(period, []).uniq.size
+      end
 
       sig { returns(T::Boolean) }
       def release_repository?

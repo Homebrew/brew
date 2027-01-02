@@ -2,6 +2,18 @@
 
 ## Goal
 
+Test Linux and arm64 macOS bottles in parallel, starting with the most
+frequently installed formulae. Make every bottle and its runtime
+dependencies work at permitted prefixes shorter than the platform
+default (`/home/linuxbrew/.linuxbrew`, 26 bytes on Linux and
+`/opt/homebrew`, 13 bytes on macOS). Prioritise `:all` bottles before
+tackling longer prefixes.
+
+Give `glibc` and all versioned `glibc@*` formulae first priority on Linux
+so that we can retire [Homebrew/glibc-bootstrap](https://github.com/Homebrew/glibc-bootstrap).
+
+## Long-term goal
+
 Every Homebrew/core bottle pours at every permitted prefix up to 64 bytes
 long. Maximise the number that pour regardless of prefix length and, for
 platform-independent software, produce a single reproducible `:all` bottle.
@@ -13,8 +25,8 @@ platform-independent software, produce a single reproducible `:all` bottle.
   `brew install` rejects `/usr/local` when running natively as arm64
   but allows it for x86_64 under Rosetta 2. Document and check each
   restriction once per platform, separately from per-formula results.
-- It includes today's non-relocatable (cellar-pinned) bottles, i.e. those
-  that are neither `cellar :any` nor `cellar :any_skip_relocation`.
+- Cover all cellar-pinned bottles, including those verified at shorter
+  prefixes (`cellar: :any_shorter`).
   Exceptions must be named, justified in the formula and counted.
 - Remove build paths at bottle time wherever possible. Patching a pinned
   binary at pour time helps custom prefixes but cannot make different
@@ -22,9 +34,6 @@ platform-independent software, produce a single reproducible `:all` bottle.
 - Keep production builds at today's prefixes. Test and fix bottles locally
   with agents before adding CI checks or changing build prefixes. Use CI
   for regression prevention once the local results are reliable.
-- Retire [Homebrew/glibc-bootstrap](https://github.com/Homebrew/glibc-bootstrap)
-  by making `glibc` and its build and runtime dependencies fully relocatable
-  on both Linux architectures.
 
 This is a living document: edit or remove steps as they are implemented so
 it always describes the remaining work.
@@ -178,10 +187,10 @@ Bottling now cleans up node-gyp artefacts and reads raw load-command names.
    report the error and use ruby-macho to sign the executable. This
    fallback cannot restore the resource seal.
 6. Non-default builds record `built_prefix` in the tab. Only pinned bottles
-   built at the canonical padded prefix set `padded_prefix: true` and keep
-   the tag's default cellar in the formula. When loading a manifest tab,
-   `Utils::Bottles.load_tab` derives the prefix from the tag or formula
-   cellar. Keep these canonical prefixes stable for published bottles.
+   built at the canonical padded prefix set `padded_prefix: true`. Omit
+   the cellar or use `:any_shorter` after verification. When loading a
+   manifest tab, `Utils::Bottles.load_tab` derives the prefix from the tag
+   or formula cellar. Keep the canonical prefixes stable for published bottles.
 7. Keep bottles marked `padded_prefix: true` platform-specific. Relocatable
    bottles built at a padded prefix remain eligible for `:all`.
 8. Default-prefix builds allow patching up to 13 bytes on arm64 macOS
@@ -199,21 +208,77 @@ Bottling now cleans up node-gyp artefacts and reads raw load-command names.
 
 ## Plan
 
-### Next step: test and fix all homebrew/core formulae locally
+### Next step: relocate glibc and retire glibc-bootstrap
 
-Start with the full homebrew/core catalogue. Order it by
-[90-day formula install events](https://formulae.brew.sh/analytics/install/90d/),
-including dependency installs. Save the [ranking](https://formulae.brew.sh/api/analytics/install/90d.json),
-date range and core revision for retests. Include formulae without events
-and new additions. Account separately for disabled formulae, unsupported
-platforms, missing stable releases and missing bottles.
+On older Linux hosts, pour Homebrew's `glibc` before installing tools
+that need it. This breaks the cycle where building `glibc` requires
+tools that already need a newer libc. Its only formula dependency,
+`linux-headers@6.8`, already has `:any_skip_relocation` bottles.
+
+1. Make `glibc` and every `glibc@*` bottle work at shorter prefixes.
+   Test `glibc` (also named `glibc@2.39`) and `glibc@2.17` on x86-64 and
+   arm64 Linux, and `glibc@2.13` on x86-64 Linux. Start with the
+   published bottles. Keep skipping patchelf for glibc because it breaks
+   the dynamic linker. Keep cellar pins while binary paths cannot grow.
+2. Test locally, then extend Homebrew/brew's
+   [Linux test-bot jobs](../../../.github/workflows/tests.yml) to cover
+   both architectures. Start with the older Ubuntu glibc job. Select a
+   fresh shorter prefix before installing anything, including `gnu-tar`.
+   Hide the default prefix and install a bottle that needs a newer libc
+   than the host provides. Verify that Homebrew automatically pours
+   `glibc` and the program runs without a compiler or bootstrap tools.
+   Test each versioned bottle separately. Fail on any source fallback.
+   Check the loader, cache, locales and a statically linked consumer.
+3. In homebrew/core, remove all seven `bootstrap-*` resources and the
+   `/tmp/homebrew` setup and cleanup from the [glibc formula](https://github.com/Homebrew/homebrew-core/blob/main/Formula/g/glibc.rb).
+   The versioned formulae already use host tools. Build and test each
+   formula with the CI host toolchain and repeat the shorter-prefix
+   tests with fresh bottles. Check that portable Ruby still builds
+   against the versioned bottles.
+4. Once the core changes have shipped and no glibc formula or CI build
+   uses the bootstrap releases, archive
+   [Homebrew/glibc-bootstrap](https://github.com/Homebrew/glibc-bootstrap).
+   Keep existing releases available for older checkouts.
+
+### Test Linux and macOS bottles in parallel at shorter prefixes
+
+Run the sweep independently on both Linux architectures and each
+supported arm64 macOS release. Start macOS testing alongside the Linux
+glibc work. Include pinned and `:all` bottles. Record any remaining
+exceptions before moving on to `:all` conversions.
+
+#### Priorities and progress
+
+Rank the full catalogue by
+[90-day homebrew/core install events](https://formulae.brew.sh/api/analytics/install/homebrew-core/90d.json),
+highest first. Include dependency installs and exclude `--HEAD` builds.
+Use the same global ranking on each platform, skipping inapplicable
+formulae. When a dependency blocks a high-ranked formula, fix it first
+and retest the affected installs. Include new and unranked formulae at
+the end. Save the ranking, date range and core revision for retests.
+
+Track published bottles and verified installs separately for each tag.
+
+- Read `bottle.stable.files` from the
+  [formula API](https://formulae.brew.sh/api/formula.json). Use the exact
+  tag or `all`. Count `:any_skip_relocation`, `:any`, `:any_shorter` and
+  remaining pins separately. The first two have the same prefix coverage.
+  Count `:all` once per formula across platforms. Report
+  missing bottles, unsupported platforms and disabled formulae separately.
+- For each prefix length, count a formula as verified when it and its
+  runtime dependencies pour and pass the checks below. Pinned bottles
+  can work at shorter prefixes and relocatable bottles can have pinned
+  dependencies. Report coverage twice, once by formula count and once
+  weighted by 90-day installs. Use all applicable formulae as the base.
+  Keep failures, provisional results and untested formulae separate.
 
 The 30 December 2026 [snapshot](https://github.com/Homebrew/homebrew-core/tree/98bafe2fee56b1eb68f146cbdefa5bee4a959656)
 contains 8,817 formulae. On Golden Gate, 69 of 8,644 enabled stable
-formulae were absent from the 90-day ranking. Start with widely used
-dependencies. At 64 bytes `openssl@4` blocks 2,097 published runtime
-closures on `arm64_golden_gate`, 3,259 on `x86_64_linux` and 3,256 on
-`arm64_linux`.
+formulae were absent from the 90-day ranking. At 64 bytes `openssl@4`
+blocks 2,097 published runtime closures on `arm64_golden_gate`, 3,259 on
+`x86_64_linux` and 3,256 on `arm64_linux`.
+
+#### Local test procedure
 
 1. Use a brew checkout outside the build prefix so that hiding the prefix
    leaves the checkout accessible. On each target platform, manually create
@@ -221,13 +286,17 @@ closures on `arm64_golden_gate`, 3,259 on `x86_64_linux` and 3,256 on
    `bin/brew`. Put the new `bin` first in `PATH`.
    Give concurrent installs separate writable caches. Retry apparent
    download failures serially before classifying them.
-2. Hide the build prefix on an isolated host. Start with a shorter path
-   and a different path of the same byte length, then try longer paths up
-   to 64 bytes. If the host cannot hide its default prefix, record those
-   results as provisional. Also build local bottles in a disposable prefix
-   and move it aside before pouring them elsewhere. Before installing,
-   check that `brew --prefix` and `brew --cellar` point into the trial
-   prefix. An existing `Cellar` in the checkout can be shared unintentionally.
+2. Hide the build prefix on an isolated host. On Linux test 15 and 25
+   bytes with a different 26-byte path as a control. On arm64 macOS use
+   a writable directory such as `/opt/hb` (7 bytes) and test the 12-byte
+   boundary with a different 13-byte path as a control. Use a physical
+   directory for the prefix because `bin/brew` resolves symlinks. Keep
+   it outside `HOMEBREW_TEMP`.
+   If the default prefix is still visible, record results as provisional.
+   Also build local bottles in a disposable prefix and move it aside
+   before pouring them elsewhere. Before installing, check that
+   `brew --prefix` and `brew --cellar` point into the trial prefix.
+   An existing `Cellar` in the checkout can be shared unintentionally.
 3. With relocation enabled, check the formula and its runtime dependencies.
    Count a source fallback as a failure and distinguish length limits from
    missing bottles and formula restrictions. Check `poured_from_bottle` in
@@ -235,7 +304,8 @@ closures on `arm64_golden_gate`, 3,259 on `x86_64_linux` and 3,256 on
    patched bottles. Run `brew linkage --test`, `brew test` and the installed
    executables. Check Perl module lookup with `ack`, font configuration with
    `fc-match` and vendor completions with `fish`.
-4. Record results by formula, version, tag and prefix length. Match the
+4. Record the formula, version, bottle digest, tag, prefix length and
+   result. Retest changed bottles and affected dependants. Match the
    test to the bottled revision. A newer core checkout can cause
    `brew test` to reject a successful pour before running the test.
    Separate failures of test-only dependencies from runtime failures.
@@ -243,11 +313,15 @@ closures on `arm64_golden_gate`, 3,259 on `x86_64_linux` and 3,256 on
    necessary and rerun affected dependants. Check apparent successes for
    accidental use of the original prefix. Repeat for every formula on
    each applicable platform and record any remaining exceptions.
-5. When a change to brew makes an existing archive relocatable, verify
-   its digest and replay relocation for that exact tag. Update the
-   formula's cellar in the core worktree, preserving the archive and
-   manifest checksums. Keep a pin if in-place patching still requires
-   an equal or shorter prefix. Rebottle if the archive itself must change.
+5. Once clients support `:any_shorter`, backfill it in homebrew/core for
+   each pinned platform tag that passed the above checks. Match the exact
+   published digest and retain the manifest, checksum, rebuild and revision.
+   Exclude provisional results, local rebuilds and patch-only replays.
+   Keep explicit custom Cellar paths. Mark proven unrestricted bottles
+   `:any` or `:any_skip_relocation` instead. Retest every new digest.
+   Once test-bot runs these checks, have it write `any_shorter` to the
+   bottle JSON only after they pass. A normal same-prefix reinstall
+   provides no evidence for this marker.
 
 #### Catalogue checks at 64 bytes
 
@@ -266,6 +340,13 @@ also checks recursive runtime dependencies, resolving aliases such as
 hosts before counting any successful pours.
 
 #### Local results on arm64 macOS
+
+On Golden Gate, replaying relocation on extracted `termbox` and
+`openssl@4` bottles produced the expected Mach-O paths and valid
+signatures at 7, 12 and 13 bytes. `openssl version -d` found the new
+configuration path with `DYLD_LIBRARY_PATH` pointing to the extracted
+libraries. The unmodified `hello` binary ran too. Repeat with real
+pours on a host with a writable short prefix and no library overrides.
 
 The initial check of 8,641 enabled stable formulae on Golden Gate in a
 64-byte prefix found 4,834 eligible to pour. Another 3,652 had a runtime
@@ -348,7 +429,9 @@ download its test resource even on a serial retry.
   not grow to 64 bytes. At 50 bytes the Python test passed but
   `codesign --verify` failed. Rebuilding with the Xcode linker change
   and preserving the resource seal fixed both cases with the 50-byte
-  build prefix hidden. Check signatures as well as linkage.
+  build prefix hidden. Check signatures as well as linkage with a
+  read-only `_CodeSignature/CodeResources`. Inherited write access can
+  hide signing failures during bottling and pouring.
 - Retest the following homebrew/core changes on published bottles after
   rebuilding. Local bottles worked at both lengths with the build prefix
   hidden.
@@ -436,14 +519,18 @@ download its test resource even on a serial retry.
    test-bot and merge warnings when a formula loses `:all`. Publication
    continues with platform bottles.
 
-### Phase 2: fix relocation at current build prefixes
+### Phase 2: support longer install prefixes with current builds
+
+After the `:all` work, repeat the sweep at install prefixes longer than
+each platform's default, up to 64 bytes. Keep production build prefixes
+unchanged while identifying which paths still cannot grow.
 
 1. Work through the failures above and the cases in
    [Completeness](#completeness-making-every-pinned-bottle-relocatable).
-   Fix scanner and patcher gaps, relocate the glibc toolchain and retire or
-   justify default-prefix restrictions. Test fresh default-prefix bottles
-   at different install prefixes with the build prefix unavailable.
-2. Prioritise the widely used dependencies identified above. Prefer
+   Fix scanner and patcher gaps. Remove or justify default-prefix
+   restrictions. Test fresh default-prefix bottles at different install
+   prefixes with the build prefix unavailable.
+2. Use the same 90-day install ranking for both platforms. Prefer
    executable-relative lookups upstream, environment fallbacks or moving
    baked-in paths into generated text files. These changes also help
    prefixes longer than 64 bytes.
@@ -454,7 +541,7 @@ download its test resource even on a serial retry.
 
 ### Phase 3: prevent regressions and reassess CI build prefixes
 
-Defer new CI coverage until the local sweep and fixes in Phases 1 and 2
+Defer broader CI coverage until the local sweep and fixes in Phases 1 and 2
 are repeatable across homebrew/core, including formulae without install
 events. Start with a small non-blocking check on existing runners. Replay
 known good and broken bottles to check for false positives and false
@@ -475,9 +562,13 @@ catalogue migrations and proceed to Phase 5.
 2. Resolve socket, shebang and build-path failures specific to padded builds.
    Gate publication on client support for symbolic cellars and padded tab
    metadata, including when relocation is disabled.
-3. Once the padded builds pass, move homebrew/core test-bot builds to
-   padded prefixes and retain the shorter-prefix tests. Start with
-   x86_64 Linux, then arm64 Linux and finally arm64 macOS.
+3. Use one production build per tag. Once the pilot passes, move
+   homebrew/core test-bot to the padded prefix in dependency order.
+   A default-prefix `:any_shorter` dependency cannot grow to 64 bytes.
+   Prepare both build and runtime dependencies first, including tools
+   needed to bootstrap the builders. Roll out on Linux and arm64 macOS
+   in parallel. Test the same archive at the default and shorter prefixes
+   with the build prefix hidden. Retire the paired pilot jobs after migration.
 
 ### Phase 4: catalogue migration (homebrew/core)
 
@@ -517,29 +608,23 @@ Track each remaining case to resolution or a named exception.
    Rebottle `libxml2`, `findutils` and `pcsc-lite` for paths created after
    installation. Keep `babl`, `gitg` and `glade` pinned on x86-64 Linux
    until their split instruction operands no longer need patching.
-3. **glibc.** Keep skipping patchelf because it breaks the dynamic linker.
+3. **[glibc](#next-step-relocate-glibc-and-retire-glibc-bootstrap).**
    - Replayed both published `glibc` 2.39_3 bottles in isolated QEMU Linux
      guests at 15 and 26 bytes with the build prefix absent. On x86-64,
      `libc.so.6` could not start and a static consumer missed `ld.so.cache`.
      Both now work on both architectures. The x86-64 loader still reports
      the build directory in `--list-diagnostics`. Keep both bottles pinned.
    - The static probe also passed with the published `linux-headers@6.8`
-     headers on both architectures. Repeat with native pours of both
-     bottles on hosts with an older system glibc. Check the loader,
-     cache, locales and static consumers through 64 bytes.
+     headers on both architectures. Repeat on native hosts. Defer
+     64-byte testing until Phase 2.
    - At 64 bytes the Linux `binutils` and `gcc@12` closures are eligible.
-     Resolve the pins in `gawk`, `gnu-sed`, `make` and `python@3.11` and
-     their dependencies, including `m4` for `bison`.
+     The pins in `gawk`, `gnu-sed`, `make` and `python@3.11` and their
+     dependencies, including `m4` for `bison`, can wait until that phase.
    - Check host ABI compatibility separately. On both Linux tags the
      published assembler, `gawk` and `libpython3.11.so` require
      `GLIBC_2.38` symbols. The GCC 12 driver and `cc1` require
      `GLIBC_2.35`. Even `make`, `sed` and `m4` require `GLIBC_2.34`.
-     Verify the tools and their libraries run on the oldest supported
-     host before using them to build glibc there.
-   - Build and test `glibc` from source and in bottle CI without the
-     `bootstrap-*` resources or `/tmp/homebrew` on either architecture.
-     Remove those resources from homebrew/core before retiring the
-     bootstrap repository.
+     Verify these tools run on older hosts after pouring `glibc`.
 4. **`pour_bottle? only_if: :default_prefix`**. Re-test these gates even for
    relocatable bottles. `screenfetch` already has an `:all` bottle.
    - Both systems use the gate for `ocaml`, `ocaml@4` and `screenfetch`.
@@ -555,6 +640,9 @@ visible and countable.
 
 ## Success criteria
 
+- On each supported Linux architecture, `brew test-bot` verifies that
+  `glibc` and every applicable `glibc@*` pour at shorter prefixes.
+  Source and bottle builds no longer use `Homebrew/glibc-bootstrap`.
 - 0 bottles on current tags that are neither relocatable nor patchable,
   minus the named exceptions list.
 - Outside those exceptions, `brew install` pours the entire runtime closure

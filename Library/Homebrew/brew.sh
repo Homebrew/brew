@@ -233,10 +233,9 @@ check-prefix-is-not-tmpdir()
   if [[ "${HOMEBREW_PREFIX}" == "${HOMEBREW_TEMP}"* ]]
   then
     odie <<EOS
-Your HOMEBREW_PREFIX is in the Homebrew temporary directory, which Homebrew
-uses to store downloads and builds. You can resolve this by installing Homebrew
-to either the standard prefix for your platform or to a non-standard prefix that
-is not in the Homebrew temporary directory.
+Your HOMEBREW_PREFIX is in Homebrew's temporary directory for downloads and builds.
+Install Homebrew in the default prefix for your platform or another location
+outside the temporary directory.
 EOS
   fi
 }
@@ -660,10 +659,8 @@ if [[ "${HOMEBREW_PREFIX}" == "/usr/local" ]] &&
 then
   cat >&2 <<EOS
 Warning: your HOMEBREW_PREFIX is set to /usr/local but HOMEBREW_CELLAR is set
-to ${HOMEBREW_CELLAR}. Your current HOMEBREW_CELLAR location will stop
-you being able to use all the binary packages (bottles) Homebrew provides. We
-recommend you move your HOMEBREW_CELLAR to /usr/local/Cellar which will get you
-access to all bottles.
+to ${HOMEBREW_CELLAR}. Some binary packages (bottles) cannot be used there.
+Move your Cellar to /usr/local/Cellar to use all bottles.
 EOS
 fi
 

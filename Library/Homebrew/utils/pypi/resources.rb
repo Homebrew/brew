@@ -61,13 +61,7 @@ module PyPI
 
           package_error = "unable to find URL and/or sha256"
         else
-          existing_is_non_pypi = !@non_pypi_resource_names.delete?(name).nil?
-
-          if (existing_resource = @resources[name]) &&
-             (existing_block = @blocks[name]) &&
-             ((existing_resource.url == url && existing_resource.checksum&.hexdigest == checksum) ||
-              (existing_is_non_pypi && existing_resource.version.to_s == version) ||
-              (existing_block = Utils::AST.update_resource_block(name, existing_block, url:, checksum:)))
+          if (existing_block = existing_resource_block(name, url:, checksum:, version:))
             @dropped_patches.delete(name)
             @stanzas << "  #{existing_block}\n\n"
             return
@@ -124,6 +118,20 @@ module PyPI
       tests = @tests.sort.map { |name| "  #{@blocks[name]}\n\n" }.join
       [errors.presence, @stanzas + tests].compact.join("\n")
     end
+
+    private
+
+    sig { params(name: String, url: String, checksum: String, version: T.nilable(String)).returns(T.nilable(String)) }
+    def existing_resource_block(name, url:, checksum:, version:)
+      existing_is_non_pypi = !@non_pypi_resource_names.delete?(name).nil?
+      resource = @resources[name]
+      block = @blocks[name]
+      return if resource.nil? || block.nil?
+      return block if resource.url == url && resource.checksum&.hexdigest == checksum
+      return block if existing_is_non_pypi && resource.version.to_s == version
+
+      Utils::AST.update_resource_block(name, block, url:, checksum:)
+    end
   end
   private_constant :ResourceSection
 
@@ -165,26 +173,15 @@ module PyPI
     if main_package.nil?
       odie "The main package was skipped but no PyPI `extra_packages` were provided." if extra_packages.blank?
     elsif version.present?
-      if main_package.valid_pypi_package?
-        main_package.version = version
-      elsif pypi_packages_info.nil? || formula.version.to_s != version
-        return false if ignore_non_pypi_packages
-
-        odie "The main package is not a PyPI package, meaning that version-only updates cannot be \
-          performed. Please update its URL manually."
-      end
+      return false unless set_package_version?(main_package, version, formula, ignore_non_pypi_packages:)
     end
 
     python_name, newest_python = python_interpreter(formula)
     main_package.python_name = python_name if main_package
 
-    extra_packages = Array(extra_packages).map { |p| Package.new p }
-    exclude_packages = (Array(exclude_packages) + %w[argparse pip wsgiref]).map { |p| Package.new p }
-    if newest_python && newest_python.version < Version.new("3.12")
-      exclude_packages.append(Package.new("setuptools"))
-    end
-    # remove packages from the exclude list if we've explicitly requested them as an extra package
-    exclude_packages -= extra_packages
+    extra_packages = Array(extra_packages).map { |name| Package.new(name) }
+    # Explicitly requested extra packages take precedence over exclusions.
+    exclude_packages = excluded_packages(Array(exclude_packages), newest_python) - extra_packages
 
     input_packages = self.input_packages(main_package, extra_packages, ignore_non_pypi_packages:)
 
@@ -208,6 +205,29 @@ module PyPI
     section.write(formula, print_only:, quiet:)
 
     true
+  end
+
+  sig {
+    params(main_package: Package, version: String, formula: Formula, ignore_non_pypi_packages: T::Boolean)
+      .returns(T::Boolean)
+  }
+  private_class_method def self.set_package_version?(main_package, version, formula, ignore_non_pypi_packages:)
+    if main_package.valid_pypi_package?
+      main_package.version = version
+    elsif formula.pypi_packages_info.nil? || formula.version.to_s != version
+      return false if ignore_non_pypi_packages
+
+      odie "The main package is not a PyPI package, meaning that version-only updates cannot be \
+        performed. Please update its URL manually."
+    end
+    true
+  end
+
+  sig { params(exclusions: T::Array[String], newest_python: T.nilable(Formula)).returns(T::Array[Package]) }
+  private_class_method def self.excluded_packages(exclusions, newest_python)
+    names = exclusions + %w[argparse pip wsgiref]
+    names << "setuptools" if newest_python && newest_python.version < Version.new("3.12")
+    names.map { |name| Package.new(name) }
   end
 
   sig { params(formula: Formula).returns([String, T.nilable(Formula)]) }

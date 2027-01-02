@@ -59,8 +59,8 @@ module Utils
     response_read, response_write = IO.pipe if child_message_handler
 
     pid = fork do
-      # bootsnap doesn't like these forked processes
-      ENV["HOMEBREW_NO_BOOTSNAP"] = "1"
+      # Sandboxed children may not be able to write to the Bootsnap cache.
+      ENV["HOMEBREW_BOOTSNAP_READONLY"] = "1"
       error_pipe = server.path
       ENV["HOMEBREW_ERROR_PIPE"] = error_pipe
       ENV["HOMEBREW_CHILD_MESSAGE_CHANNEL"] = child_message_handler ? "1" : nil
@@ -81,19 +81,7 @@ module Utils
     end
 
     data = T.let(+"", String)
-    reader = Thread.new do
-      Thread.current.report_on_exception = false
-      # Lines the handler answers are responded to on the response pipe;
-      # anything else (e.g. a child error report) stays error data.
-      error_read.each_line do |line|
-        if child_message_handler && response_write && (response = child_message_handler.call(line))
-          response_write.puts response
-          response_write.flush
-        else
-          data << line
-        end
-      end
-    end
+    reader = read_child_messages(error_read, response_write, data, child_message_handler)
 
     child_reaped = T.let(false, T::Boolean)
     begin
@@ -121,12 +109,7 @@ module Utils
       end
     ensure
       # Stop the reader so closing its pipe cannot mask the original exception.
-      reader.kill if $ERROR_INFO
-      # Close the pipes before reaping: a child blocked waiting for a
-      # response must see EOF and exit or `waitpid` would deadlock.
-      [error_read, error_write, response_read, response_write].compact.each do |pipe|
-        pipe.close unless pipe.closed?
-      end
+      close_child_pipes(error_read, error_write, response_read, response_write, reader)
       begin
         Process.waitpid(pid) unless child_reaped
       rescue Errno::ECHILD
@@ -138,6 +121,44 @@ module Utils
     check_child_status(data)
   ensure
     server&.close
+  end
+
+  sig {
+    params(error_read: IO, error_write: IO, response_read: T.nilable(IO), response_write: T.nilable(IO),
+           reader: Thread)
+      .void
+  }
+  private_class_method def self.close_child_pipes(error_read, error_write, response_read, response_write, reader)
+    reader.kill if $ERROR_INFO
+    # Close the pipes before reaping: a child blocked waiting for a
+    # response must see EOF and exit or `waitpid` would deadlock.
+    [error_read, error_write, response_read, response_write].compact.each do |pipe|
+      pipe.close unless pipe.closed?
+    end
+  end
+
+  sig {
+    params(
+      error_read:            IO,
+      response_write:        T.nilable(IO),
+      data:                  String,
+      child_message_handler: T.nilable(T.proc.params(message: String).returns(T.nilable(String))),
+    ).returns(Thread)
+  }
+  private_class_method def self.read_child_messages(error_read, response_write, data, child_message_handler)
+    Thread.new do
+      Thread.current.report_on_exception = false
+      # Lines the handler answers are responded to on the response pipe;
+      # anything else (e.g. a child error report) stays error data.
+      error_read.each_line do |line|
+        if child_message_handler && response_write && (response = child_message_handler.call(line))
+          response_write.puts response
+          response_write.flush
+        else
+          data << line
+        end
+      end
+    end
   end
 
   sig { params(data: String).void }

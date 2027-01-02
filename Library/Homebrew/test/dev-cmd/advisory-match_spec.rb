@@ -95,6 +95,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
   end
 
   context "with --reconcile-history" do
+    sig { returns(Homebrew::Vulns::Match) }
     subject(:matcher) { Homebrew::Vulns::Match.new(strict_upstream: true) }
 
     let(:stored) do

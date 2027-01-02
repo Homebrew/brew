@@ -1,21 +1,12 @@
 # typed: true
 # frozen_string_literal: true
 
-require "yaml"
 require "rubocops/unreferenced_let"
 require "rubydex"
+require "test/support/helper/spec/shared_context/rspec_language_config"
 
 RSpec.describe RuboCop::Cop::Homebrew::UnreferencedLet, :config do
-  # `brew style` merges rubocop-rspec's RSpec `Language` config but an isolated cop spec does
-  # not, so load it from the gem's `default.yml`.
-  let(:other_cops) do
-    language_matcher_source, = RuboCop::RSpec::Language.instance_method(:include?).source_location
-    language = YAML.safe_load_file(
-      File.expand_path("../../../../config/default.yml", language_matcher_source),
-      permitted_classes: [Regexp, Symbol], aliases: true,
-    ).fetch("RSpec").fetch("Language")
-    { "RSpec" => { "Language" => language } }
-  end
+  include_context "with RSpec language config"
 
   it "flags and removes unreferenced lazy lets" do
     expect_offense(<<~RUBY)

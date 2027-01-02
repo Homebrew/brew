@@ -7,7 +7,9 @@ require "stringio"
 RSpec.describe Keg do
   subject(:keg) { described_class.new(HOMEBREW_CELLAR/"foo/1.0.0") }
 
+  sig { returns(Pathname) }
   let(:dir) { HOMEBREW_CELLAR/"foo/1.0.0" }
+  sig { returns(Pathname) }
   let(:file) { dir/"file.txt" }
   let(:placeholder) { "@@PLACEHOLDER@@" }
 
@@ -149,7 +151,7 @@ RSpec.describe Keg do
     expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).count).to eq 1
   end
 
-  specify "::text_matches_in_file reports paths outside the Cellar when filtering by dependency" do
+  specify "::text_matches_in_file reports paths outside the Cellar when filtering by dependency", :every_os do
     outside = mktmpdir/"outside.txt"
     FileUtils.touch outside
     file.binwrite("\0#{outside}\0")
@@ -244,16 +246,28 @@ RSpec.describe Keg do
       dir.chmod 0755
     end
 
-    specify "replaces the whole prefix in Homebrew-created files when relocating selectively", :aggregate_failures do
+    specify "replaces the whole prefix in Homebrew-created files when bottling with selective relocation",
+            :aggregate_failures do
       stub_const("HOMEBREW_PREFIX", Pathname("/usr/local"))
       allow(Formula).to receive(:[]).with("foo").and_raise(FormulaUnavailableError.new("foo"))
       service = dir/"homebrew.foo.service"
       [file, service].each { |text_file| text_file.atomic_write "/usr/local/bin/foo\n" }
 
-      keg.replace_text_in_files(keg.prepare_relocation_to_placeholders, files: [file, service])
+      keg.replace_text_in_files(keg.prepare_relocation_to_placeholders, files: [file, service], bottling: true)
 
       expect(file.read).to eq "/usr/local/bin/foo\n"
       expect(service.read).to eq "@@HOMEBREW_PREFIX@@/bin/foo\n"
+    end
+
+    specify "replaces placeholders in Homebrew-created files when pouring into /usr/local" do
+      stub_const("HOMEBREW_PREFIX", Pathname("/usr/local"))
+      allow(Formula).to receive(:[]).with("foo").and_raise(FormulaUnavailableError.new("foo"))
+      files = [file, dir/"homebrew.foo.service", dir/"homebrew.mxcl.foo.plist", dir/"sh.brew.foo.timer"]
+      files.each { |text_file| text_file.atomic_write "@@HOMEBREW_PREFIX@@/bin/foo\n/usr/local/share/foo\n" }
+
+      keg.replace_text_in_files(keg.prepare_relocation_to_locations, files:)
+
+      expect(files.map(&:read)).to all(eq("/usr/local/bin/foo\n/usr/local/share/foo\n"))
     end
   end
 
@@ -269,7 +283,7 @@ RSpec.describe Keg do
     let(:stub) { "#!/usr/bin/env php\n<?php __HALT_COMPILER(); ?>\n" }
     let(:trailer) { "\x04\0\0\0GBMB" }
 
-    it "preserves the signed bytes when bottling an executable without an extension" do
+    it "preserves the signed bytes when bottling an executable without an extension", :every_os do
       archive = dir/"composer"
       contents = "#{stub}\0'#{HOMEBREW_PREFIX}/etc/openssl/cert.pem'\0#{trailer}"
       archive.binwrite(contents)

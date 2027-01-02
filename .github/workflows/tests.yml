@@ -27,16 +27,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # `needs` is static. Skip the gate in the queue and run the same required
-  # `syntax` check alongside the other jobs.
+  # `needs` is static. Only PRs and pushes wait for syntax before running other jobs.
   syntax-gate:
-    name: ${{ case(github.event_name == 'merge_group', 'syntax gate', 'syntax') }}
-    if: github.repository_owner == 'Homebrew' && github.event_name != 'merge_group'
+    name: syntax (pull_request)
+    if: github.repository_owner == 'Homebrew' && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps: &syntax-steps
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
@@ -65,23 +64,38 @@ jobs:
 
       - run: brew typecheck
 
+  push-syntax:
+    name: syntax (push)
+    if: github.repository_owner == 'Homebrew' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps: *syntax-steps
+
   queue-syntax:
-    name: ${{ case(github.event_name == 'merge_group', 'syntax', 'queue syntax') }}
+    name: syntax (merge_group)
     if: github.repository_owner == 'Homebrew' && github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     steps: *syntax-steps
 
+  # Keep one required `syntax` check without showing expressions in skipped job names.
+  syntax:
+    needs: [syntax-gate, push-syntax, queue-syntax]
+    if: always() && github.repository_owner == 'Homebrew'
+    runs-on: ubuntu-slim
+    steps:
+      - name: Require a successful syntax check
+        run: test "${{ contains(needs.*.result, 'success') }}" = true
+
   tap-syntax:
     name: tap syntax
-    needs: syntax-gate
+    needs: &syntax-gates [syntax-gate, push-syntax]
     if: &after-syntax >-
       !cancelled() && github.repository_owner == 'Homebrew' &&
-      (github.event_name == 'merge_group' || needs.syntax-gate.result == 'success')
+      (github.event_name == 'merge_group' || contains(needs.*.result, 'success'))
     runs-on: macos-26
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: shallow
           cask: shallow
@@ -121,7 +135,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: true
           cask: false
@@ -162,7 +176,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: ${{ matrix.tap-mode }}
           cask: ${{ matrix.tap-mode }}
@@ -186,19 +200,19 @@ jobs:
 
   vendored-gems:
     name: vendored gems
-    needs: syntax-gate
+    needs: *syntax-gates
     if: *after-syntax
     runs-on: ubuntu-latest
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
 
       - name: Configure Git user
-        uses: Homebrew/actions/git-user-config@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/git-user-config@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           username: BrewTestBot
 
@@ -233,7 +247,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
@@ -246,7 +260,7 @@ jobs:
 
   tests:
     name: ${{ matrix.name }}
-    needs: syntax-gate
+    needs: *syntax-gates
     if: *after-syntax
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 30
@@ -365,7 +379,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           # Check formula names against the tap on macOS and the API on Linux.
           core: ${{ runner.os == 'macOS' && !matrix.load-only && 'shallow' || 'false' }}
@@ -473,7 +487,7 @@ jobs:
           filenames=$(find Library/Homebrew/test/junit -name 'rspec*.xml' -print | tr '\n' ',')
           echo "filenames=${filenames%,}" >> "$GITHUB_OUTPUT"
 
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         if: *run-with-coverage
         with:
           working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
@@ -481,13 +495,25 @@ jobs:
           disable_search: true
           report_type: test_results
 
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         if: *run-with-coverage
         with:
           working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
           files: Library/Homebrew/test/coverage/coverage.xml
           disable_search: true
           # The `codecov/project` check would otherwise only use the reports that arrived.
+          fail_ci_if_error: true
+
+  coverage:
+    needs: tests
+    # Without a status function this would be skipped along with the syntax job for another event.
+    if: ${{ !cancelled() && needs.tests.result == 'success' }}
+    runs-on: ubuntu-slim
+    steps:
+      - name: Report the combined coverage of every test job
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          run_command: send-notifications
           fail_ci_if_error: true
 
   test-bot:
@@ -536,7 +562,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           # Linux containers already have the full core history for `brew audit --git`.
           # Runners without a container audit the same default formulae at the tip.
@@ -585,22 +611,18 @@ jobs:
           JSON_TAB: ${{ case(!!matrix.system-tar, '', '1') }}
 
   bundle-and-services:
-    name: ${{ matrix.name }}
+    name: bundle and services
     needs: syntax-gate
     if: *after-syntax-except-push
-    runs-on: ${{ matrix.runs-on }}
+    runs-on: ${{ case(matrix.os == 'macOS', 'macos-latest', 'ubuntu-latest') }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: bundle and services (Linux)
-            runs-on: ubuntu-latest
-          - name: bundle and services (macOS)
-            runs-on: macos-latest
+        os: [Linux, macOS]
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
         with:
           core: false
           cask: false
@@ -652,7 +674,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
 
       - name: Cache Homebrew Bundler RubyGems
         id: cache

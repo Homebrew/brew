@@ -27,15 +27,7 @@ module Homebrew
           states
         end
         reasons << :uncomparable_source if subjects.empty?
-        state = if subjects.include?(:affected)
-          :affected
-        elsif subjects.intersect?([:unknown, :subject_changed, :prerelease_boundary]) || subjects.empty?
-          :unknown
-        elsif subjects.include?(:fixed)
-          :fixed
-        else
-          :not_applicable
-        end
+        state = aggregate_subject_state(subjects)
 
         resolved = resolved_ids(formula)
         HistoricalObservation.new(version: formula.pkg_version, state:,
@@ -80,6 +72,19 @@ module Homebrew
       end
 
       private
+
+      sig { params(subjects: T::Array[Symbol]).returns(Symbol) }
+      def aggregate_subject_state(subjects)
+        if subjects.include?(:affected)
+          :affected
+        elsif subjects.intersect?([:unknown, :subject_changed, :prerelease_boundary]) || subjects.empty?
+          :unknown
+        elsif subjects.include?(:fixed)
+          :fixed
+        else
+          :not_applicable
+        end
+      end
 
       sig { params(formula: Formula).returns(T::Array[String]) }
       def resolved_ids(formula)

@@ -11,27 +11,15 @@ module Homebrew
         recursive = !args.direct?
 
         if args.tree? || args.graph?
-          dependents = if inputs.any?
-            sorted_dependents(inputs)
-          elsif args.installed?
-            installed_dependents
-          else
-            raise FormulaUnspecifiedError
-          end
+          dependents = graph_dependents(inputs)
 
           if args.graph?
             display_graph(dependents, recursive:)
-            return
-          end
-
-          check_head_spec(dependents) if args.HEAD?
-          dependents.each do |d|
-            puts d.full_name
-            recursive_deps_tree(d, deps_seen: {}, prefix: "", recursive:)
-            puts
+          else
+            display_tree(dependents, recursive:)
           end
           return
-        elsif args.no_named? && !args.installed? && !args.brewfile
+        elsif all_packages?
           puts_deps(sorted_dependents(Formula.all + Cask::Cask.all), recursive:)
           return
         elsif inputs.any? && args.for_each?
@@ -57,6 +45,32 @@ module Homebrew
       end
 
       private
+
+      sig { params(inputs: T::Array[T.any(Formula, Keg, Cask::Cask)]).returns(T::Array[T.any(Formula, CaskDependent)]) }
+      def graph_dependents(inputs)
+        if inputs.any?
+          sorted_dependents(inputs)
+        elsif args.installed?
+          installed_dependents
+        else
+          raise FormulaUnspecifiedError
+        end
+      end
+
+      sig { returns(T::Boolean) }
+      def all_packages?
+        args.no_named? && !args.installed? && !args.brewfile
+      end
+
+      sig { params(dependents: T::Array[T.any(Formula, CaskDependent)], recursive: T::Boolean).void }
+      def display_tree(dependents, recursive:)
+        check_head_spec(dependents) if args.HEAD?
+        dependents.each do |d|
+          puts d.full_name
+          recursive_deps_tree(d, deps_seen: {}, prefix: "", recursive:)
+          puts
+        end
+      end
 
       sig { params(inputs: T::Array[T.any(Formula, Keg, Cask::Cask)]).void }
       def configure_runtime_dependencies(inputs)

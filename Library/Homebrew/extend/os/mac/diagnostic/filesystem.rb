@@ -22,7 +22,7 @@ module OS
           ::Homebrew::Diagnostic::Finding.new(
             <<~EOS,
               Homebrew's files are not readable inside the macOS sandbox.
-              Homebrew cannot install formulae or casks in this configuration.
+              Cannot install formulae or casks in this configuration.
             EOS
             remediation: <<~EOS,
               macOS privacy restrictions can block access to external or network drives
@@ -34,7 +34,7 @@ module OS
           )
         rescue SystemCallError, RuntimeError
           ::Homebrew::Diagnostic::Finding.new(<<~EOS)
-            Homebrew's files could not be checked inside the macOS sandbox.
+            Could not check Homebrew's files inside the macOS sandbox.
             Check Homebrew's sandbox setup and temporary directory permissions,
             then rerun `brew doctor`.
           EOS

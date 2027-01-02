@@ -40,9 +40,9 @@ module Homebrew
       end
       if include_existing
         full_name = "#{tap.name}/#{token}"
-        candidate_types << :formula if trusted?(:formula, full_name)
-        candidate_types << :cask if trusted?(:cask, full_name)
-        candidate_types << :command if trusted?(:command, full_name)
+        [:formula, :cask, :command].each do |type|
+          candidate_types << type if trusted?(type, full_name)
+        end
       end
       candidates = T.let([], T::Array[[Symbol, String]])
       candidate_types.uniq.each do |candidate_type|

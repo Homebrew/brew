@@ -28,10 +28,12 @@ RSpec.describe MacOS::FFI::CoreFoundation, :needs_macos do
   end
 
   describe ".string_create" do
-    it "converts strings in other encodings to UTF-8" do
-      described_class.with_release_pool do |pool|
-        string = pool.track(described_class.string_create("/tmp".encode(Encoding::UTF_16LE)))
-        expect(MacOS::FFI::ObjectiveC.utf8_string(string)).to eq("/tmp")
+    test_each([Encoding::US_ASCII, Encoding::UTF_16LE]) do |encoding|
+      it "converts strings in #{encoding} to UTF-8" do
+        described_class.with_release_pool do |pool|
+          string = pool.track(described_class.string_create("/tmp".encode(encoding)))
+          expect(MacOS::FFI::ObjectiveC.utf8_string(string)).to eq("/tmp")
+        end
       end
     end
   end

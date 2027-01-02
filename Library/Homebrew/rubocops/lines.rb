@@ -61,6 +61,35 @@ module RuboCop
         def audit_formula(formula_nodes)
           return if (body_node = formula_nodes.body_node).nil?
 
+          audit_assertions(body_node)
+
+          find_every_method_call_by_name(body_node, :assert_equal).each do |method|
+            next unless parameters(method).first&.nil_type?
+
+            offending_node(method)
+            problem "Use `assert_nil` instead of `assert_equal` with a nil expected value"
+          end
+
+          { assert_predicate: "assert_path_exists",
+            refute_predicate: "refute_path_exists" }.each do |predicate, assertion|
+            find_every_method_call_by_name(body_node, predicate).each do |method|
+              args = parameters(method)
+              next if args.fetch(1).source != ":exist?"
+
+              @offensive_node = method
+              problem "Use `#{assertion} <path_to_file>` instead of `#{method.source}`" do |corrector|
+                correct = "#{assertion} #{args.fetch(0).source}"
+                correct += ", #{args.fetch(2).source}" if args.length == 3
+                corrector.replace(@offensive_node, correct)
+              end
+            end
+          end
+        end
+
+        private
+
+        sig { params(body_node: RuboCop::AST::Node).void }
+        def audit_assertions(body_node)
           find_every_method_call_by_name(body_node, :assert).each do |method|
             if method_called_ever?(method, :include?) && !method_called_ever?(method, :!)
               problem "Use `assert_match` instead of `assert ...include?`"
@@ -76,37 +105,6 @@ module RuboCop
 
             if method_called_ever?(method, :executable?) && !method_called_ever?(method, :!)
               problem "Use `assert_predicate <path_to_file>, :executable?` instead of `#{method.source}`"
-            end
-          end
-
-          find_every_method_call_by_name(body_node, :assert_equal).each do |method|
-            next unless parameters(method).first&.nil_type?
-
-            offending_node(method)
-            problem "Use `assert_nil` instead of `assert_equal` with a nil expected value"
-          end
-
-          find_every_method_call_by_name(body_node, :assert_predicate).each do |method|
-            args = parameters(method)
-            next if args.fetch(1).source != ":exist?"
-
-            @offensive_node = method
-            problem "Use `assert_path_exists <path_to_file>` instead of `#{method.source}`" do |corrector|
-              correct = "assert_path_exists #{args.fetch(0).source}"
-              correct += ", #{args.fetch(2).source}" if args.length == 3
-              corrector.replace(@offensive_node, correct)
-            end
-          end
-
-          find_every_method_call_by_name(body_node, :refute_predicate).each do |method|
-            args = parameters(method)
-            next if args.fetch(1).source != ":exist?"
-
-            @offensive_node = method
-            problem "Use `refute_path_exists <path_to_file>` instead of `#{method.source}`" do |corrector|
-              correct = "refute_path_exists #{args.fetch(0).source}"
-              correct += ", #{args.fetch(2).source}" if args.length == 3
-              corrector.replace(@offensive_node, correct)
             end
           end
         end
@@ -541,6 +539,25 @@ module RuboCop
 
           # e.g. java_version = "25"; Language::Java.overridable_java_home_env(java_version)
           variables.uniq!
+          audit_java_version_assignments(body_node, openjdk_version, message, variables)
+        end
+
+        def_node_search :java_home_method_call, <<~PATTERN
+          $(send (const (const nil? :Language) :Java) ${:java_home :java_home_env :overridable_java_home_env} $...)
+        PATTERN
+
+        def_node_search :java_version_assignment, <<~PATTERN
+          (lvasgn %variable ${nil | str})
+        PATTERN
+
+        private
+
+        sig {
+          params(body_node: RuboCop::AST::Node, openjdk_version: T.nilable(String), message: String,
+                 variables: T::Array[Symbol])
+            .void
+        }
+        def audit_java_version_assignments(body_node, openjdk_version, message, variables)
           variables.each do |variable|
             java_version_assignment(body_node, variable:) do |java_version_node|
               java_version = nil
@@ -555,16 +572,6 @@ module RuboCop
             end
           end
         end
-
-        def_node_search :java_home_method_call, <<~PATTERN
-          $(send (const (const nil? :Language) :Java) ${:java_home :java_home_env :overridable_java_home_env} $...)
-        PATTERN
-
-        def_node_search :java_version_assignment, <<~PATTERN
-          (lvasgn %variable ${nil | str})
-        PATTERN
-
-        private
 
         sig {
           params(body_node: RuboCop::AST::Node, openjdk_version: T.nilable(String), message: String,
@@ -615,12 +622,7 @@ module RuboCop
         def audit_formula(formula_nodes)
           return if (body_node = formula_nodes.body_node).nil?
 
-          python_versions = find_every_method_call_by_name(body_node, :depends_on).filter_map do |dep|
-            first_param = parameters(dep).first
-            first_param = first_param.keys.first if first_param.is_a?(RuboCop::AST::HashNode)
-            match = string_content(first_param).rpartition("/").last.match(PYTHON_VERSION_REFERENCE_REGEX)
-            match[2] if match && match[1]
-          end.uniq
+          python_versions = python_dependency_versions(body_node)
           return if python_versions.size != 1
 
           python_version = python_versions.fetch(0)
@@ -628,9 +630,7 @@ module RuboCop
             hardcoded_python_assignment(body_node) do |value|
               next unless (match = string_content(value).match(PYTHON_VERSION_REFERENCE_REGEX))
               next if match[1]
-              next unless value.each_ancestor(:def, :block).any? do |node|
-                node.def_type? || (node.is_a?(RuboCop::AST::BlockNode) && node.method?(:test))
-              end
+              next unless inside_method_or_test?(value)
 
               next unless (assignment = value.parent)
 
@@ -662,6 +662,25 @@ module RuboCop
               corrector.replace(str, "\"#{fix}\"")
             end
           end
+        end
+
+        private
+
+        sig { params(value: RuboCop::AST::StrNode).returns(T::Boolean) }
+        def inside_method_or_test?(value)
+          value.each_ancestor(:def, :block).any? do |node|
+            node.def_type? || (node.is_a?(RuboCop::AST::BlockNode) && node.method?(:test))
+          end
+        end
+
+        sig { params(body_node: RuboCop::AST::Node).returns(T::Array[String]) }
+        def python_dependency_versions(body_node)
+          find_every_method_call_by_name(body_node, :depends_on).filter_map do |dep|
+            first_param = parameters(dep).first
+            first_param = first_param.keys.first if first_param.is_a?(RuboCop::AST::HashNode)
+            match = string_content(first_param).rpartition("/").last.match(PYTHON_VERSION_REFERENCE_REGEX)
+            match[2] if match && match[1]
+          end.uniq
         end
 
         def_node_search :hardcoded_python_assignment, <<~PATTERN
@@ -859,14 +878,27 @@ module RuboCop
                                 Symbol]))
         }
         def single_shell_call(call)
-          options = call.last_argument
+          *arguments, options = call.arguments
           return if call.receiver || !call.parent&.begin_type? || !options.is_a?(RuboCop::AST::HashNode)
           return if options.braces? || options.children.any?(&:kwsplat_type?)
 
+          parse_shell_options(call, arguments, options)
+        end
+
+        sig {
+          params(call: RuboCop::AST::SendNode, arguments: T::Array[RuboCop::AST::Node],
+                 options: RuboCop::AST::HashNode)
+            .returns(T.nilable([RuboCop::AST::SendNode, RuboCop::AST::PairNode, T::Array[RuboCop::AST::PairNode],
+                                Symbol]))
+        }
+        def parse_shell_options(call, arguments, options)
           pair = options.pairs.find { |option| symbol_key(option) == :shells }
-          shells = pair&.value
-          return if !pair || !shells.is_a?(RuboCop::AST::ArrayNode) || !shells.values.one?
-          return unless call.arguments[0...-1]&.all? { |arg| literal_command_argument?(arg) }
+          return unless pair
+
+          shells = pair.value
+          return unless shells.is_a?(RuboCop::AST::ArrayNode)
+          return unless shells.values.one?
+          return unless arguments.all? { |arg| literal_command_argument?(arg) }
 
           other_pairs = options.pairs - [pair]
           return unless other_pairs.all? { |option| option.key.sym_type? && option.value.basic_literal? }
@@ -899,18 +931,7 @@ module RuboCop
             shells_pair = pairs.find { |pair| symbol_key(pair) == :shells }
             next if shells_pair.nil?
 
-            shells_node = shells_pair.value
-            next unless shells_node.is_a?(RuboCop::AST::ArrayNode)
-            next unless shells_node.values.all?(&:sym_type?)
-
-            # The default shells depend on `shell_parameter_format`, so skip non-literal values.
-            format_node = pairs.find { |pair| symbol_key(pair) == :shell_parameter_format }&.value
-            next if format_node && !format_node.sym_type? && !format_node.str_type?
-
-            shells = shells_node.values.map(&:value)
-            default_shells = ::Utils::ShellCompletion.default_completion_shells(format_node&.children&.first)
-            # Flag only when the passed shells are exactly the defaults for this format.
-            next if (default_shells - shells).any? || (shells - default_shells).any?
+            next unless default_shells?(shells_pair, pairs)
 
             offending_node(shells_pair)
             problem "Passing the default shells to `generate_completions_from_executable` is redundant" do |corrector|
@@ -922,6 +943,27 @@ module RuboCop
               )
             end
           end
+        end
+
+        private
+
+        sig {
+          params(shells_pair: RuboCop::AST::PairNode, pairs: T::Array[RuboCop::AST::PairNode])
+            .returns(T::Boolean)
+        }
+        def default_shells?(shells_pair, pairs)
+          shells_node = shells_pair.value
+          return false unless shells_node.is_a?(RuboCop::AST::ArrayNode)
+          return false unless shells_node.values.all?(&:sym_type?)
+
+          # The default shells depend on `shell_parameter_format`, so skip non-literal values.
+          format_node = pairs.find { |pair| symbol_key(pair) == :shell_parameter_format }&.value
+          return false if format_node && !format_node.type?(:sym, :str)
+
+          shells = shells_node.values.map(&:value)
+          default_shells = ::Utils::ShellCompletion.default_completion_shells(format_node&.children&.first)
+          # Flag only when the passed shells are exactly the defaults for this format.
+          default_shells.to_set == shells.to_set
         end
       end
 
@@ -970,25 +1012,7 @@ module RuboCop
             audit_compiler(parameters(method).fetch(1))
           end
 
-          # Prefer formula path shortcuts in strings
-          formula_path_strings(body_node, :share) do |p|
-            next unless (match = regex_match_group(p, %r{^(/(man))/?}))
-
-            problem "`\#{share}#{match[1]}` should be `\#{#{match[2]}}`"
-          end
-
-          formula_path_strings(body_node, :prefix) do |p|
-            if (match = regex_match_group(p, %r{^(/share/(info|man))$}))
-              problem ["`#", "{prefix}", match[1], '` should be `#{', match[2], "}`"].join
-            end
-            if (match = regex_match_group(p, %r{^(/share/man/(man[1-8]))}))
-              problem ["`#", "{prefix}", match[1], '` should be `#{', match[2], "}`"].join
-            end
-            if (match = regex_match_group(p, %r{^(/(bin|include|libexec|lib|sbin|share|Frameworks))}i)) &&
-               (dir = match[2])
-              problem ["`#", "{prefix}", match[1], '` should be `#{', dir.downcase, "}`"].join
-            end
-          end
+          audit_path_shortcuts(body_node)
 
           find_every_method_call_by_name(body_node, :depends_on).each do |method|
             key, value = destructure_hash(parameters(method).fetch(0))
@@ -1006,11 +1030,7 @@ module RuboCop
 
           audit_deprecated_usage(body_node)
 
-          fileutils_methods = Regexp.new(
-            FileUtils.singleton_methods(false)
-                     .map { |m| "(?-mix:^#{Regexp.escape(m)}$)" }
-                     .join("|"),
-          )
+          fileutils_methods = fileutils_method_pattern
           system_calls.each do |method|
             next unless (match = regex_match_group(parameters(method).fetch(0), fileutils_methods))
 
@@ -1054,6 +1074,38 @@ module RuboCop
         EOS
 
         private
+
+        sig { returns(Regexp) }
+        def fileutils_method_pattern
+          Regexp.new(
+            FileUtils.singleton_methods(false)
+                     .map { |m| "(?-mix:^#{Regexp.escape(m)}$)" }
+                     .join("|"),
+          )
+        end
+
+        sig { params(body_node: RuboCop::AST::Node).void }
+        def audit_path_shortcuts(body_node)
+          # Prefer formula path shortcuts in strings
+          formula_path_strings(body_node, :share) do |p|
+            next unless (match = regex_match_group(p, %r{^(/(man))/?}))
+
+            problem "`\#{share}#{match[1]}` should be `\#{#{match[2]}}`"
+          end
+
+          formula_path_strings(body_node, :prefix) do |p|
+            if (match = regex_match_group(p, %r{^(/share/(info|man))$}))
+              problem ["`#", "{prefix}", match[1], '` should be `#{', match[2], "}`"].join
+            end
+            if (match = regex_match_group(p, %r{^(/share/man/(man[1-8]))}))
+              problem ["`#", "{prefix}", match[1], '` should be `#{', match[2], "}`"].join
+            end
+            if (match = regex_match_group(p, %r{^(/(bin|include|libexec|lib|sbin|share|Frameworks))}i)) &&
+               (dir = match[2])
+              problem ["`#", "{prefix}", match[1], '` should be `#{', dir.downcase, "}`"].join
+            end
+          end
+        end
 
         sig { params(body_node: RuboCop::AST::Node).void }
         def audit_deprecated_usage(body_node)
@@ -1134,6 +1186,11 @@ module RuboCop
             problem 'Don\'t use `ENV["CI"]` for Homebrew CI checks.'
           end
 
+          audit_dir_globs(body_node)
+        end
+
+        sig { params(body_node: RuboCop::AST::Node).void }
+        def audit_dir_globs(body_node)
           find_instance_method_call(body_node, "Dir", :[]) do |method|
             next if parameters(method).size != 1
 

@@ -17,7 +17,7 @@ module RuboCop
             symbols = pair.children.select(&:sym_type?).map(&:value)
             next if symbols.intersect?([:signal, :script, :early_script, :args, :input])
 
-            pair.each_descendant(:array).each do |array|
+            pair.each_descendant(:array).grep(RuboCop::AST::ArrayNode).each do |array|
               check_array(array)
             end
           end

@@ -83,37 +83,7 @@ module Formulary
     sig { params(klass: T.class_of(Formula), formula_struct: Homebrew::API::FormulaStruct).void }
     def self.apply_specs(klass, formula_struct)
       if formula_struct.stable?
-        klass.stable do
-          url(*formula_struct.stable_url_args)
-          version formula_struct.stable_version
-          formula_struct.stable_checksum&.then { sha256 it }
-
-          formula_struct.stable_patches.each do |patch_hash|
-            patch patch_hash.fetch("strip").to_sym do
-              T.bind(self, Resource::Patch)
-
-              if (patch_url = patch_hash["url"])
-                url patch_url
-                patch_sha256 = patch_hash["sha256"]
-                sha256 patch_sha256 if patch_sha256
-                patch_apply = patch_hash["apply"]
-                apply patch_apply if patch_apply
-                patch_directory = patch_hash["directory"]
-                directory patch_directory if patch_directory
-              elsif (patch_file = patch_hash["file"])
-                file patch_file
-              end
-
-              if (patch_resolves = patch_hash["resolves"])
-                resolves(*patch_resolves.map { |resolved| resolved.fetch("id") })
-              end
-            end
-          end
-
-          formula_struct.stable_dependencies.each { |dep| depends_on dep }
-
-          formula_struct.stable_uses_from_macos.each { |args| uses_from_macos(*args) }
-        end
+        apply_stable_spec(klass, formula_struct)
       end
 
       if formula_struct.head?
@@ -137,6 +107,41 @@ module Formulary
       end
 
       klass.pour_bottle?(**formula_struct.pour_bottle_args) if formula_struct.pour_bottle?
+    end
+
+    sig { params(klass: T.class_of(Formula), formula_struct: Homebrew::API::FormulaStruct).void }
+    private_class_method def self.apply_stable_spec(klass, formula_struct)
+      klass.stable do
+        url(*formula_struct.stable_url_args)
+        version formula_struct.stable_version
+        formula_struct.stable_checksum&.then { sha256 it }
+
+        formula_struct.stable_patches.each do |patch_hash|
+          patch patch_hash.fetch("strip").to_sym do
+            T.bind(self, Resource::Patch)
+
+            if (patch_url = patch_hash["url"])
+              url patch_url
+              patch_sha256 = patch_hash["sha256"]
+              sha256 patch_sha256 if patch_sha256
+              patch_apply = patch_hash["apply"]
+              apply patch_apply if patch_apply
+              patch_directory = patch_hash["directory"]
+              directory patch_directory if patch_directory
+            elsif (patch_file = patch_hash["file"])
+              file patch_file
+            end
+
+            if (patch_resolves = patch_hash["resolves"])
+              resolves(*patch_resolves.map { |resolved| resolved.fetch("id") })
+            end
+          end
+        end
+
+        formula_struct.stable_dependencies.each { |dep| depends_on dep }
+
+        formula_struct.stable_uses_from_macos.each { |args| uses_from_macos(*args) }
+      end
     end
   end
 end

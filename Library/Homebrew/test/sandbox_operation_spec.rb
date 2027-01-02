@@ -5,6 +5,7 @@ require "sandbox"
 require "unpack_strategy"
 require "patch"
 require "formula_installer"
+require "test/support/fixtures/testball_bottle"
 
 RSpec.describe Sandbox do
   let!(:directory) { mktmpdir }
@@ -108,7 +109,7 @@ RSpec.describe Sandbox do
       UnpackStrategy::Tar.new(archive).extract_nestedly(to: directory, prioritize_extension: true)
     end
 
-    it "mounts images in the parent and copies their contents in a worker", :needs_macos do
+    it "mounts images in the parent and copies their contents in a worker", :needs_mac_tools, :needs_macos do
       expect((directory/"container/file").read).to eq("contents")
     end
   end
@@ -144,6 +145,16 @@ RSpec.describe Sandbox do
     it "rejects the symlink before granting access" do
       expect { strategy.extract_nestedly(to: mktmpdir) }.to raise_error(/Extraction directory is a symlink/)
     end
+  end
+
+  it "unpacks a bottle in one worker" do
+    bottle = TestballBottle.new.bottle || raise("Missing bottle")
+    bottle.fetch
+    expect(sandbox).to receive(:capture).once.and_call_original
+
+    directory.cd { bottle.stage }
+  ensure
+    bottle&.clear_cache
   end
 
   it "isolates patch validation" do

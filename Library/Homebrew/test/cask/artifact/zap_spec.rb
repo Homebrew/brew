@@ -38,7 +38,7 @@ RSpec.describe Cask::Artifact::Zap, :cask do
       FileUtils.rm_rf empty_directory
     end
 
-    it "is supported", :aggregate_failures do
+    it "is supported", :aggregate_failures, :every_os do
       expect(empty_directory_tree).to exist
       expect(ds_store).to exist
 

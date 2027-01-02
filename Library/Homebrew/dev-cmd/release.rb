@@ -93,13 +93,7 @@ module Homebrew
 
         check_release_interval(latest_version) if major_or_minor
 
-        new_version = if args.major?
-          Version.new "#{latest_version.major.to_i.succ}.0.0"
-        elsif args.minor?
-          Version.new "#{latest_version.major}.#{latest_version.minor.to_i.succ}.0"
-        else
-          Version.new "#{latest_version.major}.#{latest_version.minor}.#{latest_version.patch.to_i.succ}"
-        end.to_s
+        new_version = next_version(latest_version)
 
         print_blog_notes(latest_version, new_version) if major_or_minor
 
@@ -148,17 +142,7 @@ module Homebrew
         run_conclusion = wait_for_release_workflow(release_workflow, current_sha, dispatch_time)
         odie "Workflow completed with status: #{run_conclusion}!" if run_conclusion != "success"
 
-        puts
-        ohai "Release created at:"
-        releases_page_url = "https://github.com/Homebrew/brew/releases"
-        release_url = begin
-          latest_matching_release(new_version)&.fetch("html_url", nil) || releases_page_url
-        rescue *GitHub::API::ERRORS => e
-          opoo "Unable to locate created release: #{e.message}"
-          releases_page_url
-        end
-        puts "  #{Formatter.url(release_url)}"
-        Utils::Browser.open release_url
+        show_release(new_version)
       end
 
       # Wait for the dispatched release workflow and return its conclusion.
@@ -240,6 +224,32 @@ module Homebrew
       end
 
       private
+
+      sig { params(new_version: String).void }
+      def show_release(new_version)
+        puts
+        ohai "Release created at:"
+        releases_page_url = "https://github.com/Homebrew/brew/releases"
+        release_url = begin
+          latest_matching_release(new_version)&.fetch("html_url", nil) || releases_page_url
+        rescue *GitHub::API::ERRORS => e
+          opoo "Unable to locate created release: #{e.message}"
+          releases_page_url
+        end
+        puts "  #{Formatter.url(release_url)}"
+        Utils::Browser.open release_url
+      end
+
+      sig { params(latest_version: Version).returns(String) }
+      def next_version(latest_version)
+        if args.major?
+          Version.new "#{latest_version.major.to_i.succ}.0.0"
+        elsif args.minor?
+          Version.new "#{latest_version.major}.#{latest_version.minor.to_i.succ}.0"
+        else
+          Version.new "#{latest_version.major}.#{latest_version.minor}.#{latest_version.patch.to_i.succ}"
+        end.to_s
+      end
 
       sig { params(latest_version: Version).void }
       def check_release_interval(latest_version)

@@ -95,6 +95,11 @@ module Homebrew
           print_sizes_table("Formulae sizes:", formula_sizes)
         end
 
+        print_cask_sizes(casks)
+      end
+
+      sig { params(casks: T::Array[Cask::Cask]).void }
+      def print_cask_sizes(casks)
         return if casks.blank? || args.formulae?
 
         cask_sizes = casks.filter_map do |cask|

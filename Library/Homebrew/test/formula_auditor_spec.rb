@@ -2414,9 +2414,9 @@ RSpec.describe Homebrew::FormulaAuditor do
 
   describe "#audit_glibc" do
     test_each([
-      ["glibc", "1.0", ["The glibc version must be #{OS::LINUX_GLIBC_CI_VERSION}, as needed by our CI on Linux. " \
-                        "The glibc formula is for users who have a system glibc with a lower version, which " \
-                        "allows them to use our Linux bottles, which were compiled against system glibc on CI."]],
+      ["glibc", "1.0", ["The glibc version must match the system glibc used to build Linux bottles in CI " \
+                        "(#{OS::LINUX_GLIBC_CI_VERSION}). " \
+                        "The glibc formula lets users with older versions use these bottles."]],
       ["glibc", OS::LINUX_GLIBC_CI_VERSION, []],
       ["foo", "1.0", []],
     ]) do |name, version, messages|
@@ -2956,6 +2956,7 @@ RSpec.describe Homebrew::FormulaAuditor do
         compatibility_version: 2,
       )
     end
+    sig { returns(Homebrew::FormulaAuditor) }
     let(:auditor) { described_class.new(target_formula, git: true) }
 
     before do
@@ -3364,7 +3365,7 @@ RSpec.describe Homebrew::FormulaAuditor do
         .to match("Versioned formulae in homebrew/core should use `keg_only :versioned_formula`")
     end
 
-    specify "it warns when a versioned formula has an incorrect `keg_only` reason" do
+    specify "it warns when a versioned formula has an incorrect `keg_only` reason", :every_os do
       fa = formula_auditor "foo@1.1", <<~RUBY, core_tap: true
         class FooAT11 < Formula
           url "https://brew.sh/foo-1.1.tgz"

@@ -20,19 +20,7 @@ module Homebrew
         ).void
       }
       def self.text(results, max_summary: DEFAULT_MAX_SUMMARY, list_skipped: false, io: $stdout)
-        checked_packages = Utils.pluralize("package", results.checked, include_count: true)
-        io.puts "Checking #{checked_packages} for vulnerabilities..."
-        if results.skipped.positive?
-          skipped_packages = Utils.pluralize("package", results.skipped, include_count: true)
-          msg = "(#{skipped_packages} skipped - no supported source URL)"
-          if list_skipped && results.skipped_formulae.any?
-            io.puts "#{msg}:"
-            results.skipped_formulae.sort.each { |f| io.puts "  #{sanitize(f)}" }
-          else
-            io.puts msg
-          end
-        end
-        io.puts
+        print_summary(results, io, list_skipped:)
 
         open = results.findings.select { |f| f.open.any? }
         patched = results.findings.select { |f| f.patched.any? }
@@ -68,6 +56,26 @@ include_count: true)
         packages = Utils.pluralize("package", open.size, include_count: true)
         io.puts "Found #{vulnerabilities} in #{packages}"
         patched_summary(patched, io:)
+      end
+
+      sig {
+        params(results: Homebrew::Vulns::Scanner::Results, io: T.any(IO, StringIO), list_skipped: T::Boolean)
+          .void
+      }
+      private_class_method def self.print_summary(results, io, list_skipped:)
+        checked_packages = Utils.pluralize("package", results.checked, include_count: true)
+        io.puts "Checking #{checked_packages} for vulnerabilities..."
+        if results.skipped.positive?
+          skipped_packages = Utils.pluralize("package", results.skipped, include_count: true)
+          msg = "(#{skipped_packages} skipped - no supported source URL)"
+          if list_skipped && results.skipped_formulae.any?
+            io.puts "#{msg}:"
+            results.skipped_formulae.sort.each { |f| io.puts "  #{sanitize(f)}" }
+          else
+            io.puts msg
+          end
+        end
+        io.puts
       end
 
       sig { params(results: Scanner::Results, unscanned_formulae: T::Hash[String, String], io: T.any(IO, StringIO)).void }

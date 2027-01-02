@@ -120,6 +120,9 @@ RSpec.describe Sandbox::Landlock do
         %w[denied readable unreadable].each { |name| (parent/name).mkpath }
         allow(File).to receive(:lstat).and_call_original
         allow(File).to receive(:lstat).with("#{parent}/unreadable").and_raise(Errno::EACCES)
+        # The host may not permit inspecting the rest of its root directory either.
+        allow(Dir).to receive(:foreach).and_call_original
+        allow(Dir).to receive(:foreach).with("/").and_yield(parent.each_filename.first)
 
         readable_paths = described_class.new(sandbox.profile).readable_paths([parent/"denied"])
 

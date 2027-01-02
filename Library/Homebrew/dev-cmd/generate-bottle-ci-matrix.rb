@@ -32,17 +32,7 @@ module Homebrew
         formula = args.named.to_formulae.fetch(0)
         matrix = runners.map do |runner|
           macos_runner_parts = runner.split("-", 2) if runner.match?(/\A\d+(?:\.\d+)?(?:-(?:arm64|x86_64))?\z/)
-          bottle_tag = if (runner.start_with?("ubuntu-") && runner.end_with?("-arm")) ||
-                          runner.match?(/\Alinux-arm64(?:\z|-)/)
-            Utils::Bottles.tag(:arm64_linux)
-          elsif runner.start_with?("ubuntu", "linux")
-            Utils::Bottles.tag(:x86_64_linux)
-          elsif macos_runner_parts
-            Utils::Bottles::Tag.new(
-              system: MacOSVersion.new(macos_runner_parts.fetch(0)).to_sym,
-              arch:   macos_runner_parts.fetch(1, "x86_64").to_sym,
-            )
-          end
+          bottle_tag = runner_tag(runner, macos_runner_parts)
           if bottle_tag && formula.bottle_specification.tag?(bottle_tag, no_older_versions: true)
             ofail "#{formula.name} already has a bottle for #{bottle_tag}!"
           end
@@ -75,6 +65,25 @@ module Homebrew
 
         File.open(github_output, "a") do |file|
           file.puts "runners=#{JSON.generate(matrix)}"
+        end
+      end
+
+      private
+
+      sig {
+        params(runner: String, macos_runner_parts: T.nilable(T::Array[String]))
+          .returns(T.nilable(Utils::Bottles::Tag))
+      }
+      def runner_tag(runner, macos_runner_parts)
+        if runner.match?(/\A(?:ubuntu-(?:.*-)?arm\z|linux-arm64(?:\z|-))/)
+          Utils::Bottles.tag(:arm64_linux)
+        elsif runner.start_with?("ubuntu", "linux")
+          Utils::Bottles.tag(:x86_64_linux)
+        elsif macos_runner_parts
+          Utils::Bottles::Tag.new(
+            system: MacOSVersion.new(macos_runner_parts.fetch(0)).to_sym,
+            arch:   macos_runner_parts.fetch(1, "x86_64").to_sym,
+          )
         end
       end
     end

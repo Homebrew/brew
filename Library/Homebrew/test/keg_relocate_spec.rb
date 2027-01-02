@@ -9,7 +9,7 @@ RSpec.describe Keg do
 
   before { (HOMEBREW_CELLAR/"foo/1.0.0").mkpath }
 
-  specify "#detect_cxx_stdlibs finds none in a keg without binaries" do
+  specify "#detect_cxx_stdlibs finds none in a keg without binaries", :every_os do
     expect(keg.detect_cxx_stdlibs).to eq []
   end
 end

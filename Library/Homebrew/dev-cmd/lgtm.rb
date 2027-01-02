@@ -73,9 +73,8 @@ module Homebrew
 
         Utils.popen_read("git", "diff", "--name-only", "--no-relative", "--diff-filter=AMR", "main")
              .split("\n")
+             .compact_blank
              .each do |file|
-          next if file.blank?
-
           tapped_name = "#{tap.name}/#{File.basename(file, ".rb")}"
 
           if tap.formula_file?(file)
@@ -85,15 +84,7 @@ module Homebrew
           end
         end
 
-        if Utils.popen_read("git", "ls-files", "--others", "--exclude-standard", "--full-name")
-                .split("\n")
-                .any? { |file| tap.formula_file?(file) || tap.cask_file?(file) }
-          opoo "Untracked formula or cask files are not checked by `brew lgtm`; stage or commit them first."
-        end
-
-        if !args.online? && [*new_formulae, *new_casks].present?
-          opoo "New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks."
-        end
+        check_untracked_files(tap, new_formulae, new_casks)
 
         [
           [changed_audit_args, "--formula", changed_formulae],
@@ -119,6 +110,19 @@ module Homebrew
 
         ohai "brew test #{formulae_to_test.join(" ")}"
         Utils::BrewCommand.run! "test", *formulae_to_test
+      end
+
+      sig { params(tap: Tap, new_formulae: T::Array[String], new_casks: T::Array[String]).void }
+      def check_untracked_files(tap, new_formulae, new_casks)
+        if Utils.popen_read("git", "ls-files", "--others", "--exclude-standard", "--full-name")
+                .split("\n")
+                .any? { |file| tap.formula_file?(file) || tap.cask_file?(file) }
+          opoo "Untracked formula or cask files are not checked by `brew lgtm`; stage or commit them first."
+        end
+
+        return if args.online? || [*new_formulae, *new_casks].blank?
+
+        opoo "New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks."
       end
     end
   end

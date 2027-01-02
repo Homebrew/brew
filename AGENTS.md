@@ -59,6 +59,7 @@ This is a Ruby repository with Bash scripts for faster execution that provides t
 - Prefer self-documenting code through strings and variable names to new explanatory comments.
 - Avoid magic numbers; use self-explanatory intermediate variables or constants to make their meaning clear.
 - Use UK spelling and punctuation; avoid em dashes and Oxford commas.
+- Follow the [Prose Style Guidelines](docs/Prose-Style-Guidelines.md#command-line-messages) for command output, including `--help` text, progress messages, warnings and errors.
 - Wrap human-written user-facing terminal output at around 80 characters; generated output and code are exempt.
 - Update `docs/` when the behaviour it describes changes. Do not add to or refine it (e.g. `docs/FAQ.md`) for small code changes or edge cases.
 
@@ -69,6 +70,7 @@ This is a Ruby repository with Bash scripts for faster execution that provides t
 - When adding or tightening tests, verify them with a red/green cycle using the exact `--only=file:line` target for the example you changed.
 - Use at most one `:integration_test` per command: a fast happy-path test. Add another only for essential core functionality in essential non-developer commands.
 - Keep each example focused on one behaviour and test it through a public interface.
+- Tag an example `:every_os` if it tests code that operating systems override, so that `brew tests` also runs it while simulating the others. Tag a macOS example `:needs_mac_tools` if it runs a tool itself or needs a kernel or SDK that Linux lacks.
 - Formula classes created in specs may be frozen, so stub instances rather than class methods.
 - Chain methods such as `with`, `at_least` and `and_return` on `receive(...)`, e.g. `expect(foo).to receive(:bar).at_least(:once) do |arg|`. Never chain them on the result of `to` or `not_to`, which is `void`.
 - Never put a `sig` inside an `it_behaves_like`, `include_examples` or `include_context` block, e.g. above a `let`: Sorbet applies it to the next `it`.

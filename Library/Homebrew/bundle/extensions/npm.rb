@@ -229,10 +229,7 @@ module Homebrew
           root = File.realpath(command_output(npm, args: ["root", "-g"]).chomp) if names && json.present?
           json.filter_map do |name, value|
             records = value.is_a?(Array) ? value : [value]
-            valid = records.present? && records.all? do |record|
-              record.is_a?(Hash) && record.values_at("wanted", "latest").all?(String) &&
-                (!root || record["location"].is_a?(String))
-            end
+            valid = valid_outdated_records?(records, root)
             unless valid
               result.assert_success!
               raise "Invalid npm outdated inventory: unexpected JSON structure"
@@ -241,6 +238,14 @@ module Homebrew
             next if root && records.none? { |record| record["location"] == File.join(root, name) }
 
             name
+          end
+        end
+
+        sig { params(records: T::Array[Object], root: T.nilable(String)).returns(T::Boolean) }
+        def valid_outdated_records?(records, root)
+          records.present? && records.all? do |record|
+            record.is_a?(Hash) && record.values_at("wanted", "latest").all?(String) &&
+              (!root || record["location"].is_a?(String))
           end
         end
       end

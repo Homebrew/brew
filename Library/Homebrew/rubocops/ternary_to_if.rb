@@ -39,22 +39,14 @@ module RuboCop
           return unless ternary.is_a?(RuboCop::AST::IfNode)
           return unless ternary.ternary?
 
-          keyword = if ternary.else_branch&.nil_type?
-            "if"
-          elsif ternary.if_branch&.nil_type?
-            "unless"
-          end
+          keyword = conditional_keyword(ternary)
           return unless keyword
           # Keep generated conditions compatible with Style/UnlessLogicalOperators.
           return if keyword == "unless" && ternary.condition.each_node(:and, :or).any?
           return if ternary.each_descendant(:lvasgn, :match_var, :match_with_lvasgn).any?
           return if repeated_assignment?(node)
 
-          parent = node.parent
-          if parent
-            return if parent.is_a?(RuboCop::AST::DefNode) && parent.endless?
-            return unless parent.type?(:begin, :kwbegin, :any_def, :any_block)
-          end
+          return unless standalone_assignment?(node)
 
           add_offense(node, message: format(MSG, keyword:)) do |corrector|
             branch = if keyword == "if"
@@ -68,6 +60,24 @@ module RuboCop
         end
 
         private
+
+        sig { params(ternary: RuboCop::AST::IfNode).returns(T.nilable(String)) }
+        def conditional_keyword(ternary)
+          if ternary.else_branch&.nil_type?
+            "if"
+          elsif ternary.if_branch&.nil_type?
+            "unless"
+          end
+        end
+
+        sig { params(node: RuboCop::AST::AsgnNode).returns(T::Boolean) }
+        def standalone_assignment?(node)
+          parent = node.parent
+          return true unless parent
+          return false if parent.is_a?(RuboCop::AST::DefNode) && parent.endless?
+
+          parent.type?(:begin, :kwbegin, :any_def, :any_block)
+        end
 
         sig { params(node: RuboCop::AST::AsgnNode).returns(T::Boolean) }
         def repeated_assignment?(node)

@@ -16,96 +16,52 @@ class CSV
   def self.read(path, options = {}); end
 end
 
-# https://github.com/Shopify/rbi-central/pull/458
-class RuboCop::AST::Node
-  sig { returns(T.nilable(String)) }
-  def const_name; end
-
-  sig { returns(T.nilable(RuboCop::AST::Node)) }
-  def parent; end
-
-  sig { returns(T.nilable(String)) }
-  def source; end
-
-  sig { returns(T.nilable(::Parser::Source::Range)) }
-  def source_range; end
-
-  sig { params(param0: RuboCop::AST::Node).returns(T.nilable(String)) }
-  def str_content(param0 = nil); end
-end
-
-class RuboCop::AST::BlockNode < ::RuboCop::AST::Node
-  sig { returns(T.nilable(RuboCop::AST::Node)) }
-  def body; end
-
-  sig { returns(T.any(RuboCop::AST::SendNode, RuboCop::AST::SuperNode, RuboCop::AST::LambdaNode, RuboCop::AST::IndexNode)) }
-  def send_node; end
-end
-
-class RuboCop::AST::HashNode < ::RuboCop::AST::Node
-  sig { returns(T::Array[RuboCop::AST::PairNode]) }
-  def pairs; end
-end
-
-class RuboCop::AST::ProcessedSource
-  sig { returns(T.nilable(RuboCop::AST::Node)) }
-  def ast; end
-
-  sig { returns(T::Array[::Parser::Source::Comment]) }
-  def comments; end
-end
-
-module RuboCop::AST::Descendence
-  sig { returns(T::Array[RuboCop::AST::Node]) }
-  def child_nodes; end
-
-  sig { returns(T::Array[RuboCop::AST::Node]) }
-  def descendants; end
-end
-
-module RuboCop::AST::HashElementNode
-  sig { returns(RuboCop::AST::Node) }
-  def key; end
-
-  sig { returns(RuboCop::AST::Node) }
-  def value; end
-end
-
-module RuboCop::AST::MethodDispatchNode
-  sig { returns(Symbol) }
-  def method_name; end
-
-  sig { returns(T.nilable(RuboCop::AST::Node)) }
-  def receiver; end
-end
-
-module RuboCop::AST::MethodIdentifierPredicates
-  sig { params(name: T.any(String, Symbol)).returns(T::Boolean) }
-  def method?(name); end
-end
-
-module RuboCop::AST::ParameterizedNode::RestArguments
-  sig { returns(T::Array[RuboCop::AST::Node]) }
-  def arguments; end
-
-  sig { returns(T.nilable(RuboCop::AST::Node)) }
-  def first_argument; end
-
-  sig { returns(T.nilable(RuboCop::AST::Node)) }
-  def last_argument; end
-end
-
-class RuboCop::Cop::Base
+# https://github.com/sorbet/sorbet/pull/11121
+class Dir
   sig {
     params(
-      node_or_range: T.any(::Parser::Source::Comment, ::Parser::Source::Range, RuboCop::AST::Node),
-      message:       T.nilable(String),
-      severity:      T.nilable(T.any(String, Symbol)),
-      block:         T.nilable(T.proc.params(corrector: RuboCop::Cop::Corrector).void),
+      prefix_suffix: T.nilable(T.any(String, T::Array[String])),
+      tmpdir:        T.nilable(T.any(Pathname, String)),
+    ).returns(String)
+  }
+  sig {
+    type_parameters(:U).params(
+      prefix_suffix: T.nilable(T.any(String, T::Array[String])),
+      tmpdir:        T.nilable(T.any(Pathname, String)),
+      blk:           T.proc.params(dir: String).returns(T.type_parameter(:U)),
+    ).returns(T.type_parameter(:U))
+  }
+  def self.mktmpdir(prefix_suffix = nil, tmpdir = nil, &blk); end
+end
+
+# https://github.com/sorbet/sorbet/pull/11121
+class Tempfile
+  sig {
+    params(
+      basename: T.any(String, [String, String]),
+      tmpdir:   T.nilable(T.any(Pathname, String)),
+      mode:     Integer,
+      options:  T.untyped,
+    ).returns(File)
+  }
+  sig {
+    type_parameters(:T).params(
+      basename: T.any(String, [String, String]),
+      tmpdir:   T.nilable(T.any(Pathname, String)),
+      mode:     Integer,
+      options:  T.untyped,
+      blk:      T.proc.params(arg0: File).returns(T.type_parameter(:T)),
+    ).returns(T.type_parameter(:T))
+  }
+  def self.create(basename = "", tmpdir = nil, mode: 0, **options, &blk); end
+
+  sig {
+    params(
+      basename: T.any(String, [String, String]),
+      tmpdir:   T.nilable(T.any(Pathname, String)),
+      mode:     Integer,
+      options:  T.untyped,
     ).void
   }
-  def add_offense(node_or_range, message: nil, severity: nil, &block); end
-
-  sig { returns(RuboCop::AST::ProcessedSource) }
-  def processed_source; end
+  def initialize(basename = "", tmpdir = nil, mode: 0, **options); end
 end

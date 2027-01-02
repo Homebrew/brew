@@ -295,6 +295,18 @@ RSpec.describe SPDX do
       })
     end
 
+    it "keeps operators before a nested bracket in their own group" do
+      expect(described_class.string_to_license_expression("A OR (B AND (C OR D))")).to eq({
+        any_of: [
+          "A",
+          { all_of: [
+            "B",
+            { any_of: ["C", "D"] },
+          ] },
+        ],
+      })
+    end
+
     it "returns :public_domain" do
       expect(described_class.string_to_license_expression("LicenseRef-Homebrew-public-domain")).to eq :public_domain
     end

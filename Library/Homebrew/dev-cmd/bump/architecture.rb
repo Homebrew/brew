@@ -23,7 +23,6 @@ module Homebrew
         cooldown_skipped_versions = {}
 
         repology_latest = repositories.present? ? Repology.latest_version(repositories) : "not found"
-        repology_latest_is_a_version = repology_latest.is_a?(Version)
 
         system_options = version_systems(formula_or_cask)
 
@@ -37,7 +36,7 @@ module Homebrew
 
             livecheck_latest, cooldown_skipped = livecheck_result(loaded_formula_or_cask, current_version_value)
             cooldown_skipped_versions[version_key] = cooldown_skipped if cooldown_skipped
-            repology = repology_latest if repology_latest_is_a_version && !loaded_formula_or_cask.livecheck_defined?
+            repology = repology_version(repology_latest, loaded_formula_or_cask)
             new_version_value = upstream_version(formula_or_cask, current_version_value, livecheck_latest, repology)
 
             # Store old and new versions
@@ -67,16 +66,7 @@ module Homebrew
         resource_versions = resource_updates(formula_or_cask, current_version, new_version)
 
         if !args.no_pull_requests? && !newer_than_upstream.values.all?
-          # Prefer ARM for the pull request version, matching bump-cask-pr.
-          pull_request_version = [
-            [new_version.arm, current_version.arm],
-            [new_version.intel, current_version.intel],
-            [new_version.linux_arm, current_version.linux_arm],
-            [new_version.linux_intel, current_version.linux_intel],
-            [new_version.general, current_version.general],
-          ].find do |candidate, current|
-            candidate && !message?(candidate) && candidate != current
-          end&.first&.to_s
+          pull_request_version = pull_request_version(current_version, new_version)
           if pull_request_version
             duplicate_pull_requests = retrieve_pull_requests(formula_or_cask, version: pull_request_version)
 
@@ -103,6 +93,28 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(repology_latest: T.any(Version, String), loaded_formula_or_cask: T.any(Formula, Cask::Cask))
+          .returns(T.nilable(Version))
+      }
+      def repology_version(repology_latest, loaded_formula_or_cask)
+        repology_latest if repology_latest.is_a?(Version) && !loaded_formula_or_cask.livecheck_defined?
+      end
+
+      sig { params(current_version: BumpVersionParser, new_version: BumpVersionParser).returns(T.nilable(String)) }
+      def pull_request_version(current_version, new_version)
+        # Prefer ARM for the pull request version, matching bump-cask-pr.
+        [
+          [new_version.arm, current_version.arm],
+          [new_version.intel, current_version.intel],
+          [new_version.linux_arm, current_version.linux_arm],
+          [new_version.linux_intel, current_version.linux_intel],
+          [new_version.general, current_version.general],
+        ].find do |candidate, current|
+          candidate && !message?(candidate) && candidate != current
+        end&.first&.to_s
+      end
 
       sig {
         params(current_versions:          T::Hash[Symbol, T.nilable(T.any(String, Version))],

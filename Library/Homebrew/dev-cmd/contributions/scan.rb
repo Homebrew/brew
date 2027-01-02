@@ -24,10 +24,7 @@ module Homebrew
 
         require "utils/github"
         github_users = users.keys.to_h { |user| [user, github_username_for(user, to:)] }
-        # Usernames, real names and public emails, so commits under a maintainer's Git identity are matched.
-        github_identities = github_users.filter_map do |user, github_user|
-          [user, github_identities_for_username(github_user, to:)] if github_user
-        end.to_h
+        github_identities = github_identities_by_user(github_users, to:)
         git_authored_pull_requests, git_merged_pull_requests, git_merger_pull_requests = Array.new(3) do
           users.transform_values { repositories.to_h { |repository| [repository, Set.new] } }
         end
@@ -59,11 +56,7 @@ module Homebrew
         end
 
         if args.maintainer_report_csv
-          results.each_value do |user_results|
-            user_results.transform_values! do |counts|
-              MAINTAINER_CONTRIBUTION_TYPES.to_h { |type| [type, counts.fetch(type, 0)] }
-            end
-          end
+          retain_maintainer_counts!(results)
           return scan_maintainer_contributions(repositories, results, github_users, git_merger_pull_requests,
                                                from:, to:, skip_reviews_if_lead_met:, progress:)
         end
@@ -72,16 +65,10 @@ module Homebrew
         github_users.compact.each do |user, github_user|
           merged_pull_requests = search_merged_prs(organisation, github_user, merged_range, to:)
           user_results = results.fetch(user)
-          capped = merged_pull_requests.length >= MAX_PR_SEARCH
-          user_results.fetch(repositories.fetch(0))[:merged_pr_author_hit_cap] = 1 if capped
-          by_repository = merged_pull_requests.group_by do |pr|
-            pr.fetch("repository_url").to_s.delete_prefix("#{GitHub::API_URL}/repos/")
-          end
-          repositories.each do |repository|
-            record_merged_pull_requests(by_repository.fetch(repository, []), user_results.fetch(repository),
-                                        git_authored_pull_requests.fetch(user).fetch(repository),
-                                        git_merged_pull_requests.fetch(user).fetch(repository))
-          end
+          capped = record_repository_merges(
+            merged_pull_requests, repositories, user_results,
+            git_authored_pull_requests.fetch(user), git_merged_pull_requests.fetch(user)
+          )
           next if !skip_reviews_if_lead_met || !capped
 
           each_repository_below_threshold(user_results) do |repository, repository_counts|
@@ -99,6 +86,46 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(merged_pull_requests: T::Array[T::Hash[String, T.untyped]], repositories: T::Array[String],
+               user_results: T::Hash[String, T::Hash[Symbol, Integer]], authored: T::Hash[String, T::Set[String]],
+               merged: T::Hash[String, T::Set[String]])
+          .returns(T::Boolean)
+      }
+      def record_repository_merges(merged_pull_requests, repositories, user_results, authored, merged)
+        capped = merged_pull_requests.length >= MAX_PR_SEARCH
+        user_results.fetch(repositories.fetch(0))[:merged_pr_author_hit_cap] = 1 if capped
+        by_repository = merged_pull_requests.group_by do |pr|
+          pr.fetch("repository_url").to_s.delete_prefix("#{GitHub::API_URL}/repos/")
+        end
+        repositories.each do |repository|
+          record_merged_pull_requests(by_repository.fetch(repository, []), user_results.fetch(repository),
+                                      authored.fetch(repository),
+                                      merged.fetch(repository))
+        end
+        capped
+      end
+
+      sig {
+        params(github_users: T::Hash[String, T.nilable(String)], to: String)
+          .returns(T::Hash[String, T::Array[String]])
+      }
+      def github_identities_by_user(github_users, to:)
+        # Usernames, real names and public emails, so commits under a maintainer's Git identity are matched.
+        github_users.filter_map do |user, github_user|
+          [user, github_identities_for_username(github_user, to:)] if github_user
+        end.to_h
+      end
+
+      sig { params(results: T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]).void }
+      def retain_maintainer_counts!(results)
+        results.each_value do |user_results|
+          user_results.transform_values! do |counts|
+            MAINTAINER_CONTRIBUTION_TYPES.to_h { |type| [type, counts.fetch(type, 0)] }
+          end
+        end
+      end
 
       sig {
         params(

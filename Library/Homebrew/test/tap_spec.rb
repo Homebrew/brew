@@ -5,8 +5,10 @@ require "securerandom"
 require "utils/output"
 
 RSpec.describe Tap do
+  sig { returns(Tap) }
   subject(:homebrew_foo_tap) { described_class.fetch("Homebrew", "foo") }
 
+  sig { returns(Pathname) }
   def path = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo"
   def formula_file = path/"Formula/foo.rb"
   def alias_file = path/"Aliases/bar"

@@ -323,6 +323,17 @@ RSpec.describe Utils do
       end
     end
 
+    it "lets the child read the Bootsnap cache without writing to it" do
+      ENV.delete("HOMEBREW_NO_BOOTSNAP")
+
+      expect do
+        described_class.safe_fork do
+          $stdout.puts ENV.key?("HOMEBREW_NO_BOOTSNAP"), ENV.key?("HOMEBREW_BOOTSNAP_READONLY")
+          $stdout.flush
+        end
+      end.to output("false\ntrue\n").to_stdout_from_any_process
+    end
+
     it "raises a RuntimeError on an error that isn't ErrorDuringExecution" do
       expect do
         described_class.safe_fork do

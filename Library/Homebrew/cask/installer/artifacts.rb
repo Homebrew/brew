@@ -71,7 +71,7 @@ module Cask
       if !reinstall? && !upgrade? && @installed_uninstall_artifacts_missing && artifacts.empty?
         opoo <<~EOS
           No uninstall artifact metadata is available for Cask '#{@cask}'.
-          Homebrew will remove its records, but files installed by the Cask may remain.
+          Removing Homebrew's records. Any files installed by the Cask may remain.
         EOS
       end
 

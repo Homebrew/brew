@@ -75,6 +75,9 @@ module Homebrew
       executables_path.dirname.mkpath
       executables_path.write("#{executables_lines.sort.join("\n")}\n")
       true
+    rescue Errno::EACCES, Errno::EPERM
+      # Sandboxed workers load formulae but cannot write to the cache.
+      false
     end
 
     sig { params(target: Pathname).returns(T::Boolean) }

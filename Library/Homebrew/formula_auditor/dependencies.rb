@@ -13,7 +13,7 @@ module Homebrew
 
         next unless @core_tap
 
-        if spec.requirements.any?(&:recommended?) || spec.requirements.any?(&:optional?)
+        if spec.requirements.any? { |req| req.recommended? || req.optional? }
           problem "Formulae in homebrew/core should not have optional or recommended requirements"
         end
       end
@@ -27,24 +27,7 @@ module Homebrew
       # TODO: remove this and check these there too.
       return if Homebrew::SimulateSystem.simulating_or_running_on_linux?
 
-      staging_formula = staging_formula_name
-
-      version_hash = {}
-      version_conflicts = Set.new
-      formula.runtime_formula_dependencies(undeclared: false).each do |f|
-        name = f.name
-        unversioned_name = name.partition("@").first
-        next if unversioned_name == staging_formula
-        # Allow use of the full versioned name (e.g. `python@3.99`) or an unversioned alias (`python`).
-        next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, name
-        next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, unversioned_name
-
-        version_hash[unversioned_name] ||= Set.new
-        version_hash[unversioned_name] << name
-        next if version_hash[unversioned_name].length < 2
-
-        version_conflicts += version_hash[unversioned_name]
-      end
+      version_conflicts = conflicting_dependency_versions(formula, tap, staging_formula_name)
 
       return if version_conflicts.empty?
 
@@ -100,12 +83,32 @@ module Homebrew
       # Also allow LINUX_GLIBC_NEXT_CI_VERSION for when we're upgrading.
       return if [OS::LINUX_GLIBC_CI_VERSION, OS::LINUX_GLIBC_NEXT_CI_VERSION].include?(formula.version.to_s)
 
-      problem "The glibc version must be #{OS::LINUX_GLIBC_CI_VERSION}, as needed by our CI on Linux. " \
-              "The glibc formula is for users who have a system glibc with a lower version, " \
-              "which allows them to use our Linux bottles, which were compiled against system glibc on CI."
+      problem "The glibc version must match the system glibc used to build Linux bottles in CI " \
+              "(#{OS::LINUX_GLIBC_CI_VERSION}). " \
+              "The glibc formula lets users with older versions use these bottles."
     end
 
     private
+
+    sig { params(formula: Formula, tap: T.nilable(Tap), staging_formula: T.nilable(String)).returns(T::Set[String]) }
+    def conflicting_dependency_versions(formula, tap, staging_formula)
+      version_hash = Hash.new { |versions, name| versions[name] = Set.new }
+      version_conflicts = Set.new
+      formula.runtime_formula_dependencies(undeclared: false).each do |f|
+        name = f.name
+        unversioned_name = name.partition("@").first
+        next if unversioned_name == staging_formula
+        # Allow use of the full versioned name (e.g. `python@3.99`) or an unversioned alias (`python`).
+        next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, name
+        next if tap&.audit_exception :versioned_formula_dependent_conflicts_allowlist, unversioned_name
+
+        version_hash[unversioned_name] << name
+        next if version_hash[unversioned_name].length < 2
+
+        version_conflicts += version_hash[unversioned_name]
+      end
+      version_conflicts
+    end
 
     sig { returns(T.nilable(String)) }
     def staging_formula_name

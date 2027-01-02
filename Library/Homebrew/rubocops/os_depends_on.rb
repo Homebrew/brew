@@ -55,68 +55,6 @@ module RuboCop
         # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
-          check_macos_comparators(node)
-          check_redundant_bare_macos(node)
-          check_conflicting_os_requirements(node)
-
-          macos_pairs = depends_on_pairs(node).select { |pair| symbol_key(pair) == :macos }
-          return if node.receiver || macos_pairs.empty?
-
-          oldest_macos = MacOSVersion::SYMBOLS.values.map { |release| MacOSVersion.new(release) }.min
-          return unless oldest_macos
-
-          os_block = node.each_ancestor(:any_block).any? do |ancestor|
-            RuboCop::Cask::Constants::OS_BLOCK_METHODS.include?(ancestor.method_name)
-          end
-          sibling_macos = sibling_depends_on_calls(node).any? { |sibling| bare_os_depends_on?(sibling, :macos) }
-          comments = processed_source.comments.any? do |comment|
-            comment.source_range.line.between?(node.first_line, node.last_line)
-          end
-          macos_pairs.each do |pair|
-            next unless redundant_macos_version?(node, pair.value, oldest_macos)
-
-            hash = pair.parent
-            next unless hash.is_a?(RuboCop::AST::HashNode)
-
-            tagged_formula = pair.value.array_type? && !pair.value.child_nodes.one?
-            message = if os_block
-              "Remove the redundant minimum macOS dependency from this OS block."
-            elsif !hash.pairs.one?
-              "Remove the redundant `macos:` pair and add a separate `depends_on :macos`."
-            else
-              "Use `depends_on :macos` instead of a redundant minimum macOS version."
-            end
-            add_offense(pair, message:) do |corrector|
-              next if os_block || tagged_formula
-              next if !hash.pairs.one? || !node.arguments.one?
-              next if sibling_macos || comments
-
-              corrector.replace(hash, ":macos")
-            end
-          end
-        end
-        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
-
-        private
-
-        sig {
-          params(node: RuboCop::AST::SendNode, value: RuboCop::AST::Node, oldest_macos: MacOSVersion)
-            .returns(T::Boolean)
-        }
-        def redundant_macos_version?(node, value, oldest_macos)
-          if value.array_type? && (value.child_nodes.one? || node.each_ancestor(:class).any?)
-            value = value.child_nodes.first
-          end
-          return false unless value.is_a?(RuboCop::AST::SymbolNode)
-
-          version = MacOSVersion::RELEASES[value.value]
-          return false unless version
-
-          MacOSVersion.new(version) <= oldest_macos
-        end
-
-        sig { params(node: RuboCop::AST::SendNode).void }
-        def check_macos_comparators(node)
           depends_on_pairs(node).each do |pair|
             key = symbol_key(pair)
             next unless MACOS_DEPENDENCY_STANZAS.include?(key)
@@ -134,6 +72,78 @@ module RuboCop
               corrector.replace(pair, "#{replacement_key}: :#{match[:version]}")
             end
           end
+
+          check_redundant_bare_macos(node)
+          check_conflicting_os_requirements(node)
+
+          macos_pairs = depends_on_pairs(node).select { |pair| symbol_key(pair) == :macos }
+          return if node.receiver || macos_pairs.empty?
+
+          oldest_macos = MacOSVersion::SYMBOLS.values.map { |release| MacOSVersion.new(release) }.min
+          return unless oldest_macos
+
+          check_macos_block(node, macos_pairs, oldest_macos)
+        end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
+
+        private
+
+        sig {
+          params(node: RuboCop::AST::SendNode, macos_pairs: T::Array[RuboCop::AST::PairNode],
+                 oldest_macos: MacOSVersion)
+            .void
+        }
+        def check_macos_block(node, macos_pairs, oldest_macos)
+          os_block = node.each_ancestor(:any_block).grep(RuboCop::AST::BlockNode).any? do |ancestor|
+            RuboCop::Cask::Constants::OS_BLOCK_METHODS.include?(ancestor.method_name)
+          end
+          sibling_macos = sibling_depends_on_calls(node).any? { |sibling| bare_os_depends_on?(sibling, :macos) }
+          comments = processed_source.comments.any? do |comment|
+            comment.source_range.line.between?(node.first_line, node.last_line)
+          end
+          can_replace = !os_block && !sibling_macos && !comments
+          macos_pairs.each do |pair|
+            next unless redundant_macos_version?(node, pair.value, oldest_macos)
+
+            hash = pair.parent
+            next unless hash.is_a?(RuboCop::AST::HashNode)
+
+            tagged_formula = pair.value.array_type? && !pair.value.child_nodes.one?
+            message = redundant_macos_message(os_block:, only_pair: hash.pairs.one?)
+            add_offense(pair, message:) do |corrector|
+              next if !can_replace || tagged_formula
+              next if !hash.pairs.one? || !node.arguments.one?
+
+              corrector.replace(hash, ":macos")
+            end
+          end
+        end
+
+        sig { params(os_block: T::Boolean, only_pair: T::Boolean).returns(String) }
+        def redundant_macos_message(os_block:, only_pair:)
+          if os_block
+            "Remove the redundant minimum macOS dependency from this OS block."
+          elsif !only_pair
+            "Remove the redundant `macos:` pair and add a separate `depends_on :macos`."
+          else
+            "Use `depends_on :macos` instead of a redundant minimum macOS version."
+          end
+        end
+
+        sig {
+          params(node: RuboCop::AST::SendNode, value: RuboCop::AST::Node, oldest_macos: MacOSVersion)
+            .returns(T::Boolean)
+        }
+        def redundant_macos_version?(node, value, oldest_macos)
+          if value.array_type? && (value.child_nodes.one? || node.each_ancestor(:class).any?)
+            value = value.child_nodes.first
+          end
+          return false unless value.is_a?(RuboCop::AST::SymbolNode)
+
+          version = MacOSVersion::RELEASES[value.value]
+          return false unless version
+
+          MacOSVersion.new(version) <= oldest_macos
         end
 
         sig { params(node: RuboCop::AST::SendNode).void }
@@ -177,13 +187,9 @@ module RuboCop
 
           top_level_stanzas = direct_stanzas(body)
           stanzas = top_level_stanzas.flat_map { |stanza| [stanza, *platform_block_stanzas(stanza)] }
-          os_depends_on = body.each_node(:send).any? do |send_node|
-            send_node = T.cast(send_node, RuboCop::AST::SendNode)
-            next false unless send_node.method?(:depends_on)
-
-            required_os(send_node)
+          return if body.each_node(:send).any? do |send_node|
+            send_node.is_a?(RuboCop::AST::SendNode) && send_node.method?(:depends_on) && required_os(send_node)
           end
-          return if os_depends_on
 
           os_stanza = stanzas.find { |stanza| os_only_stanza?(stanza, os) }
           return unless os_stanza
@@ -194,8 +200,9 @@ module RuboCop
             ["Linux", :macos, :on_macos]
           end
           # `on_system` always spans both operating systems, so it can never imply a bare OS dependency.
-          if stanzas.any? { |stanza| stanza.method?(:on_system) || stanza.method?(other_os_block) } ||
-             stanzas.any? { |stanza| os_only_stanza?(stanza, other_os) }
+          if stanzas.any? do |stanza|
+               [:on_system, other_os_block].include?(stanza.method_name) || os_only_stanza?(stanza, other_os)
+             end
             add_offense(
               os_stanza,
               message: "Move this #{os_name}-only stanza into an `on_#{os}` block for cross-platform casks.",
@@ -203,30 +210,7 @@ module RuboCop
             return
           end
 
-          add_offense(os_stanza,
-                      message: "Add `depends_on :#{os}` for #{os_name}-only casks.") do |corrector|
-            depends_on_stanza_index = CASK_STANZA_ORDER.index(:depends_on) ||
-                                      raise("unexpected nil value for depends_on stanza index")
-            following_stanza = top_level_stanzas.find do |stanza|
-              stanza_index = CASK_STANZA_ORDER.index(stanza.method_name)
-              stanza_index && stanza_index > depends_on_stanza_index
-            end
-
-            if following_stanza
-              corrector.insert_before(
-                range_by_whole_lines(following_stanza.source_range, include_final_newline: false),
-                "  depends_on :#{os}\n\n",
-              )
-            elsif (preceding_stanza = top_level_stanzas.rfind do |stanza|
-              stanza_index = CASK_STANZA_ORDER.index(stanza.method_name)
-              stanza_index && stanza_index <= depends_on_stanza_index
-            end)
-              corrector.insert_after(
-                range_by_whole_lines(full_stanza_source_range(preceding_stanza), include_final_newline: true),
-                "\n  depends_on :#{os}\n",
-              )
-            end
-          end
+          insert_os_dependency(os, top_level_stanzas, os_stanza, os_name)
         end
 
         sig { params(stanza: RuboCop::AST::SendNode, os: Symbol).returns(T::Boolean) }
@@ -279,6 +263,38 @@ module RuboCop
         sig { params(node: RuboCop::AST::SendNode, os: Symbol).returns(T::Boolean) }
         def bare_os_depends_on?(node, os)
           node_equals?(node.first_argument, os)
+        end
+
+        sig {
+          params(os: Symbol, top_level_stanzas: T::Array[RuboCop::AST::SendNode],
+                 os_stanza: RuboCop::AST::SendNode, os_name: String)
+            .void
+        }
+        def insert_os_dependency(os, top_level_stanzas, os_stanza, os_name)
+          add_offense(os_stanza,
+                      message: "Add `depends_on :#{os}` for #{os_name}-only casks.") do |corrector|
+            depends_on_stanza_index = CASK_STANZA_ORDER.index(:depends_on) ||
+                                      raise("unexpected nil value for depends_on stanza index")
+            following_stanza = top_level_stanzas.find do |stanza|
+              stanza_index = CASK_STANZA_ORDER.index(stanza.method_name)
+              stanza_index && stanza_index > depends_on_stanza_index
+            end
+
+            if following_stanza
+              corrector.insert_before(
+                range_by_whole_lines(following_stanza.source_range, include_final_newline: false),
+                "  depends_on :#{os}\n\n",
+              )
+            elsif (preceding_stanza = top_level_stanzas.rfind do |stanza|
+              stanza_index = CASK_STANZA_ORDER.index(stanza.method_name)
+              stanza_index && stanza_index <= depends_on_stanza_index
+            end)
+              corrector.insert_after(
+                range_by_whole_lines(full_stanza_source_range(preceding_stanza), include_final_newline: true),
+                "\n  depends_on :#{os}\n",
+              )
+            end
+          end
         end
       end
     end

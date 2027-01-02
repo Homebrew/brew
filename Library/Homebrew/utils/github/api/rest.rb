@@ -13,11 +13,11 @@ module GitHub
         parse_json:       T::Boolean,
         return_headers:   T::Boolean,
         authenticated:    T::Boolean,
-        _block:           T.nilable(T.proc.params(data: T::Hash[String, T.untyped]).returns(T.untyped)),
+        block:            T.nilable(T.proc.params(data: T::Hash[String, T.untyped]).returns(T.untyped)),
       ).returns(T.untyped)
     }
     def self.open_rest(url, data: nil, data_binary_path: nil, request_method: nil,
-                       scopes: [].freeze, parse_json: true, return_headers: false, authenticated: true, &_block)
+                       scopes: [].freeze, parse_json: true, return_headers: false, authenticated: true, &block)
       # This is a no-op if the user is opting out of using the GitHub API.
       if Homebrew::EnvConfig.no_github_api?
         return yield({}) if block_given?
@@ -64,7 +64,7 @@ module GitHub
         args += ["--dump-header", headers_tmpfile.path]
 
         require "utils/curl"
-        result = Utils::Curl.curl_output("--location", url.to_s, *args, secrets: token ? [token] : [])
+        result = Utils::Curl.curl_output("--location", url.to_s, *args, secrets: [token].compact)
         output, _, http_code = result.stdout.rpartition("\n")
         output, _, http_code = output.rpartition("\n") if http_code == "000"
         headers = headers_tmpfile.read
@@ -77,24 +77,33 @@ module GitHub
         File.unlink(headers_tmpfile.path)
       end
 
-      begin
-        if !http_code.start_with?("2") || !result.status.success?
-          raise_error(output, result.stderr, http_code, headers, scopes)
-        end
+      rest_response(result, output, http_code, headers, scopes, parse_json:, return_headers:, &block)
+    end
 
-        return if http_code == "204" # No Content
-
-        output = JSON.parse output if parse_json
-        if return_headers
-          [output, headers]
-        elsif block_given?
-          yield output
-        else
-          output
-        end
-      rescue JSON::ParserError => e
-        raise Error, "Failed to parse JSON response\n#{e.message}", e.backtrace
+    sig {
+      params(result: SystemCommand::Result, output: String, http_code: String, headers: String,
+             scopes: T::Array[String], parse_json: T::Boolean, return_headers: T::Boolean,
+             _block: T.nilable(T.proc.params(data: T::Hash[String, T.untyped]).returns(T.untyped)))
+        .returns(T.untyped)
+    }
+    private_class_method def self.rest_response(result, output, http_code, headers, scopes, parse_json:,
+                                                return_headers:, &_block)
+      if !http_code.start_with?("2") || !result.status.success?
+        raise_error(output, result.stderr, http_code, headers, scopes)
       end
+
+      return if http_code == "204" # No Content
+
+      output = JSON.parse output if parse_json
+      if return_headers
+        [output, headers]
+      elsif block_given?
+        yield output
+      else
+        output
+      end
+    rescue JSON::ParserError => e
+      raise Error, "Failed to parse JSON response\n#{e.message}", e.backtrace
     end
 
     sig { params(user: String, repo: String, branch: String).returns(T::Hash[String, T.untyped]) }

@@ -79,7 +79,7 @@ class DependencyCollector
   def cache_key(spec)
     if spec.is_a?(Resource)
       if spec.download_strategy <= CurlDownloadStrategy
-        extension = File.extname(resource_url(spec)).split("?").first
+        extension = download_extension(resource_url(spec))
         return "#{spec.download_strategy}#{extension}#{spec.test?}"
       end
 
@@ -131,6 +131,29 @@ class DependencyCollector
     deps.to_set(&:name)
   end
 
+  # Infer the extractor for casks installed before receipts recorded unpack dependencies.
+  sig { params(cask: Cask::Cask).returns(T.nilable(String)) }
+  def cask_unpack_dependency(cask)
+    type = cask.container&.type
+    return UnpackStrategy.from_type(type)&.formula_dependency if type && type != :tar
+    return unless (url = cask.url)
+
+    path = archive_path(url.to_s)
+    strategy = UnpackStrategy.from_extension(path)
+    return strategy&.formula_dependency if type != :tar && strategy != UnpackStrategy::Tar
+
+    extension = File.extname(path)
+    return UnpackStrategy::Zstd.formula_dependency if %w[.zst .tzst].include?(extension)
+    return if self.class.tar_has_builtin_decompressors?
+
+    case extension
+    when ".xz", ".txz" then UnpackStrategy::Xz.formula_dependency
+    when ".bz2", ".tbz", ".tbz2" then UnpackStrategy::Bzip2.formula_dependency
+    when ".lz" then UnpackStrategy::Lzip.formula_dependency
+    when ".lzma", ".tlzma" then UnpackStrategy::Lzma.formula_dependency
+    end
+  end
+
   sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
   def git_dep_if_needed(tags)
     require "utils/git"
@@ -159,7 +182,7 @@ class DependencyCollector
 
   sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
   def xz_dep_if_needed(tags)
-    Dependency.new("xz", [*tags, :implicit]) unless which("xz")
+    Dependency.new("xz", [*tags, :implicit]) if self.class.tar_needs_xz_dependency?
   end
 
   sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
@@ -174,17 +197,21 @@ class DependencyCollector
 
   sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
   def bzip2_dep_if_needed(tags)
-    Dependency.new("bzip2", [*tags, :implicit]) unless which("bzip2")
+    Dependency.new("bzip2", [*tags, :implicit]) if self.class.tar_needs_bzip2_dependency?
   end
+
+  # Whether tar handles xz, bzip2, lzip and LZMA without external commands.
+  sig { returns(T::Boolean) }
+  def self.tar_has_builtin_decompressors? = false
 
   sig { returns(T::Boolean) }
   def self.tar_needs_xz_dependency?
-    !new.xz_dep_if_needed([]).nil?
+    !tar_has_builtin_decompressors? && !which("xz")
   end
 
   sig { returns(T::Boolean) }
   def self.tar_needs_bzip2_dependency?
-    !new.bzip2_dep_if_needed([]).nil?
+    !tar_has_builtin_decompressors? && !which("bzip2")
   end
 
   private
@@ -237,9 +264,28 @@ class DependencyCollector
     url
   end
 
+  sig { params(url: String).returns(String) }
+  def archive_path(url)
+    path, _, query = url.partition("#").first.partition("?")
+    path = path.downcase
+    return path if query.empty? || UnpackStrategy.from_extension(path)
+
+    # Mirror URLs such as Apache's closer.lua name the archive in a query parameter.
+    URI.decode_www_form(query).reverse_each do |_, value|
+      value = value.downcase
+      return value if UnpackStrategy.from_extension(value)
+    end
+    path
+  end
+
+  sig { params(url: String).returns(String) }
+  def download_extension(url)
+    File.extname(archive_path(url))
+  end
+
   sig { params(url: String, tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
   def parse_url_spec(url, tags)
-    extension_deps(tags)[File.extname(url)]&.call
+    extension_deps(tags)[download_extension(url)]&.call
   end
 
   # Dependencies to download with each strategy. These are procs as checking whether

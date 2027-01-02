@@ -63,13 +63,7 @@ module Homebrew
           subsequent_impact = levels.fetch_values("SC", "SI", "SA")
           return 0.0 if (vulnerable_impact + subsequent_impact).all?(2)
 
-          eq1 = if exploitability.all?(0)
-            0
-          elsif exploitability.include?(0) && levels.fetch("AV") < 3
-            1
-          else
-            2
-          end
+          eq1 = exploitability_level(levels, exploitability)
           eq2 = levels.fetch_values("AC", "AT").max
           eq3 = if vulnerable_impact.first(2).all?(0)
             0
@@ -104,6 +98,17 @@ module Homebrew
           ].compact
 
           (score - (reductions.sum / reductions.length)).round(1).to_f
+        end
+
+        sig { params(levels: T::Hash[String, Integer], exploitability: T::Array[Integer]).returns(Integer) }
+        private_class_method def self.exploitability_level(levels, exploitability)
+          if exploitability.all?(0)
+            0
+          elsif exploitability.include?(0) && levels.fetch("AV") < 3
+            1
+          else
+            2
+          end
         end
 
         sig { params(vector: String).returns(T.nilable(T::Hash[String, Integer])) }

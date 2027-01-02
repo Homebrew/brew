@@ -131,13 +131,18 @@ module Homebrew
             next
           end
 
-          FileUtils.chmod("u+rw", path) if path.owned? && (!path.readable? || !path.writable?)
+          ensure_writable(path)
           paths_to_delete << path
         end
 
         # Do this in a second pass so that all children have their permissions fixed before we delete the parent.
         info_header "Purging..."
         delete_or_move paths_to_delete
+      end
+
+      sig { params(path: Pathname).void }
+      def ensure_writable(path)
+        FileUtils.chmod("u+rw", path) if path.owned? && (!path.readable? || !path.writable?)
       end
 
       sig { params(repository: String).returns(String) }

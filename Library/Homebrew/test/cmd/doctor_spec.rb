@@ -12,7 +12,7 @@ RSpec.describe Homebrew::Cmd::Doctor do
       .to output(/This is an integration test/).to_stderr
   end
 
-  specify "prints json when requested", :needs_utils_curl do
+  specify "prints json when requested", :every_os, :needs_utils_curl do
     ENV["HOMEBREW_GITHUB_API_TOKEN"] = "test-token"
     cmd = described_class.new(["--json"])
 
@@ -44,7 +44,13 @@ RSpec.describe Homebrew::Cmd::Doctor do
       (HOMEBREW_PREFIX/"Cellar").mkpath
       cellar = Regexp.escape(HOMEBREW_CELLAR.to_s)
       expect { described_class.new(["check_multiple_cellars", "--json"]).run }
-        .to output(/using #{cellar} and.*"commands": \[\s*"ls #{cellar}",\s*"rm -rf #{cellar}"\s*\]/m).to_stdout
+        .to output(/Using #{cellar} and.*"commands": \[\s*"ls #{cellar}",\s*"rm -rf #{cellar}"\s*\]/m).to_stdout
+    end
+
+    it "explains how to switch to the prefix Cellar" do
+      (HOMEBREW_PREFIX/"Cellar").mkpath
+      expect { described_class.new(["check_multiple_cellars"]).run }
+        .to output(a_string_including("Delete #{HOMEBREW_CELLAR} to use #{HOMEBREW_PREFIX}/Cellar.")).to_stderr
     end
 
     it "ignores two paths to the same Cellar" do
@@ -83,7 +89,7 @@ RSpec.describe Homebrew::Cmd::Doctor do
       .to output(/"tier": 1.*"text": "Found third-party Homebrew management software on this machine\."/m).to_stdout
   end
 
-  it "runs the inventory check as a non-fatal preinstall warning" do
+  it "runs the inventory check as a non-fatal preinstall warning", :every_os do
     checks = Homebrew::Diagnostic::Checks.new
 
     expect(checks.preinstall_checks - checks.supported_configuration_checks)

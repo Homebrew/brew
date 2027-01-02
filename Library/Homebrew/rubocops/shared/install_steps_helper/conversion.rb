@@ -19,9 +19,7 @@ module RuboCop
           options = send_node.last_argument
           next unless options&.hash_type?
 
-          args = T.cast(options, RuboCop::AST::HashNode).pairs.find do |pair|
-            symbol_key(pair) == :args
-          end&.value
+          args = install_options_argument(options)
           next unless args&.array_type?
 
           first_arg = args.child_nodes.first
@@ -56,6 +54,13 @@ module RuboCop
       end
 
       private
+
+      sig { params(options: RuboCop::AST::Node).returns(T.nilable(RuboCop::AST::Node)) }
+      def install_options_argument(options)
+        T.cast(options, RuboCop::AST::HashNode).pairs.find do |pair|
+          symbol_key(pair) == :args
+        end&.value
+      end
 
       sig {
         params(
@@ -97,23 +102,7 @@ module RuboCop
         receiver = send_node.receiver
         return if receiver && (!receiver.const_type? || receiver.const_name != "FileUtils")
 
-        case send_node.method_name
-        when :mkdir, :mkdir_p, :touch
-          return if send_node.arguments.length != 1
-
-          path = install_step_path(send_node.first_argument)
-          return touch_step_line(path, default_base) if send_node.method?(:touch)
-
-          mkdir_step_line(path, default_base)
-        when :mv, :ln_s, :ln_sf
-          return if send_node.arguments.length != 2
-
-          source = install_step_path(send_node.arguments.fetch(0))
-          target = install_step_path(send_node.arguments.fetch(1))
-          return move_step_line(source, target, default_source_base, default_target_base) if send_node.method?(:mv)
-
-          symlink_step_line(send_node.method?(:ln_sf), source, target, default_source_base, default_target_base)
-        end
+        fileutils_step_line(default_base, default_source_base, default_target_base, send_node)
       end
 
       sig { params(send_node: RuboCop::AST::SendNode, default_base: Symbol).returns(T.nilable(String)) }
@@ -131,6 +120,31 @@ module RuboCop
         return if send_node.receiver.nil? || send_node.arguments.length != 1
 
         write_step_line(install_step_path(send_node.receiver), send_node.arguments.fetch(0), default_base)
+      end
+
+      sig {
+        params(default_base: Symbol, default_source_base: Symbol, default_target_base: Symbol,
+               send_node: RuboCop::AST::SendNode)
+          .returns(T.nilable(String))
+      }
+      def fileutils_step_line(default_base, default_source_base, default_target_base, send_node)
+        case send_node.method_name
+        when :mkdir, :mkdir_p, :touch
+          return if send_node.arguments.length != 1
+
+          path = install_step_path(send_node.first_argument)
+          return touch_step_line(path, default_base) if send_node.method?(:touch)
+
+          mkdir_step_line(path, default_base)
+        when :mv, :ln_s, :ln_sf
+          return if send_node.arguments.length != 2
+
+          source = install_step_path(send_node.arguments.fetch(0))
+          target = install_step_path(send_node.arguments.fetch(1))
+          return move_step_line(source, target, default_source_base, default_target_base) if send_node.method?(:mv)
+
+          symlink_step_line(send_node.method?(:ln_sf), source, target, default_source_base, default_target_base)
+        end
       end
     end
   end

@@ -239,6 +239,19 @@ class FormulaVersions
       end)
     end
 
+    sig { params(macos: Symbol).returns([Symbol, T.nilable(Symbol)]) }
+    def self.parse_condition(macos)
+      version, condition = macos.to_s.split(/_(?=or_)/).map(&:to_sym)
+      if condition && [:or_older, :or_newer].exclude?(condition)
+        raise FormulaSpecificationError, "Invalid OS condition: #{condition.inspect}"
+      end
+      if !version || !LegacyMacOSVersion::RELEASES.key?(version)
+        raise FormulaSpecificationError, "Unknown historical macOS release: #{version.inspect}"
+      end
+
+      [version, condition]
+    end
+
     sig {
       params(name: Symbol, args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.anything)
     }
@@ -289,13 +302,7 @@ class FormulaVersions
           # invalid historical arguments before delegating.
           raise FormulaSpecificationError, "The first argument to `on_system` must be `:linux`" if linux != :linux
 
-          version, condition = macos.to_s.split(/_(?=or_)/).map(&:to_sym)
-          if condition && [:or_older, :or_newer].exclude?(condition)
-            raise FormulaSpecificationError, "Invalid OS condition: #{condition.inspect}"
-          end
-          unless LegacyMacOSVersion::RELEASES.key?(version)
-            raise FormulaSpecificationError, "Unknown historical macOS release: #{version.inspect}"
-          end
+          version, condition = LegacyMacOS.parse_condition(macos)
           next super(linux, macos:, &block) if MacOSVersion::SYMBOLS.key?(version)
 
           if Homebrew::SimulateSystem.current_os == :linux

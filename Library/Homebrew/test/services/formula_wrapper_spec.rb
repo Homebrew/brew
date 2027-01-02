@@ -6,6 +6,7 @@ require "services/formula_wrapper"
 require "tempfile"
 
 RSpec.describe Homebrew::Services::FormulaWrapper do
+  sig { returns(Homebrew::Services::FormulaWrapper) }
   subject(:service) { described_class.new(formula) }
 
   let(:source_dir) { mktmpdir }
@@ -65,7 +66,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
         </dict>
         </plist>
       XML
-      SystemCommand.safe_system "/usr/bin/plutil", "-convert", "binary1", service_file
+      SystemCommand.run! "/usr/bin/plutil", args: ["-convert", "binary1", service_file]
 
       expect(described_class.service_file_label(service_file)).to eq("org.example.binary")
     end

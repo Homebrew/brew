@@ -114,14 +114,7 @@ module Homebrew
         elsif (json = args.json)
           print_json(json, args.no_named? && !args.installed?)
         elsif args.installed?
-          [
-            *(args.cask? ? [] : Formula.installed.sort),
-            *(args.formula? ? [] : Cask::Caskroom.casks.sort_by(&:full_name)),
-          ].each_with_index do |formula_or_cask, i|
-            puts unless i.zero?
-
-            info_formula_or_cask(formula_or_cask, quiet: !args.verbose?)
-          end
+          print_installed_packages
         elsif args.github?
           raise FormulaOrCaskUnspecifiedError if args.no_named?
 
@@ -130,6 +123,20 @@ module Homebrew
           print_statistics
         else
           print_info(quiet: args.quiet?)
+        end
+      end
+
+      private
+
+      sig { void }
+      def print_installed_packages
+        [
+          *(args.cask? ? [] : Formula.installed.sort),
+          *(args.formula? ? [] : Cask::Caskroom.casks.sort_by(&:full_name)),
+        ].each_with_index do |formula_or_cask, i|
+          puts unless i.zero?
+
+          info_formula_or_cask(formula_or_cask, quiet: !args.verbose?)
         end
       end
     end

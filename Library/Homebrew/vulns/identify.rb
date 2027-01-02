@@ -157,6 +157,17 @@ module Homebrew
         return unless REGISTRY_PURL_TYPES.key?(ecosystem)
         return if name.empty? || name.match?(/\s/)
 
+        parts = registry_package_parts(ecosystem, name)
+        return unless parts
+
+        namespace, purl_name = parts
+
+        package = registry_package_from_purl(ecosystem, purl_for(ecosystem, namespace:, name: purl_name, version:))
+        package if package.name == name
+      end
+
+      sig { params(ecosystem: String, name: String).returns(T.nilable([T.nilable(String), String])) }
+      private_class_method def self.registry_package_parts(ecosystem, name)
         namespace = T.let(nil, T.nilable(String))
         purl_name = T.let(name, String)
         case ecosystem
@@ -171,9 +182,7 @@ module Homebrew
           namespace, separator, purl_name = name.rpartition(":")
           return if separator.empty? || namespace.empty? || purl_name.empty? || namespace.include?(":")
         end
-
-        package = registry_package_from_purl(ecosystem, purl_for(ecosystem, namespace:, name: purl_name, version:))
-        package if package.name == name
+        [namespace, purl_name]
       end
 
       sig { params(ecosystem: String, purl: Purl).returns(RegistryPackage) }

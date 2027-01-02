@@ -6,16 +6,13 @@ require "language/java"
 require "resource"
 
 RSpec.describe Pathname do
-  # Keep each Sorbet signature with its let declaration.
-  # rubocop:disable RSpec/ScatteredLet
   sig { returns(Pathname) }
   let(:src) { mktmpdir }
 
   sig { returns(Pathname) }
   let(:dst) { mktmpdir }
-  # rubocop:enable RSpec/ScatteredLet
 
-  describe "::activate_extensions!", :integration_test do
+  describe "::activate_extensions!", :every_os, :integration_test do
     it "makes `write` create missing parent directories" do
       file = dst/"missing/parent/file"
 

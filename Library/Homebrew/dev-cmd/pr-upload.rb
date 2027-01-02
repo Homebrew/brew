@@ -70,14 +70,7 @@ module Homebrew
           bottle_args = bottle_merge_args(json_files, github_packages: github_packages?(bottles_hash))
 
           if args.dry_run?
-            dry_run_service = if github_packages?(bottles_hash)
-              # GitHub Packages has its own --dry-run handling.
-              nil
-            elsif github_releases?(bottles_hash)
-              "GitHub Releases"
-            else
-              odie "Service specified by root_url is not recognized"
-            end
+            dry_run_service = dry_run_service_name(bottles_hash)
 
             if dry_run_service
               puts <<~EOS
@@ -132,6 +125,18 @@ module Homebrew
       end
 
       private
+
+      sig { params(bottles_hash: T::Hash[String, T.untyped]).returns(T.nilable(String)) }
+      def dry_run_service_name(bottles_hash)
+        if github_packages?(bottles_hash)
+          # GitHub Packages has its own --dry-run handling.
+          nil
+        elsif github_releases?(bottles_hash)
+          "GitHub Releases"
+        else
+          odie "Service specified by root_url is not recognized"
+        end
+      end
 
       sig { params(json_files: T::Array[String], github_packages: T::Boolean).returns(T::Array[String]) }
       def bottle_merge_args(json_files, github_packages:)

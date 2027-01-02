@@ -12,6 +12,12 @@ module Cask
               .sort_by(&:last) # sort by timestamp
     end
 
+    # Whether installation requires the user to run an installer manually.
+    sig { returns(T::Boolean) }
+    def manual_installer?
+      artifacts.any? { |artifact| artifact.is_a?(Artifact::Installer) && artifact.manual_install }
+    end
+
     # Install operations share a Caskroom directory by token. Queries can also check its receipt.
     sig { params(from_tap: T::Boolean).returns(T::Boolean) }
     def installed?(from_tap: false)

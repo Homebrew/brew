@@ -29,8 +29,8 @@ module FormulaCellarChecks
 
     <<~EOS
       A top-level "man" directory was found.
-      Homebrew requires that man pages live under "share".
-      This can often be fixed by passing `--mandir=\#{man}` to `configure`.
+      Man pages must be installed under "share".
+      Try passing `--mandir=\#{man}` to `configure`.
     EOS
   end
 
@@ -41,8 +41,8 @@ module FormulaCellarChecks
 
     <<~EOS
       A top-level "info" directory was found.
-      Homebrew suggests that info pages live under "share".
-      This can often be fixed by passing `--infodir=\#{info}` to `configure`.
+      Info pages should be installed under "share".
+      Try passing `--infodir=\#{info}` to `configure`.
     EOS
   end
 
@@ -120,8 +120,7 @@ module FormulaCellarChecks
     <<~EOS
       Generic binaries were installed to "#{bin}".
       Binaries with generic names are likely to conflict with other software.
-      Homebrew suggests that this software is installed to "libexec" and then
-      symlinked as needed.
+      Consider installing this software to "libexec" and symlinking it as needed.
       The offending files are:
         #{generics.join("\n  ")}
     EOS

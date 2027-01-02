@@ -47,29 +47,10 @@ module Homebrew
           if trusted == true
             targets << [:tap, entry.name, tap_remote]
           elsif trusted.is_a?(Hash)
-            unsupported_keys = trusted.keys - TRUSTED_ITEM_KEYS.values.flatten
-            if unsupported_keys.present?
-              raise UsageError,
-                    "Unsupported trusted keys: #{unsupported_keys.join(", ")}"
-            end
-
-            TRUSTED_ITEM_KEYS.each do |type, keys|
-              keys.each do |key|
-                Array(trusted[key]).each do |item|
-                  item_name = case item
-                  when String, Symbol, Integer
-                    Utils.name_from_full_name(item.to_s)
-                  end
-                  next if item_name.blank?
-
-                  targets << [type, "#{entry.name}/#{item_name}", tap_remote]
-                end
-              end
-            end
+            append_trusted_items(entry, trusted, targets, tap_remote)
           end
         when :brew, :cask
-          name = entry.options.fetch(:full_name, entry.name)
-          full_name = name.to_s
+          full_name = entry.options.fetch(:full_name, entry.name).to_s
           return [] if trusted != true
           # Only fully-qualified names map to a tap, so unqualified names cannot be trusted.
           return [] unless Utils.full_name?(full_name)
@@ -80,14 +61,40 @@ module Homebrew
             :cask
           end
           tap_name = Utils.tap_from_full_name(full_name)
-          canonical_tap_name = Dsl.sanitize_tap_name(tap_name) if tap_name
-          tap_remote = tap_remotes[canonical_tap_name] if canonical_tap_name
+          tap_remote = tap_remotes[Dsl.sanitize_tap_name(tap_name)] if tap_name
           targets << [type, full_name, tap_remote]
         end
 
         targets.map { |type, name, tap_remote| Homebrew::Trust.target(name, type:, tap_remote:) }
       end
       private_class_method :trusted_targets
+
+      sig {
+        params(entry: Homebrew::Bundle::Dsl::Entry, trusted: NestedEntryOptions,
+               targets: T::Array[[Symbol, String, T.nilable(String)]], tap_remote: T.nilable(String))
+          .void
+      }
+      private_class_method def self.append_trusted_items(entry, trusted, targets, tap_remote)
+        unsupported_keys = trusted.keys - TRUSTED_ITEM_KEYS.values.flatten
+        if unsupported_keys.present?
+          raise UsageError,
+                "Unsupported trusted keys: #{unsupported_keys.join(", ")}"
+        end
+
+        TRUSTED_ITEM_KEYS.each do |type, keys|
+          keys.each do |key|
+            Array(trusted[key]).each do |item|
+              item_name = case item
+              when String, Symbol, Integer
+                Utils.name_from_full_name(item.to_s)
+              end
+              next if item_name.blank?
+
+              targets << [type, "#{entry.name}/#{item_name}", tap_remote]
+            end
+          end
+        end
+      end
     end
   end
 end

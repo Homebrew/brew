@@ -40,6 +40,42 @@ module RuboCop
             return
           end
 
+          api_public_targets = public_definition_lines
+
+          check_cookbook_methods(ApiAnnotationHelper::FORMULA_COOKBOOK_METHODS,
+                                 "Formula Cookbook", relative_path, api_public_targets)
+          check_cookbook_methods(ApiAnnotationHelper::CASK_COOKBOOK_METHODS,
+                                 "Cask Cookbook", relative_path, api_public_targets)
+          check_service_methods(relative_path, api_public_targets)
+
+          return unless ApiAnnotationHelper::CASK_API_FILES.include?(relative_path)
+
+          cookbook_methods = ApiAnnotationHelper::CASK_COOKBOOK_METHODS.keys.to_set
+
+          processed_source.comments.each do |comment|
+            next unless ["# @api public", "@api public"].include?(comment.text.strip)
+
+            (1..5).each do |offset|
+              target_line = processed_source.lines[comment.loc.line - 1 + offset]&.strip
+              break if target_line.blank?
+
+              match = target_line.match(/\A(?:def\s+(?:self\.)?|attr_reader\s+:|attr_accessor\s+:)(\w+[!?]?)/) ||
+                      target_line.match(/\Adelegate\s+(\w+[!?]?):/)
+              next if match.nil?
+
+              method_name = match[1].to_s
+              break if cookbook_methods.include?(method_name)
+
+              add_offense(comment, message: format(MISSING_CASK_LIST_MSG, method: method_name, file: relative_path))
+              break
+            end
+          end
+        end
+
+        private
+
+        sig { returns(T::Set[Integer]) }
+        def public_definition_lines
           # Line numbers of definitions directly preceded by an `@api public` annotation,
           # matching only the immediately following definition; not one 20 lines away.
           api_public_targets = T.let(Set.new, T::Set[Integer])
@@ -67,38 +103,8 @@ module RuboCop
               break
             end
           end
-
-          check_cookbook_methods(ApiAnnotationHelper::FORMULA_COOKBOOK_METHODS,
-                                 "Formula Cookbook", relative_path, api_public_targets)
-          check_cookbook_methods(ApiAnnotationHelper::CASK_COOKBOOK_METHODS,
-                                 "Cask Cookbook", relative_path, api_public_targets)
-          check_service_methods(relative_path, api_public_targets)
-
-          return unless ApiAnnotationHelper::CASK_API_FILES.include?(relative_path)
-
-          cookbook_methods = ApiAnnotationHelper::CASK_COOKBOOK_METHODS.keys.to_set
-
-          processed_source.comments.each do |comment|
-            next unless ["# @api public", "@api public"].include?(comment.text.strip)
-
-            (1..5).each do |offset|
-              target_line = lines[comment.loc.line - 1 + offset]&.strip
-              break if target_line.blank?
-
-              match = target_line.match(/\A(?:def\s+(?:self\.)?|attr_reader\s+:|attr_accessor\s+:)(\w+[!?]?)/) ||
-                      target_line.match(/\Adelegate\s+(\w+[!?]?):/)
-              next if match.nil?
-
-              method_name = match[1].to_s
-              break if cookbook_methods.include?(method_name)
-
-              add_offense(comment, message: format(MISSING_CASK_LIST_MSG, method: method_name, file: relative_path))
-              break
-            end
-          end
+          api_public_targets
         end
-
-        private
 
         sig { void }
         def check_formula_cookbook_list
@@ -138,14 +144,14 @@ module RuboCop
           method_names = relevant_methods.keys.to_set
 
           processed_source.ast&.each_descendant(:any_def, :send) do |node|
-            method_name = case node.type
-            when :def, :defs
+            method_name = case node
+            when RuboCop::AST::DefNode
               node.method_name.to_s
-            when :send
+            when RuboCop::AST::SendNode
               next unless [:attr_reader, :attr_accessor].include?(node.method_name)
 
               node.arguments.each do |arg|
-                next unless arg.sym_type?
+                next unless arg.is_a?(RuboCop::AST::SymbolNode)
 
                 attr_name = arg.value.to_s
                 next unless method_names.include?(attr_name)
@@ -198,7 +204,7 @@ module RuboCop
           return if relative_path != "service.rb" && !relative_path.start_with?("service/")
 
           documented = ApiAnnotationHelper::SERVICE_COOKBOOK_METHODS
-          processed_source.ast&.each_descendant(:any_def) do |node|
+          processed_source.ast&.each_descendant(:any_def)&.grep(RuboCop::AST::DefNode) do |node|
             method_name = node.method_name.to_s
             annotated = api_public_targets.include?(node.loc.line)
 

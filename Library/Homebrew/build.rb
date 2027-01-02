@@ -133,10 +133,7 @@ class Build
     }
 
     with_env(new_env) do
-      if args.debug? && !Homebrew::EnvConfig.disable_debrew?
-        require "debrew"
-        formula.extend(Debrew::Formula)
-      end
+      configure_debugger
 
       formula.update_head_version
 
@@ -191,7 +188,10 @@ class Build
     end
     Keg.new(path).optlink(verbose: args.verbose?)
   rescue
-    raise "Homebrew could not restore #{formula.opt_prefix}.\nTry `brew reinstall #{formula.full_name}`."
+    raise <<~EOS.chomp
+      Could not restore #{formula.opt_prefix}.
+      Try `brew reinstall #{formula.full_name}`.
+    EOS
   end
 
   sig { params(formula: Formula).void }
@@ -201,6 +201,14 @@ class Build
   end
 
   private
+
+  sig { void }
+  def configure_debugger
+    return if !args.debug? || Homebrew::EnvConfig.disable_debrew?
+
+    require "debrew"
+    formula.extend(Debrew::Formula)
+  end
 
   sig { params(staging: ResourceStageContext, staged: T::Boolean).void }
   def build_staged_formula(staging, staged:)

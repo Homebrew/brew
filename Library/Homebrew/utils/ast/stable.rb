@@ -87,7 +87,7 @@ module Utils
         declarations = []
         independent_scopes = [:resource, :head, :patch, :livecheck, :bottle, :service, :test, :fails_with]
         while (node = nodes.pop)
-          next if node.class_type? || node.module_type? || node.def_type? || node.defs_type?
+          next if node.type?(:class, :module, :def, :defs)
           next if node.is_a?(BlockNode) && !node.send_node.receiver && independent_scopes.include?(node.method_name)
 
           if node.is_a?(SendNode) && [:url, :version].include?(node.method_name) && node.arguments.present?
@@ -96,6 +96,11 @@ module Utils
           nodes.concat(node.child_nodes)
         end
 
+        single_stable_declarations(declarations)
+      end
+
+      sig { params(declarations: T::Array[SendNode]).returns(T::Hash[Symbol, T.nilable(SendNode)]) }
+      def single_stable_declarations(declarations)
         declarations.group_by(&:method_name).transform_values do |calls|
           call = calls.fetch(0)
           next if !calls.one? || call.receiver

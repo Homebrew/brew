@@ -43,15 +43,7 @@ module Homebrew
 
       sig { params(formula: Formula).void }
       def test_formula(formula)
-        # The API resolves aliases, but the Ruby test block lives in the installed keg.
-        if formula.loaded_from_api? && (tab = formula.build).is_a?(Tab) && (tabfile = tab.tabfile)
-          raise NoSuchKegError.new(formula.name, tap: formula.tap) if tab.tap && tab.tap != formula.tap
-
-          keg = Keg.new(tabfile.dirname)
-          formula = Formulary.resolve_from_path(
-            keg/".brew/#{keg.name}.rb", spec: (:head if args.HEAD?), flags: args.flags_only
-          )
-        end
+        formula = installed_test_formula(formula)
 
         full_name = formula.full_name
         # Cannot test uninstalled formulae
@@ -79,14 +71,7 @@ module Homebrew
         env = ENV.to_hash
 
         begin
-          download_queue = DownloadQueue.new
-          begin
-            formula.enqueue_resources_and_patches(download_queue:, test: true)
-            download_queue.fetch
-            raise "Failed to fetch test resources." if download_queue.failed_downloads.any?
-          ensure
-            download_queue.shutdown
-          end
+          fetch_test_resources(formula)
 
           exec_args = Sandbox.ruby_command("test.rb", formula.path, *args.options_only)
 
@@ -106,7 +91,6 @@ module Homebrew
               debug:                args.debug?,
             ) do |sandbox|
               formula.logs.mkpath
-              sandbox.record_log(formula.logs/"test.sandbox.log")
               sandbox.allow_write_temp_and_cache
               sandbox.allow_write_log(formula)
               sandbox.allow_write_xcode
@@ -136,6 +120,33 @@ module Homebrew
       end
 
       private
+
+      sig { params(formula: Formula).void }
+      def fetch_test_resources(formula)
+        download_queue = DownloadQueue.new
+        begin
+          formula.enqueue_resources_and_patches(download_queue:, test: true)
+          download_queue.fetch
+          raise "Failed to fetch test resources." if download_queue.failed_downloads.any?
+        ensure
+          download_queue.shutdown
+        end
+      end
+
+      sig { params(formula: Formula).returns(Formula) }
+      def installed_test_formula(formula)
+        # The API resolves aliases, but the Ruby test block lives in the installed keg.
+        if formula.loaded_from_api? && (tab = formula.build).is_a?(Tab) && (tabfile = tab.tabfile)
+          raise NoSuchKegError.new(formula.name, tap: formula.tap) if tab.tap && tab.tap != formula.tap
+
+          keg = Keg.new(tabfile.dirname)
+          Formulary.resolve_from_path(
+            keg/".brew/#{keg.name}.rb", spec: (:head if args.HEAD?), flags: args.flags_only
+          )
+        else
+          formula
+        end
+      end
 
       sig { params(formula: Formula).returns(T::Boolean) }
       def retry_test?(formula)

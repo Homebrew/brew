@@ -33,7 +33,7 @@ module Homebrew
         return unless cask
 
         fetched = fetch(:cask, name, args:)
-        new_cask = added_casks.include?("#{cask.tap}/#{cask.token}") || added_casks.include?(name)
+        new_cask = added_casks.intersect?(["#{cask.tap}/#{cask.token}", name])
         test(*audit_command(:cask, name, args:, new_package: new_cask), report_analytics: true)
         return if args.skip_install? || !fetched.passed?
 
@@ -54,21 +54,26 @@ module Homebrew
           installed = test(*install_args,
                            env:              { "HOMEBREW_NO_ASK" => "1", "HOMEBREW_NO_INSTALL_CLEANUP" => "1" },
                            report_analytics: true).passed?
-          if installed && snapshot
+          check_uninstall = installed && snapshot
+          if check_uninstall
             test("Check zap stanza", cask.full_name, ignore_failures: true) { Cask::CI::ZapCheck.run(path.to_s) }
           end
         ensure
-          if !already_installed && (installed || cask.installed?) &&
-             cask.artifacts.grep(Cask::Artifact::Installer).none?(&:manual_install)
-            test "brew", "uninstall", "--cask", cask.full_name
-          end
+          uninstall_test_cask(cask, already_installed:, installed:)
           installed_dependencies = dependencies.select(&:installed?).map(&:full_name).reverse
           test "brew", "uninstall", "--cask", *installed_dependencies if installed_dependencies.present?
-          check_cask_uninstall(cask, path, snapshot) if installed && snapshot
+          check_cask_uninstall(cask, path, check_uninstall) if check_uninstall
         end
       end
 
       private
+
+      sig { params(cask: Cask::Cask, already_installed: T::Boolean, installed: T.nilable(T::Boolean)).void }
+      def uninstall_test_cask(cask, already_installed:, installed:)
+        return if already_installed || (!installed && !cask.installed?) || cask.manual_installer?
+
+        test "brew", "uninstall", "--cask", cask.full_name
+      end
 
       sig { params(args: Homebrew::Cmd::TestBotCmd::Args).returns(T.nilable(Cask::CI::Check::Snapshot)) }
       def cask_snapshot(args)

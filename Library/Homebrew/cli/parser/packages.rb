@@ -26,13 +26,9 @@ module Homebrew
       def formulae(argv, help:)
         argv, non_options = split_non_options(argv)
 
-        install_command = !help && %w[install reinstall upgrade].include?(@command_name) &&
-                          Homebrew.running_command == @command_name
-        flags = argv.select { |arg| arg.start_with?("--") }
-        # Installation can resolve the packages after parsing if all options are already known.
+        install_command, flags = install_command_options(argv, help:)
         return [] if install_command && flags.empty?
 
-        check_conflicts if install_command
         named_args = argv.reject { |arg| arg.start_with?("-") } + non_options
         spec = if argv.include?("--HEAD")
           :head
@@ -46,7 +42,7 @@ module Homebrew
         named_args.filter_map do |arg|
           next if arg.match?(HOMEBREW_CASK_TAP_CASK_REGEX)
 
-          next if api_formula_cache_contents && api_formula?(arg, api_formula_cache_contents)
+          next if api_formula?(arg, api_formula_cache_contents)
 
           formula_for_options(arg, spec, flags:, install_command:)
         rescue Homebrew::UntrustedTapError
@@ -57,6 +53,18 @@ module Homebrew
         rescue FormulaUnavailableError, FormulaSpecificationError
           nil
         end.uniq(&:name)
+      end
+
+      sig { params(argv: T::Array[String], help: T::Boolean).returns([T::Boolean, T::Array[String]]) }
+      def install_command_options(argv, help:)
+        install_command = !help && %w[install reinstall upgrade].include?(@command_name) &&
+                          Homebrew.running_command == @command_name
+        flags = argv.select { |arg| arg.start_with?("--") }
+        # Installation can resolve the packages after parsing if all options are already known.
+        return [install_command, flags] if install_command && flags.empty?
+
+        check_conflicts if install_command
+        [install_command, flags]
       end
 
       sig { params(arg: String, spec: Symbol, flags: T::Array[String], install_command: T::Boolean).returns(Formula) }
@@ -82,8 +90,10 @@ module Homebrew
         end
       end
 
-      sig { params(arg: String, api_formula_cache_contents: T::Array[String]).returns(T::Boolean) }
+      sig { params(arg: String, api_formula_cache_contents: T.nilable(T::Array[String])).returns(T::Boolean) }
       def api_formula?(arg, api_formula_cache_contents)
+        return false unless api_formula_cache_contents
+
         api_formula_name = arg[HOMEBREW_DEFAULT_TAP_FORMULA_REGEX, :name]
         return false unless api_formula_name
         return true if arg != api_formula_name

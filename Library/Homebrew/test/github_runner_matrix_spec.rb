@@ -6,6 +6,7 @@ require "bottle_transition"
 require "test/support/fixtures/testball"
 
 RSpec.describe GitHubRunnerMatrix, :no_api do
+  sig { returns(TestRunnerFormula) }
   let(:testball) { setup_test_runner_formula("testball") }
   let(:testball_depender) { setup_test_runner_formula("testball-depender", ["testball"]) }
 
@@ -116,7 +117,7 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
                                                                                       dependent_matrix: false)
                                .active_runner_specs_hash
       intel_runner = runners.find { |runner| runner[:runner] == "macos-15-intel" }
-      arm_runner = runners.find { |runner| runner[:name] == "macOS 11-cross arm64" }
+      arm_runner = runners.find { |runner| runner[:runner] == "macos-15" }
 
       expect(intel_runner).to include(
         name:         "macOS 11-cross x86_64",
@@ -125,9 +126,8 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
       )
       expect(arm_runner).to include(
         name:         "macOS 11-cross arm64",
-        timeout:      2160,
-        target_macos: nil,
-        runner:       start_with("11-arm64-cross-"),
+        timeout:      360,
+        target_macos: "11.7.10",
       )
     end
   end

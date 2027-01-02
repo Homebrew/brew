@@ -311,11 +311,8 @@ module Homebrew
           )]
         end
 
-        args = if options.compressed == false
-          PAGE_CONTENT_CURL_ARGS
-        else
-          PAGE_CONTENT_CURL_ARGS + ["--compressed"]
-        end
+        args = PAGE_CONTENT_CURL_ARGS.dup
+        args << "--compressed" if options.compressed != false
 
         user_agents = if options.user_agent
           [options.user_agent]

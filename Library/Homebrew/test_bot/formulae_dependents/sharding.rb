@@ -41,36 +41,26 @@ module Homebrew
         groups = T.let([], T::Array[T::Array[DependentWithDependencies]])
         max_group_size = (dependents.size + shard_count - 1) / shard_count
 
-        dependents.map(&:first).each do |dependent|
-          next if seen.include?(dependent.full_name)
+        dependents_by_name.each_key do |dependent_name|
+          next if seen.include?(dependent_name)
 
           group = T.let([], T::Array[DependentWithDependencies])
-          queue = T.let([dependent.full_name], T::Array[String])
+          queue = T.let([dependent_name], T::Array[String])
 
-          until queue.empty?
-            name = queue.fetch(0)
-            queue.shift
-            next if seen.include?(name)
+          while (name = queue.shift)
+            next unless seen.add?(name)
 
-            seen << name
             group << dependents_by_name.fetch(name)
             break if group.size >= max_group_size
 
-            queue.concat(edges.fetch(name).reject { |edge| seen.include?(edge) })
+            queue.concat(edges.fetch(name))
           end
 
           groups << group
         end
 
         shards = Array.new(shard_count) { T.let([], T::Array[DependentWithDependencies]) }
-        groups.sort_by { |group| [-group.count, group.map { |dependent, _| dependent.full_name }.min.to_s] }
-              .each do |group|
-          group_shard_index = 0
-          shards.each_with_index do |current_shard, index|
-            group_shard_index = index if current_shard.count < shards.fetch(group_shard_index).count
-          end
-          shards.fetch(group_shard_index).concat(group)
-        end
+        distribute_groups(groups, shards)
 
         shards.fetch(shard_index - 1).sort_by { |dependent, _| dependent.full_name }
       end
@@ -118,6 +108,20 @@ module Homebrew
         end
         dependents.concat(source_dependents.slice!(max..).to_a)
         [source_dependents, dependents]
+      end
+
+      private
+
+      sig {
+        params(groups: T::Array[T::Array[DependentWithDependencies]],
+               shards: T::Array[T::Array[DependentWithDependencies]]).void
+      }
+      def distribute_groups(groups, shards)
+        groups.sort_by { |group| [-group.count, group.map { |dependent, _| dependent.full_name }.min.to_s] }
+              .each do |group|
+          shortest = shards.min_by(&:length) || raise("No dependent shards available")
+          shortest.concat(group)
+        end
       end
     end
   end

@@ -81,7 +81,7 @@ module RuboCop
           return @comments if @comments
 
           resolved_comments = stanza_node.each_node.reduce([]) do |comments, node|
-            comments | comments_hash[node.loc]
+            comments | comments_hash.fetch(node.loc, [])
           end
           @comments = T.let(resolved_comments, T.nilable(T::Array[Parser::Source::Comment]))
           resolved_comments

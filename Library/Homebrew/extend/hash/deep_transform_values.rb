@@ -14,6 +14,7 @@ class Hash
   # hash.deep_transform_values{ |value| value.to_s.upcase }
   # # => {person: {name: "ROB", age: "28"}}
   # ```
+  #: [Out] { (V) -> Out } -> Hash[K, Out]
   def deep_transform_values(&block) = _deep_transform_values_in_object(self, &block)
 
   private

@@ -106,11 +106,13 @@ module Homebrew
         return if Utils::Analytics.no_message_output?
 
         if Utils::Analytics.disabled? && !Utils::Analytics.influx_message_displayed?
-          ohai "Homebrew's analytics have entirely moved to our InfluxDB instance in the EU."
-          puts "We gather less data than before and have destroyed all Google Analytics data:"
-          puts "  #{Formatter.url("https://docs.brew.sh/Analytics")}#{Tty.reset}"
-          puts "Please reconsider re-enabling analytics to help our volunteer maintainers with:"
-          puts "  brew analytics on"
+          ohai "Analytics have moved to Homebrew's InfluxDB instance in the EU."
+          puts <<~EOS
+            Homebrew collects less data than before and has deleted all Google Analytics data.
+              #{Formatter.url("https://docs.brew.sh/Analytics")}#{Tty.reset}
+            To help Homebrew's volunteer maintainers, consider re-enabling analytics:
+              brew analytics on
+          EOS
         elsif !Utils::Analytics.disabled?
           ENV["HOMEBREW_NO_ANALYTICS_THIS_RUN"] = "1"
           # Use the shell's audible bell.

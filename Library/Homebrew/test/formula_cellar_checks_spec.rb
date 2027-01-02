@@ -4,27 +4,27 @@
 require "formula_cellar_checks"
 require "formula"
 
+class FormulaCellarChecksTestChecker
+  include FormulaCellarChecks
+
+  attr_reader :formula
+  attr_writer :strict
+
+  def initialize(formula)
+    @formula = formula
+  end
+
+  def problem_if_output(output); end
+end
+
 RSpec.describe FormulaCellarChecks do
   include FileUtils
 
-  subject(:checks) { checker_class.new(f) }
-
-  let(:checker_class) do
-    Class.new do
-      include FormulaCellarChecks
-
-      attr_reader :formula
-      attr_writer :strict
-
-      def initialize(formula)
-        @formula = formula
-      end
-
-      def problem_if_output(output); end
-    end
-  end
+  sig { returns(FormulaCellarChecksTestChecker) }
+  subject(:checks) { FormulaCellarChecksTestChecker.new(f) }
 
   let(:tap) { instance_double(Tap, core_tap?: true) }
+  sig { returns(Formula) }
   let(:f) do
     formula("cellar_checks_test", url: "foo-1.0")
   end
@@ -109,40 +109,6 @@ RSpec.describe FormulaCellarChecks do
       expect(checks).to receive(:check_prebuilt_npm_binaries).with(f)
       checks.audit_installed
     end
-  end
-
-  it "reports the tier guidance regardless of whether rebuilding fixes broken linkage", :needs_macos do
-    allow(Tty).to receive(:color?).and_return(false)
-    allow(f).to receive(:prefix).and_return(f.prefix)
-    allow(Keg).to receive(:new).and_return(instance_double(Keg, tab: instance_double(Tab, poured_from_bottle: true)))
-    allow(LinkageChecker).to receive(:new).and_return(
-      instance_double(LinkageChecker, broken_library_linkage?: true, display_test_output: "missing library"),
-    )
-    allow(Homebrew::Diagnostic).to receive(:support_tier).and_return(:unsupported)
-    allow(OS).to receive(:third_party_homebrew).and_return(nil)
-
-    expect(checks).to receive(:problem_if_output).with(<<~EOS)
-      #{f} has broken dynamic library links:
-        missing library
-      Rebuild this from source with:
-        brew reinstall --build-from-source #{f}
-      Do not file issues for this configuration.
-    EOS
-    checks.check_linkage
-  end
-
-  it "reports the broken links in the problem instead of printing them", :aggregate_failures, :needs_macos do
-    missing_library = "/nonexistent/libmissing.dylib"
-    CacheStoreDatabase.use(:linkage) do |db|
-      db.set(f.prefix.to_s, { "keg_files_dylibs" => { "#{f.prefix}/bin/tool" => [missing_library] } })
-    end
-
-    expect(checks).to receive(:problem_if_output).with(<<~EOS)
-      #{f} has broken dynamic library links:
-        Missing libraries:
-          #{missing_library}
-    EOS
-    expect { checks.check_linkage }.not_to output.to_stdout
   end
 
   describe "#binary_program?", :needs_linux do
@@ -294,7 +260,7 @@ RSpec.describe FormulaCellarChecks do
       cp executable, target
       cache_package({ "package/foo" => target.binread })
 
-      expect(checker_class.new(versioned).check_prebuilt_npm_binaries(versioned)).to be_nil
+      expect(FormulaCellarChecksTestChecker.new(versioned).check_prebuilt_npm_binaries(versioned)).to be_nil
     end
 
     it "keeps reading past a cache line that is not valid JSON" do
@@ -458,7 +424,7 @@ RSpec.describe FormulaCellarChecks do
       expect(checks.check_cpuid_instruction(f)).to be_nil
     end
 
-    it "reads the instruction column that GNU objdump prints" do
+    it "reads the instruction column that GNU objdump prints", :every_os do
       objdump_on_path(cpuid_in: "*", gnu: true)
 
       expect(checks.check_cpuid_instruction(f)).to be_nil

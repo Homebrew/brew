@@ -27,11 +27,7 @@ module Homebrew
       actionlint_files = github_workflow_files if files.blank? && actionlint_files.blank?
       actionlint_needed = actionlint_required?(actionlint_files, all: files.blank?)
 
-      # Resolve the linter executables (installing them if necessary) before
-      # spawning threads so those threads cannot race to install formulae.
-      shellcheck_path = (shellcheck if shell_needed || actionlint_needed)
-      shfmt_path = (shfmt if shell_needed)
-      actionlint_path = (actionlint if actionlint_needed)
+      shellcheck_path, shfmt_path, actionlint_path = resolve_shell_tools(shell_needed:, actionlint_needed:)
 
       shellcheck_out = StringIO.new
       shellcheck_err = StringIO.new
@@ -89,8 +85,21 @@ module Homebrew
           T.cast(shellcheck_result, T::Array[T::Hash[String, T.untyped]]),
         )
       else
-        !!(rubocop_result && shellcheck_result && shfmt_result && actionlint_result)
+        [rubocop_result, shellcheck_result, shfmt_result, actionlint_result].all?
       end
+    end
+
+    sig {
+      params(shell_needed: T::Boolean, actionlint_needed: T::Boolean)
+        .returns([T.nilable(Pathname), T.nilable(Pathname), T.nilable(Pathname)])
+    }
+    private_class_method def self.resolve_shell_tools(shell_needed:, actionlint_needed:)
+      # Resolve the linter executables (installing them if necessary) before
+      # spawning threads so those threads cannot race to install formulae.
+      shellcheck_path = (shellcheck if shell_needed || actionlint_needed)
+      shfmt_path = (shfmt if shell_needed)
+      actionlint_path = (actionlint if actionlint_needed)
+      [shellcheck_path, shfmt_path, actionlint_path]
     end
 
     sig { params(actionlint_files: T::Array[Pathname], all: T::Boolean).returns(T::Boolean) }

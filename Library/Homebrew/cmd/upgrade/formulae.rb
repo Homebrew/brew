@@ -24,38 +24,19 @@ module Homebrew
                                      show_upgrade_summary: true)
         return false if args.cask?
 
-        use_prefetched_context = use_prefetched && @prefetched_formulae_upgrade_context
-        context = if use_prefetched_context
-          @prefetched_formulae_upgrade_context
-        else
-          formulae_upgrade_context(formulae, show_upgrade_summary:, dry_run:)
-        end
-        if context.blank?
-          if prefetch_only
-            @prefetched_formulae_upgrade_context = FormulaeUpgradeContext.new(
-              formulae_to_install: [],
-              formulae_installer:  [],
-              dependants:          Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: []),
-            )
-            return true
-          end
-          return false
-        end
-
+        use_prefetched_context = @prefetched_formulae_upgrade_context if use_prefetched
+        context = use_prefetched_context || formulae_upgrade_context(formulae, show_upgrade_summary:, dry_run:)
         if prefetch_only
           prefetch_formulae(context, download_queue:, prefetch_names:, prefetch_upgrades:)
           return true
         end
+        return false unless context
 
         planned_formulae = context.formulae_installer.map(&:formula)
         planned_formula_version_changes = formula_version_changes(planned_formulae, include_sizes: dry_run)
         dependent_formulae = context.dependants.upgradeable.dup
         planned_dependent_version_changes = formula_version_changes(dependent_formulae, include_sizes: dry_run)
-        skip_formula_names = if dry_run
-          (planned_formulae + dependent_formulae).map(&:full_name).uniq
-        else
-          []
-        end
+        skip_formula_names = (planned_formulae + dependent_formulae).map(&:full_name).uniq
 
         upgraded_formula_installers = Upgrade.upgrade_formulae(
           context.formulae_installer,
@@ -67,9 +48,7 @@ module Homebrew
           dependency_summary: final_upgrade_summary.dependencies,
         )
 
-        prefetched_dependent_formulae_installer = if use_prefetched_context
-          context.dependent_formulae_installer
-        end
+        prefetched_dependent_formulae_installer = context.dependent_formulae_installer if use_prefetched_context
         upgraded_dependent_formulae = Upgrade.upgrade_dependents(
           context.dependants, context.formulae_to_install,
           dry_run:,
@@ -81,14 +60,8 @@ module Homebrew
         )
 
         if dry_run
-          record_formula_upgrade_summary(context,
-                                         formulae_installer:        upgraded_formula_installers,
-                                         version_changes:           planned_formula_version_changes,
-                                         dependent_version_changes: planned_dependent_version_changes)
-          if !args.no_ask? && args.named.present? &&
-             Install.formulae_ask_prompt_needed?(upgraded_formula_installers, context.dependants)
-            @ask_prompt_required = true
-          end
+          record_planned_formula_upgrades(context, upgraded_formula_installers, planned_formula_version_changes,
+                                          planned_dependent_version_changes)
         else
           upgraded = upgraded_formula_installers.map(&:formula) + upgraded_dependent_formulae
           @upgraded_formulae.concat(upgraded).uniq!(&:full_name)
@@ -113,6 +86,24 @@ module Homebrew
       private
 
       sig {
+        params(context: FormulaeUpgradeContext, upgraded_formula_installers: T::Array[FormulaInstaller],
+               planned_formula_version_changes: T::Array[VersionChange],
+               planned_dependent_version_changes: T::Array[VersionChange])
+          .void
+      }
+      def record_planned_formula_upgrades(context, upgraded_formula_installers, planned_formula_version_changes,
+                                          planned_dependent_version_changes)
+        record_formula_upgrade_summary(context,
+                                       formulae_installer:        upgraded_formula_installers,
+                                       version_changes:           planned_formula_version_changes,
+                                       dependent_version_changes: planned_dependent_version_changes)
+        if !args.no_ask? && args.named.present? &&
+           Install.formulae_ask_prompt_needed?(upgraded_formula_installers, context.dependants)
+          @ask_prompt_required = true
+        end
+      end
+
+      sig {
         params(formulae: T::Array[Formula], changes: T::Array[VersionChange], upgraded: T::Hash[Formula, T::Boolean])
           .returns(T::Array[VersionChange])
       }
@@ -123,12 +114,21 @@ module Homebrew
       end
 
       sig {
-        params(context: FormulaeUpgradeContext, download_queue: T.nilable(Homebrew::DownloadQueue),
+        params(context: T.nilable(FormulaeUpgradeContext), download_queue: T.nilable(Homebrew::DownloadQueue),
                prefetch_names: T.nilable(T::Array[String]),
                prefetch_upgrades: T.nilable(T::Array[VersionChange]))
           .void
       }
       def prefetch_formulae(context, download_queue:, prefetch_names:, prefetch_upgrades:)
+        unless context
+          @prefetched_formulae_upgrade_context = FormulaeUpgradeContext.new(
+            formulae_to_install: [],
+            formulae_installer:  [],
+            dependants:          Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: []),
+          )
+          return
+        end
+
         prefetch_download_queue = download_queue || Homebrew::DownloadQueue.default
         dependent_formulae_installer = Upgrade.dependent_formula_installers(
           context.dependants,

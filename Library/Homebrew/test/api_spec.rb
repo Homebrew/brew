@@ -791,6 +791,17 @@ RSpec.describe Homebrew::API do
       expect([write_executables_file!(regenerate: false), target.read]).to match([be(true), "foo:foo-bin\n"])
     end
 
+    it "keeps a stale executables database that a sandbox stops it writing" do
+      target.write "stale:stale-bin\n"
+      FileUtils.touch source, mtime: target.mtime + 1
+
+      [Errno::EACCES, Errno::EPERM].each do |error|
+        allow_any_instance_of(Pathname).to receive(:write).and_raise(error)
+
+        expect([write_executables_file!(regenerate: false), target.read]).to match([be(false), "stale:stale-bin\n"])
+      end
+    end
+
     it "rewrites the executables database when regenerating" do
       target.write "stale:stale-bin\n"
       FileUtils.touch target, mtime: source.mtime + 1

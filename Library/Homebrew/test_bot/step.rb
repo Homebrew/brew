@@ -224,7 +224,7 @@ module Homebrew
           return
         end
 
-        raise "git should always be called with -C!" if command[0] == "git" && %w[-C clone].exclude?(command[1])
+        validate_git_command
 
         if block
           begin
@@ -247,44 +247,51 @@ module Homebrew
 
         @end_time = T.let(Time.now, T.nilable(Time))
 
-        @status = if success
-          :passed
-        elsif @ignore_failures
-          :ignored
-        else
-          :failed
-        end
+        @status = step_status(success)
 
         puts_result
 
         # ActiveSupport can barf on some Unicode so don't use .present?
         if output.empty?
           puts if @verbose
-          exit 1 if fail_fast && failed?
-          return
-        end
-
-        output.force_encoding(Encoding::UTF_8)
-        unless output.valid_encoding?
-          output.encode!(Encoding::UTF_16, invalid: :replace)
-          output.encode!(Encoding::UTF_8)
-        end
-        @output = output
-
-        return if passed?
-
-        puts_full_output
-
-        if GitHub::Actions.env_set?
-          annotate_failures(@output)
         else
-          puts
+          normalise_output_encoding(output)
+          @output = output
+          return if passed?
+
+          puts_full_output
+          if GitHub::Actions.env_set?
+            annotate_failures(@output)
+          else
+            puts
+          end
         end
 
         exit 1 if fail_fast && failed?
       end
 
       private
+
+      sig { void }
+      def validate_git_command
+        raise "git should always be called with -C!" if command[0] == "git" && %w[-C clone].exclude?(command[1])
+      end
+
+      sig { params(success: T::Boolean).returns(Symbol) }
+      def step_status(success)
+        return :passed if success
+
+        @ignore_failures ? :ignored : :failed
+      end
+
+      sig { params(output: String).void }
+      def normalise_output_encoding(output)
+        output.force_encoding(Encoding::UTF_8)
+        return if output.valid_encoding?
+
+        output.encode!(Encoding::UTF_16, invalid: :replace)
+        output.encode!(Encoding::UTF_8)
+      end
 
       sig { params(output: String).void }
       def annotate_failures(output)

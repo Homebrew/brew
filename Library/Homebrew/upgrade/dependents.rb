@@ -80,15 +80,7 @@ module Homebrew
       formulae_to_install = formulae.reject { |f| f.core_formula? && f.versioned_formula? }
       return no_dependents if formulae_to_install.empty?
 
-      # TODO: this should be refactored to use FormulaInstaller new logic
-      outdated = formulae_to_install.flat_map(&:runtime_installed_formula_dependents)
-                                    .uniq
-                                    .select(&:outdated?)
-
-      # Ensure we never attempt a source build for outdated dependents of upgraded formulae.
-      outdated, skipped = outdated.partition do |dependent|
-        dependent.bottled? && dependent.deps.map(&:to_formula).all?(&:bottled?)
-      end
+      outdated, skipped = bottled_dependents(formulae_to_install)
       return no_dependents if outdated.blank?
 
       outdated -= formulae_to_install if dry_run
@@ -98,6 +90,19 @@ module Homebrew
                        .sort { |a, b| depends_on(a, b) }
 
       Dependents.new(upgradeable:, pinned:, skipped:)
+    end
+
+    sig { params(formulae_to_install: T::Array[Formula]).returns([T::Array[Formula], T::Array[Formula]]) }
+    private_class_method def self.bottled_dependents(formulae_to_install)
+      # TODO: this should be refactored to use FormulaInstaller new logic
+      outdated = formulae_to_install.flat_map(&:runtime_installed_formula_dependents)
+                                    .uniq
+                                    .select(&:outdated?)
+
+      # Ensure we never attempt a source build for outdated dependents of upgraded formulae.
+      outdated.partition do |dependent|
+        dependent.bottled? && dependent.deps.map(&:to_formula).all?(&:bottled?)
+      end
     end
 
     sig { params(one: Formula, two: Formula).returns(Integer) }

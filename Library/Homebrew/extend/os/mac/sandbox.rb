@@ -145,43 +145,6 @@ module OS
         # rubocop:enable Style/FileOpen
       end
 
-      sig { void }
-      def record_sandbox_log
-        start_time = start
-        raise "Cannot record the sandbox log before the sandbox has started" if start_time.nil?
-
-        sleep 0.1 # wait for a bit to let syslog catch up the latest events.
-        since = start_time.to_i.to_s
-        syslog_args = [
-          "-F", "$((Time)(local)) $(Sender)[$(PID)]: $(Message)",
-          "-k", "Time", "ge", since,
-          "-k", "Message", "S", "deny",
-          "-k", "Sender", "kernel",
-          "-o",
-          "-k", "Time", "ge", since,
-          "-k", "Message", "S", "deny",
-          "-k", "Sender", "sandboxd"
-        ]
-        logs = Utils.popen_read("syslog", *syslog_args)
-
-        # These messages are confusing and non-fatal, so don't report them.
-        logs = logs.lines.grep_v(/^.*Python\(\d+\) deny file-write.*pyc$/).join
-
-        return if logs.empty?
-
-        if (logfile_path = logfile)
-          File.open(logfile_path, "w") do |log|
-            log.write logs
-            log.write "\nWe use time to filter sandbox log. Therefore, unrelated logs may be recorded.\n"
-          end
-        end
-
-        return if !failed || !Homebrew::EnvConfig.verbose?
-
-        ohai "Sandbox Log", logs
-        $stdout.flush # without it, brew test-bot would fail to catch the log
-      end
-
       sig { returns(String) }
       def seatbelt_profile
         ERB.new(SEATBELT_ERB).result_with_hash(

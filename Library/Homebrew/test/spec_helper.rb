@@ -33,7 +33,15 @@ $LOAD_PATH.unshift(File.expand_path("#{ENV.fetch("HOMEBREW_LIBRARY")}/Homebrew/t
 
 require_relative "support/extend/cacheable"
 
+case ENV.fetch("HOMEBREW_TEST_SIMULATED_OS", nil)
+when "generic_os" then ENV["HOMEBREW_TEST_GENERIC_OS"] = "1"
+# `brew.sh` only sets this on macOS.
+when "macos" then ENV["HOMEBREW_MACOS_VERSION"] ||= ENV.fetch("HOMEBREW_MACOS_NEWEST_SUPPORTED")
+end
+
 require_relative "../global"
+require "test/support/helper/simulated_linux" if ENV["HOMEBREW_TEST_SIMULATED_OS"] == "linux"
+require "test/support/helper/simulated_macos" if ENV["HOMEBREW_TEST_SIMULATED_OS"] == "macos"
 
 require "messages"
 require "system_command"
@@ -102,14 +110,21 @@ module Test
           next if metadata[:missing_test_dependency]
 
           next if metadata[:needs_network] && !ENV["HOMEBREW_TEST_ONLINE"]
-          # An example requiring both operating systems can never run.
-          next if metadata[:needs_macos] && !metadata[:needs_linux] && !OS.mac?
-          next if metadata[:needs_linux] && !metadata[:needs_macos] && !OS.linux?
-          next if metadata[:needs_generic_os] && (OS.mac? || OS.linux?)
+          next if unsupported_os?(metadata)
 
           reason = result.pending_message || "filtered out"
           "#{example.location} #{example.full_description} (#{reason})"
         end
+      end
+
+      sig { params(metadata: T::Hash[Symbol, Object]).returns(T::Boolean) }
+      private_class_method def self.unsupported_os?(metadata)
+        # An example requiring both operating systems can never run.
+        return true if metadata[:needs_macos] && !metadata[:needs_linux] && !OS.mac?
+        return true if metadata[:needs_linux] && !metadata[:needs_macos] && !OS.linux?
+        return true if metadata[:needs_generic_os] && (OS.mac? || OS.linux?)
+
+        false
       end
     end
   end
@@ -128,11 +143,12 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
 
   config.filter_run_when_matching :focus unless ENV["CI"]
 
-  if ENV["CI"]
-    # Include the file's implicit OS requirement so CI detects conflicting example tags.
-    config.define_derived_metadata(file_path: Test::Helper::Files::MACOS_SPEC) { |m| m[:needs_macos] = true }
-    config.define_derived_metadata(file_path: Test::Helper::Files::LINUX_SPEC) { |m| m[:needs_linux] = true }
+  # Include the file's implicit OS requirement so CI detects conflicting example tags
+  # and a simulated operating system can select its examples by tag.
+  config.define_derived_metadata(file_path: Test::Helper::Files::MACOS_SPEC) { |m| m[:needs_macos] = true }
+  config.define_derived_metadata(file_path: Test::Helper::Files::LINUX_SPEC) { |m| m[:needs_linux] = true }
 
+  if ENV["CI"]
     # Resolve line selectors after all declarations have loaded and before RSpec
     # clears its example groups if every example on this worker is filtered out.
     def config.load_spec_files
@@ -220,6 +236,13 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
 
   config.before(:each, :needs_generic_os) do
     skip "Not running on a generic OS." if OS.mac? || OS.linux?
+  end
+
+  if (simulated_os = ENV.fetch("HOMEBREW_TEST_SIMULATED_OS", nil))
+    # RSpec ignores a tag filter for an example selected by line.
+    config.before do |example|
+      skip "Not a test for #{simulated_os}." if example.metadata.values_at(:"needs_#{simulated_os}", :every_os).none?
+    end
   end
 
   config.before(:each, :needs_ci) do
@@ -465,7 +488,8 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
     package_path = source_api_internal_cache.glob("packages.*.jws.json").first unless package_path.exist?
 
     if package_path
-      if OS.mac?
+      # Only the `cp` of a real Mac can clone.
+      if OS.mac? && !ENV.key?("HOMEBREW_TEST_SIMULATED_OS")
         # Clone the signed envelope and its verified cache together. The index
         # checks the envelope's mtime, and tests may touch their own copy.
         sidecars = source_api_internal_cache.glob("#{package_path.basename}.payload{,.index}")

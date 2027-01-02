@@ -12,15 +12,14 @@ module Homebrew
         if @formula_options
           remaining, non_options = parse_remaining(argv, ignore_invalid_options: true)
           argv = [*remaining, "--", *non_options]
-        end
-
-        if @formula_options && !option_passed?("cask")
-          option_formulae = if formula
-            [formula]
-          else
-            formulae(argv, help: ignore_invalid_options || args.help?)
+          unless option_passed?("cask")
+            option_formulae = if formula
+              [formula]
+            else
+              formulae(argv, help: ignore_invalid_options || args.help?)
+            end
+            add_formula_options(option_formulae)
           end
-          add_formula_options(option_formulae)
         end
 
         remaining, non_options = parse_remaining(argv, ignore_invalid_options:)
@@ -28,11 +27,9 @@ module Homebrew
         named_args = []
         unless ignore_invalid_options
           named_args = remaining + non_options
-          if @subcommands.present? && named_args.present?
-            subcommand_arg = named_args.fetch(0)
-            if (subcommand = subcommand_for_name(subcommand_arg)) && subcommand.alias_options.key?(subcommand_arg)
-              set_switch([subcommand.alias_options.fetch(subcommand_arg)], value: true, from: :args)
-            end
+          if (subcommand_arg = named_args.first) && (subcommand = subcommand_for_name(subcommand_arg))
+            alias_option = subcommand.alias_options[subcommand_arg]
+            set_switch([alias_option], value: true, from: :args) if alias_option
           end
           unless @is_dev_cmd
             set_default_options
@@ -43,13 +40,20 @@ module Homebrew
           check_subcommand_violations(named_args)
         end
 
+        finalise_args(named_args, remaining, non_options, ignore_invalid_options:)
+      end
+
+      private
+
+      sig {
+        params(named_args: T::Array[String], remaining: T::Array[String], non_options: T::Array[String],
+               ignore_invalid_options: T::Boolean)
+          .returns(Args)
+      }
+      def finalise_args(named_args, remaining, non_options, ignore_invalid_options:)
         named_args = parse_subcommand(named_args) if @subcommands.present?
         @args.freeze_named_args!(named_args, cask_options: @cask_options, without_api: @named_args_without_api)
-        remaining_args = if non_options.empty?
-          remaining
-        else
-          [*remaining, "--", *non_options]
-        end
+        remaining_args = non_options.empty? ? remaining : [*remaining, "--", *non_options]
         @args.freeze_remaining_args!(remaining_args)
         @args.freeze_processed_options!(
           @processed_options,
@@ -66,8 +70,6 @@ module Homebrew
 
         @args
       end
-
-      private
 
       sig { params(option_formulae: T::Array[Formula]).void }
       def add_formula_options(option_formulae)

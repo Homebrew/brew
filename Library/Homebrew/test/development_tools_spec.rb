@@ -17,7 +17,7 @@ RSpec.describe DevelopmentTools do
   end
 
   describe ".locate" do
-    it "finds a tool that is only installed in the Homebrew prefix" do
+    it "finds a tool that is only installed in the Homebrew prefix", :every_os do
       prefix = mktmpdir
       stub_const("HOMEBREW_PREFIX", prefix)
       tool = write_executable(prefix/"bin/homebrew-only-tool")
@@ -31,11 +31,11 @@ RSpec.describe DevelopmentTools do
       it "recommends installing #{package} when curl handling most certificates is #{handles_certificates}" do
         allow(development_tools).to receive(:curl_handles_most_https_certificates?).and_return(handles_certificates)
 
-        expect(development_tools.insecure_download_warning("the bottle")).to eq(
-          "Using `--insecure` with curl to download the bottle because we need it to run " \
-          "`brew install #{package}` in order to download securely from now on. " \
-          "Checksums will still be verified.",
-        )
+        expect(development_tools.insecure_download_warning("the bottle")).to eq(<<~EOS.chomp)
+          Using `--insecure` with curl to download the bottle.
+          `brew install #{package}` needs this file to enable secure downloads.
+          Checksums will still be verified.
+        EOS
       end
     end
   end
@@ -55,7 +55,7 @@ RSpec.describe DevelopmentTools do
   end
 
   describe ".ld64_version" do
-    it "is only known on macOS" do
+    it "is only known on macOS", :every_os do
       expect(development_tools.ld64_version.null?).to be(!OS.mac?)
     end
   end

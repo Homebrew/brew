@@ -213,34 +213,7 @@ module Cask
       primary_container = UnpackStrategy.detect(downloaded_path, type: @cask.container&.type, merge_xattrs: true)
       return if primary_container.nil?
 
-      # If the container has any dependencies we need to install them or unpacking will fail.
-      if primary_container.dependencies.any?
-
-        install_options = {
-          show_header:          true,
-          installed_on_request: false,
-          verbose:              false,
-        }.compact
-
-        Homebrew::Install.perform_preinstall_checks_once
-        formula_installers = primary_container.dependencies.filter_map do |dep|
-          next unless dep.is_a?(Formula)
-          next if dep.linked?
-
-          FormulaInstaller.new(
-            dep,
-            **install_options,
-          )
-        end
-        valid_formula_installers = Homebrew::Install.fetch_formulae(formula_installers)
-
-        formula_installers.each do |fi|
-          next unless valid_formula_installers.include?(fi)
-
-          fi.install
-          fi.finish
-        end
-      end
+      install_container_dependencies(primary_container)
 
       # Extract the container to the temporary directory.
       primary_container.extract_nestedly(to: @tmpdir, basename: downloaded_path.basename, verbose: false)
@@ -644,9 +617,7 @@ module Cask
       end
 
       odebug "Auditing signing"
-      is_in_skiplist = cask.tap&.audit_exception(:signing_audit_skiplist, cask.token,
-                                                 Homebrew::SimulateSystem.current_arch.to_s) ||
-                       cask.tap&.audit_exception(:signing_audit_skiplist, cask.token, "all")
+      is_in_skiplist = signing_audit_exception
 
       extract_artifacts(include_all_signable_artifacts: true) do |artifacts, tmpdir|
         expected = gatekeeper_failure_expected || !!is_in_skiplist
@@ -710,20 +681,7 @@ module Cask
       return false if result.nil? || result.success?
       return true if expected
 
-      signing_output = result.merged_output.gsub(%r{\r?Progress: \d+/\d+\n?}, "")
-      signing_failure_message = <<~EOS
-        Signature verification failed for #{path.relative_path_from(tmpdir)}:
-        #{signing_output}
-      EOS
-
-      if cask.tap&.official?
-        signing_failure_message += <<~EOS
-          The homebrew/cask tap requires all casks to be signed and notarized by Apple.
-          Please contact the upstream developer and ask them to sign and notarize their software.
-        EOS
-      end
-
-      add_error signing_failure_message
+      report_signing_failure(path, tmpdir, result)
 
       true
     end
@@ -776,10 +734,6 @@ module Cask
       extract_artifacts do |artifacts, tmpdir|
         is_container = artifacts.any? { |a| a.is_a?(Artifact::App) || a.is_a?(Artifact::Pkg) }
 
-        mentions_rosetta = cask.caveats_object.invoked?(:requires_rosetta) ||
-                           cask.caveats.to_s.include?("requires Rosetta 2")
-        requires_intel = cask.depends_on.arch&.any? { |arch| arch[:type] == :intel }
-
         artifacts_to_test = artifacts.grep(Artifact::App)
         artifacts_to_test = artifacts.grep(Artifact::Binary) unless is_container
         next if artifacts_to_test.empty?
@@ -791,17 +745,7 @@ module Cask
           requires_rosetta
         end
 
-        if any_requires_rosetta
-          if new_cask?
-            add_error "New casks must not require Rosetta 2!", location: url.location
-          elsif !mentions_rosetta && !requires_intel
-            add_error "At least one artifact requires Rosetta 2 but this is not indicated by the caveats!",
-                      location: url.location
-          end
-        elsif mentions_rosetta && !unknown_architecture
-          add_error "No artifacts require Rosetta 2 but the caveats say otherwise!",
-                    location: url.location
-        end
+        check_rosetta_caveats(url, any_requires_rosetta:, unknown_architecture:)
       end
     end
 
@@ -1171,6 +1115,69 @@ module Cask
     end
 
     private
+
+    sig { returns(T.nilable(T.any(T::Boolean, String))) }
+    def signing_audit_exception
+      cask.tap&.audit_exception(:signing_audit_skiplist, cask.token,
+                                Homebrew::SimulateSystem.current_arch.to_s) ||
+        cask.tap&.audit_exception(:signing_audit_skiplist, cask.token, "all")
+    end
+
+    sig { params(path: Pathname, tmpdir: Pathname, result: SystemCommand::Result).void }
+    def report_signing_failure(path, tmpdir, result)
+      signing_output = result.merged_output.gsub(%r{\r?Progress: \d+/\d+\n?}, "")
+      signing_failure_message = <<~EOS
+        Signature verification failed for #{path.relative_path_from(tmpdir)}:
+        #{signing_output}
+      EOS
+
+      if cask.tap&.official?
+        signing_failure_message += <<~EOS
+          The homebrew/cask tap requires all casks to be signed and notarized by Apple.
+          Please contact the upstream developer and ask them to sign and notarize their software.
+        EOS
+      end
+
+      add_error signing_failure_message
+    end
+
+    sig { params(container: UnpackStrategy).void }
+    def install_container_dependencies(container)
+      return if container.dependencies.empty?
+
+      Homebrew::Install.perform_preinstall_checks_once
+      formula_installers = container.dependencies.grep(Formula).filter_map do |dep|
+        next if dep.linked?
+
+        FormulaInstaller.new(dep, show_header: true, installed_on_request: false, verbose: false)
+      end
+      valid_formula_installers = Homebrew::Install.fetch_formulae(formula_installers)
+      formula_installers.each do |fi|
+        next unless valid_formula_installers.include?(fi)
+
+        fi.install
+        fi.finish
+      end
+    end
+
+    sig { params(url: URL, any_requires_rosetta: T::Boolean, unknown_architecture: T::Boolean).void }
+    def check_rosetta_caveats(url, any_requires_rosetta:, unknown_architecture:)
+      mentions_rosetta = cask.caveats_object.invoked?(:requires_rosetta) ||
+                         cask.caveats.to_s.include?("requires Rosetta 2")
+      requires_intel = cask.depends_on.arch&.any? { |arch| arch[:type] == :intel }
+
+      if any_requires_rosetta
+        if new_cask?
+          add_error "New casks must not require Rosetta 2!", location: url.location
+        elsif !mentions_rosetta && !requires_intel
+          add_error "At least one artifact requires Rosetta 2 but this is not indicated by the caveats!",
+                    location: url.location
+        end
+      elsif mentions_rosetta && !unknown_architecture
+        add_error "No artifacts require Rosetta 2 but the caveats say otherwise!",
+                  location: url.location
+      end
+    end
 
     sig {
       params(artifacts: T::Array[T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated)], tmpdir: Pathname,

@@ -22,13 +22,7 @@ module Cask
 
     sig { params(casks: Cask, one: T::Boolean, full_name: T::Boolean, versions: T::Boolean).void }
     def self.list_casks(*casks, one: false, full_name: false, versions: false)
-      output = if casks.any?
-        casks.each do |cask|
-          raise CaskNotInstalledError, cask unless cask.installed?
-        end
-      else
-        Caskroom.casks
-      end
+      output = installed_casks(casks)
 
       if one
         puts output.map(&:to_s)
@@ -40,6 +34,17 @@ module Cask
         output.map { list_artifacts(it) }
       elsif !output.empty?
         puts Formatter.columns(output.map(&:to_s))
+      end
+    end
+
+    sig { params(casks: T::Array[Cask]).returns(T::Array[Cask]) }
+    private_class_method def self.installed_casks(casks)
+      if casks.any?
+        casks.each do |cask|
+          raise CaskNotInstalledError, cask unless cask.installed?
+        end
+      else
+        Caskroom.casks
       end
     end
 

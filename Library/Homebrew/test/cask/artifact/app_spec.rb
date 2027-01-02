@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::Artifact::App, :cask do
+  sig { returns(Cask::Artifact::App) }
   subject(:app) { cask.artifacts.find { |a| a.is_a?(described_class) } }
 
   def install_options = { adopt: false, force: false, auto_updates: false }
@@ -13,6 +14,7 @@ RSpec.describe Cask::Artifact::App, :cask do
   def command = NeverSudoSystemCommand
 
   def source_path = cask.staged_path.join("Caffeine.app")
+  sig { returns(Pathname) }
   def target_path = Pathname(cask.config.appdir).join("Caffeine.app")
 
   before do
@@ -144,7 +146,7 @@ RSpec.describe Cask::Artifact::App, :cask do
 
       let(:install_options) { super().merge(force: true) }
 
-      it "overwrites the existing app", :aggregate_failures do
+      it "overwrites the existing app", :aggregate_failures, :every_os do
         stdout = <<~EOS
           ==> Removing App '#{target_path}'
           ==> Moving App 'Caffeine.app' to '#{target_path}'
@@ -656,6 +658,31 @@ RSpec.describe Cask::Artifact::App, :cask do
       expect(source_path).to be_a_directory
     end
 
+    it "backs up read-only apps without sudo when renaming needs write access", :aggregate_failures do
+      install_phase
+      FileUtils.chmod 0544, target_path
+      # Changing parents needs write access everywhere, like any directory rename before macOS 26.4.
+      allow_any_instance_of(Pathname).to receive(:rename).and_wrap_original do |rename, destination|
+        moved = mktmpdir/"backup"
+        File.rename(rename.receiver, moved)
+        File.rename(moved, destination)
+      end
+      expect(command).not_to receive(:run).with(anything, hash_including(sudo: true))
+
+      uninstall_phase
+
+      expect(source_path.stat.mode & 0777).to eq(0544)
+    end
+
+    it "backs up apps when only sudo can rename them" do
+      install_phase
+      allow_any_instance_of(Pathname).to receive(:rename).and_raise(Errno::EACCES)
+
+      uninstall_phase
+
+      expect(source_path/"Contents/Info.plist").to exist
+    end
+
     it "uses clonefile copy arguments on supported macOS versions", :needs_macos do
       install_phase
 
@@ -795,9 +822,37 @@ RSpec.describe Cask::Artifact::App, :cask do
       it "restores the installed app and link for a retry", :aggregate_failures do
         expect { app.uninstall_phase(command:, successor: cask) }.to raise_error(Errno::EACCES)
         expect([source_path.readlink, plist.read]).to eq([target_path, original])
+        expect(source_path.dirname.children).to contain_exactly(source_path)
         allow(Cask::Utils).to receive(:gain_permissions_remove).with(plist.dirname, command:).and_call_original
         app.uninstall_phase(command:, successor: cask)
         expect((source_path/"Contents/Info.plist").read).to eq(original)
+      end
+
+      it "warns when it cannot restore the installed app" do
+        allow(command).to receive(:run).with("/bin/cp", hash_including(args: array_including("-n")))
+                                       .and_raise(Errno::ENOSPC)
+
+        expect { app.uninstall_phase(command:, successor: cask) }
+          .to raise_error(Errno::EACCES)
+          .and output(/Could not roll back the backup at .*: No space left on device/).to_stderr
+      end
+
+      test_each_hash({
+        "reports an error"             => "echo error >&2; exit 1",
+        "exits silently with status 2" => "exit 2",
+        "is killed"                    => "kill -KILL $$",
+      }) do |failure, script|
+        it "warns and keeps the backup when cp -n #{failure}" do
+          allow(command).to receive(:run).with("/bin/cp", hash_including(args: array_including("-n"))) do
+            SystemCommand.run("/bin/sh", args: ["-c", script], print_stderr: false)
+          end
+
+          aggregate_failures do
+            expect { app.uninstall_phase(command:, successor: cask) }
+              .to raise_error(Errno::EACCES).and output(/Could not roll back the backup at/).to_stderr
+            expect(source_path.dirname.glob(".homebrew-backup-*/Contents/Info.plist").map(&:read)).to eq([original])
+          end
+        end
       end
     end
 

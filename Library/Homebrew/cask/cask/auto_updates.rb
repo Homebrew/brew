@@ -45,22 +45,16 @@ module Cask
 
       installed_short_version = usable_bundle_version(installed_cask.bundle_short_version)
       raw_bundle_version = usable_bundle_version(installed_cask.bundle_long_version)
-      bundle_versions = [installed_short_version, raw_bundle_version].compact
-      return false if bundle_versions.empty?
+      return false if installed_short_version.nil? && raw_bundle_version.nil?
 
-      exact_versions = [*bundle_versions, bundle_versions.join(","), bundle_versions.join("-")]
       tap_versions = version.csv
       tap_builds = tap_versions.drop(1)
-      installed_bundle_version = raw_bundle_version
-      # JetBrains apps prefix the numeric bundle build with a product code.
-      if tap_builds.present? && tap_builds.all?(PLAIN_VERSION_REGEX)
-        installed_bundle_version = raw_bundle_version&.sub(/\A[A-Z]+-(\d+(?:\.\d+)*)\z/, '\1')
-        exact_versions << [installed_short_version, installed_bundle_version].compact.join(",") if tap_builds.one?
-      end
+      exact_versions, installed_bundle_version =
+        bundle_versions_for_comparison(installed_short_version, raw_bundle_version, tap_builds)
 
-      refresh = can_refresh && on_self_update && !pinned? && recorded_version_outdated?(installed_version)
+      refresh = self_update_callback(installed_version, can_refresh:, &on_self_update)
       if exact_versions.include?(version)
-        yield self, installed_cask if refresh
+        refresh&.call(self, installed_cask)
         return false
       end
 
@@ -75,13 +69,43 @@ module Cask
       end
 
       if refresh && newer_bundle_version?(installed_version, installed_short_version, version, short_comparison)
-        yield self, installed_cask
+        refresh.call(self, installed_cask)
       end
 
       bundle_version_outdated?(installed_version, installed_short_version, installed_bundle_version,
                                tap_versions, tap_short_version, short_comparison:)
     rescue ErrorDuringExecution
       false
+    end
+
+    sig {
+      params(installed_version: String, can_refresh: T::Boolean,
+             on_self_update: T.nilable(T.proc.params(cask: Cask, installed: Cask).void))
+        .returns(T.nilable(T.proc.params(cask: Cask, installed: Cask).void))
+    }
+    def self_update_callback(installed_version, can_refresh:, &on_self_update)
+      return if !can_refresh || !on_self_update || pinned?
+
+      on_self_update if recorded_version_outdated?(installed_version)
+    end
+
+    sig {
+      params(
+        installed_short_version: T.nilable(String),
+        raw_bundle_version:      T.nilable(String),
+        tap_builds:              T::Array[DSL::Version],
+      ).returns([T::Array[String], T.nilable(String)])
+    }
+    def bundle_versions_for_comparison(installed_short_version, raw_bundle_version, tap_builds)
+      bundle_versions = [installed_short_version, raw_bundle_version].compact
+      exact_versions = [*bundle_versions, bundle_versions.join(","), bundle_versions.join("-")]
+      installed_bundle_version = raw_bundle_version
+      # JetBrains apps prefix the numeric bundle build with a product code.
+      if tap_builds.present? && tap_builds.all?(PLAIN_VERSION_REGEX)
+        installed_bundle_version = raw_bundle_version&.sub(/\A[A-Z]+-(\d+(?:\.\d+)*)\z/, '\1')
+        exact_versions << [installed_short_version, installed_bundle_version].compact.join(",") if tap_builds.one?
+      end
+      [exact_versions, installed_bundle_version]
     end
 
     sig {
@@ -170,6 +194,15 @@ module Cask
       build_comparisons = compare_bundle_versions(installed_bundle_version, tap_versions).compact
       return false if build_comparisons.include?(0)
 
+      compare_builds_with_numeric_prefixes?(installed_short_version, tap_short_version, build_comparisons)
+    end
+
+    sig {
+      params(installed_short_version: T.nilable(String), tap_short_version: String,
+             build_comparisons: T::Array[Integer])
+        .returns(T::Boolean)
+    }
+    def compare_builds_with_numeric_prefixes?(installed_short_version, tap_short_version, build_comparisons)
       short_segments = installed_short_version.to_s.split(".")
       tap_segments = tap_short_version.split(".")
       # A single number may identify the build. Prefer a comparable build in that case.

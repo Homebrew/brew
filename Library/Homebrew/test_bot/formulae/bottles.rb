@@ -64,14 +64,7 @@ module Homebrew
 
         bottle_tag = Utils::Bottles.tag
         bottle_node = Utils::AST::FormulaAST.new(formula.path.read).bottle_block
-        sha256_nodes = Utils::AST.body_children(
-          bottle_node.is_a?(RuboCop::AST::BlockNode) ? bottle_node.body : nil,
-        ).filter_map do |node|
-          next unless node.is_a?(RuboCop::AST::SendNode)
-          next if node.method_name != :sha256
-
-          node
-        end
+        sha256_nodes = bottle_checksums(bottle_node)
         return if sha256_nodes.any? { |sha256_node| bottle_sha256_tag?(sha256_node, :all) }
 
         # This predictor only has local JSONs, so mirror the merge-time tag count
@@ -79,7 +72,7 @@ module Homebrew
         local_tag_hashes = local_bottle_tags(formula, bottle_dir)
         return if local_tag_hashes.key?("all")
         return if local_tag_hashes.count < 2
-        return if local_tag_hashes.values.uniq { |tag_hash| [tag_hash["cellar"], tag_hash["sha256"]] }.one?
+        return if Utils::Bottles.mergeable_as_all?(local_tag_hashes.values)
 
         tag_hash = local_tag_hashes[bottle_tag.to_s]
         line = sha256_nodes.find do |sha256_node|
@@ -112,6 +105,18 @@ module Homebrew
 
       private
 
+      sig { params(bottle_node: T.nilable(RuboCop::AST::Node)).returns(T::Array[RuboCop::AST::SendNode]) }
+      def bottle_checksums(bottle_node)
+        Utils::AST.body_children(
+          bottle_node.is_a?(RuboCop::AST::BlockNode) ? bottle_node.body : nil,
+        ).filter_map do |node|
+          next unless node.is_a?(RuboCop::AST::SendNode)
+          next if node.method_name != :sha256
+
+          node
+        end
+      end
+
       sig { params(sha256_node: RuboCop::AST::SendNode, tag: Symbol).returns(T::Boolean) }
       def bottle_sha256_tag?(sha256_node, tag)
         sha256_node.arguments.grep(RuboCop::AST::HashNode).any? do |hash_node|
@@ -122,9 +127,9 @@ module Homebrew
         end
       end
 
-      sig { params(formula: Formula, bottle_dir: Pathname).returns(T::Hash[String, T::Hash[String, T.anything]]) }
+      sig { params(formula: Formula, bottle_dir: Pathname).returns(T::Hash[String, T::Hash[String, Object]]) }
       def local_bottle_tags(formula, bottle_dir)
-        local_tag_hashes = T.let({}, T::Hash[String, T::Hash[String, T.anything]])
+        local_tag_hashes = T.let({}, T::Hash[String, T::Hash[String, Object]])
         bottle_glob(formula.name, bottle_dir, ".json", bottle_tag: "*").each do |local_bottle_json|
           bottle_hash = JSON.parse(local_bottle_json.read).dig(formula.name, "bottle")
           next unless bottle_hash.is_a?(Hash)

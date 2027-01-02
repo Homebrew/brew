@@ -60,45 +60,18 @@ module Homebrew
       }
       def self.install!(entries, global: false, file: nil, no_lock: false, no_upgrade: false, verbose: false,
                         force: false, quiet: false)
-        success = 0
-        failure = 0
-
-        installable_entries = T.let([], T::Array[InstallableEntry])
-        installable_brewfile_entries = T.let([], T::Array[Dsl::Entry])
-        entries.each do |entry|
-          next if Homebrew::Bundle::Skipper.skip? entry
-
-          name = entry.name
-          options = entry.options
-          type = entry.type
-          cls = Homebrew::Bundle.installable(type)
-          next if cls.nil? || !cls.install_supported?
-
-          installable_entries << InstallableEntry.new(
-            entry:, verb: cls.install_verb(name, options), cls:,
-            install_name: T.cast(options.fetch(:full_name, name), String)
-          )
-          installable_brewfile_entries << entry
-        rescue => e
-          report_install_error(entry.name, e)
-          failure += 1
-        end
+        installable_entries, failure = collect_installable_entries(entries)
 
         # Apply `trusted: true` Brewfile options before anything loads the entries.
-        Homebrew::Bundle::Trust.entries(installable_brewfile_entries).each do |type, name|
+        Homebrew::Bundle::Trust.entries(installable_entries.map(&:entry)).each do |type, name|
           Homebrew::Trust.trust!(type, name)
         end
 
         # Taps first: later entries can live in them, and `ensure_installed!` below
         # needs the ones the Brewfile itself provides to already be present.
         tap_entries, pending_entries = installable_entries.partition { |entry| entry.cls == Tap }
-        tap_entries.each do |entry|
-          if install_entry!(entry, no_upgrade:, verbose:, force:, quiet:)
-            success += 1
-          else
-            failure += 1
-          end
-        end
+        success = tap_entries.count { |entry| install_entry!(entry, no_upgrade:, verbose:, force:, quiet:) }
+        failure += tap_entries.size - success
         ::Tap.clear_cache if tap_entries.present?
         installed_taps = ensure_entry_taps_installed!(pending_entries, tap_entries:)
 
@@ -122,13 +95,9 @@ module Homebrew
           failure += batch_failure
         end
 
-        remaining.each do |entry|
-          if install_entry!(entry, no_upgrade:, verbose:, force:, quiet:)
-            success += 1
-          else
-            failure += 1
-          end
-        end
+        installed = remaining.count { |entry| install_entry!(entry, no_upgrade:, verbose:, force:, quiet:) }
+        success += installed
+        failure += remaining.size - installed
 
         unless failure.zero?
           require "utils"
@@ -144,6 +113,31 @@ module Homebrew
         end
 
         true
+      end
+
+      sig { params(entries: T::Array[Homebrew::Bundle::Dsl::Entry]).returns([T::Array[InstallableEntry], Integer]) }
+      private_class_method def self.collect_installable_entries(entries)
+        installable_entries = T.let([], T::Array[InstallableEntry])
+        failure = 0
+        entries.each do |entry|
+          next if Homebrew::Bundle::Skipper.skip? entry
+
+          name = entry.name
+          options = entry.options
+          type = entry.type
+          cls = Homebrew::Bundle.installable(type)
+          next if cls.nil? || !cls.install_supported?
+
+          installable_entries << InstallableEntry.new(
+            entry:, verb: cls.install_verb(name, options), cls:,
+            install_name: T.cast(options.fetch(:full_name, name), String)
+          )
+        rescue => e
+          report_install_error(entry.name, e)
+          failure += 1
+        end
+
+        [installable_entries, failure]
       end
 
       sig { params(name: String, error: StandardError).void }

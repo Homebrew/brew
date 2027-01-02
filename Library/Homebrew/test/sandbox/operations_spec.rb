@@ -10,7 +10,6 @@ RSpec.describe Sandbox do
 
     before do
       stub_const("HOMEBREW_PREFIX", brew_file.dirname.parent)
-      allow(described_class).to receive(:full_write_isolation?).and_return(false)
       brew_file.dirname.mkpath
       brew_file.write "#!/bin/sh\n"
       brew_file.chmod 0755

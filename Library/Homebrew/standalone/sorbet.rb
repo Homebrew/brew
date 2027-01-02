@@ -1,4 +1,4 @@
-# typed: true
+# typed: strict
 # frozen_string_literal: true
 
 require "sorbet-runtime"
@@ -88,18 +88,22 @@ else
   # measurable.
   # @private
   module TNoChecks
+    #: [U] (U value, top _type, ?checked: bool) -> U
     def cast(value, _type, checked: false)
       value
     end
 
+    #: [U] (U value, top _type, ?checked: bool) -> U
     def let(value, _type, checked: false)
       value
     end
 
+    #: [U] (U value, top _type, ?checked: bool) -> U
     def bind(value, _type, checked: false)
       value
     end
 
+    #: [U] (U value, top _type, ?checked: bool) -> U
     def assert_type!(value, _type, checked: false)
       value
     end

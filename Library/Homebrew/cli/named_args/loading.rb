@@ -15,24 +15,11 @@ module Homebrew
           return Formulary.from_bottle(name, @override_spec || :stable, force_bottle: @force_bottle, flags: @flags)
         end
 
-        formula_or_kegs = if only != :cask
-          begin
-            load_formula_or_kegs(name, method:, warn:)
-          rescue FormulaUnreadableError, FormulaClassUnavailableError,
-                 TapFormulaUnreadableError, TapFormulaClassUnavailableError,
-                 FormulaSpecificationError => e
-            # Need to rescue before `FormulaUnavailableError` (superclass of this)
-            # The formula was found, but there's a problem with its implementation
-            unreadable_error = e
-            nil
-          rescue NoSuchKegError, FormulaUnavailableError => e
-            raise e if only == :formula
-          end
-        end
+        formula_or_kegs, unreadable_error = load_formula_or_kegs(name, method:, only:, warn:)
 
         if only == :formula
           return formula_or_kegs if formula_or_kegs
-        elsif formula_or_kegs && (!formula_or_kegs.is_a?(Formula) || formula_or_kegs.tap&.core_tap?)
+        elsif formula_or_kegs && prioritise_formula?(formula_or_kegs)
           warn_if_cask_conflicts(name, "formula")
           return formula_or_kegs
         else
@@ -58,6 +45,16 @@ module Homebrew
 
         raise unreadable_error if unreadable_error
 
+        raise_package_unavailable(name)
+      end
+
+      sig { params(formula_or_kegs: T.any(Formula, Keg, T::Array[Keg])).returns(T::Boolean) }
+      def prioritise_formula?(formula_or_kegs)
+        !formula_or_kegs.is_a?(Formula) || formula_or_kegs.tap&.core_tap? == true
+      end
+
+      sig { params(name: String).returns(T.noreturn) }
+      def raise_package_unavailable(name)
         downcased_name = name.downcase
         if (tap_name = Utils.tap_from_full_name(downcased_name))
           raise TapFormulaOrCaskUnavailableError.new(Tap.fetch(tap_name), Utils.name_from_full_name(downcased_name))
@@ -72,11 +69,13 @@ module Homebrew
       end
 
       sig {
-        params(name: String, method: T.nilable(Symbol), warn: T::Boolean)
-          .returns(T.any(Formula, Keg, T::Array[Keg]))
+        params(name: String, method: T.nilable(Symbol), only: T.nilable(Symbol), warn: T::Boolean)
+          .returns([T.nilable(T.any(Formula, Keg, T::Array[Keg])), T.nilable(StandardError)])
       }
-      def load_formula_or_kegs(name, method:, warn:)
-        case method
+      def load_formula_or_kegs(name, method:, only:, warn:)
+        return [nil, nil] if only == :cask
+
+        package = case method
         when nil, :factory, :bottle, :resolve_cask
           Formulary.factory(name, @override_spec || :stable, warn:, force_bottle: @force_bottle, flags: @flags)
         when :resolve then resolve_formula(name)
@@ -86,6 +85,17 @@ module Homebrew
         else
           raise
         end
+        [package, nil]
+      rescue FormulaUnreadableError, FormulaClassUnavailableError,
+             TapFormulaUnreadableError, TapFormulaClassUnavailableError,
+             FormulaSpecificationError => e
+        # Need to rescue before `FormulaUnavailableError` (superclass of this)
+        # The formula was found, but there's a problem with its implementation
+        [nil, e]
+      rescue NoSuchKegError, FormulaUnavailableError => e
+        raise e if only == :formula
+
+        [nil, nil]
       end
 
       sig {
@@ -97,10 +107,7 @@ module Homebrew
       def preferred_package(name, formula_or_kegs, cask, unreadable_error, keg_like:, only:)
         # Prioritise formulae unless it's a core tap cask (we already prioritised core tap formulae above)
         if formula_or_kegs && !cask&.tap&.core_cask_tap?
-          if cask || unreadable_error
-            report_package_error(name, "cask", unreadable_error) if unreadable_error
-            opoo package_conflicts_message(name, "formula", cask) unless Context.current.quiet?
-          end
+          report_conflicting_cask(name, cask, unreadable_error)
           return formula_or_kegs
         end
         return unless cask
@@ -115,6 +122,14 @@ module Homebrew
         cask
       end
 
+      sig { params(name: String, cask: T.nilable(Cask::Cask), unreadable_error: T.nilable(StandardError)).void }
+      def report_conflicting_cask(name, cask, unreadable_error)
+        return if !cask && !unreadable_error
+
+        report_package_error(name, "cask", unreadable_error) if unreadable_error
+        opoo package_conflicts_message(name, "formula", cask) unless Context.current.quiet?
+      end
+
       sig {
         params(name: String, config: T.nilable(Cask::Config), method: T.nilable(Symbol), warn: T::Boolean,
                keg_like: T::Boolean, formula_error: T.nilable(StandardError), required: T::Boolean)
@@ -123,22 +138,14 @@ module Homebrew
       def load_cask(name, config: nil, method: nil, warn: false, keg_like: false, formula_error: nil, required: false)
         untrusted_cask = load_untrusted_installed_cask(name, config:) if keg_like
         cask = untrusted_cask
-        cask ||= if keg_like || method == :resolve
-          Cask::CaskLoader.load_prefer_installed(name, config:, warn:)
-        else
-          Cask::CaskLoader.load(name, config:, warn:, fallback_to_installed: method == :resolve_cask)
-        end
+        cask ||= load_requested_cask(name, config:, method:, warn:, keg_like:)
         report_package_error(name, "formula", formula_error) if formula_error
 
         # If we're trying to get a keg-like Cask, do our best to use the same cask
         # file that was used for installation, if possible.
         if keg_like && !untrusted_cask && (candidate_tap = cask.tap) &&
            (cask.installed? || cask.installed_name_from_other_tap)
-          # Another tap's cask can be installed under this cask's new or old token.
-          installed_caskfile = [cask.token, *cask.old_tokens]
-                               .filter_map { |token| Cask::Caskroom.cask_installed_caskfile(token) }
-                               .find { |path| !cask.installed_name_from_other_tap(path) }
-          raise Cask::TapCaskUnavailableError.new(candidate_tap, cask.token) unless installed_caskfile
+          installed_caskfile = installed_caskfile_for_tap(cask, candidate_tap)
 
           cask = Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile)
           requested = Tap.with_cask_token(name)
@@ -158,6 +165,30 @@ module Homebrew
         installed_cask_placeholder(name, config:, installed_caskfile:)
       rescue Cask::CaskUnavailableError
         raise if required
+      end
+
+      sig {
+        params(name: String, config: T.nilable(Cask::Config), method: T.nilable(Symbol), warn: T::Boolean,
+               keg_like: T::Boolean)
+          .returns(Cask::Cask)
+      }
+      def load_requested_cask(name, config:, method:, warn:, keg_like:)
+        if keg_like || method == :resolve
+          Cask::CaskLoader.load_prefer_installed(name, config:, warn:)
+        else
+          Cask::CaskLoader.load(name, config:, warn:, fallback_to_installed: method == :resolve_cask)
+        end
+      end
+
+      sig { params(cask: Cask::Cask, candidate_tap: Tap).returns(Pathname) }
+      def installed_caskfile_for_tap(cask, candidate_tap)
+        # Another tap's cask can be installed under this cask's new or old token.
+        installed_caskfile = [cask.token, *cask.old_tokens]
+                             .filter_map { |token| Cask::Caskroom.cask_installed_caskfile(token) }
+                             .find { |path| !cask.installed_name_from_other_tap(path) }
+        raise Cask::TapCaskUnavailableError.new(candidate_tap, cask.token) unless installed_caskfile
+
+        installed_caskfile
       end
     end
   end

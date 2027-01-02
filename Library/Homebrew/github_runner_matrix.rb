@@ -97,25 +97,17 @@ class GitHubRunnerMatrix
 
     # Portable Ruby logic
     if @testing_formulae.any? { |tf| tf.name.start_with?("portable-") }
-      x86_64_spec = MacOSRunnerSpec.new(
-        name:         "macOS 11-cross x86_64",
-        runner:       "macos-15-intel",
-        timeout:      GITHUB_ACTIONS_RUNNER_TIMEOUT,
-        cleanup:      true,
-        target_macos: "11.7.10",
-      )
-      x86_64_macos_version = MacOSVersion.new("11")
-      @runners << create_runner(:macos, :x86_64, x86_64_spec, x86_64_macos_version)
-
       # odisabled: remove support for Big Sur September (or later) 2027
-      arm64_spec = MacOSRunnerSpec.new(
-        name:    "macOS 11-cross arm64",
-        runner:  "11-arm64-cross-#{@github_run_id}",
-        timeout: GITHUB_ACTIONS_LONG_TIMEOUT,
-        cleanup: true,
-      )
-      arm64_macos_version = MacOSVersion.new("11")
-      @runners << create_runner(:macos, :arm64, arm64_spec, arm64_macos_version)
+      { x86_64: "macos-15-intel", arm64: "macos-15" }.each do |arch, runner|
+        spec = MacOSRunnerSpec.new(
+          name:         "macOS 11-cross #{arch}",
+          runner:,
+          timeout:      GITHUB_ACTIONS_RUNNER_TIMEOUT,
+          cleanup:      true,
+          target_macos: "11.7.10",
+        )
+        @runners << create_runner(:macos, arch, spec, MacOSVersion.new("11"))
+      end
       return
     end
 
@@ -128,21 +120,7 @@ class GitHubRunnerMatrix
       macos_version = MacOSVersion.new(version)
       next unless runner_enabled?(macos_version)
 
-      github_runner_available = macos_version.between?(OLDEST_GITHUB_ACTIONS_ARM_MACOS_RUNNER,
-                                                       NEWEST_GITHUB_ACTIONS_ARM_MACOS_RUNNER)
-
-      runner, timeout = if use_github_runner && github_runner_available
-        prefix = if macos_version >= "27"
-          "xcode"
-        else
-          "macos"
-        end
-        ["#{prefix}-#{version}", GITHUB_ACTIONS_RUNNER_TIMEOUT]
-      elsif macos_version >= :monterey
-        ["#{version}-arm64#{ephemeral_suffix}", @runner_timeout]
-      else
-        ["#{version}-arm64", @runner_timeout]
-      end
+      runner, timeout = arm_runner_and_timeout(macos_version, version, use_github_runner:)
 
       # Testing recursive dependents takes longer, so give those jobs two hours.
       timeout *= 2 if @dependent_matrix && timeout < GITHUB_ACTIONS_RUNNER_TIMEOUT
@@ -159,6 +137,28 @@ class GitHubRunnerMatrix
   end
 
   private
+
+  sig {
+    params(macos_version: MacOSVersion, version: String, use_github_runner: T::Boolean)
+      .returns([String, Integer])
+  }
+  def arm_runner_and_timeout(macos_version, version, use_github_runner:)
+    github_runner_available = macos_version.between?(OLDEST_GITHUB_ACTIONS_ARM_MACOS_RUNNER,
+                                                     NEWEST_GITHUB_ACTIONS_ARM_MACOS_RUNNER)
+
+    if use_github_runner && github_runner_available
+      prefix = if macos_version >= "27"
+        "xcode"
+      else
+        "macos"
+      end
+      ["#{prefix}-#{version}", GITHUB_ACTIONS_RUNNER_TIMEOUT]
+    elsif macos_version >= :monterey
+      ["#{version}-arm64#{ephemeral_suffix}", @runner_timeout]
+    else
+      ["#{version}-arm64", @runner_timeout]
+    end
+  end
 
   sig { void }
   def generate_linux_runners!

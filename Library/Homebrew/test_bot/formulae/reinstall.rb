@@ -53,6 +53,14 @@ module Homebrew
 
         @bottle_output_path.write(bottle_step.output, mode: "a")
 
+        merge_bottle_and_uninstall(formula, new_formula, args)
+
+        test "brew", "install", "--only-dependencies", @bottle_filename.to_s
+        test "brew", "install", @bottle_filename.to_s
+      end
+
+      sig { params(formula: Formula, new_formula: T.nilable(T::Boolean), args: Homebrew::Cmd::TestBotCmd::Args).void }
+      def merge_bottle_and_uninstall(formula, new_formula, args)
         bottle_merge_args =
           ["--merge", "--write", "--no-commit", "--no-all-checks", @bottle_json_filename.to_s]
         bottle_merge_args << "--keep-old" if args.keep_old? && !new_formula
@@ -63,13 +71,10 @@ module Homebrew
 
         @testing_formulae.delete(formula.name)
 
-        unless @unchanged_build_dependencies.empty?
-          test "brew", "uninstall", "--formulae", "--force", "--ignore-dependencies", *@unchanged_build_dependencies
-          @unchanged_dependencies -= @unchanged_build_dependencies
-        end
+        return if @unchanged_build_dependencies.empty?
 
-        test "brew", "install", "--only-dependencies", @bottle_filename.to_s
-        test "brew", "install", @bottle_filename.to_s
+        test "brew", "uninstall", "--formulae", "--force", "--ignore-dependencies", *@unchanged_build_dependencies
+        @unchanged_dependencies -= @unchanged_build_dependencies
       end
 
       sig { params(formula: Formula, args: Homebrew::Cmd::TestBotCmd::Args).returns(T::Boolean) }

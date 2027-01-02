@@ -7,10 +7,12 @@ require "concurrent/promises"
 require "download_queue"
 
 RSpec.describe Homebrew::DownloadQueue do
+  sig { returns(Homebrew::DownloadQueue) }
   subject(:download_queue) { described_class.new }
 
   def cached_download = HOMEBREW_CACHE/"downloads/testball--0.1.tar.gz"
 
+  sig { returns(Downloadable) }
   let(:downloadable) do
     instance_double(
       Downloadable,
@@ -25,6 +27,7 @@ RSpec.describe Homebrew::DownloadQueue do
       staged_path_from_download_queue: nil,
     )
   end
+  sig { returns(Homebrew::RetryableDownload) }
   let(:retryable_download) { instance_double(Homebrew::RetryableDownload) }
 
   def checksum_mismatch
@@ -806,6 +809,23 @@ RSpec.describe Homebrew::DownloadQueue do
 
       expect { download_queue.fetch(verbose: true) }.to output("==> Download locations\n#{fetched_download}\n")
         .to_stdout
+    end
+  end
+
+  context "when interrupted during fetch setup", :aggregate_failures do
+    before do
+      download_queue.downloads[downloadable] = Concurrent::Promises.fulfilled_future(cached_download)
+      allow(Context).to receive(:current).and_raise(Interrupt)
+    end
+
+    it "clears the queue and re-raises the interrupt" do
+      expect { download_queue.fetch(verbose: true) }.to raise_error(Interrupt)
+      expect(download_queue.downloads).to be_empty
+    end
+
+    it "keeps unfetched downloads queued when fetching only one class" do
+      expect { download_queue.fetch(only: Resource::BottleManifest) }.to raise_error(Interrupt)
+      expect(download_queue.downloads.keys).to eq([downloadable])
     end
   end
 

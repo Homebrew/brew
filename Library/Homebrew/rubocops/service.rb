@@ -30,7 +30,7 @@ module RuboCop
           service_node = find_block(formula_nodes.body_node, :service)
           return if service_node.blank?
 
-          method_calls = service_node.each_descendant(:send).group_by(&:method_name)
+          method_calls = service_node.each_descendant(:send).grep(RuboCop::AST::SendNode).group_by(&:method_name)
           method_calls.delete(:service)
 
           # NOTE: Solving the first problem here might solve the second one too

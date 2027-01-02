@@ -397,16 +397,8 @@ module Homebrew
         return respond_result(id, tool_result("Invalid package_type argument: expected formula or cask", error: true))
       end
 
-      if tool_name == :help
-        command = arguments["command"].to_s
-        command = Commands::HOMEBREW_INTERNAL_COMMAND_ALIASES.fetch(command, command)
-        if !command.empty? &&
-           (command.match?(%r{[/\0]}) ||
-            [Commands::HOMEBREW_CMD_PATH, Commands::HOMEBREW_DEV_CMD_PATH].none? do |path|
-              (path/"#{command}.rb").file?
-            end)
-          return respond_result(id, tool_result("Invalid command argument: expected a built-in command", error: true))
-        end
+      if tool_name == :help && !valid_help_command?(arguments["command"].to_s)
+        return respond_result(id, tool_result("Invalid command argument: expected a built-in command", error: true))
       end
 
       command_args = tool_command_arguments(tool_name, arguments)
@@ -414,6 +406,59 @@ module Homebrew
         return respond_result(id, tool_result("Invalid formula or cask argument", error: true))
       end
 
+      run_tool_command(id, params, tool_name, command_args)
+    end
+
+    sig { params(tool_name: Symbol, arguments: T::Hash[String, T.untyped]).returns(T::Array[String]) }
+    def tool_command_arguments(tool_name, arguments)
+      flags = []
+      names = []
+      case tool_name
+      when :style
+        flags << "--fix" if arguments["fix"]
+        flags << "--changed" if arguments["changed"]
+        names = arguments["files"].to_s.split
+      when :tests
+        only_arguments = arguments["only"].to_s.strip
+        flags << "--only=#{only_arguments}" unless only_arguments.empty?
+        flags << "--fail-fast" if arguments["fail_fast"]
+        flags << "--changed" if arguments["changed"]
+        flags << "--online" if arguments["online"]
+      when :search, :info, :install, :upgrade, :uninstall, :list
+        package_type = arguments["package_type"]
+        flags << "--#{package_type}" if package_type
+        name_argument = package_argument_name(tool_name)
+        names = [arguments[name_argument]]
+      when :help
+        # `brew help` takes command names such as `--prefix` and does not
+        # understand `--`, so its argument is passed through unchanged.
+        return [arguments["command"].to_s].reject(&:empty?)
+      end
+
+      names = names.map(&:to_s).reject(&:empty?)
+      return flags if names.empty?
+
+      # `--` stops names such as `--HEAD` or `--zap` being parsed as options.
+      [*flags, "--", *names]
+    end
+
+    private
+
+    sig { params(tool_name: Symbol).returns(String) }
+    def package_argument_name(tool_name)
+      if tool_name == :search
+        "text_or_regex"
+      else
+        "formula_or_cask"
+      end
+    end
+
+    sig {
+      params(id: T.any(Numeric, String), params: T::Hash[String, T.untyped], tool_name: Symbol,
+             command_args: T::Array[String])
+        .returns(T.nilable(T::Hash[Symbol, T.anything]))
+    }
+    def run_tool_command(id, params, tool_name, command_args)
       require "open3"
 
       meta = params["_meta"]
@@ -463,41 +508,15 @@ module Homebrew
       end
     end
 
-    sig { params(tool_name: Symbol, arguments: T::Hash[String, T.untyped]).returns(T::Array[String]) }
-    def tool_command_arguments(tool_name, arguments)
-      flags = []
-      names = []
-      case tool_name
-      when :style
-        flags << "--fix" if arguments["fix"]
-        flags << "--changed" if arguments["changed"]
-        names = arguments["files"].to_s.split
-      when :tests
-        only_arguments = arguments["only"].to_s.strip
-        flags << "--only=#{only_arguments}" unless only_arguments.empty?
-        flags << "--fail-fast" if arguments["fail_fast"]
-        flags << "--changed" if arguments["changed"]
-        flags << "--online" if arguments["online"]
-      when :search, :info, :install, :upgrade, :uninstall, :list
-        package_type = arguments["package_type"]
-        flags << "--#{package_type}" if package_type
-        name_argument = if tool_name == :search
-          "text_or_regex"
-        else
-          "formula_or_cask"
-        end
-        names = [arguments[name_argument]]
-      when :help
-        # `brew help` takes command names such as `--prefix` and does not
-        # understand `--`, so its argument is passed through unchanged.
-        return [arguments["command"].to_s].reject(&:empty?)
+    sig { params(command: String).returns(T::Boolean) }
+    def valid_help_command?(command)
+      command = Commands::HOMEBREW_INTERNAL_COMMAND_ALIASES.fetch(command, command)
+      return true if command.empty?
+      return false if command.match?(%r{[/\0]})
+
+      [Commands::HOMEBREW_CMD_PATH, Commands::HOMEBREW_DEV_CMD_PATH].any? do |path|
+        (path/"#{command}.rb").file?
       end
-
-      names = names.map(&:to_s).reject(&:empty?)
-      return flags if names.empty?
-
-      # `--` stops names such as `--HEAD` or `--zap` being parsed as options.
-      [*flags, "--", *names]
     end
   end
 end

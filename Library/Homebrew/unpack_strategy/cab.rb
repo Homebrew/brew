@@ -16,10 +16,8 @@ module UnpackStrategy
       path.magic_number.match?(/\AMSCF/n)
     end
 
-    sig { returns(T::Array[Formula]) }
-    def dependencies
-      @dependencies ||= T.let([Formula["cabextract"]], T.nilable(T::Array[Formula]))
-    end
+    sig { override.returns(String) }
+    def self.formula_dependency = "cabextract"
 
     sig { override.params(unpack_dir: Pathname, basename: Pathname, verbose: T::Boolean).void }
     def extract_to_dir(unpack_dir, basename:, verbose:)

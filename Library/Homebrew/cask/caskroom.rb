@@ -150,16 +150,12 @@ module Cask
       token = CaskLoader.token_from_path(caskfile)
       source_json = CaskLoader.load_installed_json(caskfile)
 
-      source_artifacts = source_json&.fetch("artifacts", nil)
-      source_artifacts = nil unless source_artifacts.is_a?(Array)
-
       # Recover missing receipt and legacy caskfile data before deciding what must be stored in the JSON.
       tab = CaskLoader.load_installed_tab(token)
 
       cask = load_cask_for_migration(caskfile)
-      if cask && current_installed_json?(source_json) && (!source_artifacts.nil? || tab.uninstall_artifacts.present?)
-        return
-      end
+      has_artifacts = source_json&.fetch("artifacts", nil).is_a?(Array) || tab.uninstall_artifacts.present?
+      return if cask && current_installed_json?(source_json) && has_artifacts
       return if cask&.uninstall_flight_blocks? || tab.uninstall_flight_blocks
 
       cask ||= CaskLoader.recover_from_installed_caskfile(caskfile, tab:)
@@ -169,8 +165,19 @@ module Cask
       version = cask.version.to_s
       uninstall_artifacts = cask.artifacts_list(uninstall_only: true)
       # Keep missing artifacts distinguishable from an intentional empty artifact list.
-      return if source_artifacts.nil? && tab.uninstall_artifacts.blank? && uninstall_artifacts.empty?
+      return if !has_artifacts && uninstall_artifacts.empty?
 
+      write_migrated_caskfile(caskfile, token, cask, tab, version, source_json:, uninstall_artifacts:)
+    end
+
+    sig {
+      params(caskfile: Pathname, token: String, cask: Cask, tab: Tab, version: String,
+             source_json: T.nilable(T::Hash[String, T.untyped]),
+             uninstall_artifacts: T::Array[T::Hash[Symbol, T.untyped]])
+        .void
+    }
+    private_class_method def self.write_migrated_caskfile(caskfile, token, cask, tab, version, source_json:,
+                                                          uninstall_artifacts:)
       installed_json = cask.to_installed_json_hash
       source_url_specs = source_json&.fetch("url_specs", nil)
       installed_json["url_specs"] ||= source_url_specs if source_url_specs.is_a?(Hash)

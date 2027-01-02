@@ -38,6 +38,17 @@ RSpec.describe Homebrew::Livecheck do
   end
 
   describe "::check_package" do
+    it "returns the reason for skipping a formula as JSON" do
+      f = formula("test") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/test-0.0.1.tgz"
+        livecheck { skip "Not maintained" }
+      end
+
+      expect(described_class.check_package(f, progress:, json: true))
+        .to include(formula: "test", status: "skipped", messages: ["Not maintained"])
+    end
+
     it "prints the current and latest versions of a formula and its resources", :aggregate_failures do
       stub_pages({ content: "test-0.0.2.tgz" })
 

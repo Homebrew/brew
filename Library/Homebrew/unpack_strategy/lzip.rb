@@ -16,10 +16,8 @@ module UnpackStrategy
       path.magic_number.match?(/\ALZIP/n)
     end
 
-    sig { returns(T::Array[Formula]) }
-    def dependencies
-      @dependencies ||= T.let([Formula["lzip"]], T.nilable(T::Array[Formula]))
-    end
+    sig { override.returns(String) }
+    def self.formula_dependency = "lzip"
 
     private
 

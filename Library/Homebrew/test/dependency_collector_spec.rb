@@ -61,6 +61,26 @@ RSpec.describe DependencyCollector do
       expect(collector.add(resource)).to eq(Dependency.new("p7zip", [:build, :test, :implicit]))
     end
 
+    it "uses the archive extension from the URL path for both the dependency and its cache key" do
+      resource = Resource.new
+      resource.url("https://brew.sh/build.7z?file=other.rar")
+      other = Resource.new
+      other.url("https://brew.sh/other.rar")
+
+      expect([collector.fetch(resource)&.name, collector.fetch(other)&.name]).to eq(%w[p7zip libarchive])
+    end
+
+    it "distinguishes downloads named in the query of the same mirror URL", :every_os do
+      ENV["PATH"] = mktmpdir.to_s
+      dependencies = %w[httpd-2.4.72.tar.bz2 httpd-2.4.72.tar.gz README].map do |filename|
+        resource = Resource.new
+        resource.url("https://www.apache.org/dyn/closer.lua?path=httpd/#{filename}")
+        collector.fetch(resource)&.name
+      end
+
+      expect(dependencies).to eq([OS.mac? ? nil : "bzip2", nil, nil])
+    end
+
     it "keeps test-only resource dependencies separate from cached build dependencies" do
       resource = Resource.new
       resource.url("https://brew.sh/build.7z")
@@ -153,7 +173,7 @@ RSpec.describe DependencyCollector do
                         "DependencyCollector#add passed something that isn't a Dependency or Requirement!")
     end
 
-    it "depends on Git for a Git resource when Git is unavailable, unless macOS provides it" do
+    it "depends on Git for a Git resource when Git is unavailable, unless macOS provides it", :every_os do
       allow(Utils::Git).to receive(:available?).and_return(false)
       resource = Resource.new
       resource.url("git://brew.sh/foo/bar.git")
@@ -194,7 +214,7 @@ RSpec.describe DependencyCollector do
         end
       end
 
-      it "includes every dependency that a download can add" do
+      it "includes every dependency that a download can add", :every_os do
         expect(collector.implicit_dependency_names(downloads: true)).to include("breezy", "lzip", *names)
       end
     end

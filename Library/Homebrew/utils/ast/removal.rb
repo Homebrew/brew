@@ -26,10 +26,7 @@ module Utils
         unsupported_calls = calls.reject { |call| supported_patch_call?(call) }
 
         if unsupported_calls.empty?
-          urls = calls.grep(SendNode).select { |call| call.method_name == :url }.map do |call|
-            value = call.first_argument
-            value.str_content if call.arguments.length == 1 && value&.str_type?
-          end
+          urls = patch_urls(calls)
           return [node] if urls.present? && urls.exclude?(nil) && yield(urls.compact.uniq, node)
         end
 
@@ -38,11 +35,7 @@ module Utils
         end
 
         branches = children.grep(BlockNode)
-        if branches.length > 1
-          # Only split disjoint OS or architecture pairs.
-          return [] unless branches.all? { |branch| branch.send_node.arguments.empty? }
-          return [] unless [[:on_linux, :on_macos], [:on_arm, :on_intel]].include?(branches.map(&:method_name).sort)
-        end
+        return [] unless independent_patch_branches?(branches)
 
         branches.flat_map { |branch| patches_for_removal(branch, &block) }
       end
@@ -85,6 +78,24 @@ module Utils
       end
 
       private
+
+      sig { params(calls: T::Array[RuboCop::AST::Node]).returns(T::Array[T.nilable(String)]) }
+      def patch_urls(calls)
+        calls.grep(SendNode).select { |call| call.method_name == :url }.map do |call|
+          value = call.first_argument
+          value.str_content if call.arguments.length == 1 && value&.str_type?
+        end
+      end
+
+      sig { params(branches: T::Array[BlockNode]).returns(T::Boolean) }
+      def independent_patch_branches?(branches)
+        return true if branches.length < 2
+
+        # Only split disjoint OS or architecture pairs.
+        return false unless branches.all? { |branch| branch.send_node.arguments.empty? }
+
+        [[:on_linux, :on_macos], [:on_arm, :on_intel]].include?(branches.map(&:method_name).sort)
+      end
 
       sig { params(call: Node).returns(T::Boolean) }
       def supported_patch_call?(call)

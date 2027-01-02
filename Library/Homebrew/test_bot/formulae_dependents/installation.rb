@@ -52,6 +52,7 @@ module Homebrew
 
         linkage_passed = check_dependent_linkage?(dependent, ignore_dependent_failures:, build_from_source:, args:)
 
+        test_passed = true
         if testable
           test "brew", "install", "--only-dependencies", "--include-test", dependent.full_name
 
@@ -61,15 +62,26 @@ module Homebrew
                named_args:      dependent.full_name,
                env:             git_dependency_env(required_dependent_deps, testing: true),
                ignore_failures: ignore_dependent_failures
-          test_step = steps.fetch(-1)
+          test_passed = steps.fetch(-1).passed?
         end
 
         test "brew", "uninstall", "--force", "--ignore-dependencies", dependent.full_name
 
-        return if !linkage_passed || (testable && !test_step.passed?)
+        return if !linkage_passed || !test_passed
 
+        record_tested_dependent(dependent, build_from_source:, bottled_on_current_version:,
+                                dependent_was_previously_installed:)
+      end
+
+      sig {
+        params(dependent: Formula, build_from_source: T::Boolean, bottled_on_current_version: T::Boolean,
+               dependent_was_previously_installed: T::Boolean)
+          .void
+      }
+      def record_tested_dependent(dependent, build_from_source:, bottled_on_current_version:,
+                                  dependent_was_previously_installed:)
         @tested_dependents_list&.write("#{dependent.full_name}\n", mode: "a")
-        return if !GitHub::Actions.env_set? || !build_from_source
+        return unless build_from_source
         return if bottled_on_current_version || dependent_was_previously_installed
 
         suggest_bottling_dependent(dependent)
@@ -93,7 +105,7 @@ module Homebrew
         if linkage_passed && !build_from_source
           # Check for opportunistic linkage. Ignore failures because
           # they can be unavoidable but we still want to know about them.
-          test "brew", "linkage", "--cached", "--test", "--strict",
+          test "brew", "linkage", "--test", "--strict",
                named_args:      dependent.full_name,
                ignore_failures: !args.test_default_formula?
         end
@@ -115,6 +127,7 @@ module Homebrew
 
       sig { params(dependent: Formula).void }
       def suggest_bottling_dependent(dependent)
+        return unless GitHub::Actions.env_set?
         return unless dependent.deps.all? { |d| bottled?(d.to_formula, no_older_versions: true) }
 
         puts GitHub::Actions::Annotation.new(

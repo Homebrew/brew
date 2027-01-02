@@ -28,28 +28,20 @@ module Homebrew
 
         tab = keg.tab
         original_tab = tab.dup
-        tab.built_prefix = prefix if tab.built_prefix
-        tab.poured_from_bottle = false
-        tab.time = nil
-        tab.changed_files = changed_files&.dup
-        tab.linkage_files = linkage_files&.sort
+        prepare_bottle_tab(tab, prefix, changed_files, linkage_files)
 
         ignores = check_repository_references(keg, formula, bottle_path)
 
-        is_usr_local_prefix = prefix == "/usr/local"
-        prefix_check = is_usr_local_prefix ? "#{prefix}/opt" : prefix
-
         relocatable = T.let(true, T::Boolean)
-        if args.skip_relocation?
-          skip_relocation = true
-        else
-          [prefix_check, cellar, HOMEBREW_LIBRARY.to_s].each do |path|
-            relocatable = false if keg_contain?(
+        skip_relocation = args.skip_relocation?
+        unless skip_relocation
+          [relocation_prefix(prefix), cellar, HOMEBREW_LIBRARY.to_s].each do |path|
+            relocatable &= !keg_contain?(
               path, keg, ignores, runtime_names,
               binary_relocation_files:, binary_relocation_diagnostics:
             )
           end
-          if is_usr_local_prefix
+          if prefix == "/usr/local"
             relocatable &= usr_local_relocatable?(
               formula, keg, tap, ignores, binary_relocation_files:, binary_relocation_diagnostics:
             )
@@ -71,13 +63,38 @@ module Homebrew
         Utils::Interrupts.ignore { bottle_path.unlink if bottle_path.exist? }
         raise
       ensure
+        restore_keg(keg, original_tab, changed_files)
+      end
+
+      private
+
+      sig {
+        params(tab: Tab, prefix: String, changed_files: T.nilable(T::Array[Pathname]),
+               linkage_files: T.nilable(T::Array[Pathname]))
+          .void
+      }
+      def prepare_bottle_tab(tab, prefix, changed_files, linkage_files)
+        tab.built_prefix = prefix if tab.built_prefix
+        tab.poured_from_bottle = false
+        tab.time = nil
+        tab.changed_files = changed_files&.dup
+        tab.linkage_files = linkage_files&.sort
+      end
+
+      sig { params(keg: Keg, original_tab: T.nilable(Tab), changed_files: T.nilable(T::Array[Pathname])).void }
+      def restore_keg(keg, original_tab, changed_files)
         Utils::Interrupts.ignore do
           original_tab&.write
           keg.replace_placeholders_with_locations(changed_files) if changed_files
         end
       end
 
-      private
+      sig { params(prefix: String).returns(String) }
+      def relocation_prefix(prefix)
+        return prefix if prefix != "/usr/local"
+
+        "#{prefix}/opt"
+      end
 
       sig { params(keg: Keg, formula: Formula, bottle_path: Pathname).returns(T::Array[Regexp]) }
       def check_repository_references(keg, formula, bottle_path)

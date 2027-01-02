@@ -24,16 +24,7 @@ module Homebrew
           verify_merges(repository, github_user, merged_pull_requests, counts, to:, skip_reviews_if_lead_met:)
         end
 
-        repositories.each do |repository|
-          $stderr.puts "Querying issue closures in #{repository}..." if progress
-          closures = closed_issue_counts(repository, from:, to:)
-          github_users.each do |user, github_user|
-            next if github_user.nil?
-
-            results.fetch(user).fetch(repository)[:closed_issue] =
-              [closures.fetch(github_user.downcase, 0), MAX_CONTRIBUTIONS].min
-          end
-        end
+        count_issue_closures(repositories, github_users, results, from:, to:, progress:)
 
         each_maintainer_repository(github_users, repositories) do |user, github_user, repository|
           user_results = results.fetch(user)
@@ -53,9 +44,7 @@ module Homebrew
             break if reviews_complete.call
             break if counts.fetch(:approved_pr_review) >= MAX_CONTRIBUTIONS
 
-            if incomplete || (page * MAX_PR_SEARCH >= MAX_SEARCH_RESULTS && page * MAX_PR_SEARCH < total_count)
-              odie "Incomplete review search for #{user} in #{repository}.\nUse a shorter reporting period."
-            end
+            check_review_search(user, repository, page, total_count, incomplete:)
             break if page * MAX_PR_SEARCH >= total_count
 
             page += 1
@@ -84,6 +73,40 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(user: String, repository: String, page: Integer, total_count: Integer,
+               incomplete: T.nilable(T::Boolean))
+          .void
+      }
+      def check_review_search(user, repository, page, total_count, incomplete:)
+        return if !incomplete && (page * MAX_PR_SEARCH < MAX_SEARCH_RESULTS || page * MAX_PR_SEARCH >= total_count)
+
+        odie "Incomplete review search for #{user} in #{repository}.\nUse a shorter reporting period."
+      end
+
+      sig {
+        params(
+          repositories: T::Array[String],
+          github_users: T::Hash[String, T.nilable(String)],
+          results:      T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]],
+          from:         String,
+          to:           String,
+          progress:     T::Boolean,
+        ).void
+      }
+      def count_issue_closures(repositories, github_users, results, from:, to:, progress:)
+        repositories.each do |repository|
+          $stderr.puts "Querying issue closures in #{repository}..." if progress
+          closures = closed_issue_counts(repository, from:, to:)
+          github_users.each do |user, github_user|
+            next if github_user.nil?
+
+            results.fetch(user).fetch(repository)[:closed_issue] =
+              [closures.fetch(github_user.downcase, 0), MAX_CONTRIBUTIONS].min
+          end
+        end
+      end
 
       sig { params(results: T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]).void }
       def verify_activity_assessments(results)

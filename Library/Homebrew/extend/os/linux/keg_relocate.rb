@@ -73,9 +73,7 @@ module OS
 
           # Add GCC's lib directory (as of GCC 12+) to RPATH when there is existing versioned linkage.
           # This prevents broken linkage when pouring bottles built with an old GCC formula.
-          unless name.match?(Version.formula_optionally_versioned_regex(:gcc))
-            rpath.map! { |rp| rp.sub(%r{lib/gcc/\d+$}, "lib/gcc/current") }
-          end
+          update_gcc_rpaths(rpath)
 
           rpath.join(":")
         end
@@ -130,6 +128,15 @@ module OS
           elf_files << pn
         end
         elf_files
+      end
+
+      private
+
+      sig { params(rpath: T::Array[String]).void }
+      def update_gcc_rpaths(rpath)
+        return if name.match?(Version.formula_optionally_versioned_regex(:gcc))
+
+        rpath.map! { |rp| rp.sub(%r{lib/gcc/\d+$}, "lib/gcc/current") }
       end
     end
   end

@@ -7,6 +7,7 @@ require "utils/ast"
 require "utils/pypi"
 
 RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
+  sig { returns(Homebrew::DevCmd::BumpFormulaPr) }
   subject(:bump_formula_pr) { described_class.new(["test"]) }
 
   let(:f) do
@@ -729,8 +730,8 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(["stable do", "head do", 'resource "foo" do', "if OS.linux?"].map do |opening|
         source = "class Foo < Formula\n#{opening}\n#{patch}\nend\nend\n"
         ast = Utils::AST::FormulaAST.new(source)
-        node = ast.children.fetch(0).each_node(:block).find { |block| block.method_name == :patch }
-        ast.patches_for_removal(node) { true }
+        blocks = ast.children.fetch(0).each_node(:block).grep(Utils::AST::BlockNode)
+        ast.patches_for_removal(blocks.select { |block| block.method_name == :patch }.fetch(0)) { true }
       end).to all(be_empty)
     end
   end
@@ -1457,6 +1458,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     def formula_path = CoreTap.instance.new_formula_path("sourceball")
     def archive = %Q(  url "https://brew.sh/sourceball-1.2.3.tar.gz"\n  sha256 "#{"a" * 64}"\n)
     def tagged = %Q(  url "https://brew.sh/sourceball.git", tag: "v1.2.3", revision: "#{"a" * 40}"\n)
+    def untagged = %Q(  url "https://brew.sh/sourceball.git", revision: "#{"a" * 40}"\n  version "1.2.3"\n)
     def new_archive = ["--url=https://brew.sh/sourceball-1.2.4.tar.gz", "--sha256=#{"b" * 64}"]
 
     before do
@@ -1520,9 +1522,13 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(formula_path.read).to include(%Q(tag: "v1.2.4", revision: "#{"c" * 40}"))
     end
 
-    it "requires a revision for an untagged Git formula" do
-      untagged = %Q(  url "https://brew.sh/sourceball.git", revision: "#{"a" * 40}"\n  version "1.2.3"\n)
+    it "bumps an untagged Git formula to the given version and revision" do
+      prepare_bump(untagged, "--version=1.2.4", "--revision=#{"b" * 40}")
 
+      expect(formula_path.read).to include(%Q(revision: "#{"b" * 40}"), 'version "1.2.4"')
+    end
+
+    it "requires a revision for an untagged Git formula" do
       expect { prepare_bump(untagged, "--version=1.2.4") }
         .to raise_error(SystemExit)
         .and output("Error: sourceball: the current URL requires specifying a `--revision=` argument.\n").to_stderr

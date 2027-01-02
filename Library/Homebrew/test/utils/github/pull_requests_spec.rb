@@ -153,8 +153,8 @@ RSpec.describe GitHub do
     sig { returns(String) }
     def advice
       <<~EOS
-        Duplicate PRs must not be opened.
-        Manually open these PRs if you are sure that they are not duplicates (and tell us that in the PR).
+        Only open a pull request manually if you're sure it isn't a duplicate.
+        Explain why in the pull request description.
       EOS
     end
 
@@ -204,7 +204,10 @@ RSpec.describe GitHub do
 
     it "warns without listing the possible duplicates when quiet" do
       expect { described_class.check_for_duplicate_pull_requests("foo", tap_remote_repo, file:, quiet: true) }
-        .to output("Warning: #{advice}").to_stderr
+        .to output(<<~EOS).to_stderr
+          Warning: Found a possible duplicate pull request for foo.
+          #{advice.chomp}
+        EOS
     end
 
     it "warns listing the possible duplicates by default" do

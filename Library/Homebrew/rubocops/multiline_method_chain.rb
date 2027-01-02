@@ -40,9 +40,7 @@ module RuboCop
             dot = pair.fetch(1)
             next unless dot.same_line?(pair.fetch(0))
             # A newline after a heredoc opener would put the call inside the string.
-            next if processed_source.ast&.each_node(:any_str)&.any? do |str|
-              str.heredoc? && str.first_line == dot.line && str.source_range.begin_pos < dot.begin_pos
-            end
+            next if inside_string?(dot)
 
             add_offense(dot) do |corrector|
               indentation = " " * continuation.column
@@ -51,6 +49,19 @@ module RuboCop
           end
         end
         alias on_csend on_send
+
+        private
+
+        sig { params(dot: Parser::Source::Range).returns(T::Boolean) }
+        def inside_string?(dot)
+          ast = processed_source.ast
+          return false unless ast
+
+          ast.each_node(:any_str).any? do |str|
+            range = str.source_range
+            range && str.heredoc? && str.first_line == dot.line && range.begin_pos < dot.begin_pos
+          end
+        end
       end
     end
   end

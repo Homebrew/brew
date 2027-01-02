@@ -22,6 +22,7 @@ module Homebrew
         switch "--reverse",
                description: "For every library that a keg references, print its dylib path followed by the " \
                             "binaries that link to it."
+        # odeprecated: remove in a future release.
         switch "--cached",
                description: "Print the cached linkage values stored in `$HOMEBREW_CACHE`, set by a previous " \
                             "`brew linkage` run."

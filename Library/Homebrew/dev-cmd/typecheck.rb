@@ -47,11 +47,7 @@ module Homebrew
 
       sig { override.void }
       def run
-        if (args.dir.present? || args.file.present?) && args.named.present?
-          raise UsageError, "Cannot use `--dir` or `--file` when specifying a tap."
-        elsif args.fix? && args.named.present?
-          raise UsageError, "Cannot use `--fix` when specifying a tap."
-        end
+        validate_tap_options
 
         update = args.update? || args.update_all?
         groups = update ? Utils::GemSetup.valid_gem_groups : ["typecheck"]
@@ -126,7 +122,9 @@ module Homebrew
           RuboCop::Cop::IgnoredNode
           RuboCop::Cop::IgnoredPattern
           RuboCop::Cop::Layout::ClassStructure
+          RuboCop::Cop::Layout::EmptyLineBetweenDefs
           RuboCop::Cop::LazyLoader
+          RuboCop::Cop::Lint::UselessMethodDefinition
           RuboCop::Cop::MethodComplexity
           RuboCop::Cop::MethodPreference
           RuboCop::Cop::Metrics::BlockNesting
@@ -138,6 +136,9 @@ module Homebrew
           RuboCop::Cop::RangeHelp
           RuboCop::Cop::Registry
           RuboCop::Cop::Style::AccessModifierDeclarations
+          RuboCop::Cop::Style::BisectedAttrAccessor
+          RuboCop::Cop::Style::ClassMethodsDefinitions
+          RuboCop::Cop::Style::RedundantInitialize
           RuboCop::Cop::Util
           RuboCop::DirectiveComment
           RuboCop::Error
@@ -183,6 +184,15 @@ module Homebrew
       end
 
       private
+
+      sig { void }
+      def validate_tap_options
+        return if args.named.blank?
+        if args.dir.present? || args.file.present?
+          raise UsageError, "Cannot use `--dir` or `--file` when specifying a tap."
+        end
+        raise UsageError, "Cannot use `--fix` when specifying a tap." if args.fix?
+      end
 
       sig { params(srb_exec: T::Array[String]).void }
       def add_lsp_options(srb_exec)
@@ -287,7 +297,7 @@ module Homebrew
           trim_rubocop_rbi
 
           if args.suggest_typed?
-            ohai "Checking if we can bump Sorbet `typed` sigils..."
+            ohai "Checking which Sorbet `typed` sigils can be raised..."
             # --sorbet needed because of https://github.com/Shopify/spoom/issues/488
             #
             # Use the native sorbet binary directly to avoid Ruby version conflicts.

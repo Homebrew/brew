@@ -328,18 +328,15 @@ module Formulary
       ))
         migrated_name, migrated_tap, type = name_tap_type
 
-        if warn && [:rename, :migration].include?(type) &&
-           !(type == :migration && migrated_tap.core_cask_tap?)
-          new_full_name = migrated_tap.core_tap? ? migrated_name : "#{migrated_tap}/#{migrated_name}"
-          opoo "Formula #{name} was renamed to #{new_full_name}."
-        end
+        warn_about_migration(name, migrated_name, migrated_tap, type, warn:)
 
         if (core_loader = loader_from_name_tap_type(name_tap_type))&.path&.exist?
           return core_loader
         end
       end
 
-      loaders = Tap.select { |tap| tap.installed? && !tap.core_tap? }
+      loaders = Tap.installed
+                   .reject(&:core_tap?)
                    .filter_map { |tap| super("#{tap}/#{name}", warn:) }
                    .uniq(&:path)
                    .select { |loader| loader.is_a?(FromAPILoader) || loader.path.exist? }
@@ -349,6 +346,18 @@ module Formulary
         loaders.first
       when 2..Float::INFINITY
         raise TapFormulaAmbiguityError.new(name, loaders)
+      end
+    end
+
+    sig {
+      params(name: String, migrated_name: String, migrated_tap: Tap, type: T.nilable(Symbol), warn: T::Boolean)
+        .void
+    }
+    private_class_method def self.warn_about_migration(name, migrated_name, migrated_tap, type, warn:)
+      if warn && [:rename, :migration].include?(type) &&
+         !(type == :migration && migrated_tap.core_cask_tap?)
+        new_full_name = migrated_tap.core_tap? ? migrated_name : "#{migrated_tap}/#{migrated_name}"
+        opoo "Formula #{name} was renamed to #{new_full_name}."
       end
     end
   end
@@ -513,7 +522,8 @@ module Formulary
   end
 
   # Look up a formula by name, without interpreting paths, bottles or source.
-  # Its `sig` is in `formulary.rbi` so that a name that is not a string is unavailable, not a `TypeError`.
+  # Its type is a comment so that a name that is not a string is unavailable, not a `TypeError`.
+  #: (String, ?Symbol, ?alias_path: (Pathname | String)?, ?warn: bool, ?force_bottle: bool, ?flags: Array[String], ?ignore_errors: bool) -> Formula
   def self.factory(
     ref,
     spec = :stable,
@@ -536,7 +546,8 @@ module Formulary
     formula
   end
 
-  # Its `sig` is in `formulary.rbi`, as for `factory`.
+  # Its type is a comment, as for `factory`.
+  #: (String, ?warn: bool) -> FormulaLoader
   def self.loader_for(ref, warn: true)
     unless Utils::Path.valid_package_name?(ref)
       opoo "Loading formulae from paths or URLs is not supported; use a formula name." if warn

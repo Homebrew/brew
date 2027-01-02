@@ -23,18 +23,7 @@ module Homebrew
 
         description = option_description(description, names, hidden:)
         env, counterpart = env
-        if env
-          env_hidden = Homebrew::EnvConfig.hidden?(Homebrew::EnvConfig::ENVS.fetch(:"HOMEBREW_#{env.upcase}",
-                                                                                   {}))
-        end
-        if env && @non_global_processed_options.any? && !hidden && !env_hidden
-          affix = if counterpart
-            " and `#{counterpart}` is passed."
-          else
-            "."
-          end
-          description += " Enabled by default if `$HOMEBREW_#{env.upcase}` is set#{affix}"
-        end
+        description += env_option_description(env, counterpart, hidden:)
         process_option(names, description, type: :switch, hidden:, subcommands:)
 
         @parser.public_send(method, *names, *wrap_option_desc(description)) do |value|
@@ -120,6 +109,22 @@ module Homebrew
           # We cannot reference the ivar directly due to https://github.com/sorbet/sorbet/issues/8106
           instance_variable_get(:@table).fetch(name)
         end
+      end
+
+      private
+
+      sig {
+        params(env: T.nilable(T.any(String, Symbol)), counterpart: T.nilable(String), hidden: T::Boolean)
+          .returns(String)
+      }
+      def env_option_description(env, counterpart, hidden:)
+        return "" if !env || @non_global_processed_options.empty? || hidden
+
+        variable = "HOMEBREW_#{env.upcase}"
+        return "" if Homebrew::EnvConfig.hidden?(Homebrew::EnvConfig::ENVS.fetch(variable.to_sym, {}))
+
+        affix = counterpart ? " and `#{counterpart}` is passed." : "."
+        " Enabled by default if `$#{variable}` is set#{affix}"
       end
     end
   end

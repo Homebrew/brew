@@ -228,6 +228,14 @@ RSpec.describe OS::Mac::Stdenv, :needs_macos do
     end
   end
 
+  describe "#libxml2" do
+    it "still adds the SDK's headers for a formula loaded from a keg" do
+      call_from_keg_formula(:libxml2)
+
+      expect(env["CPPFLAGS"]).to eq("-I#{sdk_path}/usr/include/libxml2")
+    end
+  end
+
   describe "#no_fixup_chains" do
     it "is disabled" do
       expect { env.no_fixup_chains }.to raise_error(MethodDeprecatedError, /ENV\.no_fixup_chains is disabled/)

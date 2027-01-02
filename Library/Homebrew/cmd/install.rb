@@ -210,7 +210,6 @@ module Homebrew
         args = self.args
         dry_run = args.dry_run?
         installed_on_request = !args.as_dependency?
-        cask_upgrade_summary = T.let([], T::Array[VersionChange])
 
         installed_casks, new_casks, upgrade_casks, fetch_casks = plan_cask_installation(casks)
         # Only a mixed invocation has formulae left to report. The formula
@@ -219,9 +218,8 @@ module Homebrew
 
         failed_casks = T.let([], T::Array[Cask::Cask])
         prefetched_cask_installers = []
-        installed_formulae = formulae_to_install(formulae, installed_on_request:, dry_run:)
-
-        return if formulae.any? && installed_formulae.empty? && casks.empty?
+        installed_formulae = formulae_to_install(formulae, casks, installed_on_request:, dry_run:)
+        return unless installed_formulae
 
         require "install"
         require "install/fetch_result"
@@ -255,15 +253,9 @@ module Homebrew
           **install_options,
         )
 
-        shared_download_queue = T.let(nil, T.nilable(Homebrew::DownloadQueue))
-        if !dry_run && formulae_installer.any?
-          shared_download_queue = Homebrew::DownloadQueue.new(pour: true)
-          # Start bottle manifest (and, once downloads are confirmed, bottle)
-          # transfers before the local-only work below.
-          formulae_installer = Install.prelude_fetch_formulae(formulae_installer,
-                                                              download_queue: shared_download_queue,
-                                                              metadata_only:  ask)
-        end
+        formulae_installer, shared_download_queue = Install.start_prelude_fetch(
+          formulae_installer, skip: dry_run, metadata_only: ask
+        )
 
         begin
           Install.perform_preinstall_checks_once
@@ -297,19 +289,18 @@ module Homebrew
         else
           dependent_formulae_installer = Upgrade.dependent_formula_installers(dependants, installed_formulae,
                                                                               **upgrade_options)
-        end
-
-        if !dry_run && [formulae_installer, dependent_formulae_installer, fetch_casks].any?(&:any?)
-          download_queue = shared_download_queue || Homebrew::DownloadQueue.new(pour: true)
-          shared_download_queue = nil
-          fetched = fetch_installers(formulae_installer, dependent_formulae_installer, fetch_casks,
-                                     upgrade_casks, failed_casks, download_queue:, installed_on_request:,
-                                     prefetched_cask_installers:)
-          formulae_installer = fetched.formula_installers
-          dependent_formulae_installer = fetched.dependent_formula_installers
-          prefetched_cask_installers = fetched.cask_installers
-          Utils::Analytics.report_installs(formulae: formulae_installer + dependent_formulae_installer,
-                                           casks:    prefetched_cask_installers)
+          if [formulae_installer, dependent_formulae_installer, fetch_casks].any?(&:any?)
+            download_queue = shared_download_queue || Homebrew::DownloadQueue.new(pour: true)
+            shared_download_queue = nil
+            fetched = fetch_installers(formulae_installer, dependent_formulae_installer, fetch_casks,
+                                       upgrade_casks, failed_casks, download_queue:, installed_on_request:,
+                                       prefetched_cask_installers:)
+            formulae_installer = fetched.formula_installers
+            dependent_formulae_installer = fetched.dependent_formula_installers
+            prefetched_cask_installers = fetched.cask_installers
+            Utils::Analytics.report_installs(formulae: formulae_installer + dependent_formulae_installer,
+                                             casks:    prefetched_cask_installers)
+          end
         end
         shared_download_queue&.shutdown
 
@@ -330,6 +321,7 @@ module Homebrew
           **upgrade_options
         )
 
+        cask_upgrade_summary = T.let([], T::Array[VersionChange])
         Install.finish_installation(
           formulae:      installed_or_upgraded_formulae,
           casks:         install_casks(new_casks, installed_casks, failed_casks,
@@ -337,19 +329,18 @@ module Homebrew
           dry_run:,
           display_times: args.display_times?,
         )
-        return if cask_upgrade_summary.blank? || Homebrew.messages.package_count - initial_package_count < 2
-
-        Cask::Upgrade.show_upgrade_summary(cask_upgrade_summary, verb: "Upgraded")
+        show_cask_upgrade_summary(cask_upgrade_summary, initial_package_count)
       end
 
       sig {
-        params(formulae: T::Array[Formula], installed_on_request: T::Boolean, dry_run: T::Boolean)
-          .returns(T::Array[Formula])
+        params(formulae: T::Array[Formula], casks: T::Array[Cask::Cask], installed_on_request: T::Boolean,
+               dry_run: T::Boolean)
+          .returns(T.nilable(T::Array[Formula]))
       }
-      def formulae_to_install(formulae, installed_on_request:, dry_run:)
+      def formulae_to_install(formulae, casks, installed_on_request:, dry_run:)
         check_build_flags(formulae)
 
-        formulae.select do |f|
+        selected = formulae.select do |f|
           Install.install_formula?(
             f,
             head:                 args.HEAD?,
@@ -363,6 +354,10 @@ module Homebrew
             dry_run:,
           )
         end
+
+        return if formulae.any? && selected.empty? && casks.empty?
+
+        selected
       end
 
       # Check tool availability and warn about unsupported source builds.
@@ -372,14 +367,7 @@ module Homebrew
         build_flags << "--HEAD" if args.HEAD?
         build_flags << "--build-bottle" if args.build_bottle?
         build_flags << "--build-from-source" if args.build_from_source?
-
-        return if build_flags.empty?
-
-        unless DevelopmentTools.installed?
-          raise BuildFlagsError.new(build_flags, bottled: formulae.all?(&:bottled?))
-        end
-
-        Install.warn_on_build_from_source
+        Install.check_build_flags(formulae, build_flags)
       end
 
       # Fetch the shared install plan and retain only formulae whose downloads succeeded.
@@ -611,6 +599,15 @@ module Homebrew
           To install #{first_name}, run:
             #{install_command} #{first_name}
         EOS
+      end
+
+      private
+
+      sig { params(cask_upgrade_summary: T::Array[VersionChange], initial_package_count: Integer).void }
+      def show_cask_upgrade_summary(cask_upgrade_summary, initial_package_count)
+        return if cask_upgrade_summary.blank? || Homebrew.messages.package_count - initial_package_count < 2
+
+        Cask::Upgrade.show_upgrade_summary(cask_upgrade_summary, verb: "Upgraded")
       end
     end
   end

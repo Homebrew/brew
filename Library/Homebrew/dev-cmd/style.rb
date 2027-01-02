@@ -24,6 +24,7 @@ module Homebrew
                depends_on:  "--fix",
                description: "Add `rubocop:todo` comments for RuboCop violations that remain after auto-correction. " \
                             "Requires `--fix`."
+        # odeprecated: remove in a future release.
         switch "--display-cop-names",
                description: "Include the RuboCop cop name for each violation in the output.",
                hidden:      true

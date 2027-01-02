@@ -36,8 +36,8 @@ RSpec.describe Homebrew::DevCmd::Tests do
   describe "#run" do
     include_context "with the test command environment"
 
-    context "when changed tests only run on another OS" do
-      let(:args) { ["--changed"] }
+    context "when changed tests only run on another OS that is not simulated" do
+      let(:args) { ["--changed", "--generic"] }
       let(:changed_file) do
         if OS.linux?
           "Library/Homebrew/os/mac/xcode.rb"
@@ -57,10 +57,10 @@ RSpec.describe Homebrew::DevCmd::Tests do
       end
     end
 
-    context "when every selected test requires another OS" do
+    context "when every selected test requires another OS that is not simulated" do
       let(:args) do
         native_spec = OS.linux? ? "os/mac" : "os/linux"
-        ["--only=#{native_spec},#{native_spec}:9"]
+        ["--generic", "--only=#{native_spec},#{native_spec}:9"]
       end
 
       it "fails instead of reporting success without running the test", :aggregate_failures do
@@ -125,7 +125,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
         end
       end
 
-      it "runs only the selected shard", :aggregate_failures do
+      it "runs only the selected shard", :aggregate_failures, :every_os do
         expect(ParallelTests::RSpec::Runner).to receive(:tests_in_groups)
           .with(specs, 2, runtime_log: "tests/parallel_runtime_rspec.log")
           .and_return([
@@ -177,12 +177,13 @@ RSpec.describe Homebrew::DevCmd::Tests do
       expect(invoked_arguments).to array_including_cons("--runtime-log", "tests/parallel_runtime_rspec.log")
     end
 
-    context "with tests for each operating system" do
+    context "with tests for each operating system on CI, which does not simulate any" do
       let(:native_specs) do
         [("test/os/mac/xcode_spec.rb" if OS.mac?), ("test/os/linux/ld_spec.rb" if OS.linux?)].compact
       end
 
       before do
+        ENV["CI"] = "1"
         allow(Dir).to receive(:glob).with("test/**/*_spec.rb")
                                     .and_return(%w[test/cask/cask_spec.rb test/cask_spec.rb
                                                    test/os/mac/xcode_spec.rb test/os/linux/ld_spec.rb])

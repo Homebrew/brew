@@ -31,9 +31,7 @@ module Cask
 
       install_artifacts(predecessor:)
 
-      tab = Tab.create(@cask)
-      tab.installed_on_request = installed_on_request?
-      tab.write
+      write_tab(installed_on_request: installed_on_request?)
 
       purge_backed_up_versioned_files
 

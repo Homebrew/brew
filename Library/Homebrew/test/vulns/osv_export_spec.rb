@@ -6,6 +6,7 @@ require "vulns/osv_export"
 RSpec.describe Homebrew::Vulns::OsvExport do
   def report_time = Time.utc(2026, 6, 28, 12, 0, 0)
 
+  sig { returns(Formula) }
   subject(:nvi) do
     formula("nvi") do
       T.bind(self, T.class_of(Formula))

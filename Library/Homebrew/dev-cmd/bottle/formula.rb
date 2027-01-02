@@ -25,36 +25,25 @@ module Homebrew
         tap_git_revision = tap.git_head
         tap_git_remote = tap.remote
 
-        relocatable = T.let(false, T::Boolean)
-        skip_relocation = T.let(false, T::Boolean)
-
-        cellar = HOMEBREW_CELLAR.to_s
-        padded = HOMEBREW_PREFIX.to_s == bottle_tag.padded_prefix
-
-        if local_bottle_path
-          tab, tag_spec = local_bottle_details(formula, bottle_path, bottle_tag)
-          relocatable = BottleSpecification::RELOCATABLE_CELLARS.include?(tag_spec.cellar)
-          skip_relocation = tag_spec.cellar == BottleSpecification::ANY_SKIP_RELOCATION_CELLAR
-          padded = tab.padded_prefix == true
-
-          cellar = tag_spec.cellar.to_s unless relocatable
-        else
-          keg = Keg.new(formula.prefix)
-        end
-
         ohai "Bottling #{local_filename}..."
 
         # Detailed blockers stay in CI JSON while the client-facing tab contains only compact file paths.
         binary_relocation_diagnostics = T.let([], T::Array[T::Hash[String, T.any(String, Integer)]])
 
-        if keg
+        if local_bottle_path
+          tab, tag_spec = local_bottle_details(formula, bottle_path, bottle_tag)
+          cellar = tag_spec.cellar
+        else
+          keg = Keg.new(formula.prefix)
+          padded = HOMEBREW_PREFIX.to_s == bottle_tag.padded_prefix
+          cellar = T.let(HOMEBREW_CELLAR.to_s, T.any(String, Symbol))
           tar_path = Pathname.pwd/local_filename.sub(/.gz$/, "")
           runtime_names = [formula.name] + formula.runtime_dependencies.map(&:name)
           keg.lock do
             result = bottle_keg(formula, keg, tap, bottle_path, tar_path, padded:, runtime_names:)
             tab = result.tab
-            relocatable = result.relocatable
-            skip_relocation = result.skip_relocation
+            cellar = bottle_cellar(bottle_tag, HOMEBREW_CELLAR.to_s, relocatable: result.relocatable,
+                                   skip_relocation: result.skip_relocation, padded:)
             binary_relocation_diagnostics = result.binary_relocation_diagnostics
           end
         end
@@ -63,10 +52,13 @@ module Homebrew
         bottle.tap = tap
         root_url = args.root_url
         bottle.root_url(root_url) if root_url
-        bottle_cellar = bottle_cellar(bottle_tag, cellar, relocatable:, skip_relocation:, padded:)
         bottle.rebuild rebuild
         sha256 = bottle_path.sha256
-        bottle.sha256 cellar: bottle_cellar, bottle_tag.to_sym => sha256
+        # Verification applies only to this exact archive.
+        if tag_spec && cellar == BottleSpecification::ANY_SHORTER_CELLAR && tag_spec.checksum.hexdigest != sha256
+          cellar = bottle_tag.default_cellar
+        end
+        bottle.sha256 cellar:, bottle_tag.to_sym => sha256
 
         check_bottle_specification(formula.bottle_specification, bottle, bottle_path) if args.keep_old?
 
@@ -85,7 +77,7 @@ module Homebrew
             "formula" => formula_metadata(formula, tap_path, tap_git_revision, tap_git_remote),
             "bottle"  => {
               "root_url" => bottle.root_url,
-              "cellar"   => bottle_cellar.to_s,
+              "cellar"   => cellar.to_s,
               "rebuild"  => bottle.rebuild,
               # date is used for org.opencontainers.image.created which is an RFC 3339 date-time.
               # Time#iso8601 produces an XML Schema date-time that meets RFC 3339 ABNF.

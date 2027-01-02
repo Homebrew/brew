@@ -41,11 +41,7 @@ module Homebrew
 
         state = state_file.exist? ? JSON.parse(state_file.read) : {}
 
-        casks = args.named.to_paths(only: :cask, recurse_tap: true).map { |path| Cask::CaskLoader.from_tap_path(path) }
-
-        unversioned_casks = casks.select do |cask|
-          cask.url&.unversioned? && !cask.livecheck_defined?
-        end
+        unversioned_casks = find_unversioned_casks
 
         ohai "Unversioned Casks: #{unversioned_casks.count} (#{state.size} cached)"
 
@@ -82,6 +78,15 @@ module Homebrew
       end
 
       private
+
+      sig { returns(T::Array[Cask::Cask]) }
+      def find_unversioned_casks
+        casks = args.named.to_paths(only: :cask, recurse_tap: true).map { |path| Cask::CaskLoader.from_tap_path(path) }
+
+        casks.select do |cask|
+          cask.url&.unversioned? && !cask.livecheck_defined?
+        end
+      end
 
       sig {
         params(cask: Cask::Cask, state: T::Hash[String, T.untyped])
@@ -129,17 +134,7 @@ module Homebrew
             nil
           end
 
-          if sha256.present? && last_sha256 != sha256
-            version = begin
-              Timeout.timeout(60) do
-                unversioned_cask_checker.guess_cask_version
-              end
-            rescue Timeout::Error
-              onoe "Timed out guessing version for cask '#{cask}'."
-
-              nil
-            end
-          end
+          version = guess_changed_version(cask, unversioned_cask_checker, sha256, last_sha256)
         else
           sha256 = last_sha256
         end
@@ -183,6 +178,20 @@ module Homebrew
             onoe e
           end
         end
+      end
+
+      sig {
+        params(cask: Cask::Cask, unversioned_cask_checker: Homebrew::UnversionedCaskChecker,
+               sha256: T.nilable(String), last_sha256: T.nilable(String))
+          .returns(T.nilable(String))
+      }
+      def guess_changed_version(cask, unversioned_cask_checker, sha256, last_sha256)
+        return if sha256.blank? || last_sha256 == sha256
+
+        Timeout.timeout(60) { unversioned_cask_checker.guess_cask_version }
+      rescue Timeout::Error
+        onoe "Timed out guessing version for cask '#{cask}'."
+        nil
       end
     end
   end

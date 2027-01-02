@@ -41,10 +41,7 @@ module Homebrew
         puts "livecheck block?: #{defined_label}"
         print_throttle(livecheck_throttle, livecheck_throttle_days)
 
-        livecheck_references.each do |ref_formula_or_cask|
-          reference_label = ref_formula_or_cask.is_a?(Formula) ? "Formula Ref:      " : "Cask Ref:         "
-          puts "#{reference_label}#{package_or_resource_name(ref_formula_or_cask, full_name:)}"
-        end
+        print_livecheck_references(livecheck_references, full_name:)
       end
 
       include_meta = json && verbose
@@ -64,15 +61,7 @@ module Homebrew
         end
 
         if include_meta
-          version_info[:meta] = {}
-
-          if livecheck_references.present?
-            version_info[:meta][:references] = livecheck_references.map do |ref|
-              key = ref.is_a?(Formula) ? :formula : :cask
-              { key => package_or_resource_name(ref, full_name:) }
-            end
-          end
-
+          version_info[:meta] = reference_metadata(livecheck_references, full_name:)
           version_info[:meta].merge!(meta)
           version_info[:meta].merge!({ throttle: livecheck_throttle, throttle_days: livecheck_throttle_days }.compact)
 
@@ -80,6 +69,28 @@ module Homebrew
         end
 
         return version_info
+      end
+    end
+
+    sig {
+      params(livecheck_references: T::Array[T.any(Formula, Cask::Cask)], full_name: T::Boolean)
+        .returns(T::Hash[Symbol, T::Array[T::Hash[Symbol, String]]])
+    }
+    private_class_method def self.reference_metadata(livecheck_references, full_name:)
+      return {} if livecheck_references.blank?
+
+      references = livecheck_references.map do |ref|
+        key = ref.is_a?(Formula) ? :formula : :cask
+        { key => package_or_resource_name(ref, full_name:) }
+      end
+      { references: }
+    end
+
+    sig { params(references: T::Array[T.any(Formula, Cask::Cask)], full_name: T::Boolean).void }
+    private_class_method def self.print_livecheck_references(references, full_name:)
+      references.each do |reference|
+        label = reference.is_a?(Formula) ? "Formula Ref:      " : "Cask Ref:         "
+        puts "#{label}#{package_or_resource_name(reference, full_name:)}"
       end
     end
 

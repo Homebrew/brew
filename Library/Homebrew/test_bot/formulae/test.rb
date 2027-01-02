@@ -59,12 +59,7 @@ module Homebrew
             return
           end
 
-          deps = formula.deps.to_a.reject(&:optional?).uniq
-          reqs = formula.requirements.to_a.reject(&:optional?).uniq
-
-          install_curl_if_needed(formula)
-          install_mercurial_if_needed(deps, reqs)
-          install_subversion_if_needed(deps, reqs)
+          deps = install_build_tools(formula)
           setup_formulae_deps_instances(formula, formula_name, args:)
 
           test "brew", "uninstall", "--formula", "--force", formula_name if formula.latest_version_installed?
@@ -79,13 +74,8 @@ module Homebrew
 
           fetch(:formula, formula_name, args:)
 
-          install_step_passed = formula_installed_from_bottle =
-            artifact_cache_valid?(formula) &&
-            verify_local_bottles && # Checking the artifact cache loads formulae, so do this check second.
-            install_formula_from_bottle!(formula_name,
-                                         bottle_dir:                  artifact_cache,
-                                         testing_formulae_dependents: false,
-                                         dry_run:                     args.dry_run?)
+          formula_installed_from_bottle = install_cached_bottle(formula, formula_name, dry_run: args.dry_run?)
+          install_step_passed = formula_installed_from_bottle
 
           install_step_passed ||= begin
             test("brew", "install", *install_args,
@@ -95,10 +85,7 @@ module Homebrew
             steps.fetch(-1).passed?
           end
 
-          livecheck(formula) if !args.skip_livecheck? && !skip_online_checks
-
-          test "brew", "style", "--formula", formula_name, report_analytics: true
-          test(*audit, report_analytics: true) unless formula.deprecated?
+          check_formula(formula_name, args, formula, audit, skip_online_checks:)
           unless install_step_passed
             failed(formula_name, "install failed", ignore_failures:)
 
@@ -115,6 +102,41 @@ module Homebrew
         ensure
           finish_formula_test(formula, args:)
         end
+      end
+
+      sig {
+        params(formula_name: String, args: Homebrew::Cmd::TestBotCmd::Args, formula: Formula,
+               audit: T::Array[String], skip_online_checks: T::Boolean)
+          .void
+      }
+      def check_formula(formula_name, args, formula, audit, skip_online_checks:)
+        livecheck(formula) if !args.skip_livecheck? && !skip_online_checks
+
+        test "brew", "style", "--formula", formula_name, report_analytics: true
+        test(*audit, report_analytics: true) unless formula.deprecated?
+      end
+
+      sig { params(formula: Formula, formula_name: String, dry_run: T::Boolean).returns(T::Boolean) }
+      def install_cached_bottle(formula, formula_name, dry_run:)
+        return false unless artifact_cache_valid?(formula)
+        # Checking the artifact cache loads formulae, so do this check second.
+        return false unless verify_local_bottles
+
+        install_formula_from_bottle!(formula_name,
+                                     bottle_dir:                  artifact_cache,
+                                     testing_formulae_dependents: false,
+                                     dry_run:)
+      end
+
+      sig { params(formula: Formula).returns(T::Array[Dependency]) }
+      def install_build_tools(formula)
+        deps = formula.deps.to_a.reject(&:optional?).uniq
+        reqs = formula.requirements.to_a.reject(&:optional?).uniq
+
+        install_curl_if_needed(formula)
+        install_mercurial_if_needed(deps, reqs)
+        install_subversion_if_needed(deps, reqs)
+        deps
       end
 
       sig { params(formula: Formula).returns(T::Array[Formula]) }

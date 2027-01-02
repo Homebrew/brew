@@ -60,10 +60,10 @@ module Homebrew
         params(formula:         Formula,
                complete:        T::Boolean,
                reuse_platforms: T::Boolean,
-               _block:          T.proc.params(old: Formula).returns(T.nilable(T.any(String, Symbol))))
+               block:           T.proc.params(old: Formula).returns(T.nilable(T.any(String, Symbol))))
           .returns(T.nilable(T.any(String, Symbol)))
       }
-      def walk(formula, complete: false, reuse_platforms: false, &_block)
+      def walk(formula, complete: false, reuse_platforms: false, &block)
         tap = formula.tap!
         tap_key = tap.path.to_s
         return :history_unavailable if @shallow_taps.fetch(tap_key) { @shallow_taps[tap_key] = tap.shallow? }
@@ -71,11 +71,11 @@ module Homebrew
         tap_path = formula.tap_path.to_s
         fv = @formula_versions["#{tap_path}:#{SimulateSystem.current_os}:#{SimulateSystem.current_arch}"] ||=
           FormulaVersions.new(formula, simulated_target: true)
-        begin
-          revs = @rev_lists["#{tap_path}:#{complete}"] ||=
+        revs = begin
+          @rev_lists["#{tap_path}:#{complete}"] ||=
             [].tap { |a| fv.rev_list("HEAD", all_history: complete) { |rev, entry| a << [rev, entry] } }
         rescue ErrorDuringExecution
-          return :history_unavailable
+          []
         end
         return :history_unavailable if revs.empty?
 
@@ -84,20 +84,7 @@ module Homebrew
         revs.each do |rev, entry|
           # Wrap the verdict so keeping the walk going (`nil`) stays
           # distinguishable from a revision that failed to load.
-          key = [tap_path, rev, entry]
-          independent = reuse_platforms && independent_revision?(key, tap_key)
-          verdict = if independent && (shared = @shared_formulae[key])
-            [yield(shared)]
-          else
-            source = @sources[key] if reuse_platforms
-            fv.formula_at_revision(rev, entry, **(source ? { source: } : {})) do |old|
-              if independent
-                @shared_formulae[key] = old
-                @independent_formulae[old] = true
-              end
-              [yield(old)]
-            end
-          end
+          verdict = revision_verdict(fv, [tap_path, rev, entry], tap_key, reuse_platforms:, &block)
           if verdict.nil?
             error = begin
               next if complete && fv.path_absent_at_revision?(rev, entry)
@@ -117,6 +104,37 @@ module Homebrew
 
       private
 
+      sig {
+        params(versions: FormulaVersions, key: [String, String, String], tap_key: String,
+               reuse_platforms: T::Boolean,
+               _block: T.proc.params(old: Formula).returns(T.nilable(T.any(String, Symbol))))
+          .returns(T.nilable(T::Array[T.nilable(T.any(String, Symbol))]))
+      }
+      def revision_verdict(versions, key, tap_key, reuse_platforms:, &_block)
+        _, rev, entry = key
+        independent = reuse_platforms && @platform_independence.fetch(key) do
+          @platform_independence[key] = begin
+            source = Utils.popen_read("git", "-C", tap_key, "cat-file", "blob", "#{rev}:#{entry}", safe: true)
+            @sources[key] = source
+            PlatformIndependence.source?(source)
+          rescue ErrorDuringExecution
+            false
+          end
+        end
+        if independent && (shared = @shared_formulae[key])
+          [yield(shared)]
+        else
+          source = @sources[key] if reuse_platforms
+          versions.formula_at_revision(rev, entry, **{ source: }.compact) do |old|
+            if independent
+              @shared_formulae[key] = old
+              @independent_formulae[old] = true
+            end
+            [yield(old)]
+          end
+        end
+      end
+
       sig { params(tap_path: String, tap_key: String, revs: T::Array[[String, String]]).returns(T::Boolean) }
       def complete_history?(tap_path, tap_key, revs)
         @complete_history.fetch(tap_path) do
@@ -127,20 +145,6 @@ module Homebrew
           @complete_history[tap_path] = additions.include?(oldest_path)
         rescue ErrorDuringExecution
           @complete_history[tap_path] = false
-        end
-      end
-
-      sig { params(key: [String, String, String], tap_key: String).returns(T::Boolean) }
-      def independent_revision?(key, tap_key)
-        _, rev, entry = key
-        @platform_independence.fetch(key) do
-          @platform_independence[key] = begin
-            source = Utils.popen_read("git", "-C", tap_key, "cat-file", "blob", "#{rev}:#{entry}", safe: true)
-            @sources[key] = source
-            PlatformIndependence.source?(source)
-          rescue ErrorDuringExecution
-            false
-          end
         end
       end
 

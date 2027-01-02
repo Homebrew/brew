@@ -12,7 +12,7 @@ module Homebrew
       sig { params(formula_name: String, bottle_hash: BottleHash).void }
       def merge_bottle(formula_name, bottle_hash)
         ohai formula_name
-        any_cellars = BottleSpecification::RELOCATABLE_CELLARS.map(&:to_s)
+        cellars = [*BottleSpecification::RELOCATABLE_CELLARS, BottleSpecification::ANY_SHORTER_CELLAR].map(&:to_s)
 
         metadata, formula_metadata = bottle_hash.fetch_values("bottle", "formula")
         bottle = BottleSpecification.new
@@ -22,20 +22,12 @@ module Homebrew
         formula = Utils::Bottles.formula_from_bottle_metadata(formula_name, formula_metadata.fetch("path"))
 
         old_bottle_spec = formula.bottle_specification
-        old_pkg_version = previous_pkg_version(formula)
-        pkg_version = formula_metadata["pkg_version"]
-        old_bottle_spec_matches = pkg_version == old_pkg_version.to_s &&
-                                  bottle.root_url == old_bottle_spec.root_url &&
-                                  old_bottle_spec.collector.tags.present?
+        old_bottle_spec_matches = bottle_spec_matches?(formula, bottle, formula_metadata["pkg_version"])
 
-        # if all the cellars and checksums are the same: we can create an
-        # `all: $SHA256` bottle.
         tag_hashes = metadata["tags"].values
         all_bottle = !args.no_all_checks? &&
                      (!old_bottle_spec_matches || bottle.rebuild != old_bottle_spec.rebuild) &&
-                     tag_hashes.count > 1 &&
-                     tag_hashes.none? { it.dig("tab", "padded_prefix") == true } &&
-                     tag_hashes.uniq { |tag_hash| "#{tag_hash["cellar"]}-#{tag_hash["sha256"]}" }.one?
+                     Utils::Bottles.mergeable_as_all?(tag_hashes)
 
         if !all_bottle && old_bottle_spec.tag?(Utils::Bottles.tag(:all)) && !args.no_all_checks?
           warn_missing_all_bottle(formula.to_s, tag_hashes)
@@ -43,7 +35,7 @@ module Homebrew
 
         metadata["tags"].each do |tag, tag_hash|
           cellar = tag_hash["cellar"]
-          cellar = cellar.to_sym if any_cellars.include?(cellar)
+          cellar = cellar.to_sym if cellars.include?(cellar)
 
           bottle.sha256 cellar:, (all_bottle ? :all : tag.to_sym) => tag_hash["sha256"]
 
@@ -55,10 +47,7 @@ module Homebrew
           return
         end
 
-        no_bottle_changes = if !args.no_all_checks? && old_bottle_spec_matches &&
-                               bottle.rebuild != old_bottle_spec.rebuild
-          identical_bottles?(bottle, old_bottle_spec)
-        end
+        no_bottle_changes = unchanged_rebuild?(bottle, old_bottle_spec, old_bottle_spec_matches:)
 
         consolidate_bottle_files(formula_name, bottle_hash, bottle, all_bottle:, no_bottle_changes:)
         return if no_bottle_changes
@@ -66,12 +55,16 @@ module Homebrew
         write_bottle(formula, formula_name, bottle_hash, bottle)
       end
 
-      sig { params(formula: Formula).returns(PkgVersion) }
-      def previous_pkg_version(formula)
+      sig { params(formula: Formula, bottle: BottleSpecification, pkg_version: String).returns(T::Boolean) }
+      def bottle_spec_matches?(formula, bottle, pkg_version)
+        old_bottle_spec = formula.bottle_specification
         if formula.tap
-          version = FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
+          old_pkg_version = FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
         end
-        version || formula.pkg_version
+        old_pkg_version ||= formula.pkg_version
+        old_pkg_version.to_s == pkg_version &&
+          bottle.root_url == old_bottle_spec.root_url &&
+          old_bottle_spec.collector.tags.present?
       end
 
       sig {
@@ -110,8 +103,13 @@ module Homebrew
         end
       end
 
-      sig { params(bottle: BottleSpecification, old_bottle_spec: BottleSpecification).returns(T::Boolean) }
-      def identical_bottles?(bottle, old_bottle_spec)
+      sig {
+        params(bottle: BottleSpecification, old_bottle_spec: BottleSpecification,
+               old_bottle_spec_matches: T::Boolean).returns(T.nilable(T::Boolean))
+      }
+      def unchanged_rebuild?(bottle, old_bottle_spec, old_bottle_spec_matches:)
+        return false if args.no_all_checks? || !old_bottle_spec_matches || bottle.rebuild == old_bottle_spec.rebuild
+
         bottle.collector.tags.all? do |tag|
           tag_spec = bottle.tag_specification_for(tag)
           old_tag_spec = old_bottle_spec.tag_specification_for(tag)

@@ -19,7 +19,7 @@ RSpec.describe MacOS::FFI, :needs_macos do
       FileUtils.touch file
 
       expect { described_class.get_xattr(file.to_s, "com.homebrew.test.missing") }
-        .to raise_error(SystemCallError, /Attribute not found - getxattr for com\.homebrew\.test\.missing/)
+        .to raise_error(SystemCallError, / - getxattr for com\.homebrew\.test\.missing\z/)
     end
   end
 

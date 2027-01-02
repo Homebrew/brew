@@ -31,6 +31,7 @@ jobs:
       push: ${{ steps.attributes.outputs.push }}
       merge: ${{ steps.attributes.outputs.merge }}
       core_revision: ${{ steps.attributes.outputs.core_revision }}
+      apt_cache_week: ${{ steps.attributes.outputs.apt_cache_week }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,6 +106,7 @@ jobs:
             echo "matrix=$(jq --null-input --compact-output '$ARGS.positional' --args "${matrix[@]}")"
             echo "merge=${merge}"
             echo "core_revision=${core_revision}"
+            echo "apt_cache_week=$(date --utc +%G-W%V)"
           } >>"${GITHUB_OUTPUT}"
 
           {
@@ -187,6 +189,7 @@ jobs:
           build-args: |
             version=${{ matrix.version }}
             HOMEBREW_CORE_REVISION=${{ needs.generate-tags.outputs.core_revision }}
+            APT_CACHE_WEEK=${{ needs.generate-tags.outputs.apt_cache_week }}
           labels: ${{ needs.generate-tags.outputs.labels }}
 
       - name: Run brew test-bot --only-setup
@@ -222,6 +225,7 @@ jobs:
           build-args: |
             version=${{ matrix.version }}
             HOMEBREW_CORE_REVISION=${{ needs.generate-tags.outputs.core_revision }}
+            APT_CACHE_WEEK=${{ needs.generate-tags.outputs.apt_cache_week }}
           labels: ${{ needs.generate-tags.outputs.labels }}
           outputs: type=image,name=ghcr.io/homebrew/ubuntu${{ matrix.version }},name-canonical=true,push=true,push-by-digest=true
 
@@ -330,7 +334,7 @@ jobs:
           done
 
   build-and-publish-long-runner:
-    name: Build runner Docker image (${{ matrix.platform }})
+    name: Build runner Docker image
     needs: [generate-tags, build, deploy]
     # The `main` push for the tagged commit already publishes this image.
     if: >-

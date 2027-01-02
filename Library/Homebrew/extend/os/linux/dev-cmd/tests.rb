@@ -33,6 +33,9 @@ module OS
 
         private
 
+        sig { returns(T::Array[String]) }
+        def simulated_oses = %w[macos generic_os].freeze
+
         sig { params(bundle_args: T::Array[String]).returns(T::Array[String]) }
         def os_bundle_args(bundle_args)
           non_macos_bundle_args(bundle_args)

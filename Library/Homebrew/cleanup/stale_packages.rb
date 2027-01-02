@@ -36,6 +36,11 @@ module Homebrew
 
         return false if formula.blank?
 
+        stale_formula_file?(pathname, version, formula, scrub:)
+      end
+
+      sig { params(pathname: Pathname, version: Version, formula: Formula, scrub: T::Boolean).returns(T::Boolean) }
+      def stale_formula_file?(pathname, version, formula, scrub:)
         resource_name = pathname.basename.to_s[/\A.*?--(.*?)--?(?:#{Regexp.escape(version.to_s)})/, 1]
 
         stable = formula.stable
@@ -45,14 +50,19 @@ module Homebrew
           return true if resource_version != version
         elsif excluded_versions_from_cleanup(formula).include?(version.to_s)
           return false
-        elsif (formula.latest_version_installed? && formula.pkg_version.to_s != version) ||
-              formula.pkg_version.to_s > version
+        elsif superseded_formula_version?(formula, version)
           return true
         end
 
         return true if scrub && !formula.latest_version_installed?
 
         Utils::Bottles.file_outdated?(formula, pathname)
+      end
+
+      sig { params(formula: Formula, version: Version).returns(T::Boolean) }
+      def superseded_formula_version?(formula, version)
+        current = formula.pkg_version.to_s
+        (formula.latest_version_installed? && current != version) || current > version
       end
 
       sig { params(stable: T.nilable(SoftwareSpec), version: Version).returns(T::Boolean) }

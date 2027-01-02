@@ -999,24 +999,32 @@ module SimpleCov::Formatter::HTMLFormatter::ViewerDataValidator
     private
 
     def context_entry?(key, value, count); end
+    def entry?(entry, fields); end
+    def hit_count?(coverage); end
     def production_lines?(entry); end
     def validate_boolean!(meta, key); end
     def validate_command_names!(meta); end
     def validate_context_table!(filename, table, count); end
     def validate_contexts!(data); end
+    def validate_entries!(filename, file, key, fields, described); end
     def validate_file!(filename, file); end
+    def validate_file_statistics!(filename, file); end
     def validate_group!(name, group, meta); end
     def validate_meta!(meta); end
     def validate_production!(data); end
     def validate_production_file!(filename, entry); end
     def validate_section!(data, key); end
+    def validate_source!(filename, source); end
     def validate_statistics!(statistics, meta, location); end
     def validate_type!(object, key, type, location); end
   end
 end
 
+SimpleCov::Formatter::HTMLFormatter::ViewerDataValidator::BRANCH_FIELDS = T.let(T.unsafe(nil), Hash)
 SimpleCov::Formatter::HTMLFormatter::ViewerDataValidator::COVERAGE_FLAGS = T.let(T.unsafe(nil), Hash)
+SimpleCov::Formatter::HTMLFormatter::ViewerDataValidator::FILE_STAT_FIELDS = T.let(T.unsafe(nil), Array)
 SimpleCov::Formatter::HTMLFormatter::ViewerDataValidator::META_STRINGS = T.let(T.unsafe(nil), Array)
+SimpleCov::Formatter::HTMLFormatter::ViewerDataValidator::METHOD_FIELDS = T.let(T.unsafe(nil), Hash)
 SimpleCov::Formatter::HTMLFormatter::ViewerDataValidator::STAT_FIELDS = T.let(T.unsafe(nil), Array)
 
 class SimpleCov::Formatter::JSONFormatter < ::SimpleCov::Formatter::Base

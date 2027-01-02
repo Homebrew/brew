@@ -15,6 +15,7 @@ module Homebrew
         prop :dependent_version_changes, T::Array[VersionChange], default: []
         prop :dependencies, T::Hash[Symbol, T::Array[VersionChange]], default: { install: [], upgrade: [] }
         prop :pinned_formulae, T::Array[VersionChange], default: []
+        prop :pinned_formulae_if_upgrading, T::Array[VersionChange], default: []
         prop :pinned_casks, T::Array[VersionChange], default: []
         prop :deprecated, T::Array[String], default: []
         prop :disabled, T::Array[String], default: []
@@ -28,6 +29,19 @@ module Homebrew
           version_changes.empty? && dependent_version_changes.empty? &&
             pinned_formulae.empty? && pinned_casks.empty? &&
             deprecated.empty? && disabled.empty? && source_build_formulae.empty?
+        end
+
+        sig { returns(T::Array[VersionChange]) }
+        def pinned_version_changes
+          formulae = pinned_formulae.uniq
+          formulae |= pinned_formulae_if_upgrading if all_version_changes.any? || pinned_casks.any?
+          formula_names = formulae.map(&:name)
+          casks = pinned_casks.uniq.map do |change|
+            next change if formula_names.exclude?(change.name)
+
+            VersionChange.new(name: "#{change.name} (cask)", new_version: change.new_version)
+          end
+          formulae + casks
         end
       end
 

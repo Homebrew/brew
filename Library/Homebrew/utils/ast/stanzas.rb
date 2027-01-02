@@ -19,11 +19,10 @@ module Utils
 
       sig { params(name: Symbol, within: Symbol).returns(T::Boolean) }
       def stanza_anywhere?(name, within:)
-        cask_block.each_node(:block).any? do |node|
-          block_node = T.cast(node, BlockNode)
+        cask_block.each_node(:block).grep(BlockNode).any? do |block_node|
           next false if block_node.method_name != within || block_node.receiver.present?
 
-          block_node.each_node(:send).any? do |send_node|
+          block_node.each_node(:send).grep(SendNode).any? do |send_node|
             send_node.method_name == name && send_node.receiver.nil? && send_node.first_argument.present?
           end
         end
@@ -98,7 +97,7 @@ module Utils
 
           nodes = blocks.flat_map { |block| body_children(block.body).grep(SendNode) }
         else
-          nodes = cask_block.each_node(:send)
+          nodes = cask_block.each_node(:send).grep(SendNode)
         end
 
         nodes.select do |node|

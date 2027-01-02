@@ -62,16 +62,7 @@ module Utils
       args << "--connect-timeout" << connect_timeout.round(3) if connect_timeout.present?
       args << "--max-time" << max_time.round(3) if max_time.present?
 
-      # A non-positive integer (e.g. 0) or `nil` will omit this argument. With `--retry` set, even by a curlrc,
-      # curl 8.14 returns success for a failed transfer it never retried, so pass it `--retry 0` unless `nil`
-      # skips this check for a version probe: https://github.com/curl/curl/issues/17554
-      # A missing Homebrew curl fails before any transfer, so its version doesn't matter.
-      if retries && (!use_homebrew_curl || HOMEBREW_BREWED_CURL_PATH.exist?) &&
-         curl_version(use_homebrew_curl:).major_minor == Version.new(HOMEBREW_CURL_RETRY_BUG_VERSION)
-        args << "--retry" << 0
-      elsif retries&.positive?
-        args << "--retry" << retries
-      end
+      args.concat(curl_retry_args(retries, use_homebrew_curl:))
 
       args << "--retry-max-time" << retry_max_time.round if retry_max_time.present?
 
@@ -79,6 +70,25 @@ module Utils
 
       (args + extra_args).map(&:to_s)
     end
+
+    sig { params(retries: T.nilable(Integer), use_homebrew_curl: T::Boolean).returns(T::Array[String]) }
+    module_function def curl_retry_args(retries, use_homebrew_curl:)
+      # A non-positive integer (e.g. 0) or `nil` will omit this argument. With `--retry` set, even by a curlrc,
+      # curl 8.14 returns success for a failed transfer it never retried, so pass it `--retry 0` unless `nil`
+      # skips this check for a version probe: https://github.com/curl/curl/issues/17554
+      # A missing Homebrew curl fails before any transfer, so its version doesn't matter.
+      return [] unless retries
+
+      if (!use_homebrew_curl || HOMEBREW_BREWED_CURL_PATH.exist?) &&
+         curl_version(use_homebrew_curl:).major_minor == Version.new(HOMEBREW_CURL_RETRY_BUG_VERSION)
+        %w[--retry 0]
+      elsif retries.positive?
+        ["--retry", retries.to_s]
+      else
+        []
+      end
+    end
+    private_class_method :curl_retry_args
 
     sig { returns(T::Array[String]) }
     module_function def curl_output_args

@@ -56,11 +56,7 @@ class Keg
 
     # cf. git-clean -n: list files to delete, don't really link or delete
     if dry_run && overwrite
-      if dst.symlink?
-        puts "#{dst} -> #{resolved_path(dst)}"
-      elsif dst.exist?
-        puts dst
-      end
+      print_dry_run_removal(dst)
       return
     end
 
@@ -88,6 +84,15 @@ class Keg
     raise DirectoryNotWritableError.new(self, src.relative_path_from(path), dst, e)
   rescue SystemCallError => e
     raise LinkError.new(self, src.relative_path_from(path), dst, e)
+  end
+
+  sig { params(dst: Pathname).void }
+  def print_dry_run_removal(dst)
+    if dst.symlink?
+      puts "#{dst} -> #{resolved_path(dst)}"
+    elsif dst.exist?
+      puts dst
+    end
   end
 
   sig { params(alias_symlink: Pathname, alias_match_path: Pathname, match_parent: T::Boolean).void }

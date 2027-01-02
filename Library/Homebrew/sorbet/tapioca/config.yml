@@ -36,9 +36,4 @@ gem:
     - unicode-emoji
     - vernier
     - yard-sorbet
-    # Skipping rbi generation for parser results in a 7x performance
-    # improvement in `brew typecheck --update--all`, so we just persist it
-    # instead. (This gem is only needed by rubocop, which is in the process of
-    # migrating to prism.)
-    - parser
   prerequire: sorbet/tapioca/prerequire.rb

@@ -22,12 +22,62 @@ RSpec.describe OS::Mac::Xcode, :needs_macos do
   end
 
   describe ".version", :integration_test do
-    it "is null when the selected developer directory has no Xcode" do
+    it "is null when the selected developer directory has no Xcode", :needs_mac_tools do
       developer_directory = mktmpdir/"Developer"
       developer_directory.mkpath
 
       expect(developer_tools_in_new_process(env: { "DEVELOPER_DIR" => developer_directory.to_s }))
         .to include("xcode_prefix" => developer_directory.to_s, "xcode_version_null" => true)
+    end
+  end
+
+  context "without memoised developer tools" do
+    sig { void }
+    def forget_developer_tools
+      { described_class => [:@prefix, :@version], OS::Mac::CLT => [:@version] }.each do |tools, memos|
+        memos.each { |memo| tools.remove_instance_variable(memo) if tools.instance_variable_defined?(memo) }
+      end
+    end
+
+    before { forget_developer_tools }
+    after { forget_developer_tools }
+
+    it "has the selected developer directory as its prefix" do
+      developer_directory = mktmpdir
+      allow(OS::Mac).to receive(:active_developer_dir).and_return("#{developer_directory}/")
+
+      expect(described_class.prefix).to eq(developer_directory)
+    end
+
+    test_each([OS::Mac::Xcode, OS::Mac::CLT]) do |tools|
+      it "reports the detected version of #{tools}" do
+        allow(tools).to receive(:detect_version).and_return("16.2")
+
+        expect(tools.version).to eq(Version.new("16.2"))
+      end
+    end
+  end
+
+  test_each([OS::Mac::Xcode, OS::Mac::CLT]) do |tools|
+    it "finds #{tools} below the minimum version only when it is older" do
+      below_minimum = ["15.4", "16.0"].map do |version|
+        allow(tools).to receive_messages(installed?: true, minimum_version: "16.0", version: Version.new(version))
+        tools.below_minimum_version?
+      end
+
+      expect(below_minimum).to eq([true, false])
+    end
+  end
+
+  describe ".outdated?" do
+    it "is only true for a version older than the latest" do
+      outdated = ["16.3", "16.4"].map do |version|
+        allow(described_class).to receive_messages(installed?: true, latest_version: "16.4",
+                                                   version: Version.new(version))
+        described_class.outdated?
+      end
+
+      expect(outdated).to eq([true, false])
     end
   end
 
@@ -137,7 +187,7 @@ RSpec.describe OS::Mac::Xcode, :needs_macos do
   end
 
   describe ".minimum_version" do
-    test_each_hash({ "15" => "16.0", "14" => "15.0", "13" => "14.1",
+    test_each_hash({ "26" => "26.0", "15" => "16.0", "14" => "15.0", "13" => "14.1",
                      "12" => "13.1", "11" => "12.2" }) do |macos, xcode|
       it "requires Xcode #{xcode} on macOS #{macos}" do
         allow(OS::Mac).to receive(:version).and_return(MacOSVersion.new(macos))
@@ -282,7 +332,7 @@ RSpec.describe OS::Mac::Xcode, :needs_macos do
     end
 
     describe ".minimum_version" do
-      test_each_hash({ "15" => "16.0.0", "14" => "15.0.0", "13" => "14.0.0",
+      test_each_hash({ "26" => "26.0.0", "15" => "16.0.0", "14" => "15.0.0", "13" => "14.0.0",
                        "12" => "13.0.0", "11" => "12.5.0" }) do |macos, clt|
         it "requires Command Line Tools #{clt} on macOS #{macos}" do
           allow(OS::Mac).to receive(:version).and_return(MacOSVersion.new(macos))

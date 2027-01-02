@@ -42,24 +42,7 @@ module Homebrew
         odie "Could not read the maintainers from Homebrew/brew's README." if user_names.empty?
 
         if (users = args.user.presence)
-          requested_usernames = users.to_h do |user|
-            [user, github_username_for(user, to:)&.downcase]
-          end
-          unresolved_users = requested_usernames.filter_map { |user, username| user if username.nil? }
-          odie "Could not resolve GitHub usernames for: #{Utils::Text.to_sentence(unresolved_users)}." \
-            if unresolved_users.present?
-
-          maintainer_usernames = user_names.keys.map(&:downcase)
-          non_maintainers = requested_usernames.filter_map do |user, username|
-            user if username && maintainer_usernames.exclude?(username)
-          end
-          unless non_maintainers.empty?
-            odie "Not listed as #{Utils.pluralize("Maintainer", non_maintainers.length)} at the end of the " \
-                 "reporting period: #{Utils::Text.to_sentence(non_maintainers)}."
-          end
-
-          selected_usernames = requested_usernames.values.compact
-          user_names.select! { |user| selected_usernames.include?(user.downcase) }
+          select_maintainers!(user_names, users, to:)
         end
 
         maintainer_count = Utils.pluralize("maintainer", user_names.length, include_count: true)
@@ -96,6 +79,30 @@ module Homebrew
         end
 
         nil
+      end
+
+      private
+
+      sig { params(user_names: T::Hash[String, String], users: T::Array[String], to: String).void }
+      def select_maintainers!(user_names, users, to:)
+        requested_usernames = users.to_h do |user|
+          [user, github_username_for(user, to:)&.downcase]
+        end
+        unresolved_users = requested_usernames.filter_map { |user, username| user if username.nil? }
+        odie "Could not resolve GitHub usernames for: #{Utils::Text.to_sentence(unresolved_users)}." \
+          if unresolved_users.present?
+
+        maintainer_usernames = user_names.keys.map(&:downcase)
+        non_maintainers = requested_usernames.filter_map do |user, username|
+          user if username && maintainer_usernames.exclude?(username)
+        end
+        unless non_maintainers.empty?
+          odie "Not listed as #{Utils.pluralize("Maintainer", non_maintainers.length)} at the end of the " \
+               "reporting period: #{Utils::Text.to_sentence(non_maintainers)}."
+        end
+
+        selected_usernames = requested_usernames.values.compact
+        user_names.select! { |user| selected_usernames.include?(user.downcase) }
       end
     end
   end

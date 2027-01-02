@@ -156,22 +156,10 @@ module Homebrew
 
         formulae, casks, unavailable_errors = args.named.to_resolved_packages
 
-        if args.build_from_source?
-          unless DevelopmentTools.installed?
-            raise BuildFlagsError.new(["--build-from-source"], bottled: formulae.all?(&:bottled?))
-          end
+        Install.check_build_flags(formulae) if args.build_from_source?
 
-          Install.warn_on_build_from_source
-        end
+        casks.reject! { |cask| pinned?(cask) }
 
-        casks.reject! do |cask|
-          next false unless cask.pinned?
-
-          ofail "#{cask.full_name} is pinned. You must unpin it to reinstall."
-          true
-        end
-
-        shared_download_queue = T.let(nil, T.nilable(Homebrew::DownloadQueue))
         reinstalled_formulae = T.let([], T::Array[Formula])
 
         Install.ask_casks casks, action: "reinstallation", skip_cask_deps: args.skip_cask_deps? if ask
@@ -192,10 +180,8 @@ module Homebrew
             verbose:,
           }
           reinstall_contexts = formulae.filter_map do |formula|
-            if formula.pinned?
-              ofail "#{formula.full_name} is pinned. You must unpin it to reinstall."
-              next
-            end
+            next if pinned?(formula)
+
             Migrator.migrate_if_needed(formula, force:)
             Homebrew::Reinstall.build_install_context(
               formula.latest_formula,
@@ -205,11 +191,7 @@ module Homebrew
           end
 
           formulae_installers = reinstall_contexts.map(&:formula_installer)
-          if !ask && formulae_installers.any?
-            download_queue = Homebrew::DownloadQueue.new(pour: true)
-            shared_download_queue = download_queue
-            formulae_installers = Install.prelude_fetch_formulae(formulae_installers, download_queue:)
-          end
+          formulae_installers, shared_download_queue = Install.start_prelude_fetch(formulae_installers, skip: ask)
 
           dependants = begin
             Upgrade.dependants(formulae, **install_options, ask:)
@@ -249,17 +231,7 @@ module Homebrew
 
           # Reinstall everything that did download, rather than aborting the
           # whole run; the failures above still exit nonzero at the end.
-          reinstall_contexts.each do |reinstall_context|
-            next unless formulae_installers.include?(reinstall_context.formula_installer)
-
-            Homebrew::Reinstall.reinstall_formula(reinstall_context)
-            reinstalled_formulae << reinstall_context.formula
-          rescue BuildError
-            # Reported (with analytics) by the global handler in `brew.rb`.
-            raise
-          rescue => e
-            ofail "#{reinstall_context.formula.full_specified_name}: #{e}"
-          end
+          reinstalled_formulae = reinstall_fetched_formulae(reinstall_contexts, formulae_installers)
 
           reinstalled_formulae |= Upgrade.upgrade_dependents(
             dependants, formulae,
@@ -278,6 +250,36 @@ module Homebrew
           casks:         reinstalled_casks,
           display_times: args.display_times?,
         )
+      end
+
+      private
+
+      sig {
+        params(reinstall_contexts:  T::Array[Homebrew::Reinstall::InstallationContext],
+               formulae_installers: T::Array[FormulaInstaller])
+          .returns(T::Array[Formula])
+      }
+      def reinstall_fetched_formulae(reinstall_contexts, formulae_installers)
+        reinstall_contexts.filter_map do |reinstall_context|
+          next unless formulae_installers.include?(reinstall_context.formula_installer)
+
+          Homebrew::Reinstall.reinstall_formula(reinstall_context)
+          reinstall_context.formula
+        rescue BuildError
+          # Reported (with analytics) by the global handler in `brew.rb`.
+          raise
+        rescue => e
+          ofail "#{reinstall_context.formula.full_specified_name}: #{e}"
+          nil
+        end
+      end
+
+      sig { params(package: T.any(Formula, Cask::Cask)).returns(T::Boolean) }
+      def pinned?(package)
+        return false unless package.pinned?
+
+        ofail "#{package.full_name} is pinned. You must unpin it to reinstall."
+        true
       end
     end
   end

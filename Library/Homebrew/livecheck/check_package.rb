@@ -25,11 +25,7 @@ module Homebrew
       skip_info = package_skip_information(formula_or_cask, referenced_formula_or_cask, name,
                                            full_name:, extract_plist:)
       if skip_info
-        return if newer_only
-        return skip_info if json
-
-        SkipConditions.print_skip_information(skip_info) unless quiet
-        return
+        return report_skip_info(skip_info, newer_only:, json:, quiet:)
       end
 
       # Use the `stable` version for comparison except for installed
@@ -49,9 +45,9 @@ module Homebrew
         version_info&.fetch(:latest, nil)
       end
 
-      if check_resources && formula_or_cask.is_a?(Formula) && formula_or_cask.resources.present?
+      if check_resources && formula_or_cask.is_a?(Formula)
         resource_version_info = resource_versions(formula_or_cask, latest.to_s, json:, full_name:, debug:, quiet:,
-                                                  verbose:)
+                                                  verbose:).presence
       end
 
       if latest.blank?
@@ -68,8 +64,28 @@ module Homebrew
       Homebrew.failed = true
       progress.increment if json
       report_error(formula_or_cask, e, json:, quiet:, debug:, full_name:, ambiguous_cask:).tap do
-        print_resources_info(resource_version_info, verbose:) if !json && !quiet && resource_version_info
+        report_resource_errors(resource_version_info, json:, quiet:, verbose:)
       end
+    end
+
+    sig {
+      params(resources: T.nilable(T::Array[T::Hash[Symbol, T.anything]]), json: T::Boolean,
+             quiet: T::Boolean, verbose: T::Boolean).void
+    }
+    private_class_method def self.report_resource_errors(resources, json:, quiet:, verbose:)
+      print_resources_info(resources, verbose:) if !json && !quiet && resources
+    end
+
+    sig {
+      params(skip_info: T::Hash[Symbol, T.anything], newer_only: T::Boolean, json: T::Boolean, quiet: T::Boolean)
+        .returns(T.nilable(T::Hash[Symbol, T.anything]))
+    }
+    private_class_method def self.report_skip_info(skip_info, newer_only:, json:, quiet:)
+      return if newer_only
+      return skip_info if json
+
+      SkipConditions.print_skip_information(skip_info) unless quiet
+      nil
     end
 
     sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T.nilable(VCSDownloadStrategy)) }
@@ -136,7 +152,7 @@ module Homebrew
         meta:    { livecheck_defined: formula_or_cask.livecheck_defined? },
       }
       info[:meta][:head_only] = true if head_only
-      info[:meta].merge!(version_info[:meta]) if version_info&.key?(:meta)
+      info[:meta].merge!(version_info.to_h.fetch(:meta, {}))
 
       info[:resources] = resource_version_info if resource_version_info
       info

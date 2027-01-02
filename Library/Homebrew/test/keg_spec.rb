@@ -7,6 +7,7 @@ require "stringio"
 RSpec.describe Keg do
   def dst = HOMEBREW_PREFIX/"bin"/"helloworld"
   def nonexistent = Pathname.new("/some/nonexistent/path")
+  sig { returns(Keg) }
   let!(:keg) { setup_test_keg("foo", "1.0") }
   let(:kegs) { [] }
 
@@ -177,7 +178,7 @@ RSpec.describe Keg do
     expect(Class.new(described_class).must_be_writable_directories).to include(site_packages)
   end
 
-  it "does not require a missing libexec directory" do
+  it "does not require a missing libexec directory", :every_os do
     stub_const("HOMEBREW_PREFIX", mktmpdir)
     keg_class = Class.new(described_class)
     expect(keg_class.must_exist_directories | keg_class.must_be_writable_directories)

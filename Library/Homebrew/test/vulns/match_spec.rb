@@ -4,6 +4,7 @@
 require "vulns/match"
 
 RSpec.describe Homebrew::Vulns::Match do
+  sig { returns(Homebrew::Vulns::Match) }
   subject(:matcher) { described_class.new(repology:, cpan_sec:) }
 
   let(:repology) do
@@ -237,7 +238,7 @@ RSpec.describe Homebrew::Vulns::Match do
 
       status, evidence = matcher.range_status(hit)
       expect([status,
-              evidence.strategy]).to match([have_attributes({ state: :fixed, fixed_in: "2.28.1" }), :registry])
+              evidence&.strategy]).to match([have_attributes({ state: :fixed, fixed_in: "2.28.1" }), :registry])
     end
 
     it "returns nil when the only matching entry has GIT-type ranges" do
@@ -300,9 +301,9 @@ RSpec.describe Homebrew::Vulns::Match do
       ])
 
       expect(merged.length).to eq 1
-      status, evidence = matcher.range_status(merged.first)
+      status, evidence = matcher.range_status(merged.fetch(0))
       expect(status).to have_attributes(state: :affected, fixed_in: "2.32.4")
-      expect(evidence.source_record.id).to eq "GHSA-9hjg-9r4m-mvj7"
+      expect(evidence&.source_record&.id).to eq "GHSA-9hjg-9r4m-mvj7"
     end
 
     it "reports :affected when a resource subject is affected even if the primary is :not_applicable" do
@@ -320,7 +321,7 @@ RSpec.describe Homebrew::Vulns::Match do
                                    resource: "certifi"))
 
       status, evidence = matcher.range_status(hit)
-      expect([status, evidence.resource])
+      expect([status, evidence&.resource])
         .to match([have_attributes({ state: :affected, fixed_in: "2025.1.1" }), "certifi"])
     end
 
@@ -531,11 +532,11 @@ RSpec.describe Homebrew::Vulns::Match do
         expect(Homebrew::Vulns::OSV).not_to receive(:vulnerability)
         hits = matcher.hits_from({}, identity)
         expect(hits.length).to eq 1
-        expect(hits.first.vulnerability).to have_attributes({
+        expect(hits.fetch(0).vulnerability).to have_attributes({
           id:         "CPANSA-No-CVE-Dist-2020-01",
           references: [{ "type" => "WEB", "url" => "https://x" }],
         })
-        expect(matcher.range_status(hits.first)&.first).to have_attributes(state: :affected, fixed_in: "1.0")
+        expect(matcher.range_status(hits.fetch(0))&.first).to have_attributes(state: :affected, fixed_in: "1.0")
       end
     end
   end
@@ -639,7 +640,7 @@ RSpec.describe Homebrew::Vulns::Match do
         hits = matcher.resolve_upstream({ "RHSA-2026:1" => [ev(:distro, ecosystem: "Red Hat", name: "jq")] },
                                         identity)
 
-        expect([hits.map { |h| h.vulnerability.id }.sort, hits.first.evidence.map(&:ecosystem)])
+        expect([hits.map { |h| h.vulnerability.id }.sort, hits.fetch(0).evidence.map(&:ecosystem)])
           .to match([eq(["CVE-2026-0001", "CVE-2026-0002"]), include("Red Hat", "GIT")])
       end
     end
@@ -1459,6 +1460,7 @@ RSpec.describe Homebrew::Vulns::Match do
   end
 
   describe "historical boundary walks" do
+    sig { returns(Formula) }
     let(:requests) do
       formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz")
     end
@@ -2177,18 +2179,16 @@ RSpec.describe Homebrew::Vulns::Match do
 
       it "includes a label whose resource moved into the affected range" do
         stub_history([["2.31.0", "1.2"], ["2.30.0", "1.1"], ["2.30.0", "0.9"], ["2.29.0", "0.9"]])
-        first_fixed = matcher.first_fixed_version(requests, hit)
 
-        expect([first_fixed,
-                matcher.first_introduced_version(requests, hit, first_fixed:)]).to eq(["2.31.0", "2.30.0"])
+        expect([matcher.first_fixed_version(requests, hit),
+                matcher.first_introduced_version(requests, hit, first_fixed: "2.31.0")]).to eq(["2.31.0", "2.30.0"])
       end
 
       it "includes a mixed label regardless of the order of its builds" do
         stub_history([["2.31.0", "1.2"], ["2.30.0", "1.1"], ["2.30.0", "1.2"], ["2.29.0", "0.9"]])
-        first_fixed = matcher.first_fixed_version(requests, hit)
 
-        expect([first_fixed,
-                matcher.first_introduced_version(requests, hit, first_fixed:)]).to eq(["2.31.0", "2.30.0"])
+        expect([matcher.first_fixed_version(requests, hit),
+                matcher.first_introduced_version(requests, hit, first_fixed: "2.31.0")]).to eq(["2.31.0", "2.30.0"])
       end
 
       it "includes a label where the affected resource was added" do
@@ -2239,10 +2239,9 @@ RSpec.describe Homebrew::Vulns::Match do
 
       it "moves a fix that shares a label with affected builds to the next version" do
         stub_history([["2.31.0", "1.2"], ["2.30.0", "1.2"], ["2.30.0", "1.1"], ["2.29.0", "0.9"]])
-        first_fixed = matcher.first_fixed_version(requests, hit)
 
-        expect([first_fixed,
-                matcher.first_introduced_version(requests, hit, first_fixed:)]).to eq(["2.31.0", "2.30.0"])
+        expect([matcher.first_fixed_version(requests, hit),
+                matcher.first_introduced_version(requests, hit, first_fixed: "2.31.0")]).to eq(["2.31.0", "2.30.0"])
       end
 
       it "holds a fix while the current version also has an affected build" do
@@ -2572,7 +2571,7 @@ RSpec.describe Homebrew::Vulns::Match do
                  ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0")),
         make_hit(distro_record,
                  ev(:distro, ecosystem: "Debian", name: "requests", subject_version: nil)),
-      ]).first
+      ]).fetch(0)
 
       expect(matcher.first_fixed_version(requests, hit)).to eq "2.28.1"
     end

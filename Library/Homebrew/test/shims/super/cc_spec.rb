@@ -9,11 +9,12 @@ cc_ruby_offset = cc_source.index("#!/usr/bin/env ruby")
 raise "no Ruby shebang found in #{cc_shim}" if cc_ruby_offset.nil?
 
 module CcShim; end
-CcShim.module_eval(cc_source[cc_ruby_offset..], cc_shim.to_s, cc_source[...cc_ruby_offset].count("\n") + 1)
+CcShim.module_eval(cc_source[cc_ruby_offset..].to_s, cc_shim.to_s, cc_source[...cc_ruby_offset].to_s.count("\n") + 1)
 CcShim::Cmd.include(CcShim)
 
 RSpec.describe CcShim::Cmd do
   let(:root) { mktmpdir }
+  sig { returns(String) }
   let(:real_prefix) { "#{root}/real/brew" }
   let(:cellar) { "Cellar" }
   let(:opt) { "opt" }
@@ -222,7 +223,7 @@ RSpec.describe CcShim::Cmd do
       expect(deployment_target).to be_nil
     end
 
-    it "passes the deployment target to the compiler", :needs_macos do
+    it "passes the deployment target to the compiler", :needs_mac_tools, :needs_macos do
       ENV["HOMEBREW_RUBY_PATH"] = RbConfig.ruby
       output = Utils.popen_read(HOMEBREW_SHIMS_PATH/"mac/super/bin/clang",
                                 "-###", "-c", "-x", "c", File::NULL, err: :out)

@@ -1,11 +1,14 @@
+codecov:
+  notify:
+    # The `coverage` job in `tests.yml` triggers this when every report has been uploaded.
+    manual_trigger: true
 coverage:
-  round: nearest
+  # Rounding up would show a failing 99.999% as 100%.
+  round: down
   status:
     project:
       default:
         target: 100%
-        # The status is updated as each report arrives and the first one covers about 65%.
-        threshold: 40%
     patch:
       default:
         informational: true

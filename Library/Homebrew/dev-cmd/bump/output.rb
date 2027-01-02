@@ -6,7 +6,6 @@ module Homebrew
     class Bump
       sig { params(formula_or_cask: T.any(Formula, Cask::Cask), title_name: String, version_info: VersionBumpInfo).void }
       def display_versions(formula_or_cask, title_name, version_info)
-        multiple_versions = version_info.multiple_versions
         current_version = version_info.current_version
         new_version = version_info.new_version
         repology_latest = version_info.repology_latest
@@ -24,15 +23,7 @@ module Homebrew
         end
 
         current_versions = format_current_versions(version_info)
-
-        new_versions = if multiple_versions[:new] && (new_version.linux_arm || new_version.linux_intel)
-          architecture_versions(new_version, notes: nil)
-        elsif multiple_versions[:new] && new_version.arm && new_version.intel
-          "arm:   #{new_version.arm}
-                          intel: #{new_version.intel}"
-        else
-          new_version.general
-        end
+        new_versions = format_new_versions(version_info)
 
         throttled = formula_or_cask.livecheck.throttle || formula_or_cask.livecheck.throttle_days
         latest_versions = if cooldown_skipped_version
@@ -54,6 +45,19 @@ module Homebrew
       end
 
       private
+
+      sig { params(version_info: VersionBumpInfo).returns(String) }
+      def format_new_versions(version_info)
+        new_version = version_info.new_version
+        multiple_versions = version_info.multiple_versions[:new]
+        if multiple_versions && (new_version.linux_arm || new_version.linux_intel)
+          architecture_versions(new_version, notes: nil)
+        elsif multiple_versions && new_version.arm && new_version.intel
+          "arm:   #{new_version.arm}\n                          intel: #{new_version.intel}"
+        else
+          new_version.general.to_s
+        end
+      end
 
       sig { params(version_info: VersionBumpInfo).returns(String) }
       def format_current_versions(version_info)

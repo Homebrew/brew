@@ -4,8 +4,8 @@
 require "diagnostic"
 require "sandbox"
 
-RSpec.describe Homebrew::Diagnostic::Checks do
-  subject(:checks) { described_class.new }
+RSpec.describe OS::Linux::Diagnostic::Checks do
+  subject(:checks) { Homebrew::Diagnostic::Checks.new }
 
   before do
     allow(OS::Linux).to receive(:inside_docker?).and_return(false)
@@ -213,7 +213,10 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
     it "warns that a newer glibc will be installed" do
       expect(checks.check_glibc_version).to have_attributes(
-        text: "Your system glibc 2.35 is too old.\nWe will need to automatically install a newer version.\n",
+        text: <<~EOS,
+          Your system glibc 2.35 is too old.
+          Homebrew will install a newer version automatically.
+        EOS
         tier: 2,
       )
     end

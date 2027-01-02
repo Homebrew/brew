@@ -120,8 +120,7 @@ module Readall
       success = false unless valid_aliases
     end
 
-    items = (formula_files || tap.formula_files).map { |file| [:formula, file] } +
-            (cask_files || tap.cask_files).map { |file| [:cask, file] }
+    items = tap_files_to_check(tap, formula_files, cask_files)
 
     all_files_valid = parallel_slices_valid?(items) do |slice|
       formula_files = slice.filter_map { |type, file| file if type == :formula }
@@ -145,6 +144,15 @@ module Readall
     success = false unless all_files_valid
 
     success
+  end
+
+  sig {
+    params(tap: Tap, formula_files: T.nilable(T::Array[Pathname]), cask_files: T.nilable(T::Array[Pathname]))
+      .returns(T::Array[[Symbol, Pathname]])
+  }
+  private_class_method def self.tap_files_to_check(tap, formula_files, cask_files)
+    (formula_files || tap.formula_files).map { |file| [:formula, file] } +
+      (cask_files || tap.cask_files).map { |file| [:cask, file] }
   end
 
   # Load a cask file once per process, then re-evaluate it for the simulated
@@ -191,15 +199,7 @@ module Readall
       end
       next unless cask
 
-      linux_sha256_valid = Homebrew::SimulateSystem.with(os: :linux, arch:) do
-        cask.refresh
-        arch_types = cask.depends_on.arch&.map { |cask_arch| cask_arch[:type] }
-        # `depends_on arch:` excludes this architecture, so no Linux
-        # checksum is expected for it.
-        next true if arch_types&.exclude?(Homebrew::SimulateSystem.current_arch)
-
-        !cask.sha256.nil?
-      end
+      linux_sha256_valid = linux_checksum_valid?(arch, cask)
       # No `sha256` matched Linux, so the cask cannot be downloaded there
       # despite not being marked macOS-only.
       next if linux_sha256_valid
@@ -218,6 +218,19 @@ module Readall
       success = false
     end
     success
+  end
+
+  sig { params(arch: T.nilable(Symbol), cask: Cask::Cask).returns(T::Boolean) }
+  private_class_method def self.linux_checksum_valid?(arch, cask)
+    Homebrew::SimulateSystem.with(os: :linux, arch:) do
+      cask.refresh
+      arch_types = cask.depends_on.arch&.map { |cask_arch| cask_arch[:type] }
+      # `depends_on arch:` excludes this architecture, so no Linux
+      # checksum is expected for it.
+      next true if arch_types&.exclude?(Homebrew::SimulateSystem.current_arch)
+
+      !cask.sha256.nil?
+    end
   end
 
   sig { params(ruby_files: T::Array[Pathname]).returns(T::Boolean) }

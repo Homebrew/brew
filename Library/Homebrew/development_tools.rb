@@ -48,9 +48,11 @@ class DevelopmentTools
   sig { params(resource: String).returns(String) }
   def self.insecure_download_warning(resource)
     package = curl_handles_most_https_certificates? ? "ca-certificates" : "curl"
-    "Using `--insecure` with curl to download #{resource} because we need it to run " \
-      "`brew install #{package}` in order to download securely from now on. " \
-      "Checksums will still be verified."
+    <<~EOS.chomp
+      Using `--insecure` with curl to download #{resource}.
+      `brew install #{package}` needs this file to enable secure downloads.
+      Checksums will still be verified.
+    EOS
   end
 
   sig { returns(T::Boolean) }

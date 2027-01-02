@@ -71,14 +71,6 @@ module Homebrew
             end.to_s
             args << "HEAD" if version.start_with?("HEAD")
             installed_on_request = tab.installed_on_request if tab.installed_on_request_present?
-            runtime_dependencies = if (runtime_deps = tab.runtime_dependencies)
-              T.cast(runtime_deps, T::Array[T::Hash[String, T.untyped]]).filter_map { |d| d["full_name"] }
-            end
-          end
-
-          runtime_dependencies ||= formula.runtime_dependencies.map(&:name)
-          runtime_dependencies = runtime_dependencies.select do |name|
-            name.is_a?(String) && Dependency.new(name).formula_name?
           end
 
           bottled = if (stable = formula.stable) && stable.bottle_defined?
@@ -96,15 +88,26 @@ module Homebrew
             args:                   Array(args).uniq,
             version:,
             installed_on_request?:  installed_on_request != false,
-            dependencies:           runtime_dependencies,
+            dependencies:           runtime_dependency_names(formula, tab),
             conflicts_with:         formula.conflicts.map(&:name),
-            pinned?:                formula.pinned? || false,
+            pinned?:                formula.pinned?,
             outdated?:              formula.outdated?,
             link?:                  link,
             bottle:                 bottle_hash || false,
             bottled:                bottled || false,
             official_tap:           formula.tap&.official? || false,
           }
+        end
+
+        sig { params(formula: Formula, tab: T.nilable(Tab)).returns(T::Array[String]) }
+        def runtime_dependency_names(formula, tab)
+          runtime_dependencies = if (runtime_deps = tab&.runtime_dependencies)
+            runtime_deps.grep(Hash).filter_map { |dep| dep["full_name"] }
+          end
+          runtime_dependencies ||= formula.runtime_dependencies.map(&:name)
+          runtime_dependencies.select do |name|
+            name.is_a?(String) && Dependency.new(name).formula_name?
+          end
         end
       end
     end

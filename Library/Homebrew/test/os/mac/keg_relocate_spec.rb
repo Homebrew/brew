@@ -197,11 +197,15 @@ RSpec.describe Keg, :needs_macos do
   end
 
   describe "#prepare_relocation_to_locations" do
-    sig { params(runtime_dependencies: T::Array[T::Hash[String, T.any(String, T::Boolean)]]).void }
-    def write_tab(runtime_dependencies)
+    sig {
+      params(runtime_dependencies: T::Array[T::Hash[String, T.any(String, T::Boolean)]],
+             built_on:             T::Hash[String, String]).void
+    }
+    def write_tab(runtime_dependencies, built_on: {})
       tab = Tab.empty
       tab.tabfile = keg_path/AbstractTab::FILENAME
       tab.runtime_dependencies = runtime_dependencies
+      tab.built_on = built_on
       tab.write
     end
 
@@ -217,6 +221,15 @@ RSpec.describe Keg, :needs_macos do
 
       expect(keg.prepare_relocation_to_locations.replacement_pair_for(:perl))
         .to eq([Keg::PERL_PLACEHOLDER, "/usr/bin/perl#{MacOS.preferred_perl_version}"])
+    end
+
+    it "uses the system Perl that the bottle was built with when it is still installed" do
+      write_tab([], built_on: { "preferred_perl" => "5.18" })
+      allow(File).to receive(:exist?).and_call_original
+      allow(File).to receive(:exist?).with("/usr/bin/perl5.18").and_return(true)
+
+      expect(keg.prepare_relocation_to_locations.replacement_pair_for(:perl))
+        .to eq([Keg::PERL_PLACEHOLDER, "/usr/bin/perl5.18"])
     end
 
     it "points Java at the OpenJDK dependency's home directory" do

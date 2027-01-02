@@ -110,12 +110,7 @@ module Utils
     )
       base_args = ["--fail", "--location", "--silent"]
       get_retry_args = []
-      if (is_post_request = args.include?("POST"))
-        base_args << "--dump-header" << "-"
-      else
-        base_args << "--head"
-        get_retry_args << "--request" << "GET"
-      end
+      is_post_request = configure_header_request(args, base_args, get_retry_args)
 
       # This is a workaround for https://github.com/Homebrew/brew/issues/18213
       get_retry_args << "--http1.1" if curl_version >= Version.new("8.7") && curl_version < Version.new("8.10")
@@ -158,5 +153,21 @@ module Utils
       {}
       # simplecov:enable
     end
+
+    sig {
+      params(args: T::Array[String], base_args: T::Array[String], get_retry_args: T::Array[String])
+        .returns(T::Boolean)
+    }
+    module_function def configure_header_request(args, base_args, get_retry_args)
+      if (is_post_request = args.include?("POST"))
+        base_args << "--dump-header" << "-"
+      else
+        base_args << "--head"
+        get_retry_args << "--request" << "GET"
+      end
+
+      is_post_request
+    end
+    private_class_method :configure_header_request
   end
 end

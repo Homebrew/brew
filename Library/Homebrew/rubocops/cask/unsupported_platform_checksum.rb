@@ -54,6 +54,13 @@ module RuboCop
           end
           return if required_os_by_arch.empty?
 
+          audit_platform_checksums(cask_block, required_os_by_arch)
+        end
+
+        private
+
+        sig { params(cask_block: RuboCop::Cask::AST::CaskBlock, required_os_by_arch: T::Hash[Symbol, Symbol]).void }
+        def audit_platform_checksums(cask_block, required_os_by_arch)
           sha256_calls(cask_block.cask_node).each do |node|
             argument = node.first_argument
             blocks = enclosing_block_methods(node)
@@ -75,15 +82,13 @@ module RuboCop
 
             checksums.each do |checksum_node, os, arches|
               # A checksum is only unused if every architecture it covers excludes its OS.
-              cask_os, *others = arches.map { |arch| required_os_by_arch[arch] }.uniq
+              cask_os, *others = required_os_by_arch.values_at(*arches).uniq
               next if cask_os.nil? || others.present? || cask_os == os
 
               add_offense(checksum_node, message: MESSAGES.fetch(cask_os))
             end
           end
         end
-
-        private
 
         sig { params(blocks: T::Array[Symbol]).returns(T::Array[Symbol]) }
         def block_arches(blocks)
@@ -93,7 +98,10 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::SendNode).returns(T::Array[Symbol]) }
         def enclosing_block_methods(node)
-          node.each_ancestor(:any_block).take_while { |ancestor| !ancestor.cask_block? }.map(&:method_name)
+          node.each_ancestor(:any_block)
+              .take_while { |ancestor| !ancestor.cask_block? }
+              .grep(RuboCop::AST::BlockNode)
+              .map(&:method_name)
         end
 
         def_node_search :depends_on_calls, "(send nil? :depends_on ...)"

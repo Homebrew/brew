@@ -29,16 +29,12 @@ module Homebrew
           end
 
           raise "formulae_by_full_name is nil" if @formulae_by_full_name.nil?
-          raise "formulae_by_name is nil" if @formulae_by_name.nil?
 
           # Stale keg-tab dependency data can form a cycle the live graph does not
           # have (Homebrew/homebrew-bundle#1513), so warn and continue rather than
           # aborting the whole bundle.
           sorted = topo.tsort_with_cycles do |cycles|
-            cyclic = cycles.flatten
-                           .filter_map { |name| @formulae_by_full_name[name] || @formulae_by_name[name] }
-                           .uniq { |f| f[:full_name] }
-                           .map { |f| f[:full_name] }
+            cyclic = sorted_formulae(cycles.flatten).map { |f| f[:full_name] }
             warning = <<~EOS
               Formulae dependency graph sorting found a circular dependency:
                 #{cyclic.join(", ")}
@@ -59,8 +55,16 @@ module Homebrew
             opoo warning
           end
 
-          @formulae = sorted.filter_map { |name| @formulae_by_full_name[name] || @formulae_by_name[name] }
-                            .uniq { |f| f[:full_name] }
+          @formulae = sorted_formulae(sorted)
+        end
+
+        sig { params(names: T::Array[String]).returns(T::Array[T::Hash[Symbol, T.untyped]]) }
+        def sorted_formulae(names)
+          raise "formulae_by_full_name is nil" if @formulae_by_full_name.nil?
+          raise "formulae_by_name is nil" if @formulae_by_name.nil?
+
+          names.filter_map { |name| @formulae_by_full_name[name] || @formulae_by_name[name] }
+               .uniq { |f| f[:full_name] }
         end
       end
 

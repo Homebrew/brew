@@ -5,6 +5,7 @@ module RuboCop
   module Cop
     module Cask
       # Common functionality for checking desc stanzas.
+      # @requires_ancestor: RuboCop::Cop::Cask::Desc
       module OnDescStanza
         extend Forwardable
         include CaskHelp

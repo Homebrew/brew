@@ -61,15 +61,14 @@ module Homebrew
             lead_maintainer = lead_maintainers.key?(username)
             role = lead_maintainer ? "Lead Maintainer" : "Maintainer"
             user_activity = activity[username]
+            maintainer_activity, lead_activity = user_activity
             potential_role = if user_activity
               potential_maintainer_role(user, role, maintainer_since_date:, period_end:, activity: user_activity,
                                         previous_reports:)
             end
 
             exempt = exempt_usernames.include?(username)
-            if exempt && (potential_role == "None" || (potential_role.nil? && role == "Maintainer"))
-              potential_role = "Maintainer"
-            end
+            potential_role = exempt_maintainer_role(potential_role, role, exempt:)
 
             capped = capped_users.include?(username)
 
@@ -84,8 +83,8 @@ module Homebrew
                  repository_totals.fetch(username).fetch(repository)]
               end,
               qualifying_total,
-              user_activity&.fetch(0),
-              user_activity&.fetch(1),
+              maintainer_activity,
+              lead_activity,
               exempt,
               capped,
               role,
@@ -96,6 +95,15 @@ module Homebrew
             csv << maintainer_report_headers(include_potential_role:)
             rows.each { |row| csv << row }
           end
+        end
+
+        sig { params(potential_role: T.nilable(String), role: String, exempt: T::Boolean).returns(T.nilable(String)) }
+        def exempt_maintainer_role(potential_role, role, exempt:)
+          if exempt && (potential_role == "None" || (potential_role.nil? && role == "Maintainer"))
+            return "Maintainer"
+          end
+
+          potential_role
         end
 
         sig { params(include_potential_role: T::Boolean).returns(T::Array[String]) }
@@ -243,6 +251,15 @@ module Homebrew
             "- Maintainer activity: **#{maintainer_activity.count(true)}/#{maintainer_activity.length} met**; " \
             "#{maintainer_activity.count(nil)} unknown#{exempt_note}.",
           ]
+          activity_summary_table(lead_activity, table, summary)
+        end
+
+        sig {
+          params(lead_activity: T::Array[T.nilable(T::Boolean)], table: T::Array[String],
+                 summary: T::Array[String])
+            .returns(T::Array[String])
+        }
+        def activity_summary_table(lead_activity, table, summary)
           unless lead_activity.empty?
             summary << "- Lead activity (Lead Maintainers): **#{lead_activity.count(true)}/#{lead_activity.length} " \
                        "met**; #{lead_activity.count(nil)} unknown."

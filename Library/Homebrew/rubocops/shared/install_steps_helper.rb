@@ -12,6 +12,7 @@ require "rubocops/shared/install_steps_helper/validation"
 
 module RuboCop
   module Cop
+    # @requires_ancestor: RuboCop::Cop::Base
     module InstallStepsHelper
       include HelperFunctions
       include InstallStepsCompatibility

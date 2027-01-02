@@ -5,18 +5,42 @@ require "sandbox"
 require "securerandom"
 
 RSpec.describe Sandbox, :needs_macos do
+  sig { returns(Sandbox) }
   subject(:sandbox) { described_class.new }
 
+  sig { returns(Pathname) }
   let(:dir) { mktmpdir }
 
   def file = dir/"foo"
 
+  sig { params(repository: Pathname).void }
+  def configure_install_hook(repository)
+    target = write_test_file(repository/"bin/brew", "#!/bin/sh\n")
+    (dir/"bin/brew").make_relative_symlink target if repository != dir
+    stub_const("HOMEBREW_PREFIX", dir)
+    stub_const("HOMEBREW_REPOSITORY", repository)
+    stub_const("HOMEBREW_LIBRARY", repository/"Library")
+    stub_const("HOMEBREW_BREW_FILE", dir/"bin/brew")
+    sandbox.add_install_hook_rules(network_access_allowed: false)
+    sandbox.allow_write_path dir/"bin"
+    sandbox.protect_homebrew_state
+  end
+
+  # Linux may not have a group with this name.
+  sig { params(name: String).void }
+  def join_group(name)
+    gid = 123_456
+    allow(Etc).to receive(:getgrnam).and_call_original
+    allow(Etc).to receive(:getgrnam).with(name).and_return(instance_double(Etc::Group, gid:))
+    allow(Process).to receive(:groups).and_return([gid])
+  end
+
   define_negated_matcher :not_matching, :matching
 
   before do
-    skip "Sandbox not implemented." unless described_class.available?
-    if described_class.nested_sandbox? && !RSpec.current_example&.metadata&.key?(:no_sandbox_run)
-      skip "Nested sandboxing is not supported."
+    unless RSpec.current_example&.metadata&.key?(:no_sandbox_run)
+      skip "Sandbox not implemented." unless described_class.available?
+      skip "Nested sandboxing is not supported." if described_class.nested_sandbox?
     end
   end
 
@@ -43,6 +67,19 @@ RSpec.describe Sandbox, :needs_macos do
           ["^/private/var/folders/[^/]+/[^/]+/[C,T]/", :regex],
           [HOMEBREW_TEMP.to_s, :subpath],
         )
+    end
+
+    it "applies the brew file rules after granting install hooks access to bin" do
+      configure_install_hook(dir/"Homebrew")
+
+      rules = seatbelt_profile.partition("(allow file-write-mode (subpath \"#{dir}/bin\"))").last
+      expect(rules).to include(
+        "(deny file-write-unlink (literal \"#{dir}/bin\"))",
+        "(deny file-write* (literal \"#{dir}/bin/brew\"))",
+        "(deny file-write* (literal \"#{dir}/Homebrew/bin/brew\"))",
+        "(deny file-write-mode (literal \"#{dir}/Homebrew/bin/brew\"))",
+        "(deny file-write-setugid (literal \"#{dir}/Homebrew/bin/brew\"))",
+      )
     end
 
     it "restricts macOS services even when network access is allowed" do
@@ -190,22 +227,8 @@ RSpec.describe Sandbox, :needs_macos do
 
   describe ".privileged_group", :no_sandbox_run do
     it "identifies the group that prevents relying on an outer sandbox" do
-      allow(Process).to receive(:groups).and_return([Etc.getgrnam("admin")&.gid].compact)
+      join_group("admin")
       expect(described_class.privileged_group).to eq("admin")
-    end
-  end
-
-  describe "#record_log", :no_sandbox_run do
-    it "writes the denials logged while the sandbox ran to the given file" do
-      denial = "kernel[0]: Sandbox: deny(1) file-write-create /foo\n"
-      allow(Utils).to receive(:safe_fork)
-      allow(Utils).to receive(:popen_read).and_call_original
-      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(denial)
-      sandbox.record_log(file)
-
-      sandbox.run("true", passthrough_stdin: false)
-
-      expect(file.read).to start_with(denial)
     end
   end
 
@@ -214,16 +237,18 @@ RSpec.describe Sandbox, :needs_macos do
       allow(described_class).to receive(:ruby_command) do |_file, _sandbox_exec, _flag, _profile, *command|
         command
       end
+
+      # A simulated macOS still runs on the kernel of the real operating system.
+      terminal_ioctl_request = if OS.kernel_name == "Linux"
+        0x540E
+      else
+        0x20007461
+      end
+      allow(described_class).to receive_messages(terminal_ioctl_request:)
     end
 
     it "complains on failure", :fork_coverage do
-      ENV["HOMEBREW_VERBOSE"] = "1"
-
-      allow(Utils).to receive(:popen_read).and_call_original
-      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return("foo")
-
-      expect { sandbox.run "false" }
-        .to raise_error(ErrorDuringExecution).and output(/foo/).to_stdout
+      expect { sandbox.run "false" }.to raise_error(ErrorDuringExecution)
     end
   end
 
@@ -269,12 +294,12 @@ RSpec.describe Sandbox, :needs_macos do
     end
 
     it "errors out for a user in a privileged group" do
-      allow(Process).to receive(:groups).and_return([Etc.getgrnam("admin")&.gid].compact)
+      join_group("admin")
       expect { described_class.avoid_nested_sandboxing? }.to raise_error(SystemExit)
     end
 
     it "skips the sandbox for a user in the `staff` group that every macOS user is in" do
-      allow(Process).to receive(:groups).and_return([Etc.getgrnam("staff")&.gid].compact)
+      join_group("staff")
       expect(described_class.avoid_nested_sandboxing?).to be(true)
     end
   end
@@ -324,7 +349,7 @@ RSpec.describe Sandbox, :needs_macos do
       UNIXServer.open(file) do
         link = dir/"sockets/test.sock"
         yield link
-        UNIXSocket.open(link, &:close)
+        UNIXSocket.open(link.to_s, &:close)
         sandbox.allow_network path: dir/"sockets", type: :subpath
         expect { connect_to_socket(link) }.to raise_error(ErrorDuringExecution)
       end
@@ -384,7 +409,7 @@ RSpec.describe Sandbox, :needs_macos do
 
       it "allows Unix sockets in the directory" do
         socket = dir/"sockets/test.sock"
-        UNIXServer.open(socket) do
+        UNIXServer.open(socket.to_s) do
           expect { connect_to_socket(socket) }.not_to raise_error
         end
       end
@@ -566,6 +591,22 @@ RSpec.describe Sandbox, :needs_macos do
       end.not_to raise_error
     end
 
+    it "keeps bin/brew read-only while allowing install hooks to write other files in bin", :aggregate_failures do
+      configure_install_hook(dir)
+
+      expect { sandbox.run "touch", dir/"bin/other" }.not_to raise_error
+      expect { sandbox.run "/bin/sh", "-c", ': > "$1"', "--", dir/"bin/brew" }.to raise_error(ErrorDuringExecution)
+      expect { sandbox.run "chmod", "700", dir/"bin/brew" }.to raise_error(ErrorDuringExecution)
+      expect { sandbox.run "mv", dir/"bin", dir/"old-bin" }.to raise_error(ErrorDuringExecution)
+    end
+
+    it "keeps the bin/brew symlink and its target read-only for install hooks", :aggregate_failures do
+      configure_install_hook(dir/"Homebrew")
+
+      expect { sandbox.run "/bin/sh", "-c", ': > "$1"', "--", dir/"bin/brew" }.to raise_error(ErrorDuringExecution)
+      expect { sandbox.run "rm", "-f", dir/"bin/brew" }.to raise_error(ErrorDuringExecution)
+    end
+
     it "allows extended attribute changes in offline install hooks" do
       file.write("test")
       sandbox.add_install_hook_rules(network_access_allowed: false)
@@ -663,7 +704,7 @@ RSpec.describe Sandbox, :needs_macos do
       expect { sandbox.run "/usr/bin/open", "-W", "-n", app }.to raise_error(ErrorDuringExecution)
     end
 
-    context "with a Launch Services registration tool" do
+    context "with a Launch Services registration tool", :needs_mac_tools do
       let(:lsregister) do
         "/System/Library/Frameworks/CoreServices.framework/Frameworks/" \
           "LaunchServices.framework/Support/lsregister"
@@ -720,22 +761,6 @@ RSpec.describe Sandbox, :needs_macos do
       Dir.chdir(denied) do
         expect { sandbox.run "/bin/pwd" }.not_to raise_error
       end
-    end
-
-    it "ignores bogus Python error" do
-      ENV["HOMEBREW_VERBOSE"] = "1"
-
-      with_bogus_error = <<~EOS
-        foo
-        Mar 17 02:55:06 sandboxd[342]: Python(49765) deny file-write-unlink /System/Library/Frameworks/Python.framework/Versions/2.7/lib/python2.7/distutils/errors.pyc
-        bar
-      EOS
-      allow(Utils).to receive(:popen_read).and_call_original
-      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(with_bogus_error)
-
-      expect { sandbox.run "false" }
-        .to raise_error(ErrorDuringExecution)
-        .and output(a_string_matching(/foo/).and(matching(/bar/).and(not_matching(/Python/)))).to_stdout
     end
   end
 

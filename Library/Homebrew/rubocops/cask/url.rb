@@ -34,26 +34,13 @@ module RuboCop
           audit_url(:cask, [stanza_node], [])
           audit_archive_urls([stanza_node])
 
-          if cask_tap == "homebrew-cask" && !url_stanza.type?(:str, :dstr)
-            add_offense(url_stanza, message: "Casks in homebrew/cask should use string literal URLs.")
-          end
-
-          # Check for http:// URLs in homebrew-cask (skip deprecated/disabled casks)
-          # TODO: Remove the deprecated/disabled check after Homebrew/cask has no more
-          # deprecated/disabled casks using http:// URLs
-          deprecated_or_disabled = toplevel_stanzas.any? { |s| [:deprecate!, :disable!].include?(s.stanza_name) }
-          if cask_tap == "homebrew-cask" && !deprecated_or_disabled && url_stanza.source&.match?(%r{^"http://})
-            add_offense(
-              stanza_node,
-              message: "Casks in homebrew/cask should not use http:// URLs",
-            ) do |corrector|
-              corrector.replace(stanza_node, stanza_node.source.to_s.sub("http://", "https://"))
-            end
-          end
+          audit_url_protocol(stanza_node, url_stanza)
 
           return unless hash_node.is_a?(RuboCop::AST::HashNode)
 
-          hash_node.each_child_node.each_cons(2) do |previous_parameter, parameter|
+          hash_node.each_child_node.each_cons(2) do |parameters|
+            previous_parameter = parameters.fetch(0)
+            parameter = parameters.fetch(1)
             next if parameter.first_line > previous_parameter.last_line
 
             add_offense(
@@ -62,7 +49,7 @@ module RuboCop
             ) do |corrector|
               indentation = " " * url_stanza.loc.column
               corrector.replace(
-                range_between(previous_parameter.source_range.end_pos, parameter.source_range.begin_pos),
+                range_between(previous_parameter.source_range&.end_pos, parameter.source_range&.begin_pos),
                 ",\n#{indentation}",
               )
             end
@@ -79,6 +66,28 @@ module RuboCop
               range_between(end_column(url_stanza), start_column(hash_node)),
               ",\n#{indentation}",
             )
+          end
+        end
+
+        private
+
+        sig { params(stanza_node: RuboCop::AST::SendNode, url_stanza: RuboCop::AST::Node).void }
+        def audit_url_protocol(stanza_node, url_stanza)
+          if cask_tap == "homebrew-cask" && !url_stanza.type?(:str, :dstr)
+            add_offense(url_stanza, message: "Casks in homebrew/cask should use string literal URLs.")
+          end
+
+          # Check for http:// URLs in homebrew-cask (skip deprecated/disabled casks)
+          # TODO: Remove the deprecated/disabled check after Homebrew/cask has no more
+          # deprecated/disabled casks using http:// URLs
+          deprecated_or_disabled = toplevel_stanzas.any? { |s| [:deprecate!, :disable!].include?(s.stanza_name) }
+          if cask_tap == "homebrew-cask" && !deprecated_or_disabled && url_stanza.source&.match?(%r{^"http://})
+            add_offense(
+              stanza_node,
+              message: "Casks in homebrew/cask should not use http:// URLs",
+            ) do |corrector|
+              corrector.replace(stanza_node, stanza_node.source.to_s.sub("http://", "https://"))
+            end
           end
         end
       end

@@ -5,6 +5,7 @@ module RuboCop
   module Cop
     module Cask
       # Common functionality for checking homepage stanzas.
+      # @requires_ancestor: RuboCop::Cop::Cask::HomepageUrlStyling
       module OnHomepageStanza
         extend Forwardable
         include CaskHelp

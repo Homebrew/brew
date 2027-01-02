@@ -82,7 +82,15 @@ module RuboCop
           arg, *others = node.arguments
           return if arg.nil? || others.any?
 
-          replacement = case node.method_name
+          replacement = base64_directive(node, arg)
+          return if replacement.nil?
+
+          corrector.replace(node, replacement)
+        end
+
+        sig { params(node: RuboCop::AST::SendNode, arg: RuboCop::AST::Node).returns(T.nilable(String)) }
+        def base64_directive(node, arg)
+          case node.method_name
           when :decode64, :strict_decode64
             directive = node.method?(:decode64) ? "m" : "m0"
             chainable = if arg.is_a?(RuboCop::AST::SendNode)
@@ -96,9 +104,6 @@ module RuboCop
             directive = node.method?(:encode64) ? "m" : "m0"
             "[#{arg.source}].pack(\"#{directive}\")" unless arg.type?(:splat, :block_pass)
           end
-          return if replacement.nil?
-
-          corrector.replace(node, replacement)
         end
       end
     end

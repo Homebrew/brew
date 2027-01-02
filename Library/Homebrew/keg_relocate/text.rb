@@ -17,7 +17,7 @@ class Keg
       next if bottling && signed_phar?(s)
 
       # Use full prefix replacement for Homebrew-created files when using selective relocation
-      file_relocation = if new_usr_local_relocation? && homebrew_created_file?(first)
+      file_relocation = if bottling && new_usr_local_relocation? && homebrew_created_file?(first)
         prepare_relocation_to_placeholders(new_usr_local_relocation: false)
       else
         relocation
@@ -112,25 +112,36 @@ class Keg
         # Lua's versioned search directories may only be created when the first module is installed.
         sub_match.sub!(%r{/lua(?:/|jit-)\d+\.\d+/\?(?:\.lua|/init\.lua|\.so)\z}, "")
 
-        # Programs can search the brewed terminfo database without depending on ncurses.
-        optional_terminfo = sub_match == "#{string}/opt/ncurses/share/terminfo"
-        if !File.exist?(sub_match)
-          # Vendor directories, catalogues, databases and sockets may only be created after the pour.
-          vendor_path = match.match?(assignment) && must_be_writable_directories.include?(Pathname.new(sub_match))
-          next if !optional_terminfo && !vendor_path && !match.match?(runtime_path)
-        elsif !optional_terminfo && formula_and_runtime_deps_names.present?
-          # Do not report matches to build dependencies.
-          begin
-            keg_name = Keg.for(Pathname.new(sub_match)).name
-            next unless formula_and_runtime_deps_names.include? keg_name
-          rescue NotAKegError
-            nil
-          end
-        end
+        next if ignore_text_path?(sub_match, string, match, assignment, runtime_path, formula_and_runtime_deps_names:)
 
         text_matches << [match, offset] unless text_matches.any? { |text| text.last == offset }
       end
     end
     text_matches
+  end
+
+  sig {
+    params(sub_match: String, string: String, match: String, assignment: Regexp, runtime_path: Regexp,
+           formula_and_runtime_deps_names: T.nilable(T::Array[String]))
+      .returns(T::Boolean)
+  }
+  private_class_method def self.ignore_text_path?(sub_match, string, match, assignment, runtime_path,
+                                                  formula_and_runtime_deps_names:)
+    # Programs can search the brewed terminfo database without depending on ncurses.
+    optional_terminfo = sub_match == "#{string}/opt/ncurses/share/terminfo"
+    if !File.exist?(sub_match)
+      # Vendor directories, catalogues, databases and sockets may only be created after the pour.
+      vendor_path = match.match?(assignment) && must_be_writable_directories.include?(Pathname.new(sub_match))
+      return true if !optional_terminfo && !vendor_path && !match.match?(runtime_path)
+    elsif !optional_terminfo && formula_and_runtime_deps_names.present?
+      # Do not report matches to build dependencies.
+      begin
+        keg_name = Keg.for(Pathname.new(sub_match)).name
+        return true unless formula_and_runtime_deps_names.include? keg_name
+      rescue NotAKegError
+        nil
+      end
+    end
+    false
   end
 end

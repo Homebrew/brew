@@ -41,43 +41,50 @@ module Homebrew
         $stderr.puts "#{status} #{message}"
       end
       # A download can finish while its pending row is drawn. The next redraw reports it.
-      return 1 unless finished
+      return 1 if !finished || !future.rejected?
 
-      if future.rejected? && allow_failures
+      handle_download_failure(downloadable, future, exception, allow_failures:)
+
+      1
+    end
+
+    sig {
+      params(downloadable: Downloadable, future: Concurrent::Promises::Future, exception: T.nilable(Exception),
+             allow_failures: T::Boolean)
+        .void
+    }
+    def handle_download_failure(downloadable, future, exception, allow_failures:)
+      if allow_failures
         # Remove known-bad downloads so they cannot be reused, while
         # staying non-fatal for tolerated metadata prefetches.
         unlink_cached_download(downloadable) if exception.is_a?(ChecksumMismatchError)
-      elsif future.rejected?
-        if exception.is_a?(ChecksumMismatchError)
-          @failed_downloads << downloadable
-          actual_message, expected_message =
-            align_checksum_mismatch_message(downloadable.download_queue_message)
+      elsif exception.is_a?(ChecksumMismatchError)
+        @failed_downloads << downloadable
+        actual_message, expected_message =
+          align_checksum_mismatch_message(downloadable.download_queue_message)
 
-          report_or_defer_failure do
-            ofail "#{actual_message} #{exception.expected}"
-            puts "#{expected_message} #{exception.actual}"
-          end
-          # Remove the known-bad download so it can never be staged later.
-          unlink_cached_download(downloadable)
-        elsif exception.is_a?(CannotInstallFormulaError) || bottle_manifest_error?(downloadable, exception)
-          # Fatal: unlike a missing blob (which then fails to stage), a
-          # stale blob would still pour without the manifest tab that
-          # drives relocation, so abort rather than stage a broken keg.
-          unlink_cached_download(downloadable) if exception.is_a?(CannotInstallFormulaError)
-          raise exception
-        else
-          failure_message = if exception.is_a?(DownloadError) && exception.cause.is_a?(ErrorDuringExecution)
-            cause = T.cast(exception.cause, ErrorDuringExecution)
-            "#{cause.stderr.presence}#{cause.message}"
-          else
-            future.reason.to_s
-          end
-          @failed_downloads << downloadable
-          report_or_defer_failure { ofail failure_message }
+        report_or_defer_failure do
+          ofail "#{actual_message} #{exception.expected}"
+          puts "#{expected_message} #{exception.actual}"
         end
+        # Remove the known-bad download so it can never be staged later.
+        unlink_cached_download(downloadable)
+      elsif exception && (exception.is_a?(CannotInstallFormulaError) ||
+                          bottle_manifest_error?(downloadable, exception))
+        # Fatal: unlike a missing blob (which then fails to stage), a
+        # stale blob would still pour without the manifest tab that
+        # drives relocation, so abort rather than stage a broken keg.
+        unlink_cached_download(downloadable) if exception.is_a?(CannotInstallFormulaError)
+        raise exception
+      else
+        failure_message = if exception.is_a?(DownloadError) && (cause = exception.cause).is_a?(ErrorDuringExecution)
+          "#{cause.stderr.presence}#{cause.message}"
+        else
+          future.reason.to_s
+        end
+        @failed_downloads << downloadable
+        report_or_defer_failure { ofail failure_message }
       end
-
-      1
     end
 
     sig { returns(T::Boolean) }

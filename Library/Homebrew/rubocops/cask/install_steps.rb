@@ -120,6 +120,11 @@ module RuboCop
 
           return if body_node.nil? || !body_node.block_type?
 
+          certificate_step_lines(body_node)
+        end
+
+        sig { params(body_node: RuboCop::AST::Node).returns(T.nilable(T::Array[String])) }
+        def certificate_step_lines(body_node)
           block_node = T.cast(body_node, RuboCop::AST::BlockNode)
           send_node = block_node.send_node
           names_node = send_node.receiver
@@ -195,6 +200,11 @@ module RuboCop
           return unless executable.is_a?(RuboCop::AST::StrNode)
           return if executable.str_content != "/usr/bin/security"
 
+          certificate_name_from_options(options)
+        end
+
+        sig { params(options: T.nilable(RuboCop::AST::Node)).returns(T.nilable(RuboCop::AST::Node)) }
+        def certificate_name_from_options(options)
           return unless options.is_a?(RuboCop::AST::HashNode)
 
           pairs = options.pairs

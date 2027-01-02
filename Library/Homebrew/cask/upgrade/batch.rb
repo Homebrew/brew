@@ -76,8 +76,6 @@ module Cask
         failed = true if upgradable_casks.size < count
       end
 
-      return false if upgradable_casks.empty? && !failed
-
       cask_upgrades = upgrade_summary(upgradable_casks, summary_deprecated)
       show_upgrade_summary(cask_upgrades, dry_run:) if show_upgrade_summary
       if dry_run
@@ -92,9 +90,8 @@ module Cask
       installers = prefetched_cask_installers + fallbacks
       ::Utils::Analytics.report_installs(casks: skip_prefetch ? fallbacks : installers)
 
-      upgradable_casks.each_with_index do |(old_cask, new_cask), index|
-        new_cask_installer = installers.find { |installer| installer.cask.equal?(new_cask) }
-        new_cask_installer&.check_conflicts if fallbacks.include?(new_cask_installer)
+      upgraded = upgrade_each_cask?(upgradable_casks, installers,
+                                    fallbacks) do |old_cask, new_cask, index, new_cask_installer|
         upgrade_cask(
           old_cask, new_cask,
           binaries:, force:, skip_cask_deps:, verbose:,
@@ -102,12 +99,28 @@ module Cask
         )
         summary_upgrades&.push(cask_upgrades.fetch(index))
         upgraded_casks&.push(new_cask)
+      end
+
+      upgraded && !failed
+    end
+
+    sig {
+      params(upgradable_casks: T::Array[[Cask, Cask]], installers: T::Array[Installer],
+             fallbacks: T::Array[Installer],
+             block: T.proc.params(old: Cask, new: Cask, index: Integer, installer: T.nilable(Installer)).void)
+        .returns(T::Boolean)
+    }
+    private_class_method def self.upgrade_each_cask?(upgradable_casks, installers, fallbacks, &block)
+      failed = T.let(false, T::Boolean)
+      upgradable_casks.each_with_index do |(old_cask, new_cask), index|
+        new_cask_installer = installers.find { |installer| installer.cask.equal?(new_cask) }
+        new_cask_installer&.check_conflicts if fallbacks.include?(new_cask_installer)
+        yield old_cask, new_cask, index, new_cask_installer
       rescue => e
         ofail "#{new_cask.full_name}: #{e}"
         failed = true
         next
       end
-
       !failed
     end
 

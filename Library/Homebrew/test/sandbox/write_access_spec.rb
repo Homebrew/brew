@@ -21,7 +21,7 @@ RSpec.describe Sandbox do
       .to raise_error(ArgumentError, "Invalid path filter type: glob")
   end
 
-  specify "#allow_write_temp_and_cache allows writing to the temporary directory and the cache" do
+  specify "#allow_write_temp_and_cache allows writing to the temporary directory and the cache", :every_os do
     sandbox.allow_write_temp_and_cache
 
     expect(write_rules).to include([true, HOMEBREW_TEMP.realpath.to_s, :subpath],
@@ -37,7 +37,7 @@ RSpec.describe Sandbox do
     expect(write_rules).to include([false, repository.to_s, :subpath])
   end
 
-  context "with version control files in the home directory" do
+  context "with version control files in the home directory", :every_os do
     sig { returns(Pathname) }
     let(:home) { mktmpdir.realpath }
 

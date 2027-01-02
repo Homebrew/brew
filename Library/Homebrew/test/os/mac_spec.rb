@@ -7,7 +7,7 @@ require "os/mac"
 
 RSpec.describe OS::Mac do
   describe "::languages" do
-    it "returns a list of all languages" do
+    it "returns a list of all languages", :needs_mac_tools do
       expect(described_class.languages).not_to be_empty
     end
 
@@ -151,6 +151,16 @@ RSpec.describe OS::Mac do
 
       expect(described_class.mdfind("sh.brew.test.first", "sh.brew.test.second"))
         .to eq(["/Applications/First.app", "/Volumes/Apps/Second.app"])
+    end
+  end
+
+  describe "::pkgutil_info" do
+    it "returns the receipt of an installed package" do
+      allow(Utils).to receive(:popen_read).with("/usr/sbin/pkgutil", "--pkg-info", "sh.brew.test.package")
+                                          .and_return("package-id: sh.brew.test.package\nversion: 1.0\n")
+
+      expect(described_class.pkgutil_info("sh.brew.test.package"))
+        .to eq("package-id: sh.brew.test.package\nversion: 1.0")
     end
   end
 

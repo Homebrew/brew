@@ -362,7 +362,7 @@ RSpec.describe Homebrew::API::Internal do
       expect { described_class.fetch_packages_api! }.to raise_error(ErrorDuringExecution, /HTTP status: 500/)
     end
 
-    it "raises a missing packages file error when no other packages are left to fall back to" do
+    it "raises a missing packages file error when no other packages are left to fall back to", :every_os do
       stub_download_error(404)
 
       expect { described_class.fetch_packages_api! }.to raise_error(ErrorDuringExecution, /HTTP status: 404/)
@@ -377,7 +377,7 @@ RSpec.describe Homebrew::API::Internal do
         described_class.fetch_packages_api!
 
         expect(described_class.cached_packages_json_file_path.basename.to_s)
-          .to match(/\Apackages\.\w+_#{newest_supported}\.jws\.json\z/)
+          .to match(/\Apackages\.(\w+_)?#{newest_supported}\.jws\.json\z/)
       end
     end
   end

@@ -20,20 +20,18 @@ module Homebrew
       check_requested_spec(formula, head:)
 
       installed_head_version = formula.latest_head_version
-      new_head_installed = installed_head_version &&
-                           !formula.head_version_outdated?(installed_head_version, fetch_head:)
-      prefix_installed = formula.prefix.exist? && !formula.prefix.empty?
+      version_installed = requested_version_installed?(formula, installed_head_version, head:, fetch_head:)
 
       installed = formula.any_version_installed?
       check_formula_tap(formula) if installed
 
-      if formula.keg_only? && installed && formula.optlinked? && !force
+      if protect_opt_link?(formula, installed:, force:)
         # keg-only install is only possible when no other version is
         # linked to opt, because installing without any warnings can break
         # dependencies. Therefore before performing other checks we need to be
         # sure the --force switch is passed.
         return true if install_linked_formula?(formula, optlinked: true, only_dependencies:, quiet:)
-      elsif (head && new_head_installed) || prefix_installed
+      elsif version_installed
         # After we're sure the --force switch was passed for linking to opt
         # keg-only we need to be sure that the version we're attempting to
         # install is not already installed.
@@ -64,6 +62,23 @@ module Homebrew
       mark_installed_on_request(formula, dry_run:) if installed_on_request
 
       false
+    end
+
+    sig {
+      params(formula: Formula, installed_head_version: T.nilable(PkgVersion), head: T::Boolean,
+             fetch_head: T::Boolean)
+        .returns(T::Boolean)
+    }
+    private_class_method def self.requested_version_installed?(formula, installed_head_version, head:, fetch_head:)
+      new_head_installed = installed_head_version &&
+                           !formula.head_version_outdated?(installed_head_version, fetch_head:)
+      prefix_installed = formula.prefix.exist? && !formula.prefix.empty?
+      (head && !!new_head_installed) || prefix_installed
+    end
+
+    sig { params(formula: Formula, installed: T::Boolean, force: T::Boolean).returns(T::Boolean) }
+    private_class_method def self.protect_opt_link?(formula, installed:, force:)
+      formula.keg_only? && installed && formula.optlinked? && !force
     end
 
     sig { params(formula: Formula, dry_run: T::Boolean).void }
@@ -199,6 +214,17 @@ module Homebrew
       EOS
     end
     private_class_method :warn_unlinked
+
+    sig { params(formulae: T::Array[Formula], build_flags: T::Array[String]).void }
+    def self.check_build_flags(formulae, build_flags = ["--build-from-source"])
+      return if build_flags.empty?
+
+      unless DevelopmentTools.installed?
+        raise BuildFlagsError.new(build_flags, bottled: formulae.all?(&:bottled?))
+      end
+
+      warn_on_build_from_source
+    end
 
     sig { void }
     def self.warn_on_build_from_source

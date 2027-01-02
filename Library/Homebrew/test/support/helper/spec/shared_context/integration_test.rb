@@ -97,7 +97,7 @@ module Test
           "HOMEBREW_ASK"                    => nil,
           "HOMEBREW_USE_RUBY_FROM_PATH"     => ENV.fetch("HOMEBREW_USE_RUBY_FROM_PATH", nil),
           "HOMEBREW_NO_INSTALL_FROM_API"    => ENV.fetch("HOMEBREW_NO_INSTALL_FROM_API", nil),
-          "HOMEBREW_SORBET_RUNTIME"         => nil,
+          "HOMEBREW_SORBET_RUNTIME"         => env["HOMEBREW_SORBET_RUNTIME"],
           "HOMEBREW_SORBET_RECURSIVE"       => nil,
           "GEM_HOME"                        => nil,
         )
@@ -135,6 +135,8 @@ module Test
         env = {
           "HOMEBREW_INTEGRATION_COVERAGE_DIR" => ENV.fetch("HOMEBREW_INTEGRATION_COVERAGE_DIR", nil),
           "HOMEBREW_INTEGRATION_TEST"         => command_id,
+          "HOMEBREW_MACOS_VERSION"            => ENV.fetch("HOMEBREW_MACOS_VERSION", nil),
+          "HOMEBREW_TEST_SIMULATED_OS"        => ENV.fetch("HOMEBREW_TEST_SIMULATED_OS", nil),
         }.merge(env)
 
         Bundler.with_unbundled_env { Open3.capture3(env, *ruby_args, *args, stdin_data: stdin) }

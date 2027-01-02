@@ -82,21 +82,7 @@ module Homebrew
             target = pid
           end
 
-          begin
-            Process.kill("KILL", target) if target.negative?
-          rescue Errno::ESRCH, Errno::EPERM
-            # The group may have exited since the last check.
-          end
-
-          unless reaped
-            begin
-              # The child may have left the original process group.
-              Process.kill("KILL", pid)
-            rescue Errno::ESRCH
-              # The child exited between the non-blocking wait and the signal.
-            end
-            reap_test_process(pid)
-          end
+          kill_test_process(pid, target, reaped:)
         end
       end
     end
@@ -142,6 +128,25 @@ module Homebrew
     end
 
     private
+
+    sig { params(pid: Integer, target: Integer, reaped: T::Boolean).void }
+    def kill_test_process(pid, target, reaped:)
+      begin
+        Process.kill("KILL", target) if target.negative?
+      rescue Errno::ESRCH, Errno::EPERM
+        # The group may have exited since the last check.
+      end
+
+      return if reaped
+
+      begin
+        # The child may have left the original process group.
+        Process.kill("KILL", pid)
+      rescue Errno::ESRCH
+        # The child exited between the non-blocking wait and the signal.
+      end
+      reap_test_process(pid)
+    end
 
     sig { params(pid: Integer, flags: Integer).returns(T::Boolean) }
     def reap_test_process(pid, flags = 0)

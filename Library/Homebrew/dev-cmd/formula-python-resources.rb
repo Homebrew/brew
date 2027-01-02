@@ -24,16 +24,7 @@ module Homebrew
 
       sig { override.void }
       def run
-        if args.all?
-          raise UsageError, "`--all` cannot be combined with named formulae." if args.named.present?
-
-          formulae = Formula.all
-        else
-          raise FormulaUnspecifiedError if args.named.blank?
-          raise UsageError, "`--tap` requires `--all`." if args.tap
-
-          formulae = args.named.to_formulae
-        end
+        formulae = requested_formulae
 
         output = formulae.filter_map do |formula|
           tap_name = formula.tap&.name
@@ -60,6 +51,22 @@ module Homebrew
         end
 
         puts JSON.pretty_generate(output.sort_by { |formula| formula.fetch(:name) })
+      end
+
+      private
+
+      sig { returns(T::Array[Formula]) }
+      def requested_formulae
+        if args.all?
+          raise UsageError, "`--all` cannot be combined with named formulae." if args.named.present?
+
+          Formula.all
+        else
+          raise FormulaUnspecifiedError if args.named.blank?
+          raise UsageError, "`--tap` requires `--all`." if args.tap
+
+          args.named.to_formulae
+        end
       end
     end
   end

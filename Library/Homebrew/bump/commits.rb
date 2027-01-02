@@ -49,19 +49,11 @@ module Homebrew
       # `brew bump-cask-pr` replaces the separators allowed in cask versions in branch names.
       version_separators = casks ? ",:" : ""
       branch = "bump-#{name}-#{version.tr(version_separators, "-")}"
-      group = tap.synced_versions_formulae.find { |members| members.include?(name) } || [name]
-      if proposal.fetch("base") != ENV.fetch("GITHUB_SHA") || tap.git_head != proposal.fetch("base") ||
-         !version.match?(/\A[[:alnum:]][[:alnum:].+_#{version_separators}-]*\z/) ||
-         !packages.key?(name) || (packages.keys - group).present?
-        odie "Unexpected #{type}, version or base commit in the prepared bump."
-      end
+      validate_prepared_bump!(tap, name, version, packages, proposal.fetch("base"), type:, version_separators:)
       if casks
         # `brew bump-cask-pr` shortens versions in commit titles and names single-architecture bumps.
         title = proposal.fetch("title")
-        versions = Regexp.union(version, version.split(",").fetch(0))
-        architecture = title.match(/\A#{Regexp.escape(name)} #{versions}(?: \((arm|intel) only\))?\z/)
-        odie "Unexpected title in the prepared bump." unless architecture
-        branch += "-#{architecture[1]}-only" if architecture[1]
+        branch += cask_branch_suffix(name, version, title)
       end
       SystemCommand.safe_system "git", "check-ref-format", "refs/heads/#{branch}"
       return if pull_request_for_branch?(tap, branch)
@@ -81,6 +73,29 @@ module Homebrew
       end
       pr = proposal.slice("title", "body")
       File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |io| io.puts "branch=#{branch}", "pr=#{pr.to_json}" }
+    end
+
+    sig {
+      params(tap: Tap, name: String, version: String, packages: T::Hash[String, String], base: String,
+             type: String, version_separators: String)
+        .void
+    }
+    private_class_method def self.validate_prepared_bump!(tap, name, version, packages, base, type:,
+                                                          version_separators:)
+      group = tap.synced_versions_formulae.find { |members| members.include?(name) } || [name]
+      if base != ENV.fetch("GITHUB_SHA") || tap.git_head != base ||
+         !version.match?(/\A[[:alnum:]][[:alnum:].+_#{version_separators}-]*\z/) ||
+         !packages.key?(name) || (packages.keys - group).present?
+        odie "Unexpected #{type}, version or base commit in the prepared bump."
+      end
+    end
+
+    sig { params(name: String, version: String, title: String).returns(String) }
+    private_class_method def self.cask_branch_suffix(name, version, title)
+      versions = Regexp.union(version, version.split(",").fetch(0))
+      architecture = title.match(/\A#{Regexp.escape(name)} #{versions}(?: \((arm|intel) only\))?\z/)
+      odie "Unexpected title in the prepared bump." unless architecture
+      architecture[1] ? "-#{architecture[1]}-only" : ""
     end
 
     # `setup-homebrew` checks out `GITHUB_SHA` but also fetches the default branch, which may be newer.

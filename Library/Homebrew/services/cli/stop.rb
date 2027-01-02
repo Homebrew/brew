@@ -29,8 +29,7 @@ module Homebrew
         systemctl_args = no_wait ? ["--no-block"] : []
         stopped = T.let(false, T::Boolean)
         disabled_units = T.let([], T::Array[String])
-        loaded_service_names = service.loaded_service_names
-        loaded_service_names = [service.active_service_name] if loaded_service_names.empty? && !loaded
+        loaded_service_names = service_names_to_stop(service, loaded:)
         message = "Stopping `#{service.name}`..."
         puts no_wait ? message : "#{message} (might take a while)"
 
@@ -42,11 +41,7 @@ module Homebrew
 
         service.reset_cache!
 
-        service_still_loaded = if System.systemctl?
-          !(no_wait && stopped) && (service.loaded? || service.pid?)
-        else # System.launchctl?
-          loaded_service_names.any? { |service_name| System.launchctl_service_running?(service_name) }
-        end
+        service_still_loaded = service_still_loaded?(service, loaded_service_names, no_wait:, stopped:)
 
         if !keep && !service_still_loaded
           remove_service_files(service, disabled_units:)
@@ -61,6 +56,29 @@ module Homebrew
         end
 
         ohai "Successfully stopped `#{service.name}` (label: #{labels})"
+      end
+
+      sig { params(service: Services::FormulaWrapper, loaded: T::Boolean).returns(T::Array[String]) }
+      private_class_method def self.service_names_to_stop(service, loaded:)
+        loaded_service_names = service.loaded_service_names
+        loaded_service_names = [service.active_service_name] if loaded_service_names.empty? && !loaded
+        loaded_service_names
+      end
+
+      sig {
+        params(
+          service:              Services::FormulaWrapper,
+          loaded_service_names: T::Array[String],
+          no_wait:              T::Boolean,
+          stopped:              T::Boolean,
+        ).returns(T::Boolean)
+      }
+      private_class_method def self.service_still_loaded?(service, loaded_service_names, no_wait:, stopped:)
+        if System.systemctl?
+          !(no_wait && stopped) && (service.loaded? || service.pid?)
+        else # System.launchctl?
+          loaded_service_names.any? { |service_name| System.launchctl_service_running?(service_name) }
+        end
       end
 
       sig { params(service: Services::FormulaWrapper, keep: T::Boolean).void }

@@ -38,19 +38,7 @@ module Homebrew
       push_credentials = T.let([], T::Array[String])
 
       tap.path.cd do
-        if no_fork
-          remote_url = Utils.popen_read("git", "remote", "get-url", "--push", "origin").chomp
-          username = tap.user
-        else
-          begin
-            remote_url, username = forked_repo_info!(tap_remote_repo, org: fork_org)
-          rescue *GitHub::API::ERRORS => e
-            commits.each do |commit|
-              commit.sourcefile_path.atomic_write(commit.old_contents)
-            end
-            odie "Unable to fork: #{e.message}!"
-          end
-        end
+        remote_url, username = pr_push_target(tap, tap_remote_repo, commits, fork_org, no_fork:)
 
         next if dry_run
 
@@ -69,11 +57,9 @@ module Homebrew
       commits.each do |commit|
         sourcefile_path = commit.sourcefile_path
         commit_message = commit.commit_message
-        additional_files = commit.additional_files
 
         sourcefile_path.parent.cd do
-          changed_files = [sourcefile_path]
-          changed_files += additional_files if additional_files.present?
+          changed_files = [sourcefile_path, *commit.additional_files]
 
           if dry_run
             ohai "git checkout --no-track -b #{branch} origin/#{remote_branch}"
@@ -102,11 +88,35 @@ module Homebrew
           return GitHub.create_pull_request(tap_remote_repo, pr_title,
                                             "#{username}:#{branch}", remote_branch, pr_message)["html_url"]
         rescue *GitHub::API::ERRORS => e
-          commits.each do |commit|
-            commit.sourcefile_path.atomic_write(commit.old_contents)
-          end
+          restore_files(commits)
           odie "Unable to open pull request for #{tap_remote_repo}: #{e.message}!"
         end
+      end
+    end
+
+    sig {
+      params(tap: Tap, tap_remote_repo: String, commits: T::Array[Commit], fork_org: T.nilable(String),
+             no_fork: T::Boolean)
+        .returns([String, String])
+    }
+    private_class_method def self.pr_push_target(tap, tap_remote_repo, commits, fork_org, no_fork:)
+      if no_fork
+        remote_url = Utils.popen_read("git", "remote", "get-url", "--push", "origin").chomp
+        [remote_url, tap.user]
+      else
+        begin
+          forked_repo_info!(tap_remote_repo, org: fork_org)
+        rescue *GitHub::API::ERRORS => e
+          restore_files(commits)
+          odie "Unable to fork: #{e.message}!"
+        end
+      end
+    end
+
+    sig { params(commits: T::Array[Commit]).void }
+    private_class_method def self.restore_files(commits)
+      commits.each do |commit|
+        commit.sourcefile_path.atomic_write(commit.old_contents)
       end
     end
 

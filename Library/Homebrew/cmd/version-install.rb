@@ -29,35 +29,16 @@ module Homebrew
 
       sig { override.void }
       def run
-        formula_input = args.named.fetch(0)
-        version_input = args.named[1]
+        formula_input, version_input, versioned_ref = formula_and_version
 
-        if formula_input.include?("@")
-          formula_base, _, version_from_input = formula_input.rpartition("@")
-          odie "Invalid formula reference: #{formula_input}" if formula_base.empty? || version_from_input.empty?
-
-          version_input ||= version_from_input
-          odie "Version mismatch: #{formula_input} != #{version_input}" if version_from_input != version_input
-
-          versioned_ref = formula_input
-          formula_input = formula_base
-        elsif version_input.nil?
-          raise UsageError, "Specify a version with <formula> <version> or <formula>@<version>."
-        end
-
-        tap_with_name = Tap.with_formula_name(formula_input)
-        tap, base_name = tap_with_name || [nil, formula_input]
+        tap, base_name = Tap.with_formula_name(formula_input) || [nil, formula_input]
         base_name = base_name.downcase
                              .sub(/\b@.*\z\b/i, "")
         normalized_version = version_input.to_s
                                           .sub(/\D*(.+?)\D*$/, "\\1")
                                           .gsub(/\D+/, ".")
         versioned_name = "#{base_name}@#{normalized_version}"
-        versioned_ref ||= if tap
-          "#{tap}/#{versioned_name}"
-        else
-          versioned_name
-        end
+        versioned_ref ||= tap ? "#{tap}/#{versioned_name}" : versioned_name
 
         installed_formula_names = Formula.installed_formula_names
         if installed_formula_names.include?(versioned_name)
@@ -95,15 +76,34 @@ module Homebrew
         # has done so manually.
         ENV["HOMEBREW_DEV_CMD_RUN"] = "1"
 
-        if install_target.nil?
-          install_target = extract_versioned_formula(formula_input, version_input, versioned_name)
-        end
+        install_target ||= extract_versioned_formula(formula_input, version_input, versioned_name)
 
         ohai "Installing #{install_target}..."
         Utils::BrewCommand.run! "install", install_target
       end
 
       private
+
+      sig { returns([String, String, T.nilable(String)]) }
+      def formula_and_version
+        formula_input = args.named.fetch(0)
+        version_input = args.named[1]
+
+        if formula_input.include?("@")
+          formula_base, _, version_from_input = formula_input.rpartition("@")
+          odie "Invalid formula reference: #{formula_input}" if formula_base.empty? || version_from_input.empty?
+
+          version_input ||= version_from_input
+          odie "Version mismatch: #{formula_input} != #{version_input}" if version_from_input != version_input
+
+          versioned_ref = formula_input
+          formula_input = formula_base
+        elsif version_input.nil?
+          raise UsageError, "Specify a version with <formula> <version> or <formula>@<version>."
+        end
+
+        [formula_input, version_input, versioned_ref]
+      end
 
       sig { params(formula_input: String, version_input: String, versioned_name: String).returns(String) }
       def extract_versioned_formula(formula_input, version_input, versioned_name)

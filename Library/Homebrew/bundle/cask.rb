@@ -100,25 +100,16 @@ module Homebrew
 
           installed_from_tap = !tap_changed && cask_installed?(name)
           pin_only = installed_from_tap && !upgrading?(no_upgrade, name, options)
-          install_result = if pin_only
-            true
-          elsif installed_from_tap
-            update_status = options[:greedy] ? "may not be" : "not"
-            puts "Upgrading #{name} cask. It is installed but #{update_status} up-to-date." if verbose
-            Bundle.brew("upgrade", "--cask", full_name, verbose:)
-          else
-            install_cask(name, full_name, options, tap_changed:, force:, verbose:)
-          end
+          install_result = pin_only || install_cask(name, full_name, options, installed_from_tap:,
+                                                    tap_changed:, force:, verbose:)
           result = install_result
 
           if cask_installed?(name)
-            pin_result = pin_change_state!(name:, full_name:, options:, verbose:)
-            result &&= pin_result
-
-            unless pin_only
-              postinstall_result = postinstall_change_state!(name:, options:, verbose:)
-              result &&= postinstall_result
-            end
+            result = [
+              install_result,
+              pin_change_state!(name:, full_name:, options:, verbose:),
+              pin_only || postinstall_change_state!(name:, options:, verbose:),
+            ].all?
           end
 
           if tap_changed && install_result
@@ -133,10 +124,16 @@ module Homebrew
 
         sig {
           params(name: String, full_name: String, options: Homebrew::Bundle::EntryOptions,
-                 tap_changed: T::Boolean, force: T::Boolean, verbose: T::Boolean)
+                 installed_from_tap: T::Boolean, tap_changed: T::Boolean, force: T::Boolean, verbose: T::Boolean)
             .returns(T::Boolean)
         }
-        def install_cask(name, full_name, options, tap_changed:, force:, verbose:)
+        def install_cask(name, full_name, options, installed_from_tap:, tap_changed:, force:, verbose:)
+          if installed_from_tap
+            update_status = options[:greedy] ? "may not be" : "not"
+            puts "Upgrading #{name} cask. It is installed but #{update_status} up-to-date." if verbose
+            return Bundle.brew("upgrade", "--cask", full_name, verbose:)
+          end
+
           args = cask_install_args(options, force:)
           command = tap_changed ? "reinstall" : "install"
           with_args = " with #{args.join(" ")}" if args.present?
@@ -328,7 +325,7 @@ module Homebrew
           end
         end
 
-        # Returns direct formula dependencies, preferring installed casks.
+        # Cleanup keeps direct formula and unpack dependencies, preferring installed casks.
         # Recursive queries include all declared formula dependencies from current cask
         # definitions and raise if a cask is unavailable.
         sig { params(cask_list: T::Array[String], recursive: T::Boolean).returns(T::Array[String]) }
@@ -337,29 +334,26 @@ module Homebrew
 
           require "cask/cask_loader"
 
-          installed_cask_objects = recursive ? [] : casks
-          cask_list.flat_map do |cask_name|
-            cask = installed_cask_objects.find do |installed_cask|
-              cask_name == installed_cask.to_s || cask_name == installed_cask.full_name
-            end
-            cask ||= begin
-              ::Cask::CaskLoader.load(cask_name)
-            rescue ::Cask::CaskUnavailableError
-              raise if recursive
+          installed = recursive ? [] : casks
+          resolved = cask_list.filter_map do |name|
+            installed.find { |cask| name == cask.to_s || name == cask.full_name } || ::Cask::CaskLoader.load(name)
+          rescue ::Cask::CaskUnavailableError
+            raise if recursive
+          end
+          unless recursive
+            require "installed_dependents"
+            return InstalledDependents.cask_formula_dependencies(resolved)
+          end
 
-              nil
-            end
-            next unless cask
-            next cask.depends_on.formula unless recursive
+          require "bundle/brew"
+          require "formula"
+          require "utils/topological_hash"
 
-            require "bundle/brew"
-            require "formula"
-            require "utils/topological_hash"
-
+          resolved.flat_map do |cask|
             Brew.formula_names_with_dependencies(
               ::Utils::TopologicalHash.graph_package_dependencies(cask).keys.grep(Formula),
             )
-          end.compact
+          end
         end
 
         # Return installed tokens for the requested casks and their recursive dependencies,

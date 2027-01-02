@@ -38,8 +38,8 @@ module Homebrew
                description: "If the formula specifies a rebuild version, " \
                             "attempt to preserve its value in the generated DSL."
         switch "--autosquash",
-               description: "Automatically reformat and reword commits in the pull request to our " \
-                            "preferred format."
+               description: "Automatically reformat and reword commits in the pull request to " \
+                            "Homebrew's preferred format."
         switch "--branch-okay",
                description: "Do not warn if pulling to a branch besides the repository default (useful for testing)."
         switch "--resolve",

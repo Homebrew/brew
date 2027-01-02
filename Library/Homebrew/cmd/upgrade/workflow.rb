@@ -30,24 +30,14 @@ module Homebrew
         # When names were given, we must also prevent empty resolved lists
         # from triggering the "upgrade all" path (which happens when all
         # names failed resolution).
-        if named || formulae.present? || casks.present?
+        if named || args.vulnerable?
           formulae = formulae.presence
           casks = casks.presence
         end
 
         formulae_prefetched = T.let(false, T::Boolean)
         prefetched_casks = T.let(false, T::Boolean)
-        upgrade_planned = !ask
-        planned_fetch_names = T.let([], T::Array[String])
-        if ask
-          planned_fetch_names = preview_upgrades(formulae, casks)
-          upgrade_planned = final_upgrade_summary.all_version_changes.present?
-          if Homebrew.failed? && !upgrade_planned
-            formulae = casks = nil
-          else
-            @final_upgrade_summary = FinalUpgradeSummary.new
-          end
-        end
+        formulae, casks, planned_fetch_names, upgrade_planned = preview_upgrade_targets(formulae, casks, ask:)
 
         if !dry_run && upgrade_planned
           formulae_prefetched, prefetched_casks = prefetch_upgrades(
@@ -63,26 +53,51 @@ module Homebrew
             show_upgrade_summary: false,
           )
         end
-        if casks
-          if prefetched_casks
-            upgrade_outdated_casks!(
-              prefetched_cask_upgrade_casks,
-              skip_prefetch:              true,
-              show_upgrade_summary:       false,
-              download_queue:             nil,
-              prefetched_cask_errors:     prefetched_cask_errors,
-              prefetched_cask_installers:,
-            )
-          else
-            upgrade_outdated_casks!(
-              casks,
-              skip_prefetch:        false,
-              show_upgrade_summary: false,
-              download_queue:       nil,
-            )
-          end
+        if prefetched_casks
+          upgrade_outdated_casks!(
+            prefetched_cask_upgrade_casks,
+            skip_prefetch:              true,
+            show_upgrade_summary:       false,
+            download_queue:             nil,
+            prefetched_cask_errors:     prefetched_cask_errors,
+            prefetched_cask_installers:,
+          )
+        elsif casks
+          upgrade_outdated_casks!(
+            casks,
+            skip_prefetch:        false,
+            show_upgrade_summary: false,
+            download_queue:       nil,
+          )
         end
 
+        finish_upgrade(unavailable_errors, dry_run:)
+      rescue Homebrew::UntrustedTapError => e
+        raise if !dry_run || named.nil?
+
+        Homebrew::Trust.print_incomplete_plan(named)
+        ofail e.message
+      end
+
+      private
+
+      sig {
+        params(formulae: T.nilable(T::Array[Formula]), casks: T.nilable(T::Array[Cask::Cask]), ask: T::Boolean)
+          .returns([T.nilable(T::Array[Formula]), T.nilable(T::Array[Cask::Cask]), T::Array[String], T::Boolean])
+      }
+      def preview_upgrade_targets(formulae, casks, ask:)
+        return [formulae, casks, [], true] unless ask
+
+        planned_fetch_names = preview_upgrades(formulae, casks)
+        upgrade_planned = final_upgrade_summary.all_version_changes.present?
+        return [nil, nil, planned_fetch_names, false] if Homebrew.failed? && !upgrade_planned
+
+        @final_upgrade_summary = FinalUpgradeSummary.new
+        [formulae, casks, planned_fetch_names, upgrade_planned]
+      end
+
+      sig { params(unavailable_errors: T::Array[StandardError], dry_run: T::Boolean).void }
+      def finish_upgrade(unavailable_errors, dry_run:)
         unavailable_errors.each { |e| ofail e }
 
         Homebrew::Reinstall.reinstall_pkgconf_if_needed!(dry_run:)
@@ -95,14 +110,7 @@ module Homebrew
         )
 
         show_final_upgrade_summary
-      rescue Homebrew::UntrustedTapError => e
-        raise if !dry_run || named.nil?
-
-        Homebrew::Trust.print_incomplete_plan(named)
-        ofail e.message
       end
-
-      private
 
       sig {
         params(formulae: T.nilable(T::Array[Formula]), casks: T.nilable(T::Array[Cask::Cask]),

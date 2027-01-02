@@ -23,10 +23,10 @@ module Utils
                             .map { |k, v| %Q(#{k}="#{v}") }
                             .join(",")
 
-      # InfluxDB merges points with the same tags and timestamp, so give each event its own second,
-      # even across separate reports. analytics.brew.sh only accepts second precision.
-      timestamp = [Time.now.to_i, cache.fetch(:last_influx_timestamp, -1) + 1].max
-      cache[:last_influx_timestamp] = timestamp
+      # InfluxDB merges points with the same tags and timestamp, even from different users. Randomise
+      # the nanoseconds to keep events apart without recording exactly when they happened.
+      nanoseconds_per_second = 1_000_000_000
+      timestamp = (Time.now.to_i * nanoseconds_per_second) + Random.rand(nanoseconds_per_second)
       line = "#{measurement},#{tags_string} #{fields_string} #{timestamp}"
       if batches.nil?
         write_influx(line)
@@ -46,7 +46,7 @@ module Utils
         "--data-binary", body
       ]
 
-      url = "#{influx_host}/api/v2/write?bucket=#{INFLUX_BUCKET}&precision=s"
+      url = "#{influx_host}/api/v2/write?bucket=#{INFLUX_BUCKET}&precision=ns"
       deferred_curl(url, args)
     end
 

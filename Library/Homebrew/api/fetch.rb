@@ -28,19 +28,15 @@ module Homebrew
 
       insecure_download = DevelopmentTools.ca_file_substitution_required? ||
                           DevelopmentTools.curl_substitution_required?
-      skip_download = skip_download?(target:, stale_seconds:)
+      jws = endpoint.end_with?(".jws.json")
       if enqueue
-        unless skip_download
-          require "download_queue"
-          require "api/json_download"
-          download_queue ||= Homebrew::DownloadQueue.default
-          download = Homebrew::API::JSONDownload.new(endpoint, target:, stale_seconds:)
-          download_queue.enqueue(download)
-        end
+        enqueue_json_download(endpoint, target:, stale_seconds:, download_queue:)
         return [{}, false]
       end
 
-      json_data, from_payload_cache = begin
+      skip_download = skip_download?(target:, stale_seconds:)
+
+      begin
         unless skip_download
           require "lock_file"
           # cmd/update.sh takes the same lock before replacing the body and validators.
@@ -52,16 +48,14 @@ module Homebrew
           url, target, endpoint:, primary_url:, insecure_download:, skip_download:, retry_count:
         )
 
-        payload_data = cached_jws_payload(target) if endpoint.end_with?(".jws.json") && !download_succeeded
-        if payload_data
-          [payload_data, true]
-        else
-          # Stat before reading: fingerprinting a concurrently-replaced file
-          # against these bytes would poison the payload cache.
-          source_stat = target.stat
-          # Can use `target.read` again when/if https://github.com/sorbet/sorbet/pull/8999 is merged/released.
-          [JSON.parse(File.read(target, encoding: Encoding::UTF_8), freeze: true), false]
-        end
+        payload_data = cached_jws_payload(target) if jws && !download_succeeded
+        return [payload_data, !skip_download] if payload_data
+
+        # Stat before reading: fingerprinting a concurrently-replaced file
+        # against these bytes would poison the payload cache.
+        source_stat = target.stat
+        # Can use `target.read` again when/if https://github.com/sorbet/sorbet/pull/8999 is merged/released.
+        json_data = JSON.parse(File.read(target, encoding: Encoding::UTF_8), freeze: true)
       rescue JSON::ParserError
         odie "Cannot refresh invalid API cache file #{target.to_s.dump} as root." if read_only_cache
 
@@ -69,34 +63,50 @@ module Homebrew
         retry_count += 1
         skip_download = false
         if retry_count > Homebrew::EnvConfig.curl_retries.to_i
-          odie "Homebrew could not read valid JSON from #{url}."
+          odie "Could not read valid JSON from #{url}."
         end
 
         retry
       end
 
-      if endpoint.end_with?(".jws.json") && !from_payload_cache
+      if jws
         success, data = verify_and_parse_jws(json_data)
-        unless success
-          target.unlink unless read_only_cache
-          odie <<~EOS
-            Failed to verify the data (#{data}) from:
-              #{url}
-            This may be a man-in-the-middle (MITM) attack. Run `brew update` and try again.
-          EOS
-        end
+        report_invalid_jws(target, url, data.to_s, read_only_cache:) unless success
         # Skip on insecure downloads: their pinned 1970 mtime would make the
         # source fingerprint ambiguous (and they always re-download anyway).
-        if source_stat && !insecure_download
+        unless insecure_download
           write_jws_payload_cache(target, json_data, source_stat:)
           write_jws_payload_index_cache(target, json_data, parsed: data, source_stat:)
         end
-        [data, !skip_download]
-      else
-        [json_data, !skip_download]
+        json_data = data
       end
+      [json_data, !skip_download]
     ensure
       download_lock&.unlock
+    end
+
+    sig { params(target: Pathname, url: String, data: String, read_only_cache: T::Boolean).void }
+    private_class_method def self.report_invalid_jws(target, url, data, read_only_cache:)
+      target.unlink unless read_only_cache
+      odie <<~EOS
+        Failed to verify the data (#{data}) from:
+          #{url}
+        This may be a man-in-the-middle (MITM) attack. Run `brew update` and try again.
+      EOS
+    end
+
+    sig {
+      params(endpoint: String, target: Pathname, stale_seconds: T.nilable(Integer), download_queue: DownloadQueueType)
+        .void
+    }
+    private_class_method def self.enqueue_json_download(endpoint, target:, stale_seconds:, download_queue:)
+      return if skip_download?(target:, stale_seconds:)
+
+      require "download_queue"
+      require "api/json_download"
+      download_queue ||= Homebrew::DownloadQueue.default
+      download = Homebrew::API::JSONDownload.new(endpoint, target:, stale_seconds:)
+      download_queue.enqueue(download)
     end
 
     sig { params(target: Pathname).returns(T::Boolean) }

@@ -864,6 +864,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
   end
 
   describe Reporter do
+    sig { returns(Reporter) }
     subject(:reporter) { reporter_class.new(tap) }
 
     let(:tap) { CoreTap.instance }
@@ -1440,6 +1441,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
   end
 
   describe ReporterHub do
+    sig { returns(ReporterHub) }
     let(:hub) { described_class.new }
     let(:disabled_formula) do
       f = formula("disabled") do
@@ -1609,6 +1611,22 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         You have 2 outdated formulae and 2 outdated casks installed.
         You can upgrade them with brew upgrade
         or list them with brew outdated.
+      EOS
+    end
+
+    it "uses singular upgrade and list instructions for one outdated cask" do
+      allow(Formula).to receive(:installed).and_return([])
+      allow(Cask::Caskroom).to receive(:casks).and_return([
+        instance_double(Cask::Cask, token: "foo", outdated?: true),
+      ])
+
+      expect { hub.dump }.to output(<<~EOS).to_stdout
+        ==> Outdated Casks
+        foo
+
+        You have 1 outdated cask installed.
+        You can upgrade it with brew upgrade
+        or list it with brew outdated.
       EOS
     end
 
@@ -1825,10 +1843,10 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     allow(Homebrew::Settings).to receive(:read).and_return("true")
 
     expect { described_class.new([]).initial_messages }.to output(<<~EOS).to_stdout
-      ==> Homebrew's analytics have entirely moved to our InfluxDB instance in the EU.
-      We gather less data than before and have destroyed all Google Analytics data:
+      ==> Analytics have moved to Homebrew's InfluxDB instance in the EU.
+      Homebrew collects less data than before and has deleted all Google Analytics data.
         https://docs.brew.sh/Analytics
-      Please reconsider re-enabling analytics to help our volunteer maintainers with:
+      To help Homebrew's volunteer maintainers, consider re-enabling analytics:
         brew analytics on
     EOS
   end

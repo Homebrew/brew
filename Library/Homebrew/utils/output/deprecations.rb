@@ -20,19 +20,8 @@ module Utils
           "There is no replacement."
         end
 
-        unless disable_on.nil?
-          if disable_on > Time.now
-            will_be_disabled_message = " and will be disabled on #{disable_on.strftime("%Y-%m-%d")}"
-          else
-            disable = true
-          end
-        end
-
-        verb = if disable
-          "disabled"
-        else
-          "deprecated#{will_be_disabled_message}"
-        end
+        disable = true if disable_on && disable_on <= Time.now
+        verb = deprecation_verb(disable_on, disable:)
 
         # Try to show the most relevant location in message, i.e. (if applicable):
         # - Location in a formula.
@@ -41,23 +30,11 @@ module Utils
 
         return if ignore_deprecation?(backtrace)
 
-        tap_message = T.let(nil, T.nilable(String))
-
-        backtrace.each do |line|
-          next unless (match = line.match(HOMEBREW_TAP_PATH_REGEX))
-
-          require "tap"
-
-          tap = Tap.fetch(match[:user], match[:repository])
-          tap_message = "\n#{issue_reporting_message(tap)}\n  #{line.sub(/^(.*:\d+):.*$/, '\1')}\n\n"
-          break
-        end
+        tap_message = deprecation_tap_message(backtrace)
         file, line, = backtrace.first.split(":")
         line = line.to_i if line.present?
 
-        message = "Calling #{method} is #{verb}. #{replacement_message}"
-        message << tap_message if tap_message
-        message.freeze
+        message = "Calling #{method} is #{verb}. #{replacement_message}#{tap_message}".freeze
 
         disable = true if disable_for_developers && Homebrew::EnvConfig.developer?
         if disable || Homebrew.raise_deprecation_exceptions?
@@ -89,6 +66,27 @@ module Utils
       end
 
       private
+
+      sig { params(disable_on: T.nilable(Time), disable: T::Boolean).returns(String) }
+      def deprecation_verb(disable_on, disable:)
+        return "disabled" if disable
+        return "deprecated" unless disable_on
+
+        "deprecated and will be disabled on #{disable_on.strftime("%Y-%m-%d")}"
+      end
+
+      sig { params(backtrace: T::Array[String]).returns(T.nilable(String)) }
+      def deprecation_tap_message(backtrace)
+        backtrace.each do |line|
+          next unless (match = line.match(HOMEBREW_TAP_PATH_REGEX))
+
+          require "tap"
+
+          tap = Tap.fetch(match[:user].to_s, match[:repository].to_s)
+          return "\n#{issue_reporting_message(tap)}\n  #{line.sub(/^(.*:\d+):.*$/, '\1')}\n\n"
+        end
+        nil
+      end
 
       sig { params(backtrace: T::Array[String]).returns(T::Boolean) }
       def ignore_deprecation?(backtrace)

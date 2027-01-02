@@ -161,7 +161,8 @@ Once your tap is installed, Homebrew will update it each time a user runs `brew 
   curl -L <URL> | shasum -a 256
   ```
 
-- **Tap not updating**: Users may need to run `brew untap user/repository && brew tap user/repository` to force a fresh clone of your tap.
+- **Tap not updating**: Users may need to run `brew update-reset "$(brew --repository user/repository)"` to reset their clone of your tap to its remote state.
+  This discards uncommitted changes and commits on the branch being reset.
 - **Conflicts with core formulae**: If your formula conflicts with a core formula, consider renaming it or making it [keg-only](FAQ.md#what-does-keg-only-mean).
 
 ## Casks
