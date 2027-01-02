@@ -69,7 +69,7 @@ Run preparation commands as root through your management system; do not change t
    Expect `brewadmin`, owner `root`, group `wheel` and permissions `-rw-------` without a `+` or ACL entries.
    The file must be a regular file, not a symbolic link.
    The [installer configuration requirements](Installation.md#installation) explain validation and fallback behaviour: an invalid file can select the console user instead.
-4. Download the official `.pkg` from [Homebrew's releases](https://github.com/Homebrew/brew/releases/latest), approve that version and upload it to your management system's package delivery workflow.
+4. Approve a [Homebrew release](https://github.com/Homebrew/brew/releases) and upload its `Homebrew.pkg` to your management system or use [declarative package management](#declarative-package-management).
    Assign it only after steps 1–3 have succeeded.
    For a local pilot with the approved package saved as `/Library/Management/Homebrew/Homebrew.pkg`, run:
 
@@ -91,6 +91,28 @@ Run preparation commands as root through your management system; do not change t
    Expect `brewadmin` as owner and a successful Homebrew version report.
    Retain the installer output and these checks before expanding the deployment.
    Continue with [central configuration](#set-central-configuration-with-brewenv) and a [team Brewfile](Homebrew-Fleet-Management.md#install-default-software-for-each-team).
+
+### Declarative package management
+
+On supervised Apple Silicon Macs running macOS 26 or later, your management service can use [Apple's package declaration](https://developer.apple.com/documentation/devicemanagement/installing-packages) to install Homebrew.
+Complete the [account and installer configuration](#initial-provisioning) before activating the declaration.
+
+Choose a release that includes `Homebrew.plist`.
+This manifest points to that release's `Homebrew.pkg` and includes its SHA-256 checksum.
+Use the following payload for `com.apple.configuration.package` on the device channel, replacing `<tag>` with the approved release tag.
+
+```json
+{
+  "ManifestURL": "https://github.com/Homebrew/brew/releases/download/<tag>/Homebrew.plist",
+  "InstallBehavior": { "Install": "Required" }
+}
+```
+
+Use `Required` for automatic installation or `Optional` for user-initiated installation.
+Check the package status in your management service and verify the prefix owner and Homebrew version as in step 5 above.
+
+To deploy another installer release, change the manifest URL and the declaration's `ServerToken`.
+Use [scheduled Homebrew updates](Homebrew-Fleet-Management.md#schedule-updates-and-staged-rollouts) for routine formula and cask upgrades.
 
 ### Install Git for management jobs
 

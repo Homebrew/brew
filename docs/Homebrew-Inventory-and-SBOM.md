@@ -19,27 +19,14 @@ For root management jobs, use the absolute path with [`as-brew-user`](Homebrew-f
 ## Export installed software as JSON
 
 1. Install [Homebrew](Installation.md) and assign a collection job to one pilot device.
-2. Create a private report directory and collect the files below.
-
-   ```bash
-   #!/bin/bash
-   set -euo pipefail
-   umask 077
-   cd "$(/usr/bin/mktemp -d /var/tmp/homebrew-report.XXXXXX)"
-   pwd
-   /bin/date -u '+%Y-%m-%dT%H:%M:%SZ' > collected-at.txt
-   brew info --json=v2 --installed \
-     > homebrew-inventory.json 2> homebrew-inventory.stderr
-   brew outdated --json=v2 \
-     > homebrew-outdated.json 2> homebrew-outdated.stderr
-   brew config > homebrew-config.txt 2> homebrew-config.stderr
-   ```
-
+2. Run the script below to create a private report directory and collect the files.
 3. Retain the directory printed by the job, its exit status and diagnostics even if collection fails.
    Import only valid JSON from successful commands; a failed command is not an empty inventory.
    The remaining file-processing examples run from that report directory.
 4. Upload the snapshot through your existing collector with device identity, Homebrew prefix and collection time.
    Remove the local copy after confirmed collection according to your retention policy.
+
+{% include mdm-script.html name="inventory.sh" %}
 
 The inventory object contains `formulae` and `casks` arrays.
 For formulae, read installed versions from each formula's `installed` array, not `versions.stable`, which describes the currently available release.
