@@ -168,6 +168,14 @@ RSpec.describe DeprecateDisable do
         .to eq "deprecated because it is discontinued upstream."
     end
 
+    it "explains how to keep a little-used cask" do
+      allow(deprecated_cask).to receive(:deprecation_reason).and_return(:low_use)
+      expect(described_class.message(deprecated_cask))
+        .to eq "deprecated because it is not used enough to remain in homebrew/cask. " \
+               "See https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap#extracting-a-cask-into-your-tap " \
+               "to keep it in your own tap."
+    end
+
     it "returns a deprecation message with no reason" do
       expect(described_class.message(disabled_cask))
         .to eq "disabled."

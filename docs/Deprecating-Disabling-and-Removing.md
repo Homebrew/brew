@@ -79,7 +79,11 @@ Casks should be deprecated if at least one of the following are true:
 - the software cannot be run on any supported OS versions
 - the software has outstanding CVEs
 - the software has been discontinued or abandoned upstream
-- the cask has [zero installs in the last 90 days](https://formulae.brew.sh/analytics/cask-install/90d/)
+- the cask has little or no use, judged from its [recent installs](https://formulae.brew.sh/analytics/cask-install/90d/) and how recently it had a new release
+
+Maintainers decide whether a cask has too little use to keep.
+Reaching a particular number of installs does not guarantee that a cask stays, and maintainers may disregard installs or releases that appear to exist only to keep it.
+Give new casks time to gain users, and check for seasonal use, dependent packages and the [limits of analytics](Analytics.md#purpose) before deprecating one for low use.
 
 Deprecated casks should continue to be maintained if they continue to be installable. If not, they should be immediately disabled.
 
@@ -127,6 +131,7 @@ disable! date: "2020-01-01", because: "invalid licence"
 **Cask reasons:**
 
 - `:discontinued`: discontinued upstream
+- `:low_use`: not [used enough](#when-to-deprecate-casks) to remain in homebrew/cask; tells users how to [copy it to their own tap](How-to-Create-and-Maintain-a-Tap.md#extracting-a-cask-into-your-tap) with `brew extract`
 - `:moved_to_mas`: now exclusively on the Mac App Store
 - `:no_longer_available`: no longer available upstream
 - `:no_longer_meets_criteria`: no longer meets the criteria for acceptable casks

@@ -22,6 +22,10 @@ module DeprecateDisable
 
   CASK_DEPRECATE_DISABLE_REASONS = T.let({
     discontinued:             "is discontinued upstream",
+    low_use:
+      "is not used enough to remain in homebrew/cask. " \
+      "See https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap#extracting-a-cask-into-your-tap " \
+      "to keep it in your own tap",
     moved_to_mas:             "is now exclusively distributed on the Mac App Store",
     no_longer_available:      "is no longer available upstream",
     no_longer_meets_criteria: "no longer meets the criteria for acceptable casks",
@@ -66,6 +70,11 @@ module DeprecateDisable
     end
   end
 
+  sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T::Hash[Symbol, String]) }
+  def self.reasons(formula_or_cask)
+    formula_or_cask.is_a?(Formula) ? FORMULA_DEPRECATE_DISABLE_REASONS : CASK_DEPRECATE_DISABLE_REASONS
+  end
+
   sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T.nilable(String)) }
   def self.message(formula_or_cask)
     status = type(formula_or_cask)
@@ -85,10 +94,7 @@ module DeprecateDisable
       )
     end
 
-    if reason.is_a?(Symbol)
-      reasons = formula_or_cask.is_a?(Formula) ? FORMULA_DEPRECATE_DISABLE_REASONS : CASK_DEPRECATE_DISABLE_REASONS
-      reason = reasons.fetch(reason, reason)
-    end
+    reason = reasons(formula_or_cask).fetch(reason, reason) if reason.is_a?(Symbol)
 
     message = if reason.present?
       "#{status} because it #{reason}."

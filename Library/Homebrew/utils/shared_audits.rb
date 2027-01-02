@@ -133,12 +133,7 @@ module SharedAudits
 
   sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T.nilable(String)) }
   def self.check_deprecate_disable_reason(formula_or_cask)
-    reasons = if formula_or_cask.is_a?(Formula)
-      DeprecateDisable::FORMULA_DEPRECATE_DISABLE_REASONS
-    else
-      DeprecateDisable::CASK_DEPRECATE_DISABLE_REASONS
-    end
-
+    reasons = DeprecateDisable.reasons(formula_or_cask)
     invalid_reason = [formula_or_cask.deprecate_args, formula_or_cask.disable_args].filter_map do |args|
       reason = args&.fetch(:because)
       reason if reason.is_a?(Symbol) && reasons.exclude?(reason)
