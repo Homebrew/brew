@@ -22,7 +22,7 @@ module Homebrew
         path = previous_formula_paths[name.delete_prefix("homebrew/core/")]
         if path.nil?
           begin
-            formula = Formulary.factory(name, spec)
+            formula = current_formula(name, spec)
             path = previous_formula_paths[formula.full_name]
             return formula if path.nil?
           rescue FormulaUnavailableError => e
@@ -34,13 +34,9 @@ module Homebrew
           end
         end
 
-        @previous_dependency_formulae[[path, spec]] ||= Formulary.from_contents(
-          path.stem, path,
-          Utils.safe_popen_read(
-            git.to_s, "-C", repository, "show", "origin/HEAD:#{path.relative_path_from(repository)}"
-          ),
-          spec
-        )
+        @previous_dependency_formulae[[path, spec]] ||= Formulary.with_context(metadata_only: true) do
+          formula_at_revision(path, "origin/HEAD", spec:)
+        end
       end
 
       sig {

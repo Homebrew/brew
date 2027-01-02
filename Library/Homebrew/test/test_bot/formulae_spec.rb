@@ -1330,6 +1330,34 @@ RSpec.describe Homebrew::TestBot::Formulae do
       end
     end
 
+    it "compares dependencies when an unchanged core dependency uses computed metadata" do
+      ca = repository/"Formula/ca-certificates.rb"
+      ca.write(ca.read.sub("  url", "  desc ENV.fetch('LANG', 'Certificates')\n  url"))
+      commit_impact_formulae
+      Utils.safe_popen_read(*git, "update-ref", "refs/remotes/origin/HEAD", "HEAD")
+      write_impact_formula("foo", %w[libssh2 openssl@4])
+      commit_impact_formulae
+
+      expect { formulae.annotate_added_dependencies(Formulary.factory("foo")) }
+        .to output(/dependency impact.*Added: `openssl@4`/).to_stdout
+    end
+
+    it "compares JSONC dependencies with the previous Ruby recipe" do
+      (repository/"Formula/foo.rb").unlink
+      write_test_file(repository/"Formula/foo.jsonc", <<~JSON)
+        {
+          "version": "1.0", "url": "https://example.com/foo-1.0.tar.gz", "sha256": "#{"a" * 64}",
+          "depends_on": { "libssh2": "runtime", "openssl@4": "runtime" },
+          "install": ["configure", "make install"],
+        }
+      JSON
+      commit_impact_formulae
+      ENV["HOMEBREW_DISABLE_LOAD_FORMULA"] = "1"
+
+      expect { formulae.annotate_added_dependencies(Formulary.factory("foo")) }
+        .to output(%r{file=Formula/foo.jsonc,.*dependency impact.*Added: `openssl@4`}).to_stdout
+    end
+
     it "uses the previous dependencies of formulae migrated in the same change" do
       write_impact_formula("foo", %w[libssh2 openssl@4])
       write_impact_formula("libssh2", %w[openssl@4])
@@ -1673,6 +1701,27 @@ RSpec.describe Homebrew::TestBot::Formulae do
       ENV["GITHUB_WORKSPACE"] = tap_path.to_s
       write_platform_bottle_formula(formula_path, tag, sha256)
       write_bottle_json(tap_path, tag, sha256)
+    end
+
+    it "checks the rewritten JSONC bottle without parsing it as Ruby" do
+      path = write_test_file(formula_path.sub_ext(".jsonc"), <<~JSON)
+        {
+          // After the local bottle merge.
+          "bottle": { "files": { "#{tag}": { "cellar": "any_skip_relocation", "sha256": "#{sha256}" } } },
+        }
+      JSON
+      write_bottle_json(tap_path, alternative_tag(tag), "d" * 64)
+
+      expect { formulae.annotate_missing_all_bottle(all_bottle_formula(path), bottle_dir: tap_path) }
+        .to output(%r{file=Formula/foo.jsonc,.*missing %3Aall bottle}).to_stdout
+    end
+
+    it "does not warn when the merged JSON still has an all bottle" do
+      path = write_test_file(formula_path.sub_ext(".jsonc"), { bottle: { files: { all: { sha256: } } } }.to_json)
+      write_bottle_json(tap_path, alternative_tag(tag), "d" * 64)
+
+      expect { formulae.annotate_missing_all_bottle(all_bottle_formula(path), bottle_dir: tap_path) }
+        .to output("").to_stdout.and output("").to_stderr
     end
 
     it "writes a warning annotation for a platform-specific bottle replacing an all bottle" do

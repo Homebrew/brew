@@ -398,19 +398,78 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
       expect { testing_formulae }.to raise_error(UsageError, /Did not find any formulae or commits to test!/)
     end
 
+    sig { returns(T::Array[String]) }
+    def merge_group_output
+      github_event(CoreTap.instance, "merge_group", "refs/heads/gh-readonly-queue/main/pr-1")
+      github_output = mktmpdir/"output"
+      ENV.update("GITHUB_ACTIONS" => "true", "GITHUB_OUTPUT" => github_output.to_s,
+                 "HOMEBREW_NO_INSTALL_FROM_API" => "1", "HOMEBREW_DISABLE_LOAD_FORMULA" => "1")
+      detect.run!(args:)
+      github_output.readlines(chomp: true)
+    end
+
     it "only fetches formulae whose version or bottles changed in a merge group" do
       write_formula("steadyball")
       change_formulae(added: ["newball"], modified: ["bumpedball"])
       write_formula("steadyball", desc: "Changed description")
       commit_tap(CoreTap.instance, "Describe steadyball")
-      github_event(CoreTap.instance, "merge_group", "refs/heads/gh-readonly-queue/main/pr-1")
-      github_output = mktmpdir/"output"
-      ENV.update("GITHUB_ACTIONS" => "true", "GITHUB_OUTPUT" => github_output.to_s,
-                 "HOMEBREW_NO_INSTALL_FROM_API" => "1")
 
-      detect.run!(args:)
+      expect(merge_group_output).to include("formulae_to_fetch=newball,bumpedball")
+    end
 
-      expect(github_output.readlines(chomp: true)).to include("formulae_to_fetch=newball,bumpedball")
+    it "compares a JSONC conversion with its original Ruby path in a merge group" do
+      write_formula("convertedball")
+      change_formulae
+      (CoreTap.instance.path/"Formula/convertedball.rb").unlink
+      write_test_file(CoreTap.instance.path/"Formula/convertedball.jsonc", <<~JSON)
+        {
+          "version": "1.0", "url": "https://brew.sh/convertedball-1.0.tar.gz",
+          "sha256": "#{"a" * 64}", "install": ["configure", "make install"],
+        }
+      JSON
+      commit_tap(CoreTap.instance, "Convert a formula to JSONC")
+
+      expect(merge_group_output).to include("testing_formulae=convertedball", "formulae_to_fetch=")
+    end
+
+    it "fetches a formula that repairs malformed JSONC in the base revision" do
+      path = write_test_file(CoreTap.instance.path/"Formula/brokenball.jsonc", "{")
+      change_formulae
+      path.write JSON.generate(version: "1.0", url: "https://brew.sh/brokenball.tar.gz",
+                               sha256: "a" * 64, install: ["go build"])
+      commit_tap(CoreTap.instance, "Repair JSONC")
+
+      expect(merge_group_output).to include("formulae_to_fetch=brokenball")
+    end
+
+    it "keeps the formula in the fetch list when loading the historical definition raises an argument error" do
+      change_formulae(modified: ["bumpedball"])
+      allow(detect).to receive(:formula_at_revision).and_raise(ArgumentError, "Invalid historical definition")
+
+      expect(merge_group_output).to include("formulae_to_fetch=bumpedball")
+    end
+
+    it "reports an unreadable current definition instead of treating it as a historical failure" do
+      write_formula("brokenball")
+      change_formulae
+      (CoreTap.instance.path/"Formula/brokenball.rb").unlink
+      write_test_file(CoreTap.instance.path/"Formula/brokenball.jsonc", "{")
+      commit_tap(CoreTap.instance, "Break JSONC")
+
+      expect { merge_group_output }.to raise_error(TapFormulaUnreadableError, /brokenball/)
+    end
+
+    it "fetches when Prism cannot compare the previous version in a merge group" do
+      write_test_file(CoreTap.instance.path/"Formula/complexball.rb", <<~RUBY)
+        class Complexball < Formula
+          url "https://brew.sh/complexball-1.0.tar.gz".freeze
+        end
+      RUBY
+      change_formulae
+      write_formula("complexball")
+      commit_tap(CoreTap.instance, "Simplify the source URL")
+
+      expect(merge_group_output).to include("formulae_to_fetch=complexball")
     end
   end
 end

@@ -83,14 +83,19 @@ Separate fetching from building and review network-enabled package manager opera
 - [x] `json-tap-formulae` adds formula discovery, builds, post-install steps, tests and schema checks.
 - [x] `json-tap-tools` supports bottle publication and hidden authoring templates.
 - [x] `prism-package-loaders` reads Ruby declarations into Homebrew's existing formula and cask models.
-- [ ] `json-test-bot` compares historical recipes and checks rewritten bottles across formats.
+- [x] `json-test-bot` compares historical recipes and checks rewritten bottles across formats.
 - [ ] `core-bottle-json` writes installed metadata for eligible stable core builds and bottles.
+- [ ] `prism-core-metadata` reads compiler constraints, conditional dependencies and install helper declarations.
 - [ ] `migrate-installed-formulae` converts existing core kegs conservatively during updates.
+- [ ] `prism-previews` reads formula options and plans dry runs without executing tap Ruby.
 - [ ] `prism-tap-metadata` makes static reading the command default and identifies temporary exceptions.
 
 Start the isolation work in parallel with the first PRs.
 Ship the installed reader in a stable release before merging the writer or migrator.
 The writer works with Ruby tap definitions too.
+The first official-tap release can stop at `json-test-bot`.
+This lets CI compare historical definitions without enabling the installed writer, update migration or command-wide Prism loading.
+Keep the six tap conversions unpublished until that release is available and the previous stable client has been checked.
 Keep the general query switch separate so that an unsupported Ruby declaration cannot block the official pilots.
 
 ### Phase 1: ship readers and pilot the official taps
