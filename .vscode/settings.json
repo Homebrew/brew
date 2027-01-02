@@ -15,9 +15,6 @@
   "files.trimTrailingWhitespace": true,
   "files.insertFinalNewline": true,
   "files.trimFinalNewlines": true,
-  "rubyLsp.rubyVersionManager": {
-    "identifier": "custom"
-  },
   "spellright.language": [
     "en_GB",
     "en_US"
@@ -25,15 +22,6 @@
   "spellright.documentTypes": [
     "markdown",
   ],
-  "rubyLsp.customRubyCommand": "source ../../.vscode/ruby-lsp-activate.sh",
-  "rubyLsp.bundleGemfile": "Library/Homebrew/Gemfile",
-  "rubyLsp.formatter": "rubocop",
-  "[ruby]": {
-    "editor.defaultFormatter": "Shopify.ruby-lsp",
-    "editor.formatOnSave": true,
-    "editor.formatOnType": true,
-    "editor.semanticHighlighting.enabled": true,
-  },
   "sorbet.enabled": true,
   "sorbet.lspConfigs": [
     {
