@@ -29,7 +29,7 @@ module Homebrew
       fetchable_downloads = downloads.select { |downloadable, _| downloadable.is_a?(only) } if only
       return if fetchable_downloads.empty?
 
-      print_heading(heading) if heading
+      print_heading(heading) if heading && !@failures_only
 
       if concurrency == 1
         wait_for_downloads(fetchable_downloads, allow_failures:)

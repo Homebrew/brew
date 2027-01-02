@@ -693,6 +693,14 @@ RSpec.describe Homebrew::API do
         described_class.fetch_api_files!
       end
 
+      it "downloads quietly for quiet commands" do
+        allow(Context).to receive(:current).and_return(Context::ContextStruct.new(quiet: true))
+        allow(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([{}, false])
+        expect(Homebrew::DownloadQueue).to receive(:new).with(quiet: true).and_return(queue)
+
+        described_class.fetch_api_files!
+      end
+
       it "uses the default staleness for other commands" do
         allow(Homebrew::EnvConfig).to receive(:no_auto_update?).and_return(false)
         allow(Homebrew).to receive(:auto_update_command?).and_return(false)

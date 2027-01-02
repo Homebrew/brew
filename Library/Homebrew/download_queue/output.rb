@@ -32,6 +32,7 @@ module Homebrew
       status = download_status(future.state)
       exception = future.reason if future.rejected?
       return 1 if exception.is_a?(CancelledDownloadError)
+      return 0 if @failures_only && !future.rejected?
 
       message = downloadable.download_queue_message
       if tty_with_cursor_move_support?

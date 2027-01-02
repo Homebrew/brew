@@ -14,8 +14,8 @@ module Homebrew
   class DownloadQueue
     include Utils::Output::Mixin
 
-    sig { params(retries: Integer, force: T::Boolean, pour: T::Boolean).void }
-    def initialize(retries: 1, force: false, pour: false)
+    sig { params(retries: Integer, force: T::Boolean, pour: T::Boolean, quiet: T::Boolean).void }
+    def initialize(retries: 1, force: false, pour: false, quiet: false)
       require "concurrent/atomic/atomic_boolean"
       require "concurrent/atomic/event"
       require "concurrent/executor/fixed_thread_pool"
@@ -23,8 +23,9 @@ module Homebrew
       require "concurrent/set"
 
       @concurrency = T.let(EnvConfig.download_concurrency, Integer)
-      quiet = @concurrency > 1
-      @quiet = T.let(quiet, T::Boolean)
+      @failures_only = quiet
+      quiet ||= @concurrency > 1
+      @quiet = quiet
       tries = retries + 1
       @tries = T.let(tries, Integer)
       @force = force

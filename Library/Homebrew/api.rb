@@ -83,7 +83,7 @@ module Homebrew
       end
 
       require "download_queue"
-      download_queue = Homebrew::DownloadQueue.new
+      download_queue = Homebrew::DownloadQueue.new(quiet: Context.current.quiet?)
       Homebrew::API::Internal.fetch_packages_api!(download_queue:, stale_seconds:, enqueue: true)
 
       ENV["HOMEBREW_API_UPDATED"] = "1"
