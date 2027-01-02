@@ -21,15 +21,22 @@ Each provider guide takes you through provisioning, deployment, reporting, updat
 - [Other management systems](#other-management-systems)
 
 Start with a pilot device group and collect command output, exit status and inventory before expanding deployment.
-These workflows use the MDM's existing agent or script runner; Apple MDM enrolment alone does not provide arbitrary shell execution.
+You can [deploy the installer through Apple's declarative package management](Homebrew-for-Mac-Admins.md#declarative-package-management) on supervised Macs running macOS 26 or later.
+Running shell scripts still requires your MDM's agent or script runner.
 Check your provider's plan, agent requirements, execution timeouts and output limits.
+
+For developer-owned installations, configure your management tool to run jobs as the prefix owner and omit `as-brew-user`.
+The root jobs below [run the Homebrew launcher before switching accounts](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner), so use them only if you trust the owner to run code as root.
+
+Download the scripts alongside their examples and review them before deployment.
+To pin a version, use the files in `docs/mdm/` from the [release's source archive](https://github.com/Homebrew/brew/releases) or fetch individual files from `https://raw.githubusercontent.com/Homebrew/brew/<tag>/docs/mdm/<filename>`.
 
 | Task in your MDM dashboard      | Homebrew operation                                                    | What to retain or display                           |
 | ------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------- |
 | Inspect a device's software     | `brew info --json=v2 --installed`                                     | Installed versions, sources and collection time     |
 | Find devices needing updates    | `brew outdated --json=v2`                                             | Package details and a searchable summary field      |
 | Check the assigned baseline     | `brew bundle check --no-upgrade --file=…`                             | Pass, needs attention or collection failure         |
-| Install approved software       | `brew bundle install --no-upgrade --file=…` or a fixed `brew install` | Assigned group, reviewed arguments and job result   |
+| Install approved software       | `brew bundle check --install --no-upgrade --file=…` or `brew install` | Assigned group, reviewed arguments and job result   |
 | Review and apply security fixes | `brew vulns --json` and `brew upgrade --vulnerable`                   | Findings, scan coverage and a fresh scan afterwards |
 | Apply package restrictions      | Distribute `/etc/homebrew/brew.env`                                   | Configuration revision and deployment result        |
 
@@ -63,20 +70,11 @@ Consult your provider's documentation for its script runner, inventory fields an
 
 The job uses [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) to execute Homebrew as the prefix owner from a root management job:
 
-```bash
-#!/bin/bash
-set -euo pipefail
+{% include mdm-script.html name="install-brewfile.sh" %}
 
-test -x /opt/homebrew/bin/brew
-test -r /Library/Management/Homebrew/Brewfile
-/opt/homebrew/bin/brew as-brew-user update
-/opt/homebrew/bin/brew as-brew-user bundle install \
-  --no-upgrade --file=/Library/Management/Homebrew/Brewfile
-/opt/homebrew/bin/brew as-brew-user bundle check \
-  --no-upgrade --file=/Library/Management/Homebrew/Brewfile
-```
-
-`--no-upgrade` separates initial installation from scheduled updates; see the [shared Brewfile workflow](Homebrew-for-Teams.md) for version behaviour, review and cleanup when several teams share a device.
+`--install` installs missing software before checking the Brewfile.
+`--no-upgrade` keeps routine upgrades separate from installation.
+See the [shared Brewfile workflow](Homebrew-for-Teams.md) for version behaviour, review and cleanup when several teams share a device.
 
 ## Provide self-service software and approvals
 
@@ -111,20 +109,12 @@ See [package policies](Homebrew-Package-Policies.md) for the distinction between
 Homebrew's automatic metadata refresh does not schedule unattended package upgrades.
 
 1. Preview the intended upgrade and review services, pins and exceptions.
-2. Assign this job to a pilot group.
-   [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) switches the root job to the prefix owner for each operation:
-
-```bash
-#!/bin/bash
-set -euo pipefail
-
-/opt/homebrew/bin/brew as-brew-user update
-/opt/homebrew/bin/brew as-brew-user upgrade --yes --formula
-/opt/homebrew/bin/brew as-brew-user info --json=v2 --installed
-```
-
+2. Assign the job below to a pilot group.
+   [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) switches the root job to the prefix owner for each operation.
 3. Review the new inventory and application checks before assigning the wider group.
 4. Retain failures and retry offline devices at their next check-in.
+
+{% include mdm-script.html name="upgrade-formulae.sh" %}
 
 Assign one job at a time to each prefix.
 Use separate pilot and general deployment groups; available versions can change between runs because Homebrew is a rolling-release package manager.

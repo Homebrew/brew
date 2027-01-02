@@ -255,7 +255,7 @@ RSpec.describe Homebrew::Style do
     end
   end
 
-  describe "extensionless shell scripts" do
+  describe "repository shell scripts" do
     let(:repository) { mktmpdir }
     let(:script) { repository/"package/scripts/postinstall" }
 
@@ -270,6 +270,11 @@ RSpec.describe Homebrew::Style do
 
     it "includes package scripts in whole-repository shell checks" do
       expect(described_class.shell_scripts).to include(script)
+    end
+
+    it "includes MDM scripts in whole-repository shell checks" do
+      mdm_script = write_test_file(repository/"docs/mdm/inventory.sh", "#!/bin/bash\n")
+      expect(described_class.shell_scripts).to include(mdm_script)
     end
 
     it "checks every shell script when the repository itself is named", :aggregate_failures do

@@ -37,9 +37,13 @@ Homebrew has no application bundle, so use a root installation script and verify
 ## Assign maintenance scripts
 
 1. Open **Devices > By platform > macOS > Manage devices > Scripts > Add**.
-2. Upload the [Brewfile installation job](Homebrew-Fleet-Management.md#install-default-software-for-each-team), set **Run script as signed-in user** to **No** and assign `Homebrew Pilot`.
-   The examples use [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) to switch from root to the prefix owner without requiring a signed-in user.
-3. Review the result, then assign the [approved maintenance job](Homebrew-Fleet-Management.md#schedule-updates-and-staged-rollouts) with a suitable frequency and retry count.
+2. Upload the [Brewfile installation job](Homebrew-Fleet-Management.md#install-default-software-for-each-team) and choose **Run script as signed-in user** based on who owns Homebrew.
+   - **Yes** for a developer-owned installation.
+     Omit `as-brew-user` and use this setting only when the owner is the sole signed-in user because Intune runs the script for every signed-in account.
+   - **No** for a dedicated managing account.
+     Keep [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) to run the job without a signed-in user.
+3. Assign `Homebrew Pilot` and review the result.
+   Use the same user setting for the [approved maintenance job](Homebrew-Fleet-Management.md#schedule-updates-and-staged-rollouts) and choose a suitable frequency and retry count.
    Prevent overlapping jobs on the same prefix.
 4. Collect fresh results after each run: the portal's script status is not a history of every recurring execution.
    Use custom attributes and retained reports below.
@@ -49,19 +53,10 @@ Microsoft's [macOS script reference](https://learn.microsoft.com/en-us/intune/de
 ## Add inventory fields and collect reports
 
 1. Under macOS **Organize devices > Custom attributes for macOS**, add `Homebrew outdated formulae` with type **Integer**.
-2. Upload this script, then assign the pilot group.
-   Include `jq` in the baseline and refresh metadata in your maintenance job first.
-   [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) queries the installation as its owner from Intune's root job:
-
-   ```bash
-   #!/bin/bash
-   set -euo pipefail
-
-   /opt/homebrew/bin/brew as-brew-user outdated --json=v2 |
-     /opt/homebrew/bin/jq -er '.formulae | arrays | length'
-   ```
-
-   It prints the count alone; `pipefail` preserves collection failures separately from a successful zero count.
+2. Upload the script below, then assign the pilot group.
+   Refresh Homebrew metadata with `brew update` in your maintenance job first.
+   [`as-brew-user`](Homebrew-for-Mac-Admins.md#run-management-commands-as-the-owner) queries the installation as its owner from Intune's root job.
+   The script prints the count alone and uses `pipefail` to distinguish collection failures from a successful zero count.
    An outdated count is not a vulnerability count.
 3. Review **Device status** and the attribute's age; custom attributes run every eight hours.
    Do not assume these attributes can serve as Entra dynamic-group criteria.
@@ -69,6 +64,8 @@ Microsoft's [macOS script reference](https://learn.microsoft.com/en-us/intune/de
    Use the same absolute paths and `as-brew-user` wrapper when adapting those shared examples for root jobs.
    For investigations, use **Collect logs** and an allowed archive format such as `.zip` for JSON files.
 5. Select affected devices from current findings, assign the [approved remediation](Homebrew-Vulnerability-Management.md#automate-patching-through-your-management-system) and collect a fresh scan before closing the finding.
+
+{% include mdm-script.html name="intune-outdated-formulae.sh" %}
 
 ## Control assignments and administrator access
 

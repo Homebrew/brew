@@ -31,6 +31,7 @@ jobs:
     if: github.repository_owner == 'Homebrew' && github.actor != 'dependabot[bot]'
     runs-on: macos-26
     outputs:
+      version: ${{ steps.homebrew-version.outputs.version }}
       installer_path: "Homebrew-${{ steps.homebrew-version.outputs.version }}.pkg"
     env:
       TEMPORARY_CERTIFICATE_FILE: "homebrew_developer_id_installer_certificate.p12"
@@ -400,17 +401,32 @@ jobs:
             --generate-notes \
             --fail-on-no-commits
 
-      - name: Rename installer to unversioned path
+      - name: Prepare installer and declarative package manifest
         env:
           INSTALLER_PATH: ${{ needs.build.outputs.installer_path }}
-        run: mv "${INSTALLER_PATH}" Homebrew.pkg
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          mv "${INSTALLER_PATH}" Homebrew.pkg
+          sha256="$(shasum -a 256 Homebrew.pkg | cut -d' ' -f1)"
+          jq --null-input --arg version "${VERSION}" --arg sha256 "${sha256}" '
+            {items: [{
+              assets: [{
+                kind: "software-package",
+                url: "https://github.com/Homebrew/brew/releases/download/\($version)/Homebrew.pkg",
+                sha256: $sha256
+              }],
+              metadata: {
+                kind: "software",
+                title: "Homebrew",
+                "bundle-identifier": "sh.brew.homebrew",
+                "bundle-version": $version
+              }
+            }]}
+          ' | plutil -convert xml1 -o Homebrew.plist -
 
-      - name: Upload installer to GitHub release
+      - name: Upload installer and manifest to GitHub release
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          INSTALLER_PATH: ${{ needs.build.outputs.installer_path }}
-        run: |
-          VERSION="${INSTALLER_PATH#Homebrew-}"
-          VERSION="${VERSION%.pkg}"
-          gh release upload --repo Homebrew/brew "${VERSION}" Homebrew.pkg
+          TAG: ${{ inputs.tag }}
+        run: gh release upload --repo Homebrew/brew "${TAG}" Homebrew.pkg Homebrew.plist
